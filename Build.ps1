@@ -12,9 +12,9 @@ if (-not $cmake) { throw 'CMake 3.24 or later is needed.' }
 $env:MSBUILDDISABLENODEREUSE = '1'
 & $cmake -S $PSScriptRoot -B $BuildDirectory -G 'Visual Studio 17 2022' -A x64
 if ($LASTEXITCODE) { throw 'Configuring failed.' }
-& $cmake --build $BuildDirectory --config $Configuration
+& $cmake --build $BuildDirectory --config $Configuration --parallel
 if ($LASTEXITCODE) { throw 'The build failed.' }
 if (-not $SkipTests) {
-    & (Join-Path (Split-Path $cmake) 'ctest.exe') --test-dir $BuildDirectory -C $Configuration --output-on-failure
+    & (Join-Path (Split-Path $cmake) 'ctest.exe') --test-dir $BuildDirectory -C $Configuration --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS
     if ($LASTEXITCODE) { throw 'Tests failed.' }
 }

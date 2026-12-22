@@ -13,6 +13,16 @@ One product, two lines of work:
 - Screen capture, the overlay window, settings and theme are built once, on `main`. If the recorder needs something from them, ask for it there.
 - Merge `main` into `gif-recorder` often. The recorder reaches `main` only when its tests pass.
 
+Capture, as agreed with the recorder: one-shot and continuous modes per monitor; the GPU texture with dirty and move rectangles and the present time in QPC ticks; the pointer delivered separately as position and shape; and a clear signal when capture is lost. A frame is only valid until it is released, so copy what you need first.
+
+## Style
+
+- C++20. Namespace `snip`, the recorder in `snip::recorder`.
+- Types, constants and file names in PascalCase, functions and variables in camelCase, private members with a trailing underscore. Include paths start at `src/`.
+- Every handle and COM object has an owner that releases it. Exceptions are for failures the caller cannot continue from, and never leave a window procedure, a hook or a COM call.
+- Tests are plain programs run by ctest, using `tests/Check.h`. No test framework, nothing downloaded.
+- Every target links `snip_options`.
+
 ## Rules
 
 - Nothing that presses keys, moves the mouse or touches the clipboard runs on the desktop in use. It runs in Windows Sandbox with clipboard sharing off.
@@ -24,3 +34,5 @@ One product, two lines of work:
 ## Before a commit
 
 `.\Build.ps1` passes with no warnings. New behaviour has a test, or a probe when only a real screen can show it.
+
+`docs/stage0.md` says what was measured.
