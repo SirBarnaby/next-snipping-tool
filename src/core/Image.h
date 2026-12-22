@@ -1,0 +1,39 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace snip {
+
+// A picture in memory: 8-bit BGRA, top row first, rows packed with no padding.
+// Capture produces it; the preview, clipboard, file writer and GIF encoder read it.
+class Image {
+public:
+    static constexpr std::size_t BytesPerPixel = 4;
+
+    Image() = default;
+    Image(std::uint32_t width, std::uint32_t height);
+
+    // Copies rows that may be padded, as mapped GPU textures are.
+    // Throws std::invalid_argument when the source is too small for the size given.
+    static Image fromRows(std::uint32_t width, std::uint32_t height,
+                          std::span<const std::byte> source, std::size_t sourceStride);
+
+    [[nodiscard]] std::uint32_t width() const noexcept { return width_; }
+    [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
+    [[nodiscard]] std::size_t stride() const noexcept { return width_ * BytesPerPixel; }
+    [[nodiscard]] bool empty() const noexcept { return pixels_.empty(); }
+
+    [[nodiscard]] std::span<std::byte> pixels() noexcept { return pixels_; }
+    [[nodiscard]] std::span<const std::byte> pixels() const noexcept { return pixels_; }
+    [[nodiscard]] std::span<const std::byte> row(std::uint32_t y) const;
+
+private:
+    std::uint32_t width_ = 0;
+    std::uint32_t height_ = 0;
+    std::vector<std::byte> pixels_;
+};
+
+}  // namespace snip

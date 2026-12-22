@@ -1,0 +1,15 @@
+/build*/
+/out/
+/results/
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.obj
+*.lib
+*.exp
+*.res
+*.zip
+*.tmp
+.scannerwork/
+CMakeUserPresets.json

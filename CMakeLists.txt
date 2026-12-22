@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.24)
+project(SnippingTool VERSION 0.1.0 LANGUAGES CXX RC)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+if(NOT MSVC)
+  message(FATAL_ERROR "Build with Visual Studio 2022 C++ Build Tools. See docs/building.md.")
+endif()
+
+# Every target links this, so the app, tests and probes share one set of flags.
+add_library(snip_options INTERFACE)
+target_compile_definitions(snip_options INTERFACE
+  UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc /Zc:__cplusplus)
+target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
+
+add_library(snip_core STATIC src/core/Image.cpp)
+target_include_directories(snip_core PUBLIC src)
+target_link_libraries(snip_core PUBLIC snip_options)
+
+enable_testing()
+add_subdirectory(tests)
+add_subdirectory(probes)
