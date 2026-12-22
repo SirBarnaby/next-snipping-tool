@@ -13,7 +13,9 @@ endif()
 # Every target links this, so the app, tests and probes share one set of flags.
 add_library(snip_options INTERFACE)
 target_compile_definitions(snip_options INTERFACE
-  UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+  UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN WINVER=0x0A00 _WIN32_WINNT=0x0A00
+  # Windows 10 2004, so calls that need a later Windows don't compile.
+  NTDDI_VERSION=0x0A000008)
 target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
 target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
 

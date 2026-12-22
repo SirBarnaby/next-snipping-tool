@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace snip {
 
@@ -10,6 +11,20 @@ Image::Image(std::uint32_t width, std::uint32_t height)
     if (width == 0 || height == 0) {
         throw std::invalid_argument("Image needs a width and a height");
     }
+}
+
+Image::Image(Image&& other) noexcept
+    : width_(std::exchange(other.width_, 0)),
+      height_(std::exchange(other.height_, 0)),
+      pixels_(std::exchange(other.pixels_, {})) {}
+
+Image& Image::operator=(Image&& other) noexcept {
+    if (this != &other) {
+        width_ = std::exchange(other.width_, 0);
+        height_ = std::exchange(other.height_, 0);
+        pixels_ = std::exchange(other.pixels_, {});
+    }
+    return *this;
 }
 
 Image Image::fromRows(std::uint32_t width, std::uint32_t height,

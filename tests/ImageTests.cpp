@@ -3,6 +3,7 @@
 
 #include <array>
 #include <stdexcept>
+#include <utility>
 
 using snip::Image;
 using snip::test::throws;
@@ -36,11 +37,24 @@ void startsEmpty() {
     CHECK(image.width() == 0);
 }
 
+void movesLeaveNothingBehind() {
+    Image first(3, 2);
+    Image second(std::move(first));
+    CHECK(second.width() == 3 && second.height() == 2 && second.pixels().size() == 24);
+    CHECK(first.empty() && first.width() == 0 && first.height() == 0);
+    CHECK(throws<std::out_of_range>([&] { (void)first.row(0); }));
+
+    first = std::move(second);
+    CHECK(first.width() == 3 && first.pixels().size() == 24);
+    CHECK(second.empty() && second.height() == 0);
+}
+
 }  // namespace
 
 int main() {
     copiesPaddedRows();
     refusesBadSizes();
     startsEmpty();
+    movesLeaveNothingBehind();
     return snip::test::checkResult();
 }
