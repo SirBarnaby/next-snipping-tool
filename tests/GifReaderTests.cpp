@@ -181,7 +181,7 @@ void readsAFileWorkedOutByHand() {
     const Gif gif = readGif(file);
     CHECK(gif.width == 4);
     CHECK(gif.height == 1);
-    CHECK(gif.sharedColors == 4);
+    CHECK(gif.sharedColors == 4U);
     CHECK(!gif.loopCount);
     CHECK(gif.frames.size() == 1);
     const GifFrame& only = gif.frames.front();
@@ -290,7 +290,7 @@ void readsATablePerFrame() {
         join({area(0, 3, 0x80), bytes({0, 0, 255, 255, 255, 255}), spelledOut("RGB")});
     const Gif gif = readGif(join({ScreenWithoutTable, control(HasTransparent, 5, 2), own, End}));
     CHECK(!gif.sharedColors);
-    CHECK(gif.frames.front().ownColors == 2);
+    CHECK(gif.frames.front().ownColors == 2U);
     CHECK(gif.frames.front().transparentPixels == 1);
     CHECK(picture(gif.frames.front()) == "BW..");
 }
@@ -300,9 +300,9 @@ void readsLoopCountAndSkipsNotes() {
     const Bytes otherApp =
         join({bytes({0x21, 0xFF, 11}), text("SOMETHING10"), bytes({2, 7, 7, 1, 7, 0})});
     const Bytes comment = join({bytes({0x21, 0xFE, 2}), text("hi"), bytes({0})});
-    CHECK(readGif(join({Screen, LoopForever, frame(0, "R"), End})).loopCount == 0);
+    CHECK(readGif(join({Screen, LoopForever, frame(0, "R"), End})).loopCount == 0U);
     CHECK(readGif(join({Screen, comment, loopTwice, otherApp, frame(0, "R"), comment, End}))
-              .loopCount == 258);
+              .loopCount == 258U);
 }
 
 void showsWhatIsLegalButUnwanted() {
@@ -434,7 +434,7 @@ const Bytes GifsicleFile = bytes(
 
 void readsFilesFromOtherPrograms() {
     const Gif pillow = readGif(PillowFile);
-    CHECK(pillow.loopCount == 3);
+    CHECK(pillow.loopCount == 3U);
     CHECK(pillow.frames.size() == 3);
     CHECK(picture(pillow.frames[0]) ==
           "RGBWR"
@@ -458,7 +458,7 @@ void readsFilesFromOtherPrograms() {
     CHECK(pillow.frames[2].delay == 1);
     CHECK(pillow.frames[2].disposal == GifDisposal::Keep);
     const Gif gifsicle = readGif(GifsicleFile);
-    CHECK(gifsicle.loopCount == 0);
+    CHECK(gifsicle.loopCount == 0U);
     CHECK(gifsicle.frames.size() == 5);
     CHECK(picture(gifsicle.frames[0]) ==
           "RGBWRG"
