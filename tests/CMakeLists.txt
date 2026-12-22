@@ -3,9 +3,11 @@ function(snip_add_test name)
   add_executable(${name} ${name}.cpp)
   target_link_libraries(${name} PRIVATE snip_core ${ARGN})
   add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES TIMEOUT 60)
 endfunction()
 
 snip_add_test(ImageTests)
+snip_add_test(RectTests)
 
 # Reads GIFs without sharing any code with the recorder, so it can judge what that writes.
 add_library(gif_reader STATIC GifReader.cpp)

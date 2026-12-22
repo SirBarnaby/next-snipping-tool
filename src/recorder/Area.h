@@ -5,7 +5,8 @@
 
 namespace snip::recorder {
 
-// Part of a picture. The right and bottom edges are the first pixels outside it.
+// Part of a recorded picture, in its own pixels. snip::Rect is for places on the screen. The
+// right and bottom edges are the first pixels outside it.
 struct Area {
     std::uint32_t left = 0;
     std::uint32_t top = 0;

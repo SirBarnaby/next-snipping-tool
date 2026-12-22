@@ -16,6 +16,13 @@ public:
     Image() = default;
     Image(std::uint32_t width, std::uint32_t height);
 
+    // A moved-from Image is empty, with no size left behind.
+    Image(Image&& other) noexcept;
+    Image& operator=(Image&& other) noexcept;
+    Image(const Image&) = default;
+    Image& operator=(const Image&) = default;
+    ~Image() = default;
+
     // Copies rows that may be padded, as mapped GPU textures are.
     // Throws std::invalid_argument when the source is too small for the size given.
     static Image fromRows(std::uint32_t width, std::uint32_t height,
