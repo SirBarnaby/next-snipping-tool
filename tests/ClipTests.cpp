@@ -16,10 +16,8 @@ using snip::recorder::Clip;
 using snip::recorder::EditHistory;
 using snip::recorder::FrameRange;
 using snip::recorder::FrameRenderer;
-using snip::recorder::HeapBlocks;
 using snip::recorder::Mask;
 using snip::recorder::PictureStore;
-using snip::recorder::PointerShape;
 using snip::recorder::StoredPicture;
 using snip::recorder::View;
 
@@ -31,11 +29,11 @@ constexpr std::uint32_t Height = 80;
 // A recording in which each frame has its own plain color: 1, 2, 3 and so on. Frame i shows
 // for i + 2 hundredths.
 struct Recording {
-    explicit Recording(std::uint32_t frames)
-        : store(Width, Height, std::make_unique<HeapBlocks>()) {
+    explicit Recording(std::uint32_t frames) {
+        clip.store = std::make_shared<PictureStore>(Width, Height);
         for (std::uint32_t i = 0; i < frames; ++i) {
             clip.frames.push_back(
-                {.picture = std::make_shared<const StoredPicture>(store.add(plain(Width, Height, i + 1))),
+                {.picture = std::make_shared<const StoredPicture>(clip.store->add(plain(Width, Height, i + 1))),
                  .pointer = {},
                  .delay = Hundredths{static_cast<int>(i) + 2}});
         }
@@ -43,7 +41,7 @@ struct Recording {
     }
 
     [[nodiscard]] Image shown(const Clip& edited, std::size_t frame) const {
-        return FrameRenderer(store, edited.view).render(edited.frames[frame]);
+        return FrameRenderer(edited).render(edited.frames[frame]);
     }
     [[nodiscard]] std::vector<Rgb> colors(const Clip& edited) const {
         std::vector<Rgb> colors;
@@ -53,7 +51,6 @@ struct Recording {
         return colors;
     }
 
-    PictureStore store;
     Clip clip;
 };
 
@@ -107,6 +104,9 @@ void playsBack() {
     CHECK(clip.length() == Hundredths{5});
     clip.trimTo({.first = 0, .count = 1});
     CHECK(clip.playOrder() == std::vector<std::size_t>({0}));
+    Clip empty;
+    empty.playsBackAndForth = true;
+    CHECK(empty.playOrder().empty() && empty.length() == Hundredths{0});
 }
 
 void freezesAPart() {
@@ -120,17 +120,17 @@ void freezesAPart() {
     };
 
     Clip clip = recording.clip;
-    clip.freeze({.first = 2, .count = 2}, mask, recording.store);
+    clip.freeze({.first = 2, .count = 2}, mask);
     CHECK(sameColors(recording.shown(clip, 1), plain(Width, Height, 2)));
     CHECK(sameColors(recording.shown(clip, 2), expected(3, 2)));
     CHECK(sameColors(recording.shown(clip, 3), expected(4, 2)));
     CHECK(sameColors(recording.shown(clip, 4), plain(Width, Height, 5)));
 
-    clip.freeze({.first = 4}, mask, recording.store);  // on top of what is already frozen
+    clip.freeze({.first = 4}, mask);  // on top of what is already frozen
     CHECK(sameColors(recording.shown(clip, 4), expected(5, 2)));
 
     Clip fromStart = recording.clip;
-    fromStart.freeze({.first = 0, .count = 3}, mask, recording.store);
+    fromStart.freeze({.first = 0, .count = 3}, mask);
     CHECK(sameColors(recording.shown(fromStart, 0), plain(Width, Height, 1)));
     CHECK(sameColors(recording.shown(fromStart, 2), expected(3, 1)));
     CHECK(sameColors(recording.shown(recording.clip, 2), plain(Width, Height, 3)));
@@ -139,49 +139,58 @@ void freezesAPart() {
 void showsCropPointerAndSize() {
     Random random(3);
     const Image picture = paint(Width, Height, [&](auto, auto) { return random.color(); });
-    PictureStore store(Width, Height, std::make_unique<HeapBlocks>());
-    const std::vector<std::byte> white(std::size_t{3} * 3 * 4, std::byte{0xFF});
-    const auto shape = std::make_shared<const PointerShape>(PointerShape::fromColor(3, 3, white, 12));
+    const auto store = std::make_shared<PictureStore>(Width, Height);
+    const auto shape = whiteSquare(3);
     Clip clip;
-    clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(store.add(picture)),
+    clip.store = store;
+    clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(store->add(picture)),
                            .pointer = {.shape = shape, .left = 20, .top = 9}});
     clip.view.crop = {.left = 10, .top = 10, .right = 70, .bottom = 50};
 
     const auto expected = [&](bool withPointer) {
         return paint(60, 40, [&](std::uint32_t x, std::uint32_t y) {
             const bool covered = withPointer && x >= 10 && x < 13 && y < 2;
-            return covered ? 0xFFFFFF : colorAt(picture, std::size_t{y + 10} * Width + x + 10);
+            return covered ? 0xFFFFFF : colorAt(picture, x + 10, y + 10);
         });
     };
-    CHECK(sameColors(FrameRenderer(store, clip.view).render(clip.frames[0]), expected(true)));
+    CHECK(sameColors(FrameRenderer(clip).render(clip.frames[0]), expected(true)));
     clip.view.showsPointer = false;
-    CHECK(sameColors(FrameRenderer(store, clip.view).render(clip.frames[0]), expected(false)));
+    CHECK(sameColors(FrameRenderer(clip).render(clip.frames[0]), expected(false)));
 
     clip.view.percent = 50;
     CHECK(clip.view.width() == 30 && clip.view.height() == 20);
-    const Image half = FrameRenderer(store, clip.view).render(clip.frames[0]);
+    const Image half = FrameRenderer(clip).render(clip.frames[0]);
     CHECK(half.width() == 30 && half.height() == 20);
     clip.view.crop = {.left = 3, .top = 3, .right = 4, .bottom = 4};
     clip.view.percent = 25;
     CHECK(clip.view.width() == 1 && clip.view.height() == 1);
-    CHECK(colorAt(FrameRenderer(store, clip.view).render(clip.frames[0]), 0) ==
-          colorAt(picture, 3 * Width + 3));
+    CHECK(colorAt(FrameRenderer(clip).render(clip.frames[0]), 0) == colorAt(picture, 3, 3));
 }
 
-// Frames in any order must look the same as each frame on its own.
+// Frames in any order must look the same as each frame on its own, although only what is
+// different from the one before is made anew.
 void rendersInAnyOrder() {
+    constexpr std::uint32_t Side = 200;
     Random random(4);
-    Recording recording(6);
-    const std::vector<std::byte> white(std::size_t{5} * 5 * 4, std::byte{0xFF});
-    const auto shape = std::make_shared<const PointerShape>(PointerShape::fromColor(5, 5, white, 20));
-    for (std::size_t i = 0; i < 6; i += 2) {
-        recording.clip.frames[i].pointer = {.shape = shape, .left = static_cast<int>(i) * 9, .top = 7};
+    Image picture = paint(Side, Side, [&](auto, auto) { return random.color(); });
+    Clip clip;
+    clip.store = std::make_shared<PictureStore>(Side, Side);
+    const auto shape = whiteSquare(9);
+    for (std::uint32_t i = 0; i < 8; ++i) {
+        setColor(picture, random.below(Side * Side), random.color());
+        const int place = static_cast<int>(random.below(Side + 20)) - 10;  // also outside
+        clip.frames.push_back(
+            {.picture = std::make_shared<const StoredPicture>(clip.store->add(picture)),
+             .pointer = {.shape = i % 3 == 0 ? nullptr : shape, .left = place, .top = 190 - place}});
     }
-    FrameRenderer renderer(recording.store, recording.clip.view);
-    for (int i = 0; i < 40; ++i) {
-        const std::size_t frame = random.below(6);
-        CHECK(sameColors(renderer.render(recording.clip.frames[frame]),
-                         recording.shown(recording.clip, frame)));
+    clip.view.crop = {.left = 5, .top = 9, .right = 180, .bottom = 171};
+    for (const std::uint32_t percent : {100U, 60U}) {
+        clip.view.percent = percent;
+        FrameRenderer renderer(clip);
+        for (int i = 0; i < 60; ++i) {
+            const auto& frame = clip.frames[random.below(8)];
+            CHECK(sameColors(renderer.render(frame), FrameRenderer(clip).render(frame)));
+        }
     }
 }
 
@@ -212,7 +221,7 @@ void undoesEverything() {
     };
     Mask mask(Width, Height);
     mask.paint({5, 5}, {30, 30}, 9);
-    edit([&](Clip& clip) { clip.freeze({.first = 3, .count = 2}, mask, recording.store); });
+    edit([&](Clip& clip) { clip.freeze({.first = 3, .count = 2}, mask); });
     edit([](Clip& clip) { clip.remove({.first = 0}); });
     edit([](Clip& clip) { clip.view.percent = 75; });
     edit([](Clip& clip) { clip.view.crop.right = 50; });

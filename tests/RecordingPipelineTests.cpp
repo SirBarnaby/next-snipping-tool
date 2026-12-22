@@ -5,6 +5,7 @@
 #include "recorder/FrameRenderer.h"
 #include "recorder/RecordingPipeline.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -27,10 +28,7 @@ using snip::recorder::Clip;
 using snip::recorder::FrameRenderer;
 using snip::recorder::HeapBlocks;
 using snip::recorder::PictureStore;
-using snip::recorder::PointerShape;
 using snip::recorder::RecordingPipeline;
-using snip::recorder::RecordingResult;
-using snip::recorder::View;
 using snip::recorder::gif::EncodingThreads;
 using snip::recorder::gif::GifSink;
 
@@ -38,33 +36,47 @@ namespace {
 
 constexpr std::uint32_t Width = 160;
 constexpr std::uint32_t Height = 120;
-constexpr View WholeView{.crop = {.left = 0, .top = 0, .right = Width, .bottom = Height}};
+
+struct Result {
+    Clip clip;
+    std::exception_ptr keepingFailed;
+    std::exception_ptr writingFailed;
+};
 
 // Everything a recording needs, and a wait for its end.
 struct Recorder {
     explicit Recorder(GifSink& sink, std::unique_ptr<BlockSource> blocks = std::make_unique<HeapBlocks>())
-        : store(Width, Height, std::move(blocks)),
-          pipeline(store, WholeView, sink, threads, [this] { finished.set_value(); }) {}
+        : pipeline(std::make_shared<PictureStore>(Width, Height, std::move(blocks)), true, sink, threads,
+                   {.kept = [this](Clip clip, std::exception_ptr failure) {
+                        result.clip = std::move(clip);
+                        result.keepingFailed = std::move(failure);
+                        kept.set_value();
+                    },
+                    .written = [this](std::exception_ptr failure) {
+                        result.writingFailed = std::move(failure);
+                        written.set_value();
+                    }}) {}
 
     void add(CapturedFrame frame) {
-        CapturedFrame copy = frame;
-        while (!pipeline.add(std::move(copy))) {
+        while (!pipeline.hasRoom()) {
             std::this_thread::sleep_for(1ms);
-            copy = frame;
         }
+        pipeline.add(std::move(frame));
     }
     void addPicture(const Image& image, int start) {
         add({.picture = image, .pointer = {}, .start = Hundredths{start}});
     }
-    RecordingResult stop(int length) {
+    Result stop(int length) {
         pipeline.stop(Hundredths{length});
-        finished.get_future().wait();
-        return pipeline.takeResult();
+        kept.get_future().wait();
+        written.get_future().wait();
+        return std::move(result);
     }
 
-    std::promise<void> finished;
+    Result result;
+    std::promise<void> kept;
+    std::promise<void> written;
     EncodingThreads threads{2};
-    PictureStore store;
     RecordingPipeline pipeline;
 };
 
@@ -75,11 +87,11 @@ Image squareAt(std::uint32_t left) {
 }
 
 // The GIF must be whole and show the frames of the clip, with their delays.
-void checkFile(const std::vector<std::byte>& file, const PictureStore& store, const Clip& clip) {
+void checkFile(const std::vector<std::byte>& file, const Clip& clip) {
     const Gif gif = readGif(file);
     const std::vector<std::size_t> order = clip.playOrder();
     CHECK(gif.frames.size() == order.size());
-    FrameRenderer renderer(store, clip.view);
+    FrameRenderer renderer(clip);
     for (std::size_t i = 0; i < std::min(order.size(), gif.frames.size()); ++i) {
         CHECK(sameColors(gif.frames[i].picture, renderer.render(clip.frames[order[i]])));
         CHECK(Hundredths{gif.frames[i].delay} == clip.frames[order[i]].delay);
@@ -89,8 +101,7 @@ void checkFile(const std::vector<std::byte>& file, const PictureStore& store, co
 void writesWhatWasCaptured() {
     MemorySink sink;
     Recorder recorder(sink);
-    const std::vector<std::byte> white(std::size_t{3} * 3 * 4, std::byte{0xFF});
-    const auto arrow = std::make_shared<const PointerShape>(PointerShape::fromColor(3, 3, white, 12));
+    const auto arrow = whiteSquare(3);
     int start = 0;
     for (std::uint32_t i = 0; i < 40; ++i) {
         CapturedFrame frame{.picture = {}, .pointer = {.shape = arrow}, .start = Hundredths{start}};
@@ -102,22 +113,21 @@ void writesWhatWasCaptured() {
         recorder.add(std::move(frame));
         start += 2 + static_cast<int>(i % 4);
     }
-    const RecordingResult result = recorder.stop(start + 7);
+    const Result result = recorder.stop(start + 7);
     CHECK(!result.keepingFailed && !result.writingFailed && !recorder.pipeline.hasFailed());
     CHECK(result.clip.frames.size() == 40);
     CHECK(result.clip.length() == Hundredths{start + 7});
     CHECK(result.clip.frames[1].picture == result.clip.frames[0].picture);
-    CHECK(recorder.pipeline.bytesWritten() == sink.file.size());
-    checkFile(sink.file, recorder.store, result.clip);
+    checkFile(sink.file, result.clip);
 }
 
 void stopsRightAfterTheStart() {
     MemorySink sink;
     Recorder recorder(sink);
     recorder.addPicture(squareAt(0), 0);
-    const RecordingResult result = recorder.stop(0);
+    const Result result = recorder.stop(0);
     CHECK(result.clip.length() == snip::recorder::ShortestDelay);
-    checkFile(sink.file, recorder.store, result.clip);
+    checkFile(sink.file, result.clip);
 
     MemorySink empty;
     Recorder nothing(empty);
@@ -129,15 +139,14 @@ void stopsRightAfterTheStart() {
 class SlowSink final : public GifSink {
 public:
     void append(std::span<const std::byte> bytes) override {
-        go.get_future().wait();
-        go = {};
-        go.set_value();
+        released.wait();
         inner.append(bytes);
     }
     void replaceStart(std::span<const std::byte> bytes) override { inner.replaceStart(bytes); }
 
     MemorySink inner;
     std::promise<void> go;
+    std::shared_future<void> released = go.get_future().share();
 };
 
 void losesNothingWhenWritingIsSlow() {
@@ -146,20 +155,20 @@ void losesNothingWhenWritingIsSlow() {
     for (std::uint32_t i = 0; i < 60; ++i) {
         recorder.addPicture(squareAt(i * 2), static_cast<int>(i) * 3);
     }
-    CHECK(recorder.pipeline.bytesWritten() == 0);
+    CHECK(sink.inner.file.empty());
     sink.go.set_value();
-    const RecordingResult result = recorder.stop(180);
+    const Result result = recorder.stop(180);
     CHECK(result.clip.frames.size() == 60);
-    checkFile(sink.inner.file, recorder.store, result.clip);
+    checkFile(sink.inner.file, result.clip);
 }
 
 void leavesFramesOutWhenKeepingIsSlow() {
     class SlowRoom final : public BlockSource {
     public:
         explicit SlowRoom(std::shared_future<void> go) : go_(std::move(go)) {}
-        std::span<std::byte> newBlock(std::size_t size) override {
+        std::span<std::byte> newBlock() override {
             go_.wait();
-            return room_.newBlock(size);
+            return room_.newBlock();
         }
 
     private:
@@ -169,100 +178,114 @@ void leavesFramesOutWhenKeepingIsSlow() {
     std::promise<void> go;
     MemorySink sink;
     Recorder recorder(sink, std::make_unique<SlowRoom>(go.get_future().share()));
-    std::size_t taken = 0;
     for (std::uint32_t i = 0; i < 30; ++i) {
-        taken += recorder.pipeline.add({.picture = squareAt(i * 4),
-                                        .pointer = {},
-                                        .start = Hundredths{static_cast<int>(i) * 3}})
-                     ? 1U
-                     : 0U;
+        recorder.pipeline.add({.picture = squareAt(i * 4),
+                               .pointer = {},
+                               .start = Hundredths{static_cast<int>(i) * 3}});
     }
-    CHECK(taken >= 8 && taken <= 9);
+    // Only the pointer moved, but the newest picture must not be lost.
+    recorder.pipeline.add({.picture = {}, .pointer = {.shape = {}, .left = 1}, .start = Hundredths{88}});
     go.set_value();
-    const RecordingResult result = recorder.stop(90);
-    CHECK(result.clip.frames.size() == taken);
+    const Result result = recorder.stop(90);
+    CHECK(result.clip.frames.size() >= 8 && result.clip.frames.size() <= 9);
+    CHECK(sameColors(FrameRenderer(result.clip).render(result.clip.frames.back()), squareAt(29 * 4)));
     CHECK(result.clip.length() == Hundredths{90});
-    checkFile(sink.file, recorder.store, result.clip);
+    checkFile(sink.file, result.clip);
+}
+
+// What the screen shows over and over makes one frame, however often it is captured.
+void keepsNoFrameWithoutAChange() {
+    MemorySink sink;
+    Recorder recorder(sink);
+    const auto arrow = whiteSquare(3);
+    for (int i = 0; i < 12; ++i) {
+        recorder.add({.picture = squareAt(i < 6 ? 0 : 50),
+                      .pointer = {.shape = arrow, .left = i / 3 * 10, .top = 0},
+                      .start = Hundredths{i * 4}});
+    }
+    const Result result = recorder.stop(48);
+    CHECK(result.clip.frames.size() == 4);
+    CHECK(result.clip.length() == Hundredths{48});
+    checkFile(sink.file, result.clip);
+}
+
+// After a crash the file must have everything but the newest frame, also when the screen
+// stood still for a while before it.
+void writesWhileNothingMoves() {
+    class CountingSink final : public GifSink {
+    public:
+        void append(std::span<const std::byte>) override { ++pieces; }
+        void replaceStart(std::span<const std::byte>) override {}
+        std::atomic<int> pieces = 0;
+    };
+    CountingSink sink;
+    Recorder recorder(sink);
+    constexpr int Frames = 5;
+    for (int i = 0; i < Frames; ++i) {
+        recorder.addPicture(squareAt(static_cast<std::uint32_t>(i) * 9), i * 2);
+    }
+    constexpr int StartOfFile = 1;
+    for (int i = 0; i < 500 && sink.pieces < StartOfFile + Frames - 1; ++i) {
+        std::this_thread::sleep_for(10ms);
+    }
+    CHECK(sink.pieces == StartOfFile + Frames - 1);
+    (void)recorder.stop(100);
+    CHECK(sink.pieces == StartOfFile + Frames + 1);
 }
 
 void keepsTheClipWhenTheDiskIsFull() {
-    class FullDisk final : public GifSink {
-    public:
-        void append(std::span<const std::byte> bytes) override {
-            written_ += bytes.size();
-            if (written_ > 2000) {
-                throw std::runtime_error("disk full");
-            }
-        }
-        void replaceStart(std::span<const std::byte>) override {}
-
-    private:
-        std::size_t written_ = 0;
-    };
-    FullDisk disk;
+    FullDisk disk(2000);
     Recorder recorder(disk);
     for (std::uint32_t i = 0; i < 60; ++i) {
         recorder.addPicture(squareAt(i * 2), static_cast<int>(i) * 3);
     }
-    const RecordingResult result = recorder.stop(180);
+    const Result result = recorder.stop(180);
     CHECK(recorder.pipeline.hasFailed());
     CHECK(result.writingFailed && !result.keepingFailed);
     CHECK(throws<std::runtime_error>([&] { std::rethrow_exception(result.writingFailed); }));
     CHECK(result.clip.frames.size() == 60);
 
     MemorySink elsewhere;
-    CHECK(writeGif(recorder.store, result.clip, elsewhere, recorder.threads, {}));
-    checkFile(elsewhere.file, recorder.store, result.clip);
+    CHECK(writeGif(result.clip, elsewhere, recorder.threads, {}));
+    checkFile(elsewhere.file, result.clip);
 }
 
 void finishesTheFileWhenMemoryIsFull() {
-    class LittleRoom final : public BlockSource {
-    public:
-        std::span<std::byte> newBlock(std::size_t) override {
-            if (std::exchange(used_, true)) {
-                throw std::bad_alloc();
-            }
-            return room_.newBlock(300'000);
-        }
-
-    private:
-        HeapBlocks room_;
-        bool used_ = false;
-    };
     Random random(1);
     MemorySink sink;
-    Recorder recorder(sink, std::make_unique<LittleRoom>());
+    Recorder recorder(sink, std::make_unique<LittleRoom>(300'000));
     for (int i = 0; !recorder.pipeline.hasFailed(); ++i) {
-        // It may fail while a frame waits for its turn.
-        (void)recorder.pipeline.add({.picture = paint(Width, Height, [&](auto, auto) {
-                                         return random.below(4) * 0x112233;
-                                     }),
-                                     .pointer = {},
-                                     .start = Hundredths{i * 2}});
+        recorder.pipeline.add(
+            {.picture = paint(Width, Height, [&](auto, auto) { return random.below(4) * 0x112233; }),
+             .pointer = {},
+             .start = Hundredths{i * 2}});
         std::this_thread::sleep_for(1ms);
     }
-    const RecordingResult result = recorder.stop(1000);
+    const Result result = recorder.stop(1000);
     CHECK(result.keepingFailed && !result.writingFailed);
     CHECK(!result.clip.frames.empty());
     CHECK(result.clip.length() == Hundredths{1000});
-    checkFile(sink.file, recorder.store, result.clip);
+    checkFile(sink.file, result.clip);
 }
 
 void canBeThrownAway() {
     for (const auto wait : {0ms, 1ms, 5ms, 20ms}) {
         MemorySink sink;
-        PictureStore store(Width, Height, std::make_unique<HeapBlocks>());
+        auto store = std::make_shared<PictureStore>(Width, Height);
         EncodingThreads threads(2);
-        bool finished = false;
+        bool reported = false;
         {
-            RecordingPipeline pipeline(store, WholeView, sink, threads, [&] { finished = true; });
+            RecordingPipeline pipeline(std::move(store), true, sink, threads,
+                                       {.kept = [&](auto&&, auto&&) { reported = true; },
+                                        .written = [&](auto&&) { reported = true; }});
             for (std::uint32_t i = 0; i < 8; ++i) {
-                (void)pipeline.add({.picture = squareAt(i), .pointer = {},
-                                    .start = Hundredths{static_cast<int>(i) * 2}});
+                pipeline.add({.picture = squareAt(i),
+                              .pointer = {},
+                              .start = Hundredths{static_cast<int>(i) * 2}});
             }
             std::this_thread::sleep_for(wait);
         }
-        CHECK(!finished);
+        CHECK(!reported);
     }
 }
 
@@ -279,15 +302,15 @@ void writesAnEditedClip() {
     clip.view.crop = {.left = 10, .top = 20, .right = 90, .bottom = 60};
     clip.view.percent = 50;
     MemorySink edited;
-    CHECK(writeGif(recorder.store, clip, edited, recorder.threads, {}));
+    CHECK(writeGif(clip, edited, recorder.threads, {}));
     const Gif gif = readGif(edited.file);
     CHECK(gif.width == 40 && gif.height == 20);
-    checkFile(edited.file, recorder.store, clip);
+    checkFile(edited.file, clip);
 
     std::stop_source stop;
     stop.request_stop();
     MemorySink given;
-    CHECK(!writeGif(recorder.store, clip, given, recorder.threads, stop.get_token()));
+    CHECK(!writeGif(clip, given, recorder.threads, stop.get_token()));
 }
 
 }  // namespace
@@ -297,6 +320,8 @@ int main() {
     stopsRightAfterTheStart();
     losesNothingWhenWritingIsSlow();
     leavesFramesOutWhenKeepingIsSlow();
+    keepsNoFrameWithoutAChange();
+    writesWhileNothingMoves();
     keepsTheClipWhenTheDiskIsFull();
     finishesTheFileWhenMemoryIsFull();
     canBeThrownAway();

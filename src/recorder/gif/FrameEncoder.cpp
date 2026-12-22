@@ -18,33 +18,14 @@ constexpr double BytesPerDifference = 0.02;
 // A frame with more colors than this always needs the largest table.
 constexpr std::size_t ManyColors = 4096;
 
-struct ChosenTable {
-    ColorTable table;
-    bool isExact;
-};
-
-void countNewColors(const FrameTask& frame, ColorCounter& counter) {
-    counter.clear();
-    for (std::uint32_t y = frame.area.top; y < frame.area.bottom; ++y) {
-        const auto before = frame.before->row(y);
-        const auto wanted = frame.wanted->row(y);
-        for (std::uint32_t x = frame.area.left; x < frame.area.right; ++x) {
-            if (wanted[x] != before[x]) {
-                counter.add(wanted[x]);
-            }
-        }
-    }
-}
-
-// A table for this frame alone, if its colors are worth the room it takes.
-std::optional<ChosenTable> betterTable(const ColorTable& shared, const ColorCounter& colors) {
+// A table for this frame alone, if its colors are worth the room it takes. `nearest` is for the
+// shared table, and then for the one returned, or nothing if that has every color.
+std::optional<ColorTable> betterTable(const ColorCounter& colors,
+                                      std::optional<NearestColors>& nearest) {
     constexpr std::array<std::size_t, 7> Sizes = {255, 127, 63, 31, 15, 7, 3};
-    const auto errorOf = [&colors](const ColorTable& table) {
-        return NearestColors(table.colors()).errorFor(colors);
-    };
     const std::size_t colorCount = colors.entries().size();
-    double lowestCost = errorOf(shared) * BytesPerDifference;
-    std::optional<ChosenTable> best;
+    double lowestCost = nearest->errorFor(colors) * BytesPerDifference;
+    std::optional<ColorTable> best;
     for (const std::size_t size : Sizes) {
         const bool isLargest = size == ColorTable::MostColors;
         if (!isLargest && (colorCount <= size / 2 || colorCount > ManyColors)) {
@@ -55,10 +36,15 @@ std::optional<ChosenTable> betterTable(const ColorTable& shared, const ColorCoun
             continue;  // even perfect colors wouldn't make up for the table
         }
         ColorTable table = ColorTable::forColors(colors, size);
-        const double error = errorOf(table);
+        NearestColors itsNearest(table.colors());
+        const double error = itsNearest.errorFor(colors);
         if (const double cost = room + error * BytesPerDifference; cost < lowestCost) {
             lowestCost = cost;
-            best = ChosenTable{std::move(table), error == 0};
+            best = std::move(table);
+            nearest.reset();
+            if (error > 0) {
+                nearest = std::move(itsNearest);
+            }
         }
     }
     return best;
@@ -71,7 +57,7 @@ void measureDistances(const ColorTable& table, ValueDistances& distances) {
     }
     for (std::size_t a = 0; a < colors.size(); ++a) {
         for (std::size_t b = 0; b < colors.size(); ++b) {
-            distances.between[a + 1][b + 1] = static_cast<std::uint16_t>(
+            distances.between[valueAt(a)][valueAt(b)] = static_cast<std::uint16_t>(
                 std::min<int>(difference(colors[a], colors[b]), ValueDistances::TooFar));
         }
     }
@@ -93,12 +79,16 @@ public:
 
     void paintAll(FramePainter& painter) const {
         const std::uint32_t allRows = frame_.wanted->height();
-        for (std::uint32_t y = 0; y < allRows; ++y) {
-            frame_.previousFrame->waitForRows(y + 1);
-            if (y >= frame_.area.top && y < frame_.area.bottom) {
-                painter.paintRow(y);
+        constexpr std::uint32_t Step = 16;  // waking the next thread for each row costs more
+        for (std::uint32_t y = 0; y < allRows;) {
+            const std::uint32_t end = std::min(y + Step, allRows);
+            frame_.previousFrame->waitForRows(end);
+            for (; y < end; ++y) {
+                if (y >= frame_.area.top && y < frame_.area.bottom) {
+                    painter.paintRow(y);
+                }
             }
-            frame_.progress->finishRows(y + 1);
+            frame_.progress->finishRows(end);
         }
     }
 
@@ -108,28 +98,26 @@ private:
 
 }  // namespace
 
-Bytes encodeFrame(const FrameTask& frame, EncodingThreads::Workspace& workspace) {
+Bytes FrameEncoder::encode(const FrameTask& frame) {
     const Turn turn(frame);
 
-    std::optional<ChosenTable> own;
+    std::optional<NearestColors> nearest;  // nothing if the table has every new color
+    std::optional<ColorTable> own;
     if (!frame.sharedHasAll) {
-        countNewColors(frame, workspace.colors);
-        own = betterTable(frame.shared, workspace.colors);
+        countNewColors(*frame.before, *frame.wanted, frame.area, colors_);
+        nearest.emplace(frame.shared.colors());
+        own = betterTable(colors_, nearest);
     }
-    const ColorTable& table = own ? own->table : frame.shared;
-    const bool isExact = own ? own->isExact : frame.sharedHasAll;
+    const ColorTable& table = own ? *own : frame.shared;
 
-    FramePainter painter({*frame.before, *frame.wanted, *frame.shown}, frame.area, table, isExact);
+    FramePainter painter({*frame.before, *frame.wanted, *frame.shown}, frame.area, table,
+                         nearest ? &*nearest : nullptr);
     turn.paintAll(painter);
 
     Bytes out;
-    if (own) {
-        putPlace(out, frame.area, table);
-    } else {
-        putPlace(out, frame.area);
-    }
-    measureDistances(table, workspace.distances);
-    workspace.packer.pack(painter.choices(), workspace.distances, out);
+    putPlace(out, frame.area, own ? &table : nullptr);
+    measureDistances(table, distances_);
+    packer_.pack(painter.choices(), distances_, out);
     return out;
 }
 

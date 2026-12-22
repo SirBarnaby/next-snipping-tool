@@ -27,11 +27,15 @@ Image Image::fromRows(std::uint32_t width, std::uint32_t height,
     return image;
 }
 
-std::span<const std::byte> Image::row(std::uint32_t y) const {
+std::span<std::byte> Image::row(std::uint32_t y) {
     if (y >= height_) {
         throw std::out_of_range("Image row");
     }
     return pixels().subspan(y * stride(), stride());
+}
+
+std::span<const std::byte> Image::row(std::uint32_t y) const {
+    return const_cast<Image&>(*this).row(y);
 }
 
 }  // namespace snip

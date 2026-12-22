@@ -18,13 +18,12 @@ std::uint32_t scaled(std::uint32_t size, std::uint32_t percent) {
 std::uint32_t View::width() const noexcept { return scaled(crop.width(), percent); }
 std::uint32_t View::height() const noexcept { return scaled(crop.height(), percent); }
 
-Hundredths Clip::length() const noexcept {
-    const auto add = [](Hundredths sum, const ClipFrame& frame) { return sum + frame.delay; };
-    const Hundredths once = std::accumulate(frames.begin(), frames.end(), Hundredths{0}, add);
-    if (!playsBackAndForth || frames.size() < 3) {
-        return once;
+Hundredths Clip::length() const {
+    Hundredths sum{0};
+    for (const std::size_t i : playOrder()) {
+        sum += frames[i].delay;
     }
-    return once * 2 - frames.front().delay - frames.back().delay;
+    return sum;
 }
 
 std::vector<std::size_t> Clip::playOrder() const {
@@ -32,8 +31,8 @@ std::vector<std::size_t> Clip::playOrder() const {
     std::iota(order.begin(), order.end(), std::size_t{0});
     if (playsBackAndForth) {
         // The first and last frame are not shown twice, or the clip would stop there.
-        for (std::size_t i = frames.size() - 1; i-- > 1;) {
-            order.push_back(i);
+        for (std::size_t i = frames.size(); i > 2; --i) {
+            order.push_back(i - 2);
         }
     }
     return order;
@@ -76,13 +75,13 @@ void Clip::setDelay(FrameRange range, Hundredths delay) {
     }
 }
 
-void Clip::freeze(FrameRange range, const Mask& mask, PictureStore& store) {
+void Clip::freeze(FrameRange range, const Mask& mask) {
     checkRange(range);
     const std::size_t source = range.first == 0 ? 0 : range.first - 1;
     const auto stays = frames[source].picture;
     for (std::size_t i = source + 1; i < range.first + range.count; ++i) {
         frames[i].picture = std::make_shared<const StoredPicture>(
-            store.combine(*frames[i].picture, *stays, mask));
+            store->combine(*frames[i].picture, *stays, mask));
     }
 }
 

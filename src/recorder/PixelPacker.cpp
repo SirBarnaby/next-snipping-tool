@@ -1,49 +1,53 @@
 #include "recorder/PixelPacker.h"
 
-#include <cstring>
+#include "core/Image.h"
+#include "recorder/Color.h"
+
+#include <array>
+#include <cstdint>
+#include <utility>
 
 namespace snip::recorder {
 namespace {
 
-constexpr std::size_t BytesPerPixel = 4;
-constexpr std::uint32_t ColorBits = 0x00FFFFFF;
-constexpr std::uint32_t OpaqueAlpha = 0xFF000000;
-
 // The upper two bits say what the lower six mean.
-constexpr unsigned Kind = 0xC0;
-constexpr unsigned Payload = 0x3F;
-constexpr unsigned SeenKind = 0x00;
-constexpr unsigned SmallStepKind = 0x40;
-constexpr unsigned LargerStepKind = 0x80;
-constexpr unsigned RunKind = 0xC0;
-constexpr unsigned WholeColor = 0xFE;  // takes the place of a run of 63
-constexpr std::uint32_t LongestRun = 62;
+constexpr int Kind = 0xC0;
+constexpr int Payload = 0x3F;
+constexpr int SeenKind = 0x00;
+constexpr int SmallStepKind = 0x40;
+constexpr int LargerStepKind = 0x80;
+constexpr int RunKind = 0xC0;
+constexpr int WholeColor = 0xFE;  // takes the place of a run of 63
+constexpr int LongestRun = 62;
 
-constexpr unsigned redOf(std::uint32_t color) { return (color >> 16) & 0xFF; }
-constexpr unsigned greenOf(std::uint32_t color) { return (color >> 8) & 0xFF; }
-constexpr unsigned blueOf(std::uint32_t color) { return color & 0xFF; }
+// Colors seen shortly before, each at its seenPlace().
+using SeenColors = std::array<Rgb, 64>;
 
-constexpr std::size_t seenPlace(std::uint32_t color) {
-    return (redOf(color) * 3 + greenOf(color) * 5 + blueOf(color) * 7) % 64;
+constexpr std::size_t seenPlace(Rgb color) {
+    return static_cast<std::size_t>(redOf(color) * 3 + greenOf(color) * 5 + blueOf(color) * 7) % 64;
 }
 
 // Steps wrap around, so 255 to 0 is one step up.
-constexpr int stepBetween(unsigned from, unsigned to) {
-    return static_cast<std::int8_t>(static_cast<std::uint8_t>(to - from));
-}
+constexpr int stepBetween(int from, int to) { return static_cast<std::int8_t>(to - from); }
 constexpr bool fits(int step, int limit) { return step >= -limit && step < limit; }
 
-void put(std::vector<std::byte>& out, unsigned value) { out.push_back(static_cast<std::byte>(value)); }
+void put(std::vector<std::byte>& out, int value) { out.push_back(static_cast<std::byte>(value)); }
 
-void putColor(std::vector<std::byte>& out, std::uint32_t previous, std::uint32_t color) {
+void putRun(std::vector<std::byte>& out, int length) {
+    if (length > 0) {
+        put(out, RunKind | (length - 1));
+    }
+}
+
+void putColor(std::vector<std::byte>& out, Rgb previous, Rgb color) {
     const int red = stepBetween(redOf(previous), redOf(color));
     const int green = stepBetween(greenOf(previous), greenOf(color));
     const int blue = stepBetween(blueOf(previous), blueOf(color));
     if (fits(red, 2) && fits(green, 2) && fits(blue, 2)) {
-        put(out, SmallStepKind | static_cast<unsigned>((red + 2) << 4 | (green + 2) << 2 | (blue + 2)));
+        put(out, SmallStepKind | (red + 2) << 4 | (green + 2) << 2 | (blue + 2));
     } else if (fits(green, 32) && fits(red - green, 8) && fits(blue - green, 8)) {
-        put(out, LargerStepKind | static_cast<unsigned>(green + 32));
-        put(out, static_cast<unsigned>((red - green + 8) << 4 | (blue - green + 8)));
+        put(out, LargerStepKind | (green + 32));
+        put(out, (red - green + 8) << 4 | (blue - green + 8));
     } else {
         put(out, WholeColor);
         put(out, redOf(color));
@@ -54,73 +58,72 @@ void putColor(std::vector<std::byte>& out, std::uint32_t previous, std::uint32_t
 
 }  // namespace
 
-void PixelPacker::pack(std::span<const std::byte> pixels, std::vector<std::byte>& out) {
-    for (std::size_t at = 0; at < pixels.size(); at += BytesPerPixel) {
-        std::uint32_t color = 0;
-        std::memcpy(&color, &pixels[at], BytesPerPixel);
-        color &= ColorBits;
-        if (color == previous_) {
-            if (++run_ == LongestRun) {
-                finish(out);
+void packPixels(std::span<const std::byte> pixels, std::vector<std::byte>& out) {
+    SeenColors seen{};
+    Rgb previous = 0;
+    int run = 0;
+    out.clear();
+    for (std::size_t at = 0; at < pixels.size(); at += Image::BytesPerPixel) {
+        const Rgb color = loadColor(&pixels[at]);
+        if (color == previous) {
+            if (++run == LongestRun) {
+                putRun(out, std::exchange(run, 0));
             }
             continue;
         }
-        finish(out);
+        putRun(out, std::exchange(run, 0));
         const std::size_t place = seenPlace(color);
-        if (seen_[place] == color) {
-            put(out, SeenKind | static_cast<unsigned>(place));
+        if (seen[place] == color) {
+            put(out, SeenKind | static_cast<int>(place));
         } else {
-            seen_[place] = color;
-            putColor(out, previous_, color);
+            seen[place] = color;
+            putColor(out, previous, color);
         }
-        previous_ = color;
+        previous = color;
     }
+    putRun(out, run);
 }
 
-void PixelPacker::finish(std::vector<std::byte>& out) {
-    if (run_ > 0) {
-        put(out, RunKind | (run_ - 1));
-        run_ = 0;
-    }
-}
-
-void PixelUnpacker::unpack(std::span<std::byte> pixels) {
-    const auto take = [this] { return std::to_integer<unsigned>(*next_++); };
-    for (std::size_t at = 0; at < pixels.size(); at += BytesPerPixel) {
-        if (run_ > 0) {
-            --run_;
+void unpackPixels(const std::byte* packed, std::span<std::byte> pixels) {
+    SeenColors seen{};
+    Rgb previous = 0;
+    int run = 0;
+    const auto take = [&packed] { return std::to_integer<int>(*packed++); };
+    for (std::size_t at = 0; at < pixels.size(); at += Image::BytesPerPixel) {
+        if (run > 0) {
+            --run;
         } else {
-            const unsigned code = take();
-            const unsigned payload = code & Payload;
-            unsigned red = redOf(previous_);
-            unsigned green = greenOf(previous_);
-            unsigned blue = blueOf(previous_);
+            const int code = take();
+            const int payload = code & Payload;
+            int red = redOf(previous);
+            int green = greenOf(previous);
+            int blue = blueOf(previous);
             if (code == WholeColor) {
                 red = take();
                 green = take();
                 blue = take();
             } else if ((code & Kind) == RunKind) {
-                run_ = payload;
+                run = payload;
             } else if ((code & Kind) == SmallStepKind) {
                 red += (payload >> 4) - 2;
                 green += ((payload >> 2) & 3) - 2;
                 blue += (payload & 3) - 2;
             } else if ((code & Kind) == LargerStepKind) {
-                const unsigned others = take();
-                const unsigned step = payload - 32;
+                const int others = take();
+                const int step = payload - 32;
                 red += step + (others >> 4) - 8;
                 green += step;
                 blue += step + (others & 0xF) - 8;
             } else {
-                red = redOf(seen_[payload]);
-                green = greenOf(seen_[payload]);
-                blue = blueOf(seen_[payload]);
+                const Rgb color = seen[static_cast<std::size_t>(payload)];
+                red = redOf(color);
+                green = greenOf(color);
+                blue = blueOf(color);
             }
-            previous_ = (red & 0xFF) << 16 | (green & 0xFF) << 8 | (blue & 0xFF);
-            seen_[seenPlace(previous_)] = previous_;
+            previous = makeRgb(red & 0xFF, green & 0xFF, blue & 0xFF);
+            seen[seenPlace(previous)] = previous;
         }
-        const std::uint32_t pixel = previous_ | OpaqueAlpha;
-        std::memcpy(&pixels[at], &pixel, BytesPerPixel);
+        storeColor(&pixels[at], previous);
     }
 }
 

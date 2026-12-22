@@ -1,7 +1,5 @@
 #include "recorder/gif/GifEncoder.h"
 
-#include "recorder/gif/FrameEncoder.h"
-
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
@@ -39,76 +37,78 @@ GifEncoder::GifEncoder(std::uint32_t width, std::uint32_t height, GifSink& sink,
       height_(checkedSide(height)),
       sink_(sink),
       threads_(threads),
-      latest_(std::make_shared<const Picture>(width, height)),
+      latest_(std::make_shared<Picture>(width, height)),
       shown_(std::make_shared<Picture>(width, height)) {
     const auto noFrame = std::make_shared<RowProgress>();
     noFrame->finishRows(height);
     latestProgress_ = noFrame;
 }
 
-void GifEncoder::add(const Image& image, Hundredths delay) {
-    if (delay < ShortestDelay) {
-        throw std::invalid_argument("Browsers don't keep to a delay this short");
-    }
+void GifEncoder::add(const Image& image, Hundredths start) {
     if (image.width() != width_ || image.height() != height_) {
         throw std::invalid_argument("Every frame needs the size of the GIF");
     }
     if (finished_) {
         throw std::logic_error("The GIF is finished");
     }
-    auto picture = std::make_shared<const Picture>(image);
+    const std::shared_ptr<Picture> picture = sparePicture();
+    picture->copy(image);
     const Area area = changedArea(*latest_, *picture);
     if (area.empty()) {
-        pending_.back().delay += delay;
-        return;
+        spare_.push_back(picture);
+        return;  // the one before shows for longer
     }
+    checkTime(start);
     if (!sharedTable_) {
-        startFile(*picture);
+        startFile(*picture, area);
     }
     const bool sharedHasAll = shareNewColors(*picture, area);
     auto progress = std::make_shared<RowProgress>();
-    auto encode = [frame = FrameTask{.before = latest_,
-                                     .wanted = picture,
-                                     .shown = shown_,
-                                     .area = area,
-                                     .shared = *sharedTable_,
-                                     .sharedHasAll = sharedHasAll,
-                                     .previousFrame = latestProgress_,
-                                     .progress = progress}](auto& workspace) {
-        return encodeFrame(frame, workspace);
-    };
-    pending_.push_back({.delay = delay, .frame = threads_.start(std::move(encode))});
-    latest_ = std::move(picture);
+    pending_.push_back({.start = start,
+                        .before = latest_,
+                        .frame = threads_.start({.before = latest_,
+                                                 .wanted = picture,
+                                                 .shown = shown_,
+                                                 .area = area,
+                                                 .shared = *sharedTable_,
+                                                 .sharedHasAll = sharedHasAll,
+                                                 .previousFrame = latestProgress_,
+                                                 .progress = progress})});
+    latest_ = picture;
     latestProgress_ = std::move(progress);
     writeReady();
 }
 
-void GifEncoder::finish() {
+void GifEncoder::finish(Hundredths end) {
     if (pending_.empty()) {
         throw std::logic_error("A GIF needs a frame");
     }
-    while (!pending_.empty()) {
-        writeFirst();
-    }
-    Bytes end;
-    putEnd(end);
-    write(end);
+    checkTime(end);
+    writeStarted();
+    writeFirst(end);
+    Bytes last;
+    putEnd(last);
+    sink_.append(last);
     finished_ = true;
 }
 
-// The first frame decides which colors come first in the table, most used first.
-void GifEncoder::startFile(const Picture& first) {
-    ColorCounter colors;
-    for (std::uint32_t y = 0; y < height_; ++y) {
-        for (const Rgb color : first.row(y)) {
-            colors.add(color);
-        }
+std::shared_ptr<Picture> GifEncoder::sparePicture() {
+    if (spare_.empty()) {
+        return std::make_shared<Picture>(width_, height_);
     }
+    std::shared_ptr<Picture> picture = std::move(spare_.back());
+    spare_.pop_back();
+    return picture;
+}
+
+// The first frame decides which colors come first in the table, most used first.
+void GifEncoder::startFile(const Picture& first, const Area& area) {
+    ColorCounter colors;
+    countNewColors(*latest_, first, area, colors);
     sharedTable_ = ColorTable::forColors(colors);
     Bytes start;
     putStart(start, width_, height_, *sharedTable_);
-    putRepeatForever(start);
-    write(start);
+    sink_.append(start);
 }
 
 // Makes room for the frame's colors in the shared table, if they fit.
@@ -117,7 +117,7 @@ bool GifEncoder::shareNewColors(const Picture& picture, const Area& area) {
         return false;
     }
     if (!missingColors_.entries().empty()) {
-        sharedTable_->tryAdd(missingColors_);
+        sharedTable_->add(missingColors_);
         Bytes start;
         putStart(start, width_, height_, *sharedTable_);
         sink_.replaceStart(start);
@@ -150,33 +150,41 @@ bool GifEncoder::findMissingColors(const Picture& picture, const Area& area) {
     return true;
 }
 
-// Leaves the newest frame, because the next picture may be the same and make it last longer.
 // Waits for the threads if they fall behind, because every waiting frame takes memory.
 void GifEncoder::writeReady() {
     const std::size_t mostWaiting = threads_.count() + 2;
     while (pending_.size() > 1 &&
            (pending_.size() > mostWaiting || isReady(pending_.front().frame))) {
-        writeFirst();
+        writeFirst(pending_[1].start);
     }
 }
 
-void GifEncoder::writeFirst() {
+void GifEncoder::writeStarted() {
+    while (pending_.size() > 1) {
+        writeFirst(pending_[1].start);
+    }
+}
+
+void GifEncoder::checkTime(Hundredths time) const {
+    if (!pending_.empty() && time - pending_.back().start < ShortestDelay) {
+        throw std::invalid_argument("Browsers don't keep to a delay this short");
+    }
+}
+
+void GifEncoder::writeFirst(Hundredths end) {
     Pending first = std::move(pending_.front());
     pending_.pop_front();
     const Bytes frame = first.frame.get();
+    spare_.push_back(std::move(first.before));
     Bytes out;
     out.reserve(frame.size() + 64);
-    putDelay(out, takeDelay(first.delay));
+    Hundredths left = end - first.start;
+    putDelay(out, takeDelay(left));
     out.insert(out.end(), frame.begin(), frame.end());
-    while (first.delay > Hundredths::zero()) {
-        putPause(out, takeDelay(first.delay));
+    while (left > Hundredths::zero()) {
+        putPause(out, takeDelay(left));
     }
-    write(out);
-}
-
-void GifEncoder::write(const Bytes& bytes) {
-    sink_.append(bytes);
-    bytesWritten_ += bytes.size();
+    sink_.append(out);
 }
 
 }  // namespace snip::recorder::gif

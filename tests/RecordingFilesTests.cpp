@@ -52,9 +52,9 @@ void keepsBlocksApart() {
     {
         FileBlocks blocks(folder.path());
         std::vector<std::span<std::byte>> given;
-        for (const std::size_t size : {100'000, 1, 65'536, 65'537, 16 << 20}) {
-            given.push_back(blocks.newBlock(size));
-            CHECK(given.back().size() == size);
+        for (int i = 0; i < 3; ++i) {
+            given.push_back(blocks.newBlock());
+            CHECK(given.back().size() == FileBlocks::BlockSize);
             std::ranges::fill(given.back(), static_cast<std::byte>(given.size()));
         }
         for (std::size_t i = 0; i < given.size(); ++i) {
@@ -72,15 +72,6 @@ void failsWithoutAFolder() {
     CHECK(throws<std::system_error>([&] { GifFile file(folder.path() / "missing" / "a.gif"); }));
 }
 
-void failsWhenTheDiskIsFull() {
-    const TestFolder folder;
-    FileBlocks blocks(folder.path());
-    const std::span<std::byte> block = blocks.newBlock(1000);
-    CHECK(throws<std::system_error>([&] { (void)blocks.newBlock(std::size_t{1} << 50); }));
-    std::ranges::fill(block, std::byte{1});  // what was given stays usable
-    CHECK(blocks.newBlock(1000).size() == 1000);
-}
-
 void writesTheGif() {
     const TestFolder folder;
     const std::filesystem::path path = folder.path() / L"Recording \u00f5.gif";
@@ -91,6 +82,7 @@ void writesTheGif() {
         CHECK(contents(path) == "start and more");  // readable while it is being written
         file.replaceStart(bytesOf("START"));
         file.append(bytesOf("."));
+        CHECK(file.size() == 15);
         CHECK(throws<std::system_error>([&] { GifFile again(path); }));
     }
     CHECK(contents(path) == "START and more.");
@@ -101,7 +93,6 @@ void writesTheGif() {
 int main() {
     keepsBlocksApart();
     failsWithoutAFolder();
-    failsWhenTheDiskIsFull();
     writesTheGif();
     return checkResult();
 }

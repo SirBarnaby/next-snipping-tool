@@ -1,6 +1,6 @@
 #pragma once
 
-#include "recorder/gif/Color.h"
+#include "recorder/Color.h"
 #include "recorder/gif/ColorCounter.h"
 
 #include <array>
@@ -44,7 +44,7 @@ private:
     using Reaches = std::vector<Reach>;
 
     template <typename ChannelOf>
-    [[nodiscard]] Reaches reachesAlong(int weight, ChannelOf&& channelOf) const;
+    [[nodiscard]] Reaches reachesAlong(int weight, const ChannelOf& channelOf) const;
     void fillCube(Cube& cube, const Reach& red, const Reach& green, const Reach& blue);
 
     std::vector<Rgb> colors_;

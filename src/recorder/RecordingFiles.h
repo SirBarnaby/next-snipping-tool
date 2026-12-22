@@ -4,6 +4,7 @@
 #include "recorder/PictureStore.h"
 #include "recorder/gif/GifEncoder.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -21,7 +22,7 @@ class FileBlocks final : public BlockSource {
 public:
     explicit FileBlocks(const std::filesystem::path& folder);
 
-    std::span<std::byte> newBlock(std::size_t size) override;
+    std::span<std::byte> newBlock() override;
 
 private:
     struct Unmapper {
@@ -43,11 +44,14 @@ public:
     void append(std::span<const std::byte> bytes) override;
     void replaceStart(std::span<const std::byte> bytes) override;
 
+    // How large the file is so far. Any thread can ask.
+    [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
+
 private:
     void write(std::uint64_t place, std::span<const std::byte> bytes);
 
     Handle file_;
-    std::uint64_t size_ = 0;
+    std::atomic<std::uint64_t> size_ = 0;
 };
 
 }  // namespace snip::recorder

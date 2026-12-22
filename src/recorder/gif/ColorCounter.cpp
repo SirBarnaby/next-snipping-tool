@@ -20,11 +20,7 @@ void ColorCounter::clear() {
 }
 
 std::size_t ColorCounter::slotOf(Rgb color) const noexcept {
-    std::size_t slot = hashSlot(color, slots_.size());
-    while (slots_[slot] != 0 && entries_[slots_[slot] - 1].color != color) {
-        slot = (slot + 1) % slots_.size();
-    }
-    return slot;
+    return findSlot(slots_, color, [this](std::size_t place) { return entries_[place].color; });
 }
 
 void ColorCounter::placeEntries() {
@@ -33,20 +29,20 @@ void ColorCounter::placeEntries() {
     }
 }
 
-void ColorCounter::add(Rgb color, std::uint32_t count) {
+void ColorCounter::add(Rgb color) {
     // Pixels side by side are often the same.
     if (last_ < entries_.size() && entries_[last_].color == color) {
-        entries_[last_].count += count;
+        ++entries_[last_].count;
         return;
     }
     const std::size_t slot = slotOf(color);
     if (slots_[slot] != 0) {
         last_ = slots_[slot] - 1;
-        entries_[last_].count += count;
+        ++entries_[last_].count;
         return;
     }
     last_ = entries_.size();
-    entries_.push_back({color, count});
+    entries_.push_back({color, 1});
     slots_[slot] = static_cast<std::uint32_t>(entries_.size());
     if (entries_.size() * 2 > slots_.size()) {
         slots_.assign(slots_.size() * 4, 0U);

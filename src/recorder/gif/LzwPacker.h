@@ -105,29 +105,25 @@ private:
     void findNearValues(const Frame& frame);
     void forgetStrings(std::uint32_t valueCount);
     [[nodiscard]] Match longestMatch(const Frame& frame, std::size_t position);
-    void findStarts(const Frame& frame, std::size_t position);
-    void findPairs(const Frame& frame, std::size_t position);
-    void extend(const Frame& frame, std::size_t position);
+    void findPairs(const Frame& frame, std::size_t position, const Candidates& starts,
+                   Candidates& pairs);
+    void extend(const Frame& frame, std::size_t position, const Candidates& from,
+                Candidates& longer) const;
     [[nodiscard]] Match matchAfter(std::uint16_t previous, const Frame& frame,
                                    std::size_t position, std::uint16_t newCode);
     [[nodiscard]] bool isSingle(std::uint16_t code) const noexcept { return code < singleCount_; }
     [[nodiscard]] std::uint16_t& pairOf(std::uint16_t first, std::uint8_t second) noexcept {
         return pairs_[(std::size_t{first} << 8) | second];
     }
-    [[nodiscard]] bool isKnown(std::uint16_t previous, std::uint8_t value) noexcept;
-    void addString(std::uint16_t previous, std::uint8_t value, std::uint16_t code) noexcept;
-    void removeNewest(std::uint16_t previous, std::uint16_t code) noexcept;
 
     // Calls use(value, distance) for everything that may be written for a pixel.
     template <typename Use>
-    void forEachFit(const Frame& frame, std::size_t position, Use&& use) const;
+    void forEachFit(const Frame& frame, std::size_t position, const Use& use) const;
 
     std::vector<String> strings_;
     std::vector<std::uint16_t> pairs_;  // the code of two values, or None
     std::uint32_t singleCount_ = 0;
     std::vector<std::vector<NearValue>> near_;
-    Candidates candidates_;
-    Candidates longer_;
 };
 
 }  // namespace snip::recorder::gif

@@ -16,8 +16,9 @@ public:
     Resizer(std::uint32_t fromWidth, std::uint32_t fromHeight, std::uint32_t toWidth,
             std::uint32_t toHeight);
 
-    // `from` and `to` have the sizes given before.
-    void resize(const Image& from, Image& to);
+    // `from` and `to` have the sizes given before. Only the rows of `from` from `top` to before
+    // `bottom` are different from the last time, so the rest of `to` stays as it is.
+    void resize(const Image& from, Image& to, std::uint32_t top, std::uint32_t bottom);
 
 private:
     // The source pixels that make up one target pixel, along one side.

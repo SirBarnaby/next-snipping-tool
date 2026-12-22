@@ -2,7 +2,8 @@
 
 #include "core/Image.h"
 #include "recorder/Area.h"
-#include "recorder/gif/Color.h"
+#include "recorder/Color.h"
+#include "recorder/gif/ColorCounter.h"
 
 #include <cstdint>
 #include <span>
@@ -17,7 +18,9 @@ inline constexpr Rgb NothingYet = 0xFF000000;
 class Picture {
 public:
     Picture(std::uint32_t width, std::uint32_t height);  // every pixel is NothingYet
-    explicit Picture(const Image& image);
+
+    // Takes the colors of an image of the same size.
+    void copy(const Image& image) noexcept;
 
     [[nodiscard]] std::uint32_t width() const noexcept { return width_; }
     [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
@@ -36,5 +39,9 @@ private:
 
 // The smallest area that holds every pixel that differs. Both pictures have the same size.
 [[nodiscard]] Area changedArea(const Picture& before, const Picture& now);
+
+// Counts the colors of the pixels in the area that differ, and nothing else.
+void countNewColors(const Picture& before, const Picture& now, const Area& area,
+                    ColorCounter& counter);
 
 }  // namespace snip::recorder::gif

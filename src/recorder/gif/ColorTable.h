@@ -1,6 +1,6 @@
 #pragma once
 
-#include "recorder/gif/Color.h"
+#include "recorder/Color.h"
 #include "recorder/gif/ColorCounter.h"
 
 #include <array>
@@ -12,11 +12,17 @@
 
 namespace snip::recorder::gif {
 
+// What a frame has for each pixel: this, or the value of a color.
+inline constexpr std::uint8_t Unchanged = 0;
+constexpr std::uint8_t valueAt(std::size_t place) noexcept {
+    return static_cast<std::uint8_t>(place + 1);
+}
+
 // The colors a frame may use. A color's place in colors() never changes, so a table that
 // grows still fits the frames written with it before.
 class ColorTable {
 public:
-    // GIF has 256 values, and one of them means "leave the pixel as it is".
+    // GIF has 256 values, and one of them is Unchanged.
     static constexpr std::size_t MostColors = 255;
 
     // Every counted color if they fit, otherwise the closest `most` colors.
@@ -26,11 +32,12 @@ public:
 
     [[nodiscard]] std::optional<std::uint8_t> find(Rgb color) const noexcept;
 
-    // Adds the colors that are missing, or none of them if they don't all fit.
-    bool tryAdd(const ColorCounter& counter);
+    // Adds colors that it doesn't have yet, and has room for.
+    void add(const ColorCounter& missing);
 
 private:
     explicit ColorTable(std::vector<Rgb> colors);
+    [[nodiscard]] std::size_t slotOf(Rgb color) const noexcept;
 
     static constexpr std::size_t SlotCount = 1024;
 

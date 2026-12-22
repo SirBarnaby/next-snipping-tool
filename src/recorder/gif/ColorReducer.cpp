@@ -132,22 +132,18 @@ std::size_t bestCut(std::span<const Point> sorted, std::size_t axis) {
 
 // Cuts the costliest group in two until there are enough groups.
 std::vector<Place> splitIntoGroups(std::span<Point> points, std::size_t count) {
-    if (points.empty() || count == 0) {
-        return {};
-    }
-    const auto cheaper = [](const Group& a, const Group& b) { return a.error < b.error; };
     std::vector<Group> groups{makeGroup(points)};
-    while (groups.size() < count && groups.front().error > 0) {
-        std::ranges::pop_heap(groups, cheaper);
-        const Group group = groups.back();
-        groups.pop_back();
+    while (groups.size() < count) {
+        Group& costliest = *std::ranges::max_element(groups, {}, &Group::error);
+        if (costliest.error <= 0) {
+            break;
+        }
+        const Group group = costliest;
         const std::size_t axis = group.widestAxis;
         std::ranges::sort(group.points, {}, [axis](const Point& point) { return point.at[axis]; });
         const std::size_t cut = bestCut(group.points, axis);
-        for (const auto part : {group.points.first(cut), group.points.subspan(cut)}) {
-            groups.push_back(makeGroup(part));
-            std::ranges::push_heap(groups, cheaper);
-        }
+        costliest = makeGroup(group.points.first(cut));
+        groups.push_back(makeGroup(group.points.subspan(cut)));
     }
     std::vector<Place> middles;
     middles.reserve(groups.size());

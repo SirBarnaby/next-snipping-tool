@@ -15,7 +15,7 @@ namespace {
 
 Image resized(const Image& from, std::uint32_t width, std::uint32_t height) {
     Image to(width, height);
-    Resizer(from.width(), from.height(), width, height).resize(from, to);
+    Resizer(from.width(), from.height(), width, height).resize(from, to, 0, from.height());
     return to;
 }
 
@@ -51,12 +51,12 @@ void looksTheSameFromEverySide() {
     Random random(2);
     const Image from = paint(60, 44, [&](auto, auto) { return random.below(256) * 0x10101; });
     const Image mirrored = paint(60, 44, [&](std::uint32_t x, std::uint32_t y) {
-        return colorAt(from, std::size_t{43 - y} * 60 + 59 - x);
+        return colorAt(from, 59 - x, 43 - y);
     });
     const Image to = resized(from, 45, 33);
     const Image back = resized(mirrored, 45, 33);
     CHECK(largestStep(to, paint(45, 33, [&](std::uint32_t x, std::uint32_t y) {
-        return colorAt(back, std::size_t{32 - y} * 45 + 44 - x);
+        return colorAt(back, 44 - x, 32 - y);
     })) <= 1);
 }
 

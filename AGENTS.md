@@ -9,7 +9,7 @@ One product, two lines of work:
 
 ## Shared pieces
 
-- `snip::Image` (`src/core/Image.h`) is the one picture type. Don't add a second pixel buffer type.
+- `snip::Image` (`src/core/Image.h`) is the one picture type. Don't add a second pixel buffer type. The one exception is `gif::Picture`, which has a value for "nothing yet" and never leaves `src/recorder/gif/`.
 - Screen capture, the overlay window, settings and theme are built once, on `main`. If the recorder needs something from them, ask for it there.
 - Merge `main` into `gif-recorder` often. The recorder reaches `main` only when its tests pass.
 

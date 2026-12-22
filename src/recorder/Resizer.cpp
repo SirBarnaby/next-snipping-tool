@@ -63,10 +63,14 @@ Resizer::Resizer(std::uint32_t fromWidth, std::uint32_t fromHeight, std::uint32_
       rows_(partsOf(fromHeight, toHeight)),
       mixed_(std::size_t{fromWidth} * Image::BytesPerPixel) {}
 
-void Resizer::resize(const Image& from, Image& to) {
+void Resizer::resize(const Image& from, Image& to, std::uint32_t top, std::uint32_t bottom) {
     for (std::size_t y = 0; y < rows_.size(); ++y) {
-        mixRows(from, rows_[y]);
-        mixColumns(to.pixels().subspan(y * to.stride(), to.stride()));
+        const Part& rows = rows_[y];
+        if (rows.first >= bottom || rows.first + rows.weights.size() <= top) {
+            continue;
+        }
+        mixRows(from, rows);
+        mixColumns(to.row(static_cast<std::uint32_t>(y)));
     }
 }
 
@@ -74,7 +78,7 @@ void Resizer::mixRows(const Image& from, const Part& rows) {
     std::ranges::fill(mixed_, 1 << (WeightBits - ExtraBits - 1));
     for (std::size_t i = 0; i < rows.weights.size(); ++i) {
         const std::int32_t weight = rows.weights[i];
-        const std::byte* const row = &from.pixels()[(rows.first + i) * from.stride()];
+        const std::byte* const row = from.row(static_cast<std::uint32_t>(rows.first + i)).data();
         for (std::size_t x = 0; x < mixed_.size(); ++x) {
             mixed_[x] += std::to_integer<std::int32_t>(row[x]) * weight;
         }

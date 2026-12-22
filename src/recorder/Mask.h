@@ -23,7 +23,7 @@ public:
     [[nodiscard]] bool contains(std::uint32_t x, std::uint32_t y) const noexcept {
         return painted_[std::size_t{y} * width_ + x] != 0;
     }
-    // The smallest area that holds everything painted.
+    // Holds everything painted, and little else.
     [[nodiscard]] const Area& area() const noexcept { return area_; }
 
 private:

@@ -76,12 +76,11 @@ void readsMonochromeWiderThanAByte() {
 }
 
 void leavesOutWhatIsOutside() {
-    const std::vector<std::byte> solid(std::size_t{4} * 4 * 4, std::byte{0xFF});
-    const auto shape = PointerShape::fromColor(4, 4, solid, 16);
+    const auto shape = whiteSquare(4);
     for (const int left : {-100, -4, -3, 0, 5, 7, 8, 2'000'000'000}) {
         for (const int top : {-2'000'000'000, -4, -1, 3, 5, 6, 100}) {
             Image image = plain(8, 6, 0);
-            shape.draw(image, left, top);
+            shape->draw(image, left, top);
             CHECK(sameColors(image, paint(8, 6, [&](std::uint32_t x, std::uint32_t y) -> Rgb {
                 const std::int64_t shapeX = std::int64_t{x} - left;
                 const std::int64_t shapeY = std::int64_t{y} - top;

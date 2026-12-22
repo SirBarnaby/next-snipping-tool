@@ -13,7 +13,7 @@ NearestColors::NearestColors(std::span<const Rgb> colors)
       cubes_(CubesInARow * CubesInARow * CubesInARow) {}
 
 template <typename ChannelOf>
-NearestColors::Reaches NearestColors::reachesAlong(int weight, ChannelOf&& channelOf) const {
+NearestColors::Reaches NearestColors::reachesAlong(int weight, const ChannelOf& channelOf) const {
     constexpr int OutOfReach = 1 << 28;  // three of them still fit in an int
     Reaches reaches(CubesInARow);
     int low = 0;

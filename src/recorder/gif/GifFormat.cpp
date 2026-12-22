@@ -30,7 +30,7 @@ void putText(Bytes& out, std::string_view text) {
 // is for the value that leaves a pixel as it is.
 constexpr unsigned MostTableBits = 8;
 constexpr unsigned tableBits(std::size_t colorCount) {
-    return static_cast<unsigned>(std::max(1, static_cast<int>(std::bit_width(colorCount))));
+    return static_cast<unsigned>(std::bit_width(colorCount));
 }
 
 void putTable(Bytes& out, const ColorTable& table, unsigned bits) {
@@ -45,14 +45,6 @@ void putTable(Bytes& out, const ColorTable& table, unsigned bits) {
     out.resize(end);
 }
 
-void putArea(Bytes& out, const Area& area) {
-    putByte(out, PlaceStart);
-    putNumber(out, area.left);
-    putNumber(out, area.top);
-    putNumber(out, area.width());
-    putNumber(out, area.height());
-}
-
 }  // namespace
 
 void putStart(Bytes& out, std::uint32_t width, std::uint32_t height, const ColorTable& shared) {
@@ -64,9 +56,8 @@ void putStart(Bytes& out, std::uint32_t width, std::uint32_t height, const Color
     putByte(out, 0);  // background
     putByte(out, 0);  // square pixels
     putTable(out, shared, MostTableBits);
-}
 
-void putRepeatForever(Bytes& out) {
+    // Repeats forever.
     putByte(out, ExtensionStart);
     putByte(out, 0xFF);
     putByte(out, 11);
@@ -85,20 +76,23 @@ void putDelay(Bytes& out, Hundredths delay) {
     putByte(out, 4);
     putByte(out, KeepPicture | HasUnchangedValue);
     putNumber(out, static_cast<std::uint32_t>(delay.count()));
-    putByte(out, 0);  // the unchanged value
+    putByte(out, Unchanged);
     putByte(out, 0);
 }
 
-void putPlace(Bytes& out, const Area& area) {
-    putArea(out, area);
-    putByte(out, 0);
-}
-
-void putPlace(Bytes& out, const Area& area, const ColorTable& own) {
-    const unsigned bits = tableBits(own.colors().size());
-    putArea(out, area);
+void putPlace(Bytes& out, const Area& area, const ColorTable* own) {
+    putByte(out, PlaceStart);
+    putNumber(out, area.left);
+    putNumber(out, area.top);
+    putNumber(out, area.width());
+    putNumber(out, area.height());
+    if (own == nullptr) {
+        putByte(out, 0);
+        return;
+    }
+    const unsigned bits = tableBits(own->colors().size());
     putByte(out, HasTable | (bits - 1));
-    putTable(out, own, bits);
+    putTable(out, *own, bits);
 }
 
 void putPause(Bytes& out, Hundredths delay) {

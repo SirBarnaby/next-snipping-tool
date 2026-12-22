@@ -37,15 +37,15 @@ void Mask::paint(Point from, Point to, double size) {
                       .top = edge(std::floor(std::min(from.y, to.y) - radius), height_),
                       .right = edge(std::ceil(std::max(from.x, to.x) + radius), width_),
                       .bottom = edge(std::ceil(std::max(from.y, to.y) + radius), height_)};
+    area_ = {.left = std::min(area_.left, around.left),
+             .top = std::min(area_.top, around.top),
+             .right = std::max(area_.right, around.right),
+             .bottom = std::max(area_.bottom, around.bottom)};
     for (std::uint32_t y = around.top; y < around.bottom; ++y) {
         for (std::uint32_t x = around.left; x < around.right; ++x) {
             const Point middle{.x = x + 0.5, .y = y + 0.5};
             if (squaredDistance(middle, from, to) <= radius * radius) {
                 painted_[std::size_t{y} * width_ + x] = 1;
-                area_ = {.left = std::min(area_.left, x),
-                         .top = std::min(area_.top, y),
-                         .right = std::max(area_.right, x + 1),
-                         .bottom = std::max(area_.bottom, y + 1)};
             }
         }
     }

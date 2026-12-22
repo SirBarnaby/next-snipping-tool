@@ -1,9 +1,10 @@
 #pragma once
 
 #include "recorder/Area.h"
+#include "recorder/gif/ColorCounter.h"
 #include "recorder/gif/ColorTable.h"
-#include "recorder/gif/EncodingThreads.h"
 #include "recorder/gif/GifFormat.h"
+#include "recorder/gif/LzwPacker.h"
 #include "recorder/gif/Picture.h"
 #include "recorder/gif/RowProgress.h"
 
@@ -23,7 +24,16 @@ struct FrameTask {
     std::shared_ptr<RowProgress> progress;
 };
 
-// The frame's part of the file, except its delay.
-[[nodiscard]] Bytes encodeFrame(const FrameTask& frame, EncodingThreads::Workspace& workspace);
+// Encodes one frame after the other. Each thread keeps its own, because it is big.
+class FrameEncoder {
+public:
+    // The frame's part of the file, except its delay.
+    [[nodiscard]] Bytes encode(const FrameTask& frame);
+
+private:
+    ColorCounter colors_;
+    ValueDistances distances_;
+    LzwPacker packer_;
+};
 
 }  // namespace snip::recorder::gif

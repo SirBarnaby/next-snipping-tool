@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -24,13 +25,16 @@ public:
     BlockSource& operator=(BlockSource&&) = delete;
     virtual ~BlockSource() = default;
 
-    // Throws if there is no room left.
-    virtual std::span<std::byte> newBlock(std::size_t size) = 0;
+    // Far more than one tile needs.
+    static constexpr std::size_t BlockSize = std::size_t{16} << 20;
+
+    // The next BlockSize bytes. Throws if there is no room left.
+    virtual std::span<std::byte> newBlock() = 0;
 };
 
 class HeapBlocks final : public BlockSource {
 public:
-    std::span<std::byte> newBlock(std::size_t size) override;
+    std::span<std::byte> newBlock() override;
 
 private:
     std::vector<std::unique_ptr<std::byte[]>> blocks_;
@@ -50,7 +54,8 @@ struct StoredPicture {
 // One thread adds pictures. Any thread can read those it was given.
 class PictureStore {
 public:
-    PictureStore(std::uint32_t width, std::uint32_t height, std::unique_ptr<BlockSource> blocks);
+    PictureStore(std::uint32_t width, std::uint32_t height,
+                 std::unique_ptr<BlockSource> blocks = std::make_unique<HeapBlocks>());
 
     // Throws std::invalid_argument for a picture of another size, and whatever the block
     // source throws. The store can still be read after that.
@@ -61,14 +66,15 @@ public:
     [[nodiscard]] StoredPicture combine(const StoredPicture& picture, const StoredPicture& source,
                                         const Mask& mask);
 
-    // Copies a part of a picture into an image of that size.
-    void read(const StoredPicture& picture, const Area& part, Image& image) const;
-    // The same, for an image that already holds that part of `before`. That can be null.
-    void readChanges(const StoredPicture* before, const StoredPicture& picture, const Area& part,
-                     Image& image) const;
+    // Copies a part of a picture into an image of that size. If the image already holds that
+    // part of `before`, except for the area `stale`, only what is different is read. Returns
+    // the area of the picture that holds everything it wrote.
+    Area read(const StoredPicture& picture, const Area& part, Image& image,
+              const StoredPicture* before = nullptr, const Area& stale = {}) const;
 
-    [[nodiscard]] std::uint32_t width() const noexcept { return latest_.width(); }
-    [[nodiscard]] std::uint32_t height() const noexcept { return latest_.height(); }
+    [[nodiscard]] std::uint32_t width() const noexcept { return width_; }
+    [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
+    [[nodiscard]] Area area() const noexcept { return {.right = width_, .bottom = height_}; }
     [[nodiscard]] std::uint64_t bytesUsed() const noexcept { return bytesUsed_; }
 
 private:
@@ -79,25 +85,20 @@ private:
     [[nodiscard]] std::uint32_t across() const noexcept;
     [[nodiscard]] std::uint32_t down() const noexcept;
     [[nodiscard]] Area areaOf(std::size_t tile) const noexcept;
-    bool takeChanges(const Area& tile, const Image& image);
-    void readTile(const std::byte* packed, const Area& tile, TilePixels& pixels) const;
-    template <typename RowOf>
-    [[nodiscard]] const std::byte* storeTile(const Area& tile, RowOf&& rowOf);
-    [[nodiscard]] std::byte* room(std::size_t size);
+    static std::span<std::byte> pixelsOf(TilePixels& pixels, const Area& tile);
+    [[nodiscard]] const std::byte* storeTile(std::span<const std::byte> pixels);
 
+    std::uint32_t width_;
+    std::uint32_t height_;
     std::unique_ptr<BlockSource> blocks_;
     std::span<std::byte> free_;
     std::uint64_t bytesUsed_ = 0;
 
-    Image latest_;
+    std::vector<TilePixels> latest_;  // rows without gaps, also in the smaller tiles at the edges
     StoredPicture latestTiles_;
     std::vector<std::byte> packed_;
-    // Tiles by a hash of their packed bytes. The size keeps apart what the hash doesn't.
-    struct Known {
-        const std::byte* tile;
-        std::size_t size;
-    };
-    std::unordered_multimap<std::uint64_t, Known> known_;
+    // Packed tiles by their hash, which a set would work out again whenever it grows.
+    std::unordered_multimap<std::uint64_t, std::string_view> known_;
 };
 
 }  // namespace snip::recorder

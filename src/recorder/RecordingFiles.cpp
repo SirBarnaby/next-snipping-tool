@@ -7,9 +7,6 @@
 namespace snip::recorder {
 namespace {
 
-// A part of a file can only be mapped from a multiple of this.
-constexpr std::uint64_t MappingStep = std::uint64_t{64} << 10;
-
 constexpr DWORD upperHalf(std::uint64_t value) { return static_cast<DWORD>(value >> 32); }
 constexpr DWORD lowerHalf(std::uint64_t value) { return static_cast<DWORD>(value & 0xFFFFFFFF); }
 
@@ -39,9 +36,9 @@ void FileBlocks::Unmapper::operator()(void* view) const noexcept { UnmapViewOfFi
 FileBlocks::FileBlocks(const std::filesystem::path& folder)
     : file_(createFile(unusedName(folder), 0, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE)) {}
 
-std::span<std::byte> FileBlocks::newBlock(std::size_t size) {
+std::span<std::byte> FileBlocks::newBlock() {
     const std::uint64_t start = size_;
-    const std::uint64_t end = start + (size + MappingStep - 1) / MappingStep * MappingStep;
+    const std::uint64_t end = start + BlockSize;
     // Makes the file longer, or fails if the disk is full.
     const Handle mapping(CreateFileMappingW(file_.get(), nullptr, PAGE_READWRITE, upperHalf(end),
                                             lowerHalf(end), nullptr));
@@ -50,11 +47,11 @@ std::span<std::byte> FileBlocks::newBlock(std::size_t size) {
     }
     size_ = end;
     views_.emplace_back(
-        MapViewOfFile(mapping.get(), FILE_MAP_WRITE, upperHalf(start), lowerHalf(start), size));
+        MapViewOfFile(mapping.get(), FILE_MAP_WRITE, upperHalf(start), lowerHalf(start), BlockSize));
     if (!views_.back()) {
         throwLastError("MapViewOfFile");
     }
-    return {static_cast<std::byte*>(views_.back().get()), size};
+    return {static_cast<std::byte*>(views_.back().get()), BlockSize};
 }
 
 GifFile::GifFile(const std::filesystem::path& path)

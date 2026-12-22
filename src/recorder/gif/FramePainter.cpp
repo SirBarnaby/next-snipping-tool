@@ -1,7 +1,6 @@
 #include "recorder/gif/FramePainter.h"
 
 #include <algorithm>
-#include <span>
 
 namespace snip::recorder::gif {
 namespace {
@@ -29,29 +28,21 @@ constexpr int BelowLeftShare = 3;
 constexpr int BelowShare = 5;
 constexpr int BelowRightShare = 1;
 
-constexpr std::uint8_t valueAt(std::uint8_t place) noexcept {
-    return static_cast<std::uint8_t>(place + 1);
-}
-
 }  // namespace
 
-FramePainter::FramePainter(Pictures pictures, const Area& area, const ColorTable& table, bool exact)
+FramePainter::FramePainter(Pictures pictures, const Area& area, const ColorTable& table,
+                           NearestColors* nearest)
     : pictures_(pictures),
       area_(area),
       table_(table),
-      exact_(exact),
-      nearest_(table.colors()),
-      leftSteps_(std::size_t{pictures.wanted.width()} + 1),
-      upSteps_(leftSteps_.size()),
-      downSteps_(leftSteps_.size()),
+      nearest_(nearest),
       errors_(std::size_t{pictures.wanted.width()} + 2),
       nextErrors_(errors_.size()) {
     choices_.resize(std::size_t{area.width()} * area.height());
 }
 
 void FramePainter::paintRow(std::uint32_t y) {
-    if (!exact_) {
-        measureSteps(y);
+    if (nearest_ != nullptr) {
         std::swap(errors_, nextErrors_);
         std::ranges::fill(nextErrors_, Error{});
     }
@@ -64,10 +55,10 @@ void FramePainter::paintRow(std::uint32_t y) {
         Choice choice;
         if (wanted[x] == before[x] || wanted[x] == shown[x]) {
             choice = keep(shown[x]);
-        } else if (exact_) {
+        } else if (nearest_ == nullptr) {
             choice = paintExactly(wanted[x], shown[x]);
         } else {
-            choice = paintClosely(wanted[x], shown[x], x);
+            choice = paintClosely(wanted[x], shown[x], x, y);
         }
         choices_.first[place] = choice.first;
         choices_.second[place] = choice.second;
@@ -86,13 +77,14 @@ FramePainter::Choice FramePainter::paintExactly(Rgb wanted, Rgb& shown) const {
     return {.first = value, .second = value};
 }
 
-FramePainter::Choice FramePainter::paintClosely(Rgb wanted, Rgb& shown, std::uint32_t x) {
-    const Detail detail = detailAt(x);
+FramePainter::Choice FramePainter::paintClosely(Rgb wanted, Rgb& shown, std::uint32_t x,
+                                                 std::uint32_t y) {
+    const Detail detail = detailAt(x, y);
     const bool smooth = std::max(detail.across, detail.down) <= SmoothDetail;
     const Rgb target = smooth ? withError(wanted, x) : wanted;
 
-    const std::uint8_t place = nearest_.placeOf(target);
-    const Rgb color = nearest_.colorAt(place);
+    const std::uint8_t place = nearest_->placeOf(target);
+    const Rgb color = nearest_->colorAt(place);
     Choice choice{.first = valueAt(place), .second = valueAt(place)};
     if (shown == color) {
         choice.second = Unchanged;
@@ -111,33 +103,16 @@ FramePainter::Choice FramePainter::paintClosely(Rgb wanted, Rgb& shown, std::uin
     return choice;
 }
 
-FramePainter::Detail FramePainter::detailAt(std::uint32_t x) const {
-    return {.across = std::max(leftSteps_[x], leftSteps_[std::size_t{x} + 1]),
-            .down = std::max(upSteps_[x], downSteps_[x])};
-}
-
-// Rows come one after the other, so the steps up are the steps down from the row before.
-void FramePainter::measureSteps(std::uint32_t y) {
-    const auto row = pictures_.wanted.row(y);
-    const auto measure = [this, row](std::vector<int>& steps, std::span<const Rgb> other) {
-        for (std::uint32_t x = area_.left; x < area_.right; ++x) {
-            steps[x] = difference(row[x], other[x]);
-        }
-    };
-    if (y > area_.top) {
-        std::swap(upSteps_, downSteps_);
-    } else if (y > 0) {
-        measure(upSteps_, pictures_.wanted.row(y - 1));
-    }
-    if (y + 1 < pictures_.wanted.height()) {
-        measure(downSteps_, pictures_.wanted.row(y + 1));
-    } else {
-        std::ranges::fill(downSteps_, 0);
-    }
-    const std::uint32_t end = std::min(area_.right + 1, pictures_.wanted.width());
-    for (std::uint32_t x = std::max(area_.left, 1U); x < end; ++x) {
-        leftSteps_[x] = difference(row[x], row[x - 1]);
-    }
+// There is no step across the edge of the picture.
+FramePainter::Detail FramePainter::detailAt(std::uint32_t x, std::uint32_t y) const {
+    const Picture& wanted = pictures_.wanted;
+    const auto row = wanted.row(y);
+    const Rgb left = row[x > 0 ? x - 1 : x];
+    const Rgb right = row[x + 1 < wanted.width() ? x + 1 : x];
+    const Rgb above = wanted.row(y > 0 ? y - 1 : y)[x];
+    const Rgb below = wanted.row(y + 1 < wanted.height() ? y + 1 : y)[x];
+    return {.across = std::max(difference(row[x], left), difference(row[x], right)),
+            .down = std::max(difference(row[x], above), difference(row[x], below))};
 }
 
 // The entry for column x is at x + 1, so that both neighbors always exist.

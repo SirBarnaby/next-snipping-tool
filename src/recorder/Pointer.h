@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/Image.h"
+#include "recorder/Area.h"
+#include "recorder/Color.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -28,19 +30,21 @@ public:
     // Draws it with its upper left corner there. Whatever is outside the image is left out.
     void draw(Image& image, int left, int top) const;
 
+    [[nodiscard]] std::uint32_t width() const noexcept { return width_; }
+    [[nodiscard]] std::uint32_t height() const noexcept {
+        return static_cast<std::uint32_t>(pixels_.size() / width_);
+    }
+
 private:
     struct Pixel {
-        std::uint32_t color = 0;  // 0x00RRGGBB
-        std::uint8_t cover = 0;   // how much of the picture it hides, up to 255
+        Rgb color = 0;
+        std::uint8_t cover = 0;  // how much of the picture it hides, up to 255
         bool turnsColors = false;
     };
 
     PointerShape(std::uint32_t width, std::uint32_t height);
-    template <typename PixelOf>
-    static PointerShape make(std::uint32_t width, std::uint32_t height, PixelOf&& pixelOf);
 
     std::uint32_t width_;
-    std::uint32_t height_;
     std::vector<Pixel> pixels_;
 };
 
@@ -49,6 +53,9 @@ struct PointerPlace {
     std::shared_ptr<const PointerShape> shape;
     int left = 0;
     int top = 0;
+
+    // What it covers of the picture. Needs a shape.
+    [[nodiscard]] Area area() const noexcept;
 
     friend bool operator==(const PointerPlace&, const PointerPlace&) = default;
 };

@@ -69,8 +69,7 @@ std::vector<TimedPicture> randomClip(Random& random, std::uint32_t colorCount) {
             const Rgb color = colors[random.below(colorCount)];
             for (std::uint32_t y = top; y < bottom; ++y) {
                 for (std::uint32_t x = left; x < right; ++x) {
-                    setColor(picture, std::size_t{y} * width + x,
-                             noisy ? colors[random.below(colorCount)] : color);
+                    setColor(picture, x, y, noisy ? colors[random.below(colorCount)] : color);
                 }
             }
         }
@@ -107,7 +106,7 @@ void fillsATableToTheLastPlace() {
     CHECK(playsBackExactly({{shades(255), Hundredths{2}}}));
 
     const Image oneTooMany = shades(256);
-    const Gif gif = readGif(encode(std::vector<TimedPicture>{{oneTooMany, Hundredths{2}}}));
+    const Gif gif = readGif(encode({{oneTooMany, Hundredths{2}}}));
     CHECK(largestStep(gif.frames.at(0).picture, oneTooMany) <= 6);
 }
 
@@ -137,10 +136,10 @@ void writesOnlyWhatChanged() {
     Image after = before;
     for (std::uint32_t y = 50; y < 60; ++y) {
         for (std::uint32_t x = 100; x < 130; ++x) {
-            setColor(after, std::size_t{y} * 300 + x, 0x0078D7);
+            setColor(after, x, y, 0x0078D7);
         }
     }
-    const auto file = encode(std::vector<TimedPicture>{{before, Hundredths{5}}, {after, Hundredths{5}}});
+    const auto file = encode({{before, Hundredths{5}}, {after, Hundredths{5}}});
     const Gif gif = readGif(file);
     CHECK(gif.frames.size() == 2);
     CHECK((gif.frames[1].area == GifArea{100, 50, 30, 10}));
@@ -149,14 +148,14 @@ void writesOnlyWhatChanged() {
 }
 
 void repeatsForever() {
-    const Gif gif = readGif(encode(std::vector<TimedPicture>{{plain(8, 8, 0x123456), Hundredths{2}}}));
+    const Gif gif = readGif(encode({{plain(8, 8, 0x123456), Hundredths{2}}}));
     CHECK(gif.loopCount == 0U);
 }
 
 void makesOneFrameOfAPause() {
     const Image still = plain(40, 30, 0x336699);
     const Image other = plain(40, 30, 0x996633);
-    const Gif gif = readGif(encode(std::vector<TimedPicture>{{still, Hundredths{5}},
+    const Gif gif = readGif(encode({{still, Hundredths{5}},
                                                              {still, Hundredths{5}},
                                                              {still, Hundredths{7}},
                                                              {other, Hundredths{2}},
@@ -170,7 +169,7 @@ void makesOneFrameOfAPause() {
 void splitsVeryLongPauses() {
     for (const int delay : {65534, 65535, 65536, 65537, 65538, 131070, 131071, 400000}) {
         const Image picture = plain(5, 4, 0xABCDEF);
-        const Gif gif = readGif(encode(std::vector<TimedPicture>{
+        const Gif gif = readGif(encode({
             {picture, Hundredths{delay}}, {plain(5, 4, 0), Hundredths{2}}}));
         CHECK(lengthOf(gif) == static_cast<std::uint32_t>(delay) + 2);
         for (const GifFrame& frame : gif.frames) {
@@ -189,21 +188,21 @@ void refusesWhatItCannotWrite() {
     CHECK(throws<std::invalid_argument>([&] { GifEncoder(1, 65536, sink, threads); }));
 
     GifEncoder encoder(5, 4, sink, threads);
-    CHECK(throws<std::logic_error>([&] { encoder.finish(); }));
+    CHECK(throws<std::logic_error>([&] { encoder.finish(Hundredths{2}); }));
     CHECK(throws<std::invalid_argument>([&] { encoder.add(plain(4, 5, 0), Hundredths{2}); }));
-    CHECK(throws<std::invalid_argument>([&] { encoder.add(plain(5, 4, 0), Hundredths{1}); }));
     CHECK(sink.file.empty());
 
-    encoder.add(plain(5, 4, 0), Hundredths{2});
-    encoder.finish();
+    encoder.add(plain(5, 4, 0), Hundredths{0});
+    CHECK(throws<std::invalid_argument>([&] { encoder.add(plain(5, 4, 1), Hundredths{1}); }));
+    CHECK(throws<std::invalid_argument>([&] { encoder.finish(Hundredths{1}); }));
+    encoder.finish(Hundredths{2});
     CHECK(throws<std::logic_error>([&] { encoder.add(plain(5, 4, 1), Hundredths{2}); }));
-    CHECK(throws<std::logic_error>([&] { encoder.finish(); }));
+    CHECK(throws<std::logic_error>([&] { encoder.finish(Hundredths{2}); }));
     CHECK(readGif(sink.file).frames.size() == 1);
-    CHECK(encoder.bytesWritten() == sink.file.size());
 }
 
 void writesTheLongestSide() {
-    const Gif gif = readGif(encode(std::vector<TimedPicture>{
+    const Gif gif = readGif(encode({
         {paint(65535, 1, [](std::uint32_t x, auto) { return Rgb{x / 300}; }), Hundredths{2}}}));
     CHECK(gif.width == 65535);
     CHECK(gif.frames.front().area.width == 65535);
@@ -221,11 +220,11 @@ void opensWhenCutOff() {
                           [&](std::uint32_t x, std::uint32_t y) {
                               return Rgb{(x / 6 + frame) * 3 << 16 | (y / 5) << 8 | random.below(3)};
                           }),
-                    Hundredths{2});
+                    Hundredths{static_cast<int>(frame) * 2});
         cutOff.push_back(sink.file);
         cutOff.back().push_back(std::byte{0x3B});
     }
-    encoder.finish();
+    encoder.finish(Hundredths{120});
 
     const Gif whole = readGif(sink.file);
     CHECK(whole.frames.size() == cutOff.size());
@@ -243,21 +242,6 @@ void opensWhenCutOff() {
     CHECK(mostFrames >= 50);
 }
 
-class FullDisk final : public snip::recorder::gif::GifSink {
-public:
-    explicit FullDisk(std::size_t room) : room_(room) {}
-    void append(std::span<const std::byte> bytes) override {
-        if (bytes.size() > room_) {
-            throw std::runtime_error("full");
-        }
-        room_ -= bytes.size();
-    }
-    void replaceStart(std::span<const std::byte>) override {}
-
-private:
-    std::size_t room_;
-};
-
 void passesOnAFullDisk() {
     Random random(3);
     EncodingThreads threads(2);
@@ -267,9 +251,9 @@ void passesOnAFullDisk() {
             GifEncoder encoder(64, 64, disk, threads);
             for (int frame = 0; frame < 20; ++frame) {
                 encoder.add(paint(64, 64, [&](auto, auto) { return random.below(200); }),
-                            Hundredths{2});
+                            Hundredths{frame * 2});
             }
-            encoder.finish();
+            encoder.finish(Hundredths{40});
         }));
     }
 }

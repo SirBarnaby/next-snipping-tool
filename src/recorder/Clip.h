@@ -39,15 +39,16 @@ struct FrameRange {
     std::size_t count = 1;
 };
 
-// A recording as the person has edited it so far. The pictures are in a PictureStore and never
-// change, so a copy is small and an edit can always be taken back.
+// A recording as the person has edited it so far. The pictures never change, so a copy is small
+// and an edit can always be taken back. They are gone with the last clip that needs them.
 struct Clip {
+    std::shared_ptr<PictureStore> store;
     std::vector<ClipFrame> frames;
     View view;
     bool playsBackAndForth = false;
 
     // How long the GIF is.
-    [[nodiscard]] Hundredths length() const noexcept;
+    [[nodiscard]] Hundredths length() const;
 
     // Frames in the order they play, as places in `frames`.
     [[nodiscard]] std::vector<std::size_t> playOrder() const;
@@ -64,7 +65,7 @@ struct Clip {
 
     // The painted part of those frames stays as it was in the frame before them. If the range
     // starts at the first frame, that one stays in the others.
-    void freeze(FrameRange range, const Mask& mask, PictureStore& store);
+    void freeze(FrameRange range, const Mask& mask);
 
     friend bool operator==(const Clip&, const Clip&) = default;
 

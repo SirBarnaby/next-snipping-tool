@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace snip::recorder::gif {
 
@@ -43,37 +44,40 @@ public:
     // Keeps using `sink` and `threads` until it is destroyed.
     GifEncoder(std::uint32_t width, std::uint32_t height, GifSink& sink, EncodingThreads& threads);
 
-    // Frames in order, each with the time it shows. Throws std::invalid_argument for a frame of
-    // another size or a delay below ShortestDelay.
-    void add(const Image& image, Hundredths delay);
+    // Frames in order, each with the time it starts to show. Throws std::invalid_argument for a
+    // frame of another size or one that starts less than ShortestDelay after the one before.
+    void add(const Image& image, Hundredths start);
+
+    // Writes every frame but the newest, which stays until it is known how long it shows.
+    void writeStarted();
 
     // Completes the file. Throws std::logic_error if there was no frame.
-    void finish();
-
-    [[nodiscard]] std::uint64_t bytesWritten() const noexcept { return bytesWritten_; }
+    void finish(Hundredths end);
 
 private:
-    // A frame on its way to the file. The last one stays until its delay is final.
+    // A frame on its way to the file.
     struct Pending {
-        Hundredths delay{};
+        Hundredths start{};
+        std::shared_ptr<Picture> before;  // free again when this frame is ready
         std::future<Bytes> frame;
     };
 
     [[nodiscard]] bool shareNewColors(const Picture& picture, const Area& area);
     [[nodiscard]] bool findMissingColors(const Picture& picture, const Area& area);
-    void startFile(const Picture& first);
+    [[nodiscard]] std::shared_ptr<Picture> sparePicture();
+    void startFile(const Picture& first, const Area& area);
+    void checkTime(Hundredths time) const;
     void writeReady();
-    void writeFirst();
-    void write(const Bytes& bytes);
+    void writeFirst(Hundredths end);
 
     std::uint32_t width_;
     std::uint32_t height_;
     GifSink& sink_;
     EncodingThreads& threads_;
-    std::uint64_t bytesWritten_ = 0;
     bool finished_ = false;
 
-    std::shared_ptr<const Picture> latest_;
+    std::shared_ptr<Picture> latest_;
+    std::vector<std::shared_ptr<Picture>> spare_;  // getting that much memory anew takes time
     std::shared_ptr<Picture> shown_;
     std::shared_ptr<const RowProgress> latestProgress_;
     std::optional<ColorTable> sharedTable_;

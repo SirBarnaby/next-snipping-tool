@@ -3,6 +3,7 @@
 #include "recorder/FrameRenderer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -13,31 +14,46 @@ namespace {
 // Enough for a hiccup of the PC, and at most 64 MB for a whole 1920x1080 screen.
 constexpr std::size_t MostWaiting = 8;
 
+// One to capture into while the one before is being kept.
+constexpr std::size_t MostSpare = 2;
+
+// After a crash, this much at the end of the recording may be missing.
+constexpr std::chrono::seconds LongestOffDisk{1};
+
 }  // namespace
 
-RecordingPipeline::RecordingPipeline(PictureStore& store, const View& view, gif::GifSink& sink,
-                                     gif::EncodingThreads& threads, std::function<void()> finished)
-    : store_(store), sink_(sink), threads_(threads), finished_(std::move(finished)) {
-    result_.clip.view = view;
+RecordingPipeline::RecordingPipeline(std::shared_ptr<PictureStore> store, bool showsPointer,
+                                     gif::GifSink& sink, gif::EncodingThreads& threads,
+                                     RecordingEvents events)
+    : sink_(sink), threads_(threads), events_(std::move(events)) {
+    clip_.view = {.crop = {.right = store->width(), .bottom = store->height()},
+                  .showsPointer = showsPointer};
+    clip_.store = std::move(store);
     keeper_ = std::jthread([this](const std::stop_token& stop) { keepFrames(stop); });
     writer_ = std::jthread([this](const std::stop_token& stop) { writeFrames(stop); });
 }
 
-RecordingPipeline::~RecordingPipeline() {
-    keeper_.request_stop();
-    writer_.request_stop();
-}
-
-bool RecordingPipeline::add(CapturedFrame frame) {
+void RecordingPipeline::add(CapturedFrame frame) {
     {
         const std::lock_guard lock(mutex_);
-        if (captured_.size() >= MostWaiting) {
-            return false;
+        if (captured_.size() < MostWaiting) {
+            captured_.push_back(std::move(frame));
+        } else {
+            CapturedFrame& newest = captured_.back();
+            if (!frame.picture) {
+                frame.picture = std::move(newest.picture);
+            } else if (newest.picture) {
+                spare_.push_back(std::move(*newest.picture));
+            }
+            newest = std::move(frame);
         }
-        captured_.push_back(std::move(frame));
     }
     changed_.notify_all();
-    return true;
+}
+
+bool RecordingPipeline::hasRoom() {
+    const std::lock_guard lock(mutex_);
+    return captured_.size() < MostWaiting;
 }
 
 Image RecordingPipeline::spareImage() {
@@ -49,7 +65,7 @@ Image RecordingPipeline::spareImage() {
             return image;
         }
     }
-    return {store_.width(), store_.height()};
+    return {clip_.store->width(), clip_.store->height()};
 }
 
 void RecordingPipeline::stop(Hundredths length) {
@@ -60,20 +76,15 @@ void RecordingPipeline::stop(Hundredths length) {
     changed_.notify_all();
 }
 
-RecordingResult RecordingPipeline::takeResult() {
-    const std::lock_guard lock(mutex_);
-    return std::move(result_);
-}
-
 void RecordingPipeline::keepFrames(const std::stop_token& stop) {
+    std::exception_ptr failure;
     try {
         while (std::optional<CapturedFrame> captured = nextCaptured(stop)) {
             keep(std::move(*captured));
         }
     } catch (...) {
         failed_ = true;
-        const std::lock_guard lock(mutex_);
-        result_.keepingFailed = std::current_exception();
+        failure = std::current_exception();
     }
 
     std::unique_lock lock(mutex_);
@@ -81,12 +92,13 @@ void RecordingPipeline::keepFrames(const std::stop_token& stop) {
     if (!changed_.wait(lock, stop, [this] { return length_.has_value(); })) {
         return;
     }
-    if (!result_.clip.frames.empty()) {
-        result_.clip.frames.back().delay = std::max(*length_ - latestStart_, ShortestDelay);
+    if (!clip_.frames.empty()) {
+        clip_.frames.back().delay = std::max(*length_ - starts_.back(), ShortestDelay);
     }
     allKept_ = true;
     lock.unlock();
     changed_.notify_all();
+    events_.kept(clip_, failure);
 }
 
 std::optional<CapturedFrame> RecordingPipeline::nextCaptured(const std::stop_token& stop) {
@@ -101,74 +113,75 @@ std::optional<CapturedFrame> RecordingPipeline::nextCaptured(const std::stop_tok
 }
 
 void RecordingPipeline::keep(CapturedFrame captured) {
-    std::shared_ptr<const StoredPicture> picture;
+    std::vector<ClipFrame>& frames = clip_.frames;  // only this thread changes it
+    ClipFrame frame{.picture = {}, .pointer = std::move(captured.pointer)};
     if (captured.picture) {
-        picture = std::make_shared<const StoredPicture>(store_.add(*captured.picture));
+        frame.picture = std::make_shared<const StoredPicture>(clip_.store->add(*captured.picture));
+    } else if (frames.empty()) {
+        throw std::logic_error("The first frame needs a picture");
     }
     {
         const std::lock_guard lock(mutex_);
-        std::vector<ClipFrame>& frames = result_.clip.frames;
-        if (!frames.empty()) {
-            frames.back().delay = captured.start - latestStart_;
-        }
-        if (!picture) {
-            if (frames.empty()) {
-                throw std::logic_error("The first frame needs a picture");
-            }
-            picture = frames.back().picture;
-        }
-        frames.push_back({.picture = std::move(picture), .pointer = std::move(captured.pointer)});
-        latestStart_ = captured.start;
-        if (captured.picture) {
+        if (captured.picture && spare_.size() < MostSpare) {
             spare_.push_back(std::move(*captured.picture));
         }
+        if (!frames.empty()) {
+            ClipFrame& last = frames.back();
+            if (!frame.picture || *frame.picture == *last.picture) {
+                frame.picture = last.picture;
+            }
+            if (frame.picture == last.picture && frame.pointer == last.pointer) {
+                return;  // the last one shows for longer
+            }
+            last.delay = captured.start - starts_.back();
+        }
+        frames.push_back(std::move(frame));
+        starts_.push_back(captured.start);
     }
     changed_.notify_all();
 }
 
 void RecordingPipeline::writeFrames(const std::stop_token& stop) {
+    std::exception_ptr failure;
     try {
         writeFile(stop);
     } catch (...) {
         failed_ = true;
-        const std::lock_guard lock(mutex_);
-        result_.writingFailed = std::current_exception();
-    }
-    {
-        std::unique_lock lock(mutex_);
-        changed_.wait(lock, stop, [this] { return allKept_; });
+        failure = std::current_exception();
     }
     if (!stop.stop_requested()) {
-        finished_();
+        events_.written(failure);
     }
 }
 
 void RecordingPipeline::writeFile(const std::stop_token& stop) {
-    const View view = result_.clip.view;
-    FrameRenderer renderer(store_, view);
-    gif::GifEncoder encoder(view.width(), view.height(), sink_, threads_);
+    FrameRenderer renderer(clip_);
+    gif::GifEncoder encoder(clip_.view.width(), clip_.view.height(), sink_, threads_);
     std::size_t written = 0;
-    while (const std::optional<ClipFrame> frame = frameToWrite(written, stop)) {
-        encoder.add(renderer.render(*frame), frame->delay);
-        bytesWritten_ = encoder.bytesWritten();
+    while (const auto next = frameToWrite(written, encoder, stop)) {
+        encoder.add(renderer.render(next->frame), next->start);
         ++written;
     }
     if (written > 0 && !stop.stop_requested()) {
-        encoder.finish();
-        bytesWritten_ = encoder.bytesWritten();
+        encoder.finish(clip_.length());
     }
 }
 
-// A frame can be written once it is known how long it shows, which is when the next one starts.
-std::optional<ClipFrame> RecordingPipeline::frameToWrite(std::size_t place,
-                                                         const std::stop_token& stop) {
-    const std::vector<ClipFrame>& frames = result_.clip.frames;
+// While the screen stands still, the file gets the frames that the encoder still holds.
+std::optional<RecordingPipeline::FrameToWrite> RecordingPipeline::frameToWrite(
+    std::size_t place, gif::GifEncoder& encoder, const std::stop_token& stop) {
+    const auto isKnown = [&] { return place < starts_.size() || allKept_; };
     std::unique_lock lock(mutex_);
-    changed_.wait(lock, stop, [&] { return place + 1 < frames.size() || allKept_; });
-    if (stop.stop_requested() || place >= frames.size()) {
+    if (!changed_.wait_for(lock, stop, LongestOffDisk, isKnown) && !stop.stop_requested()) {
+        lock.unlock();
+        encoder.writeStarted();
+        lock.lock();
+        changed_.wait(lock, stop, isKnown);
+    }
+    if (stop.stop_requested() || place >= starts_.size()) {
         return std::nullopt;
     }
-    return frames[place];
+    return FrameToWrite{.frame = clip_.frames[place], .start = starts_[place]};
 }
 
 }  // namespace snip::recorder

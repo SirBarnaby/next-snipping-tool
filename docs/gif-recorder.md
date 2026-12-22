@@ -94,6 +94,7 @@ Portable, no Windows headers, tested anywhere:
 | `FrameClock` | Turns "the screen changed at time t" into GIF frames and delays |
 | `RecordingPipeline` | Takes captured frames, keeps them and writes the GIF, on two threads of its own |
 | `PictureStore`, `PixelPacker` | Keeps pictures without loss, as tiles that frames share |
+| `Area`, `Color`, `Hundredths` | A part of a picture, a color and GIF's unit of time, shared by all of these |
 | `Clip`, `EditHistory` | The frames as edited so far: which picture, how long, where the pointer is, crop and size. Undo and redo |
 | `Mask`, `Pointer` | The area painted with Freeze, and what the pointer looks like |
 | `FrameRenderer`, `Resizer` | A frame as it goes into the GIF: cropped, with pointer, resized |
@@ -109,6 +110,7 @@ Windows only:
 
 | File in `src/recorder/` | Job |
 |---|---|
+| `RecordingFiles` | The GIF on disk, written as each frame is ready, and the temporary file behind `PictureStore` |
 | `RecordingSession` | Takes frames from the shared capture, crops on the graphics chip, reads back, feeds the pipeline |
 | `RecorderBar` | The line around the area and the small bar |
 | `FrameEditor` | The editor window |
@@ -125,11 +127,11 @@ GIF stores delays in hundredths of a second. Browsers play a delay of 2 or more 
 
 A frame is a grid of 64 by 64 pixel tiles. A tile that did not change is shared with the frame before, so a still screen costs nothing and deleting a frame never damages its neighbors, which it does in tools that store only differences. Tiles never change once stored, so undo keeps a list of frames, not pictures.
 
-Tiles are packed without loss as they come in, in the manner of [QOI](https://qoiformat.org), and equal tiles are kept once. Storage uses 512 MB or a quarter of the free memory, whichever is less, and goes on in a temporary file past that.
+Tiles are packed without loss as they come in, in the manner of [QOI](https://qoiformat.org), and equal tiles are kept once. They go to a temporary file that is mapped into memory and marked as temporary: Windows keeps it in memory while there is room, moves it to the disk when other programs need the memory, and deletes it when the app ends, also after a crash.
 
 An edit makes a small list of frames that point to the same pictures, and undo goes back to the list before. Only Freeze makes new pictures, and of those only the tiles that were painted on. The pointer is drawn when a frame is shown or written, so it can still be turned off.
 
-The encoder reads frames from this store. When it falls behind, the recording goes on and nothing is lost; the GIF is finished a moment after Stop. A frame is left out only when eight wait to be stored.
+The encoder reads frames from this store. When it falls behind, the recording goes on and nothing is lost; the GIF is finished a moment after Stop. When eight frames already wait to be stored, a new one takes the place of the newest of them, so the last thing on the screen is always in the GIF.
 
 ## Encoding
 
@@ -145,7 +147,7 @@ The encoder reads frames from this store. When it falls behind, the recording go
 
 **Threads.** Comparing pictures and growing the shared table happen in order. The rest of a frame runs on any thread: a frame can paint a row as soon as the frame before it is done with that row, and packing needs nothing from other frames. The file is the same however the threads run.
 
-The newest frame is held back, because a GIF states a frame's delay before its picture and the next picture may be the same. A delay longer than 655 seconds takes extra frames of one unchanged pixel.
+The newest frame is held back, because a GIF states a frame's delay before its picture and the next picture may be the same. All others are in the file within a second, also while the screen stands still. A delay longer than 655 seconds takes extra frames of one unchanged pixel.
 
 ## Measured
 
@@ -162,11 +164,21 @@ Made in the cloud on 2026-12-22, on six clips of 800 by 600 pixels, 33 frames a 
 
 Likeness to the original (SSIM, 1 is identical): ours 0.977, 0.994, 1.000, 0.977, 0.982, 0.991. gifski at quality 80 has 0.972 for menus, 0.909 for the photo and 0.980 for fading.
 
-Encoding took 26 ms a frame for the photo, 8.5 ms for scrolling and under 2 ms for menus and typing, on four threads of a cloud machine.
+Encoding took 26 ms a frame for the photo, 7 ms for scrolling and under 2 ms for menus and typing, on four threads of a cloud machine.
 
 Keeping a frame for editing took 0.6 ms for menus, 2.6 ms for scrolling and 7.5 ms for the photo, and 8, 144 and 717 KB, where the raw picture has 1,875 KB.
 
-Recording these clips in real time for 12 seconds at 33 frames a second left out no frame. The GIF was finished 4 ms after Stop for menus, 71 ms for scrolling and 345 ms for the photo.
+Recording in real time, with the clips side by side to fill the larger picture:
+
+| Clip | 800 by 600, 33 a second | | 1920 by 1080, 50 a second | |
+|---|---|---|---|---|
+| | Work per frame, all threads | Finished after Stop | Work per frame, all threads | Finished after Stop |
+| Menus | 3 ms | 1 ms | 13 ms | 13 ms |
+| Typing | 2 ms | 2 ms | 14 ms | 17 ms |
+| Scrolling a page | 27 ms | 51 ms | 92 ms | 1 s |
+| Moving photo | 108 ms | 110 ms | 239 ms | 10 s |
+
+No frame was left out, except for the photo that fills the whole screen: 85 of 250. Storing such a frame takes longer than the 20 ms there are for it. To be measured again on the test PC, before deciding whether it needs two threads.
 
 Resizing uses a sinc filter in a Hamming window. Against sharper filters it saves 5 to 20% of the file, and text looks the same.
 
@@ -191,3 +203,5 @@ Resizing uses a sinc filter in a Hamming window. Against sharper filters it save
 - `FrameClock` runs against made-up screens of 60, 75, 144, 240 and 1000 Hz.
 - Clip editing: every operation and its undo, on small made-up clips.
 - `RecordingPipeline` with a slow disk, a full disk, no memory left, and thrown away halfway. In each case the frames that were kept must be in the file or in the clip.
+- `FrameRenderer`: frames in any order must look the same as each on its own.
+- `RecordingFiles` runs on Windows only.

@@ -48,11 +48,15 @@ Bytes join(std::initializer_list<Bytes> parts) {
 // ---- Pieces of a GIF. The screen is four pixels in a row, each piece can be replaced. ----
 
 const Bytes FourColors = bytes({255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255});
-const Bytes Screen = join({text("GIF89a"), bytes({4, 0, 1, 0, 0x81, 0, 0}), FourColors});
+Bytes screen(unsigned width, unsigned background = 0, unsigned pixelShape = 0) {
+    return join({text("GIF89a"),
+                 bytes({width % 256, width / 256, 1, 0, 0x81, background, pixelShape}), FourColors});
+}
+const Bytes Screen = screen(4);
 const Bytes ScreenWithoutTable = join({text("GIF89a"), bytes({4, 0, 1, 0, 0, 0, 0})});
 const Bytes End = bytes({0x3B});
-const Bytes LoopForever =
-    join({bytes({0x21, 0xFF, 11}), text("NETSCAPE2.0"), bytes({3, 1, 0, 0, 0})});
+const Bytes LoopStart = join({bytes({0x21, 0xFF, 11}), text("NETSCAPE2.0")});
+const Bytes LoopForever = join({LoopStart, bytes({3, 1, 0, 0, 0})});
 
 Bytes control(unsigned packedByte, unsigned delay, unsigned transparentIndex = 0) {
     return bytes({0x21, 0xF9, 4, packedByte, delay % 256, delay / 256, transparentIndex, 0});
@@ -202,11 +206,8 @@ void readsEveryLengthAndCodeSize() {
         std::string colors;
         for (unsigned length = 1; length <= Longest; ++length) {
             colors.push_back("RRGWB"[length % 5]);
-            const Bytes screen =
-                join({text("GIF89a"), bytes({length % 256, length / 256, 1, 0, 0x81, 0, 0}),
-                      FourColors});
-            const Gif gif =
-                readGif(join({screen, area(0, length), spelledOut(colors, literalBits), End}));
+            const Gif gif = readGif(
+                join({screen(length), area(0, length), spelledOut(colors, literalBits), End}));
             CHECK(picture(gif.frames.front()) == colors);
             CHECK(gif.frames.front().bytesAfterEnd == 0);
         }
@@ -241,10 +242,8 @@ void keepsAFullTable() {
         codes.push_back({clear + 1, literalBits + 1});
 
         const auto length = static_cast<unsigned>(expected.size());
-        const Bytes screen = join(
-            {text("GIF89a"), bytes({length % 256, length / 256, 1, 0, 0x81, 0, 0}), FourColors});
         const Gif gif = readGif(
-            join({screen, area(0, length), bytes({literalBits}), pieces(packed(codes)), End}));
+            join({screen(length), area(0, length), bytes({literalBits}), pieces(packed(codes)), End}));
         std::string colors;
         for (const unsigned color : expected) {
             colors.push_back("RGBW"[color]);
@@ -297,8 +296,7 @@ void readsATablePerFrame() {
 }
 
 void readsLoopCountAndSkipsNotes() {
-    const Bytes loopTwice =
-        join({bytes({0x21, 0xFF, 11}), text("NETSCAPE2.0"), bytes({3, 1, 2, 1, 0})});
+    const Bytes loopTwice = join({LoopStart, bytes({3, 1, 2, 1, 0})});
     const Bytes otherApp =
         join({bytes({0x21, 0xFF, 11}), text("SOMETHING10"), bytes({2, 7, 7, 1, 7, 0})});
     const Bytes comment = join({bytes({0x21, 0xFE, 2}), text("hi"), bytes({0})});
@@ -355,12 +353,9 @@ void refusesBrokenBlocks() {
     const std::vector<Case> cases{
         {"Not a GIF89a file",
          join({text("GIF87a"), bytes({4, 0, 1, 0, 0x81, 0, 0}), FourColors, one, End})},
-        {"The screen has no size",
-         join({text("GIF89a"), bytes({0, 0, 1, 0, 0x81, 0, 0}), FourColors, one, End})},
-        {"Pixels aren't square",
-         join({text("GIF89a"), bytes({4, 0, 1, 0, 0x81, 0, 50}), FourColors, one, End})},
-        {"The background is outside the color table",
-         join({text("GIF89a"), bytes({4, 0, 1, 0, 0x81, 4, 0}), FourColors, one, End})},
+        {"The screen has no size", join({screen(0), one, End})},
+        {"Pixels aren't square", join({screen(4, 0, 50), one, End})},
+        {"The background is outside the color table", join({screen(4, 4), one, End})},
         {"A frame has no color table", join({ScreenWithoutTable, one, End})},
         {"The file has no frames", join({Screen, End})},
         {"The trailer is missing", join({Screen, one})},
@@ -391,14 +386,11 @@ void refusesBrokenBlocks() {
         {"The loop count is given twice", join({Screen, LoopForever, LoopForever, one, End})},
         {"The loop count comes after a frame", join({Screen, one, LoopForever, End})},
         {"The loop block has the wrong size",
-         join({Screen, bytes({0x21, 0xFF, 11}), text("NETSCAPE2.0"), bytes({4, 1, 0, 0, 0, 0}), one,
-               End})},
+         join({Screen, LoopStart, bytes({4, 1, 0, 0, 0, 0}), one, End})},
         {"The loop block holds something else",
-         join({Screen, bytes({0x21, 0xFF, 11}), text("NETSCAPE2.0"), bytes({3, 2, 0, 0, 0}), one,
-               End})},
+         join({Screen, LoopStart, bytes({3, 2, 0, 0, 0}), one, End})},
         {"The loop block doesn't end where it should",
-         join({Screen, bytes({0x21, 0xFF, 11}), text("NETSCAPE2.0"), bytes({3, 1, 0, 0, 1, 1, 0}),
-               one, End})},
+         join({Screen, LoopStart, bytes({3, 1, 0, 0, 1, 1, 0}), one, End})},
         {"An application block has the wrong size",
          join({Screen, bytes({0x21, 0xFF, 3, 1, 1, 1, 0}), one, End})},
         {"Plain text isn't supported", join({Screen, bytes({0x21, 0x01, 1, 1, 0}), one, End})},

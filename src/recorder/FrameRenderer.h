@@ -15,18 +15,18 @@ namespace snip::recorder {
 // other, because it reads only what is different from the last one.
 class FrameRenderer {
 public:
-    // Keeps using `store` until it is destroyed.
-    FrameRenderer(const PictureStore& store, const View& view);
+    // For the frames of `clip`, as its view is now.
+    explicit FrameRenderer(const Clip& clip);
 
     // Valid until the next call.
     const Image& render(const ClipFrame& frame);
 
 private:
-    const PictureStore& store_;
+    std::shared_ptr<const PictureStore> store_;
     View view_;
     std::shared_ptr<const StoredPicture> read_;  // what is in recorded_
+    Area pointer_;  // where a pointer covers it there
     Image recorded_;
-    Image withPointer_;
     std::optional<Resizer> resizer_;
     Image resized_;
 };

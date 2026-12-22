@@ -1,6 +1,6 @@
 #pragma once
 
-#include "recorder/gif/Color.h"
+#include "recorder/Color.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -20,7 +20,7 @@ public:
     ColorCounter();
 
     void clear();
-    void add(Rgb color, std::uint32_t count = 1);
+    void add(Rgb color);
 
     // Each color once, in the order it was first seen.
     [[nodiscard]] std::span<const Entry> entries() const noexcept { return entries_; }

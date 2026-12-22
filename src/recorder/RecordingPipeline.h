@@ -11,7 +11,6 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
-#include <cstdint>
 #include <deque>
 #include <exception>
 #include <functional>
@@ -29,12 +28,15 @@ struct CapturedFrame {
     Hundredths start{0};  // from the start of the GIF
 };
 
-struct RecordingResult {
-    Clip clip;  // without frames if nothing was captured
-    // What went wrong, or null. If keeping frames failed, the clip and the file end there. If
-    // writing failed, the clip is whole and can be written again somewhere else.
-    std::exception_ptr keepingFailed;
-    std::exception_ptr writingFailed;
+// What the pipeline reports, each once and on a thread of its own. `failure` is null if all went
+// well.
+struct RecordingEvents {
+    // Right after stop(). The clip ends where keeping frames failed, and has no frames if
+    // nothing was captured.
+    std::function<void(Clip clip, std::exception_ptr failure)> kept;
+    // The file is complete, or can't be. That can be long before stop(). The clip is whole all
+    // the same, and can be written again somewhere else.
+    std::function<void(std::exception_ptr failure)> written;
 };
 
 // Takes frames from the capture, keeps them for editing and writes the GIF. Both happen on
@@ -42,20 +44,16 @@ struct RecordingResult {
 // frames, because it reads the ones that were kept.
 class RecordingPipeline {
 public:
-    // Keeps using the store, sink and threads until it is destroyed. `finished` is called once,
-    // on one of its threads, when the file is complete or can't be completed.
-    RecordingPipeline(PictureStore& store, const View& view, gif::GifSink& sink,
-                      gif::EncodingThreads& threads, std::function<void()> finished);
-    // Doesn't wait for frames that are not written yet, and doesn't call `finished` any more.
-    ~RecordingPipeline();
-    RecordingPipeline(const RecordingPipeline&) = delete;
-    RecordingPipeline& operator=(const RecordingPipeline&) = delete;
-    RecordingPipeline(RecordingPipeline&&) = delete;
-    RecordingPipeline& operator=(RecordingPipeline&&) = delete;
+    // Keeps using the sink and threads until it is destroyed. That doesn't wait for frames that
+    // are not written yet, and after it nothing is reported.
+    RecordingPipeline(std::shared_ptr<PictureStore> store, bool showsPointer, gif::GifSink& sink,
+                      gif::EncodingThreads& threads, RecordingEvents events);
 
-    // Returns false if too many frames wait to be kept. The frame is then left out, and the
-    // one before it shows for longer. The first frame needs a picture.
-    [[nodiscard]] bool add(CapturedFrame frame);
+    // The first frame needs a picture. If too many frames wait to be kept, this one takes the
+    // place of the newest of them, so what the screen shows last is always in the GIF.
+    void add(CapturedFrame frame);
+    // Whether the next frame gets a place of its own.
+    [[nodiscard]] bool hasRoom();
 
     // An image to capture into, used before if there is one. That saves getting memory anew.
     [[nodiscard]] Image spareImage();
@@ -65,10 +63,6 @@ public:
 
     // Something went wrong, so it makes no sense to go on recording.
     [[nodiscard]] bool hasFailed() const noexcept { return failed_; }
-    [[nodiscard]] std::uint64_t bytesWritten() const noexcept { return bytesWritten_; }
-
-    // Only after `finished` was called, and only once.
-    [[nodiscard]] RecordingResult takeResult();
 
 private:
     void keepFrames(const std::stop_token& stop);
@@ -76,16 +70,19 @@ private:
     void keep(CapturedFrame captured);
     void writeFrames(const std::stop_token& stop);
     void writeFile(const std::stop_token& stop);
-    [[nodiscard]] std::optional<ClipFrame> frameToWrite(std::size_t place,
-                                                        const std::stop_token& stop);
+    struct FrameToWrite {
+        ClipFrame frame;
+        Hundredths start;
+    };
+    [[nodiscard]] std::optional<FrameToWrite> frameToWrite(std::size_t place,
+                                                           gif::GifEncoder& encoder,
+                                                           const std::stop_token& stop);
 
-    PictureStore& store_;
     gif::GifSink& sink_;
     gif::EncodingThreads& threads_;
-    std::function<void()> finished_;
+    RecordingEvents events_;
 
     std::atomic<bool> failed_ = false;
-    std::atomic<std::uint64_t> bytesWritten_ = 0;
 
     std::mutex mutex_;  // for everything below
     std::condition_variable_any changed_;
@@ -93,8 +90,8 @@ private:
     std::vector<Image> spare_;
     std::optional<Hundredths> length_;  // since the recording was stopped
     bool allKept_ = false;
-    Hundredths latestStart_{0};
-    RecordingResult result_;
+    Clip clip_;
+    std::vector<Hundredths> starts_;  // of the frames in the clip
 
     std::jthread keeper_;
     std::jthread writer_;

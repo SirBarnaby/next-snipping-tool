@@ -98,7 +98,7 @@ void LzwPacker::forgetStrings(std::uint32_t valueCount) {
 }
 
 template <typename Use>
-void LzwPacker::forEachFit(const Frame& frame, std::size_t position, Use&& use) const {
+void LzwPacker::forEachFit(const Frame& frame, std::size_t position, const Use& use) const {
     const std::uint8_t first = frame.pixels.first[position];
     const std::uint8_t second = frame.pixels.second[position];
     use(first, 0);
@@ -119,111 +119,83 @@ void LzwPacker::forEachFit(const Frame& frame, std::size_t position, Use&& use) 
     }
 }
 
-void LzwPacker::findStarts(const Frame& frame, std::size_t position) {
-    candidates_.clear();
-    forEachFit(frame, position, [this](std::uint8_t value, std::uint32_t distance) {
-        candidates_.add(value, distance);
-    });
-}
-
-// Fills longer_ with the known pairs that start with a candidate and fit the next pixel.
-void LzwPacker::findPairs(const Frame& frame, std::size_t position) {
-    longer_.clear();
-    forEachFit(frame, position, [this](std::uint8_t value, std::uint32_t distance) {
-        for (const Candidate& candidate : candidates_.all()) {
+// Fills `pairs` with the known pairs that begin with one of `starts` and fit the next pixel.
+void LzwPacker::findPairs(const Frame& frame, std::size_t position, const Candidates& starts,
+                          Candidates& pairs) {
+    pairs.clear();
+    forEachFit(frame, position, [&](std::uint8_t value, std::uint32_t distance) {
+        for (const Candidate& candidate : starts.all()) {
             if (const std::uint16_t code = pairOf(candidate.code, value); code != None) {
-                longer_.add(code, candidate.distance + distance);
+                pairs.add(code, candidate.distance + distance);
             }
         }
     });
 }
 
-// Fills longer_ with the known strings that continue a candidate and fit the next pixel.
-void LzwPacker::extend(const Frame& frame, std::size_t position) {
-    longer_.clear();
+// Fills `longer` with the known strings that continue one of `from` and fit the next pixel.
+void LzwPacker::extend(const Frame& frame, std::size_t position, const Candidates& from,
+                       Candidates& longer) const {
+    longer.clear();
     const std::uint8_t first = frame.pixels.first[position];
     const std::uint8_t second = frame.pixels.second[position];
     const std::uint16_t leeway = frame.pixels.leeway[position];
     const auto& distances = frame.distances.between[first];
-    for (const Candidate& candidate : candidates_.all()) {
+    for (const Candidate& candidate : from.all()) {
         for (std::uint16_t code = strings_[candidate.code].continuation; code != None;
              code = strings_[code].sibling) {
             const std::uint8_t value = strings_[code].lastValue;
             if (value == first || value == second) {
-                longer_.add(code, candidate.distance);
+                longer.add(code, candidate.distance);
             } else if (distances[value] <= leeway) {
-                longer_.add(code, candidate.distance + distances[value]);
+                longer.add(code, candidate.distance + distances[value]);
             }
         }
     }
 }
 
 LzwPacker::Match LzwPacker::longestMatch(const Frame& frame, std::size_t position) {
-    findStarts(frame, position);
+    std::array<Candidates, 2> lists;  // swapped by pointer, because they are copied slowly
+    Candidates* fitting = &lists[0];
+    Candidates* longer = &lists[1];
+    forEachFit(frame, position, [fitting](std::uint8_t value, std::uint32_t distance) {
+        fitting->add(value, distance);
+    });
     std::size_t end = position + 1;
     for (; end < frame.pixels.first.size(); ++end) {
         if (end == position + 1) {
-            findPairs(frame, end);
+            findPairs(frame, end, *fitting, *longer);
         } else {
-            extend(frame, end);
+            extend(frame, end, *fitting, *longer);
         }
-        if (longer_.all().empty()) {
+        if (longer->all().empty()) {
             break;
         }
-        std::swap(candidates_, longer_);
+        std::swap(fitting, longer);
     }
-    const auto best = std::ranges::min_element(candidates_.all(), {}, &Candidate::distance);
+    const auto best = std::ranges::min_element(fitting->all(), {}, &Candidate::distance);
     return {best->code, end - position};
-}
-
-bool LzwPacker::isKnown(std::uint16_t previous, std::uint8_t value) noexcept {
-    if (isSingle(previous)) {
-        return pairOf(previous, value) != None;
-    }
-    std::uint16_t code = strings_[previous].continuation;
-    while (code != None && strings_[code].lastValue != value) {
-        code = strings_[code].sibling;
-    }
-    return code != None;
-}
-
-void LzwPacker::addString(std::uint16_t previous, std::uint8_t value, std::uint16_t code) noexcept {
-    strings_[code] = {.firstValue = strings_[previous].firstValue, .lastValue = value};
-    if (isSingle(previous)) {
-        pairOf(previous, value) = code;
-    } else {
-        strings_[code].sibling = std::exchange(strings_[previous].continuation, code);
-    }
-}
-
-void LzwPacker::removeNewest(std::uint16_t previous, std::uint16_t code) noexcept {
-    if (isSingle(previous)) {
-        pairOf(previous, strings_[code].lastValue) = None;
-    } else {
-        strings_[previous].continuation = strings_[code].sibling;
-    }
 }
 
 // A reader adds a string of its own for every code: the previous string plus the first value
 // of the next one. That first value is known only once the next match is found, but the match
-// may already use the new string if it repeats its own start. So that string is added first,
-// and replaced if the match starts with another value.
+// may already use the new string if it repeats its own start. So that is what the new string
+// ends with until the match is found.
 LzwPacker::Match LzwPacker::matchAfter(std::uint16_t previous, const Frame& frame,
                                        std::size_t position, std::uint16_t newCode) {
-    const std::uint8_t repeated = strings_[previous].firstValue;
-    const bool added = !isKnown(previous, repeated);
-    if (added) {
-        addString(previous, repeated, newCode);
-    }
-    const Match match = longestMatch(frame, position);
-    const std::uint8_t next = strings_[match.code].firstValue;
-    if (next == repeated) {
+    const std::uint8_t start = strings_[previous].firstValue;
+    String& added = strings_[newCode];
+    added = {.firstValue = start, .lastValue = start};
+    if (isSingle(previous)) {
+        const std::uint16_t known = std::exchange(pairOf(previous, start), newCode);
+        const Match match = longestMatch(frame, position);
+        added.lastValue = strings_[match.code].firstValue;
+        pairOf(previous, start) = known;
+        pairOf(previous, added.lastValue) = newCode;
         return match;
     }
-    if (added) {
-        removeNewest(previous, newCode);
-    }
-    addString(previous, next, newCode);
+    added.sibling = std::exchange(strings_[previous].continuation, newCode);
+    const Match match = longestMatch(frame, position);
+    added.lastValue = strings_[match.code].firstValue;
     return match;
 }
 
@@ -240,24 +212,11 @@ void LzwPacker::pack(const PixelChoices& pixels, const ValueDistances& distances
     out.push_back(static_cast<std::byte>(codeSize));
     CodeWriter writer(out);
 
-    unsigned width = codeSize + 1;
-    std::uint32_t newCode = endCode + 1;
     findNearValues(frame);
-    forgetStrings(clearCode);
-    writer.write(clearCode, width);
-
-    Match match = longestMatch(frame, 0);
-    std::size_t position = 0;
-    while (true) {
-        writer.write(match.code, width);
-        position += match.length;
-        // The reader's strings are one behind, so the width grows one code later.
-        if (newCode == (1U << width) && width < WidestCode) {
-            ++width;
-        }
-        if (position == pixelCount) {
-            break;
-        }
+    unsigned width = codeSize + 1;
+    std::uint32_t newCode = CodeLimit;  // starts like a full table, with a clear code
+    Match match;
+    for (std::size_t position = 0; position < pixelCount; position += match.length) {
         if (newCode < CodeLimit) {
             match = matchAfter(match.code, frame, position, static_cast<std::uint16_t>(newCode));
             ++newCode;
@@ -267,6 +226,11 @@ void LzwPacker::pack(const PixelChoices& pixels, const ValueDistances& distances
             width = codeSize + 1;
             newCode = endCode + 1;
             match = longestMatch(frame, position);
+        }
+        writer.write(match.code, width);
+        // The reader's strings are one behind, so the width grows one code later.
+        if (newCode == (1U << width) && width < WidestCode) {
+            ++width;
         }
     }
     writer.write(endCode, width);

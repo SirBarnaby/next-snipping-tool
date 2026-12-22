@@ -18,12 +18,8 @@ EncodingThreads::EncodingThreads(std::size_t count, const std::function<void()>&
     }
 }
 
-EncodingThreads::~EncodingThreads() {
-    std::ranges::for_each(threads_, &std::jthread::request_stop);
-}
-
-std::future<Bytes> EncodingThreads::start(Work work) {
-    Task task(std::move(work));
+std::future<Bytes> EncodingThreads::start(FrameTask frame) {
+    Task task([frame = std::move(frame)](FrameEncoder& encoder) { return encoder.encode(frame); });
     auto result = task.get_future();
     {
         const std::scoped_lock lock(mutex_);
@@ -34,7 +30,7 @@ std::future<Bytes> EncodingThreads::start(Work work) {
 }
 
 void EncodingThreads::run(const std::stop_token& stop) {
-    const auto workspace = std::make_unique<Workspace>();
+    const auto encoder = std::make_unique<FrameEncoder>();
     while (true) {
         Task task;
         {
@@ -45,7 +41,7 @@ void EncodingThreads::run(const std::stop_token& stop) {
             task = std::move(tasks_.front());
             tasks_.pop();
         }
-        task(*workspace);
+        task(*encoder);
     }
 }
 

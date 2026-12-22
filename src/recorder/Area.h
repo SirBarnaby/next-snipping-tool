@@ -27,4 +27,15 @@ struct Area {
             .bottom = std::min(a.bottom, b.bottom)};
 }
 
+// The smallest area that holds both.
+[[nodiscard]] constexpr Area around(const Area& a, const Area& b) noexcept {
+    if (a.empty() || b.empty()) {
+        return a.empty() ? b : a;
+    }
+    return {.left = std::min(a.left, b.left),
+            .top = std::min(a.top, b.top),
+            .right = std::max(a.right, b.right),
+            .bottom = std::max(a.bottom, b.bottom)};
+}
+
 }  // namespace snip::recorder
