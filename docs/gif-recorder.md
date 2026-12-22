@@ -63,7 +63,20 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Freeze: paint over a part, and it stays as it was in the frame before. Useful for a blinking clock or a message that popped up.
 - Undo and redo for everything.
 - The size of the finished GIF, always visible and up to date.
-- Copy, Save. Save updates the file in the folder. The unedited frames are kept for a day, up to 2 GB.
+- Copy, Save. Save updates the file in the folder.
+
+The unedited frames are kept as long as the preview card, a pin or the editor needs them, and no longer.
+
+## Native look
+
+- The line around the area is drawn outside it, 1 pixel wide at 100% scaling, 2 at 200%, 3 at 300%, in the accent color. Where it would vanish against the screen, a second line in black or white runs along it.
+- The bar sits 8 pixels below the area, aligned to its right side, with buttons of 40 pixels, in the scaling of the screen it is on. It moves above or into the area when there is no room.
+- The bar and line follow the color mode for Windows, the editor and settings page the one for apps.
+- High contrast: system colors only, no shadows.
+- Paused is said in words and by the Resume button, never by color alone.
+- Narrator says "Recording started", "Paused" and "Saved to Client work". The running time is never read out. The frame strip is one Tab stop with arrow keys, and a frame is called "Frame 6 of 8, 0.90 seconds".
+- With Windows animations off nothing moves on its own, and the GIF in the preview stands still until it is played.
+- Before the bar and the editor are built, they are compared with Windows' own Capture Status, Snip & Sketch and Photos on the test PC.
 
 ## Parts
 
@@ -72,8 +85,12 @@ Portable, no Windows headers, tested anywhere:
 | File in `src/recorder/` | Job |
 |---|---|
 | `FrameClock` | Turns "the screen changed at time t" into GIF frames and delays |
-| `TileStore`, `Clip` | The recording: frames made of shared tiles, how long each shows, pointer apart. Editing and undo |
-| `RecordingPipeline` | Queue between capture, clip and encoder, so the parts can be tested without a screen |
+| `RecordingPipeline` | Takes captured frames, keeps them and writes the GIF, on two threads of its own |
+| `PictureStore`, `PixelPacker` | Keeps pictures without loss, as tiles that frames share |
+| `Clip`, `EditHistory` | The frames as edited so far: which picture, how long, where the pointer is, crop and size. Undo and redo |
+| `Mask`, `Pointer` | The area painted with Freeze, and what the pointer looks like |
+| `FrameRenderer`, `Resizer` | A frame as it goes into the GIF: cropped, with pointer, resized |
+| `ClipWriter` | Writes an edited clip as a GIF, and can be told to stop |
 | `gif/GifEncoder` | Takes frames one at a time and writes the file while they are encoded on `gif/EncodingThreads` |
 | `gif/FrameEncoder` | One frame: chooses the color table, paints, packs |
 | `gif/FramePainter` | What to write for each pixel: unchanged, a color, dithering, and how far the packer may stray |
@@ -101,7 +118,11 @@ GIF stores delays in hundredths of a second. Browsers play a delay of 2 or more 
 
 A frame is a grid of 64 by 64 pixel tiles. A tile that did not change is shared with the frame before, so a still screen costs nothing and deleting a frame never damages its neighbors, which it does in tools that store only differences. Tiles never change once stored, so undo keeps a list of frames, not pictures.
 
-Tiles with 256 colors or fewer are stored with a small table, a quarter of the size. Storage uses 512 MB or a quarter of the free memory, whichever is less, and goes on in a temporary file past that.
+Tiles are packed without loss as they come in, in the manner of [QOI](https://qoiformat.org), and equal tiles are kept once. Storage uses 512 MB or a quarter of the free memory, whichever is less, and goes on in a temporary file past that.
+
+An edit makes a small list of frames that point to the same pictures, and undo goes back to the list before. Only Freeze makes new pictures, and of those only the tiles that were painted on. The pointer is drawn when a frame is shown or written, so it can still be turned off.
+
+The encoder reads frames from this store. When it falls behind, the recording goes on and nothing is lost; the GIF is finished a moment after Stop. A frame is left out only when eight wait to be stored.
 
 ## Encoding
 
@@ -136,6 +157,12 @@ Likeness to the original (SSIM, 1 is identical): ours 0.977, 0.994, 1.000, 0.977
 
 Encoding took 26 ms a frame for the photo, 8.5 ms for scrolling and under 2 ms for menus and typing, on four threads of a cloud machine.
 
+Keeping a frame for editing took 0.6 ms for menus, 2.6 ms for scrolling and 7.5 ms for the photo, and 8, 144 and 717 KB, where the raw picture has 1,875 KB.
+
+Recording these clips in real time for 12 seconds at 33 frames a second left out no frame. The GIF was finished 4 ms after Stop for menus, 71 ms for scrolling and 345 ms for the photo.
+
+Resizing uses a sinc filter in a Hamming window. Against sharper filters it saves 5 to 20% of the file, and text looks the same.
+
 ## Targets
 
 | What | Target |
@@ -156,3 +183,4 @@ Encoding took 26 ms a frame for the photo, 8.5 ms for scrolling and under 2 ms f
 - Random recordings must come back pixel by pixel; a file that is cut off must open; a full disk must come out as an error; the same clip must give the same file on every run.
 - `FrameClock` runs against made-up screens of 60, 75, 144, 240 and 1000 Hz.
 - Clip editing: every operation and its undo, on small made-up clips.
+- `RecordingPipeline` with a slow disk, a full disk, no memory left, and thrown away halfway. In each case the frames that were kept must be in the file or in the clip.

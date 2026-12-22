@@ -1,0 +1,75 @@
+#pragma once
+
+#include "recorder/Area.h"
+#include "recorder/Hundredths.h"
+#include "recorder/Mask.h"
+#include "recorder/PictureStore.h"
+#include "recorder/Pointer.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace snip::recorder {
+
+struct ClipFrame {
+    std::shared_ptr<const StoredPicture> picture;
+    PointerPlace pointer;
+    Hundredths delay{ShortestDelay};
+
+    friend bool operator==(const ClipFrame&, const ClipFrame&) = default;
+};
+
+// What part of the recorded pictures goes into the GIF, and how.
+struct View {
+    Area crop;
+    std::uint32_t percent = 100;  // of the size of the crop
+    bool showsPointer = true;
+
+    [[nodiscard]] std::uint32_t width() const noexcept;
+    [[nodiscard]] std::uint32_t height() const noexcept;
+
+    friend bool operator==(const View&, const View&) = default;
+};
+
+// Frames next to each other.
+struct FrameRange {
+    std::size_t first = 0;
+    std::size_t count = 1;
+};
+
+// A recording as the person has edited it so far. The pictures are in a PictureStore and never
+// change, so a copy is small and an edit can always be taken back.
+struct Clip {
+    std::vector<ClipFrame> frames;
+    View view;
+    bool playsBackAndForth = false;
+
+    // How long the GIF is.
+    [[nodiscard]] Hundredths length() const noexcept;
+
+    // Frames in the order they play, as places in `frames`.
+    [[nodiscard]] std::vector<std::size_t> playOrder() const;
+
+    // Takes the time of those frames out too. A clip keeps at least one frame, so this throws
+    // std::invalid_argument for all of them.
+    void remove(FrameRange range);
+    // Leaves only those frames.
+    void trimTo(FrameRange range);
+    // Leaves out the second, fourth and so on. The frame before each shows for longer, so the
+    // clip plays at the same speed.
+    void removeEveryOther();
+    void setDelay(FrameRange range, Hundredths delay);
+
+    // The painted part of those frames stays as it was in the frame before them. If the range
+    // starts at the first frame, that one stays in the others.
+    void freeze(FrameRange range, const Mask& mask, PictureStore& store);
+
+    friend bool operator==(const Clip&, const Clip&) = default;
+
+private:
+    void checkRange(FrameRange range) const;
+};
+
+}  // namespace snip::recorder

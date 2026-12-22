@@ -1,6 +1,6 @@
 #pragma once
 
-#include "recorder/gif/Area.h"
+#include "recorder/Area.h"
 #include "recorder/gif/Color.h"
 #include "recorder/gif/ColorTable.h"
 #include "recorder/gif/LzwPacker.h"

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/Image.h"
-#include "recorder/gif/Area.h"
+#include "recorder/Area.h"
 #include "recorder/gif/Color.h"
 
 #include <cstdint>

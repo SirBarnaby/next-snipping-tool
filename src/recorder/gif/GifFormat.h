@@ -1,7 +1,7 @@
 #pragma once
 
+#include "recorder/Area.h"
 #include "recorder/Hundredths.h"
-#include "recorder/gif/Area.h"
 #include "recorder/gif/ColorTable.h"
 
 #include <cstddef>

@@ -20,7 +20,9 @@ if(MSVC)
   target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
   target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
 else()
-  target_compile_options(snip_options INTERFACE -Wall -Wextra -Wconversion -Wshadow -Werror)
+  target_compile_options(snip_options INTERFACE -Wall -Wextra -Wconversion -Wshadow -Werror
+    # GCC takes an empty std::optional for a mistake when it optimizes.
+    $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
 endif()
 
 add_library(snip_core STATIC src/core/Image.cpp)
@@ -30,6 +32,17 @@ target_link_libraries(snip_core PUBLIC snip_options)
 # The recorder without its windows: what turns pictures into a GIF.
 find_package(Threads REQUIRED)
 add_library(snip_recorder STATIC
+  src/recorder/Clip.cpp
+  src/recorder/ClipWriter.cpp
+  src/recorder/EditHistory.cpp
+  src/recorder/FrameClock.cpp
+  src/recorder/FrameRenderer.cpp
+  src/recorder/Mask.cpp
+  src/recorder/PictureStore.cpp
+  src/recorder/PixelPacker.cpp
+  src/recorder/Pointer.cpp
+  src/recorder/RecordingPipeline.cpp
+  src/recorder/Resizer.cpp
   src/recorder/gif/ColorCounter.cpp
   src/recorder/gif/ColorReducer.cpp
   src/recorder/gif/ColorTable.cpp
