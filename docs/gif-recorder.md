@@ -1,0 +1,158 @@
+# GIF recorder: design
+
+A mode of the snipping tool, opened with Win+Shift+G or the toolbar's record button. It records a part of the screen to a GIF, lets the person fix the frames, and hands the result over exactly like a snip.
+
+Goal: the best GIF capture there is, inspired by GifCam, inside an app that looks like Windows 10.
+
+## What GifCam does, and where we can beat it
+
+Checked on 2026-12-22 against a [2017 tutorial](https://o7planning.org/11639/create-and-edit-animations-with-gifcam), a [2014 review](https://betanews.com/article/gifcam-records-screen-activity-as-an-animated-gif/), a [user thread](https://polycount.com/discussion/comment/2528985) and the [change history](https://www.snapfiles.com/apphistory/gifcam_history.html).
+
+The green is not a chroma key. It marks pixels that did not change since the frame before. In the file they are transparent, so they cost almost nothing, and the editor paints them green so the person can see what each frame really holds. The person can also paint green by hand, which freezes that part of the picture. Frames that did not change at all are not stored; the frame before is shown for longer.
+
+| GifCam | Ours |
+|---|---|
+| Unchanged pixels are transparent | Same, and the packer picks transparent or the real color per pixel, whichever packs smaller |
+| Color modes to choose from: Quantize, 256 colors, Grayscale, Monochrome | One good result, exact for most screen content |
+| Saves after recording; reported to lock up while saving | Packs while recording, on background threads |
+| A window that has to be placed over the area | The same region picker as a snip, with crosshair and panel |
+| Unwanted green confused people in the forum thread | Green is off until asked for, and is never in the file |
+| Pointer is on or off before recording | Pointer is kept apart from the picture and can be switched afterwards |
+
+gifski is the quality reference for photo-like clips. It is AGPL, so it is used only as a program to compare against. None of its code is read or copied.
+
+## Recording, as the person sees it
+
+1. Win+Shift+G. The same overlay as for a snip, with the record button selected.
+2. Drag a region or click a window. The overlay goes away, a thin accent line stays around the area, and recording starts on release. There is no countdown. A window click records that place on the screen; it doesn't follow the window.
+3. A small bar sits just outside the area: time, size so far, Pause, Stop, Cancel. Neither the line nor the bar is in the GIF, and neither ever takes the keyboard.
+4. Win+Shift+G again, Stop on the bar, or Stop in the tray menu. The preview card appears with the GIF. It is copied and, if a folder is chosen, saved.
+5. Edit on the preview opens the frame editor.
+
+If the area fills the screen there is no line, and the bar goes away after two seconds.
+
+Rules:
+
+- Every key goes to the recorded app, also Esc. Only Win+Shift+G is ours while recording. The tray menu has Stop, Pause and Cancel, so the keyboard reaches them.
+- Only Cancel throws a recording away, and the card that says "Recording canceled" has Undo, which finishes it as Stop would. Anything else that ends a recording (sleep, lock, screen change, full disk, a crash) counts as Stop, and the preview says why.
+- The GIF ends at the moment Stop is pressed, not when the click is over.
+- The folder in force at Stop is used. The chosen folder is touched only then: a temporary name first, then a rename.
+- The clipboard is claimed at Stop, as a file, for copying and never for moving. A GIF that finishes late never replaces a newer snip.
+- Win+Shift+S works while a recording runs. The dimmed screen, toolbar and preview stay out of the GIF; pins are in it.
+- Finished frames reach the disk every second. After a crash the recording is offered in the preview at the next start.
+- The name is `Recording 2026-12-22 211529.gif`, with the time of Stop.
+
+## Settings page: GIF
+
+| Setting | Choices | Starts as | Stored as |
+|---|---|---|---|
+| Frames per second | 10, 20, 33, 50 | 20 | `gif.frameStep`, hundredths of a second: 10, 5, 3, 2 |
+| Show pointer | on, off | on | `gif.showPointer` |
+
+These rates are the ones a GIF can store evenly. They apply from the next recording. An unknown stored value means the starting one, is left in the file, and is logged. Quality, colors, dithering and repeating are not settings: the best value is known.
+
+## Frame editor
+
+One window in the look of a Windows 10 app, in the app color mode, with Windows' own controls from the same host as the settings window. Loaded only when it opens.
+
+- A large picture at its real size, or fitted when larger, with a strip of frames below it. The strip shows each frame's time.
+- Play, step, trim both ends by dragging.
+- Delete frames, delete every other frame, change how long a frame shows, crop, resize, play back and forth.
+- Pointer on or off.
+- Show changes: unchanged parts are painted green, as in GifCam.
+- Freeze: paint over a part, and it stays as it was in the frame before. Useful for a blinking clock or a message that popped up.
+- Undo and redo for everything.
+- The size of the finished GIF, always visible and up to date.
+- Copy, Save. Save updates the file in the folder. The unedited frames are kept for a day, up to 2 GB.
+
+## Parts
+
+Portable, no Windows headers, tested anywhere:
+
+| File in `src/recorder/` | Job |
+|---|---|
+| `FrameClock` | Turns "the screen changed at time t" into GIF frames and delays |
+| `TileStore`, `Clip` | The recording: frames made of shared tiles, how long each shows, pointer apart. Editing and undo |
+| `RecordingPipeline` | Queue between capture, clip and encoder, so the parts can be tested without a screen |
+| `gif/GifEncoder` | Takes frames one at a time and writes the file while they are encoded on `gif/EncodingThreads` |
+| `gif/FrameEncoder` | One frame: chooses the color table, paints, packs |
+| `gif/FramePainter` | What to write for each pixel: unchanged, a color, dithering, and how far the packer may stray |
+| `gif/ColorTable`, `ColorReducer`, `NearestColors`, `ColorCounter` | At most 255 colors for a set of pixels, exact when they fit |
+| `gif/LzwPacker` | GIF's compression, with a choice of values per pixel |
+| `gif/GifFormat` | The bytes of the file format |
+
+Windows only:
+
+| File in `src/recorder/` | Job |
+|---|---|
+| `RecordingSession` | Takes frames from the shared capture, crops on the graphics chip, reads back, feeds the pipeline |
+| `RecorderBar` | The line around the area and the small bar |
+| `FrameEditor` | The editor window |
+
+Capture, region picker, toolbar, preview, folders, clipboard, settings window, tray and all text come from the app. The recorder adds its lines to the shared text file and its page to the settings window.
+
+## Time
+
+GIF stores delays in hundredths of a second. Browsers play a delay of 2 or more as written and slow 0 and 1 down to a tenth of a second ([Mozilla](https://bugzilla.mozilla.org/show_bug.cgi?id=386269), [test from 2022](https://gigazine.net/gsc_news/en/20220222-fastest-gif-animation)). So 50 frames a second is the ceiling, and no delay below 2 is ever written.
+
+`FrameClock` works on a fixed grid of whole steps and takes what was on screen at each of them. If nothing changed between two grid times there is no new frame and the last one shows for longer. The screen's own rate is never used, so 60 Hz and 1000 Hz screens give the same GIF. Below 100 Hz the moment the picture appeared is used as its time instead of the grid, because the grid and the screen would beat against each other and movement would stutter.
+
+## The recording in memory
+
+A frame is a grid of 64 by 64 pixel tiles. A tile that did not change is shared with the frame before, so a still screen costs nothing and deleting a frame never damages its neighbors, which it does in tools that store only differences. Tiles never change once stored, so undo keeps a list of frames, not pictures.
+
+Tiles with 256 colors or fewer are stored with a small table, a quarter of the size. Storage uses 512 MB or a quarter of the free memory, whichever is less, and goes on in a temporary file past that.
+
+## Encoding
+
+**Shared table.** All frames share one table of 255 colors that only grows: a color's place never changes, so frames written earlier stay right. The file reserves the full room for it and it is written again when it grows. As long as a recording has 255 colors in total, every pixel is exact and no frame pays for a table.
+
+**A frame's own table.** When its colors don't fit, a frame gets its own table if that is worth the bytes. Both choices have a price: the bytes of the table plus 0.02 bytes for each unit of color error. Tables of 255, 127, 63, 31, 15, 7 and 3 colors compete.
+
+**Against what is shown.** A pixel is compared with what a viewer sees now, not with the frame before, so small errors never add up. If what is there is at least as close as the best color in the table, it stays.
+
+**Dithering** only where neighbors differ by less than a visible step (skies, gradients) and the table isn't exact. Three quarters of the error is passed on.
+
+**Packing.** GIF's compression reuses earlier strings of pixels. All strings that fit are followed at once and the longest wins, then the closest. A pixel may be written as unchanged or as its own color where both look the same. In frames that aren't exact it may also be a color slightly off, by more in busy places than in calm ones, and never by more than a fixed limit. Changes smaller than 8192 pixels are always written as they are.
+
+**Threads.** Comparing pictures and growing the shared table happen in order. The rest of a frame runs on any thread: a frame can paint a row as soon as the frame before it is done with that row, and packing needs nothing from other frames. The file is the same however the threads run.
+
+The newest frame is held back, because a GIF states a frame's delay before its picture and the next picture may be the same. A delay longer than 655 seconds takes extra frames of one unchanged pixel.
+
+## Measured
+
+Made in the cloud on 2026-12-22, on six clips of 800 by 600 pixels, 33 frames a second. Sizes in bytes. To be repeated on the test PC against GifCam and ScreenToGif.
+
+| Clip | ffmpeg, no dithering | gifski, quality 100 | gifski, quality 80 | Ours |
+|---|---|---|---|---|
+| Menus | 139,386 | 770,248 | 327,212 | 144,962 |
+| Scrolling a page | 7,642,208 | 9,940,918 | 7,123,015 | 5,782,394 |
+| Typing | 19,517 | 70,773 | 65,443 | 18,435 |
+| Moving photo | 14,697,593 | 15,862,916 | 6,931,815 | 12,816,358 |
+| Dragging a window | 3,926,097 | 7,150,873 | 2,474,383 | 3,816,158 |
+| Fading | 553,714 | 1,499,178 | 444,622 | 529,074 |
+
+Likeness to the original (SSIM, 1 is identical): ours 0.977, 0.994, 1.000, 0.977, 0.982, 0.991. gifski at quality 80 has 0.972 for menus, 0.909 for the photo and 0.980 for fading.
+
+Encoding took 26 ms a frame for the photo, 8.5 ms for scrolling and under 2 ms for menus and typing, on four threads of a cloud machine.
+
+## Targets
+
+| What | Target |
+|---|---|
+| Stop to preview, our part | 8 ms or less |
+| Stop to a finished GIF, when at most two frames wait | 100 ms or less |
+| Encoding | 25 ms or less for an entirely new 1280 by 720 frame |
+| Capture | 0.5 ms or less for each step, and never waits for encoding |
+| Evenness | Frames within 5 ms (root mean square) of when they should show |
+| Length | A one-minute clip is within 20 ms of one minute |
+| Colors | Exact as long as a recording has 255 colors or fewer |
+| Size | Smaller than GifCam and ScreenToGif at the same look, on the same clips |
+| Not recording | No threads, timers or memory of the recorder |
+
+## Tests
+
+- `GifReader` in `tests/` reads GIFs strictly by the specification and shares no code with the encoder. Other readers check the same files outside the repository.
+- Random recordings must come back pixel by pixel; a file that is cut off must open; a full disk must come out as an error; the same clip must give the same file on every run.
+- `FrameClock` runs against made-up screens of 60, 75, 144, 240 and 1000 Hz.
+- Clip editing: every operation and its undo, on small made-up clips.
