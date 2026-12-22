@@ -21,6 +21,8 @@ The green is not a chroma key. It marks pixels that did not change since the fra
 
 gifski is the quality reference for photo-like clips. It is AGPL, so it is used only as a program to compare against. None of its code is read or copied.
 
+All text is in [gif-recorder-text.md](gif-recorder-text.md), until the app's own text file takes it over.
+
 ## Recording, as the person sees it
 
 1. Win+Shift+G. The same overlay as for a snip, with the record button selected.
@@ -33,21 +35,24 @@ If the area fills the screen there is no line, and the bar goes away after two s
 
 Rules:
 
-- Every key goes to the recorded app, also Esc. Only Win+Shift+G is ours while recording. The tray menu has Stop, Pause and Cancel, so the keyboard reaches them.
+- Every key goes to the recorded app, also Esc. Only the app's own shortcuts are taken. The tray menu has Stop, Pause and Cancel, so the keyboard reaches them.
 - Only Cancel throws a recording away, and the card that says "Recording canceled" has Undo, which finishes it as Stop would. Anything else that ends a recording (sleep, lock, screen change, full disk, a crash) counts as Stop, and the preview says why.
 - The GIF ends at the moment Stop is pressed, not when the click is over.
 - The folder in force at Stop is used. The chosen folder is touched only then: a temporary name first, then a rename.
 - The clipboard is claimed at Stop, as a file, for copying and never for moving. A GIF that finishes late never replaces a newer snip.
 - Win+Shift+S works while a recording runs. The dimmed screen, toolbar and preview stay out of the GIF; pins are in it.
-- Finished frames reach the disk every second. After a crash the recording is offered in the preview at the next start.
+- Windows has each frame of the file as soon as it is packed, so a crash of the app loses nothing before it. At the next start the recording is saved if a folder is chosen; otherwise the preview offers Save. It isn't copied, because the clipboard may hold something newer, and it can't be edited.
+- If the GIF isn't ready one second after Stop, the preview says so until it is.
+- While paused nothing is recorded, so the bar comes back in a full-screen recording and stays until Resume.
+- A window that doesn't allow recording comes out black. The bar says so when it happens, and comes back for it in a full-screen recording.
 - The name is `Recording 2026-12-22 211529.gif`, with the time of Stop.
 
 ## Settings page: GIF
 
 | Setting | Choices | Starts as | Stored as |
 |---|---|---|---|
-| Frames per second | 10, 20, 33, 50 | 20 | `gif.frameStep`, hundredths of a second: 10, 5, 3, 2 |
 | Show pointer | on, off | on | `gif.showPointer` |
+| Frames per second | 10, 20, 33, 50 | 20 | `gif.frameStep`, hundredths of a second: 10, 5, 3, 2 |
 
 These rates are the ones a GIF can store evenly. They apply from the next recording. An unknown stored value means the starting one, is left in the file, and is logged. Quality, colors, dithering and repeating are not settings: the best value is known.
 
@@ -60,10 +65,12 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Delete frames, delete every other frame, change how long a frame shows, crop, resize, play back and forth.
 - Pointer on or off.
 - Show changes: unchanged parts are painted green, as in GifCam.
-- Freeze: paint over a part, and it stays as it was in the frame before. Useful for a blinking clock or a message that popped up.
+- Freeze: paint over a part, and it stays as it was in the frame before. Useful for a blinking clock or a message that popped up. Each stroke counts as soon as the button is let go, and can be undone.
+- Crop shows the whole picture with a frame around the part that stays, and ends with Done or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Undo and redo for everything.
-- The size of the finished GIF, always visible and up to date.
-- Copy, Save. Save updates the file in the folder.
+- The size of the finished GIF, always visible. While it is worked out again, the old number stays in gray.
+- Copy, Save. Save updates the file in the folder. If there is no file because only the clipboard is in use, it opens Windows' Save dialog.
+- Closing with changes that aren't saved asks first, with Save, Don't save and Cancel.
 
 The unedited frames are kept as long as the preview card, a pin or the editor needs them, and no longer.
 

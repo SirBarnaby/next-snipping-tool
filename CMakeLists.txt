@@ -14,9 +14,11 @@ endif()
 
 # Every target links this, so the app, tests and probes share one set of flags.
 add_library(snip_options INTERFACE)
-if(MSVC)
+if(WIN32)
   target_compile_definitions(snip_options INTERFACE
     UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+endif()
+if(MSVC)
   target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
   target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
 else()
@@ -55,6 +57,9 @@ add_library(snip_recorder STATIC
   src/recorder/gif/NearestColors.cpp
   src/recorder/gif/Picture.cpp)
 target_link_libraries(snip_recorder PUBLIC snip_core Threads::Threads)
+if(WIN32)
+  target_sources(snip_recorder PRIVATE src/recorder/RecordingFiles.cpp)
+endif()
 
 enable_testing()
 add_subdirectory(tests)
