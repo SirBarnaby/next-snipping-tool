@@ -54,8 +54,9 @@ Rules:
 While it is made, a recording lies in the folder `Recordings` in the app's own folder under `%LOCALAPPDATA%`. Not in the folder for temporary files, because Windows may clean that up before the next start.
 
 - `{...}.unfinished.gif`, with a new number each time, is the GIF. Once it is finished, it gets its real name. One that is there when the app starts was left by a crash: `gif::finishGif` cuts it after its last whole frame and adds the end.
-- `{...}`, without an ending, holds the pictures. Windows deletes it with the last program that uses it, also after a crash.
-- A canceled recording deletes its GIF when the card with Undo goes, and only by that name, which nobody else uses.
+- `{...}`, without an ending, holds the pictures. Windows deletes it with the last program that uses it, also after a crash of the app. After a power cut it stays, so the app deletes it when it starts.
+- `leftBehindIn` does both: it finds the unfinished GIFs and deletes the pictures, except those of a recording that is still running.
+- From Cancel on, Windows is told to delete the GIF as soon as the app is gone, whatever ends it. Undo takes that back. When the card with Undo goes, the GIF is deleted by that name, which nobody else uses.
 - When a recording has been saved or thrown away, nothing of it is left in the folder.
 
 ### If the app gets stuck

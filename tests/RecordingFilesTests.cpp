@@ -17,6 +17,8 @@
 using namespace snip::test;
 using snip::recorder::FileBlocks;
 using snip::recorder::GifFile;
+using snip::recorder::leftBehindIn;
+using snip::recorder::unfinishedGifIn;
 
 namespace {
 
@@ -105,10 +107,60 @@ void writesTheGif() {
     CHECK(contents(path) == "START and more.");
 }
 
+void deletesAGifThatIsToGo() {
+    const TestFolder folder;
+    const std::filesystem::path path = folder.path() / "a.gif";
+    {
+        GifFile file(path);
+        file.append(bytesOf("start"));
+        file.goWithTheApp(true);
+        file.append(bytesOf(" and more"));  // Undo may still want it
+        file.goWithTheApp(false);
+        file.append(bytesOf("."));
+    }
+    CHECK(contents(path) == "start and more.");
+    std::filesystem::remove(path);
+    {
+        GifFile file(path);
+        file.append(bytesOf("start"));
+        file.goWithTheApp(true);
+        file.goWithTheApp(true);
+    }
+    CHECK(folder.empty());
+}
+
+// What the app does when it starts.
+void findsWhatWasLeftBehind() {
+    const TestFolder folder;
+    CHECK(leftBehindIn(folder.path() / "missing").empty());
+    const auto put = [&](const char* name) {
+        std::ofstream(folder.path() / name) << "x";
+        return folder.path() / name;
+    };
+    const auto gif = put("{11111111-1111-1111-1111-111111111111}.unfinished.gif");
+    const auto pictures = put("{22222222-2222-2222-2222-222222222222}");  // as after a power cut
+    const auto others = {put("Recording 2026-12-22 211529.gif"), put("notes.txt"), put("{mine}.txt")};
+    {
+        FileBlocks running(folder.path());
+        (void)running.newBlock();
+        GifFile beingWritten(unfinishedGifIn(folder.path()));
+        const auto before = std::distance(std::filesystem::directory_iterator(folder.path()), {});
+        CHECK(leftBehindIn(folder.path()) == std::vector{gif});
+        CHECK(std::distance(std::filesystem::directory_iterator(folder.path()), {}) == before - 1);
+    }
+    CHECK(!std::filesystem::exists(pictures) && std::filesystem::exists(gif));
+    for (const auto& other : others) {
+        CHECK(std::filesystem::exists(other));
+    }
+}
+
 constexpr UINT Crashed = 99;
 
 // Ends without closing anything, as a crash would.
 void recordAndCrash(const std::filesystem::path& folder) {
+    GifFile canceled(folder / "canceled.gif");
+    canceled.append(bytesOf("private"));
+    canceled.goWithTheApp(true);
     FileBlocks blocks(folder);
     std::ranges::fill(blocks.newBlock(), std::byte{1});
     GifFile file(folder / "crash.gif");
@@ -154,6 +206,8 @@ int wmain(int count, wchar_t* arguments[]) {
     keepsBlocksApart();
     saysThatTheFolderIsMissing();
     writesTheGif();
+    deletesAGifThatIsToGo();
+    findsWhatWasLeftBehind();
     leavesOnlyTheGifAfterACrash();
     return checkResult();
 }

@@ -3,10 +3,14 @@
 #include <objbase.h>
 
 #include <array>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace snip::recorder {
 namespace {
+
+constexpr std::wstring_view Unfinished = L".unfinished.gif";
 
 constexpr DWORD upperHalf(std::uint64_t value) { return static_cast<DWORD>(value >> 32); }
 constexpr DWORD lowerHalf(std::uint64_t value) { return static_cast<DWORD>(value & 0xFFFFFFFF); }
@@ -59,12 +63,35 @@ std::span<std::byte> FileBlocks::newBlock() {
 
 std::filesystem::path unfinishedGifIn(const std::filesystem::path& folder) {
     std::filesystem::path name = unusedName(folder);
-    name += L".unfinished.gif";
+    name += Unfinished;
     return name;
 }
 
+std::vector<std::filesystem::path> leftBehindIn(const std::filesystem::path& folder) {
+    std::vector<std::filesystem::path> gifs;
+    std::error_code noFolder;  // then nothing was ever recorded
+    for (const auto& entry : std::filesystem::directory_iterator(folder, noFolder)) {
+        const std::filesystem::path& path = entry.path();
+        const std::wstring name = path.filename().wstring();
+        if (!name.starts_with(L'{')) {
+            continue;
+        }
+        if (name.ends_with(Unfinished)) {
+            // Whoever still writes it doesn't let anybody else write.
+            const Handle file(CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                          FILE_ATTRIBUTE_NORMAL, nullptr));
+            if (file.get() != INVALID_HANDLE_VALUE) {
+                gifs.push_back(path);
+            }
+        } else if (name.ends_with(L'}')) {
+            DeleteFileW(path.c_str());  // fails while a recording uses it
+        }
+    }
+    return gifs;
+}
+
 GifFile::GifFile(const std::filesystem::path& path)
-    : file_(createFile(path, FILE_SHARE_READ, FILE_ATTRIBUTE_NORMAL)) {}
+    : file_(createFile(path, FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_ATTRIBUTE_NORMAL)) {}
 
 void GifFile::append(std::span<const std::byte> bytes) {
     write(size_, bytes);
@@ -72,6 +99,19 @@ void GifFile::append(std::span<const std::byte> bytes) {
 }
 
 void GifFile::replaceStart(std::span<const std::byte> bytes) { write(0, bytes); }
+
+void GifFile::goWithTheApp(bool goes) {
+    if (!eraser_) {
+        eraser_.reset(ReOpenFile(file_.get(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0));
+    }
+    FILE_DISPOSITION_INFO disposition{.DeleteFile = static_cast<BOOLEAN>(goes)};
+    if (!SetFileInformationByHandle(eraser_.get(), FileDispositionInfo, &disposition, sizeof disposition)) {
+        throwLastError("SetFileInformationByHandle");
+    }
+    if (!goes) {
+        eraser_.reset();
+    }
+}
 
 void GifFile::write(std::uint64_t place, std::span<const std::byte> bytes) {
     OVERLAPPED at{};
