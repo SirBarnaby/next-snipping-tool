@@ -34,21 +34,22 @@ jobs:
 
       - uses: SonarSource/sonarqube-scan-action/install-build-wrapper@df8fcbf68e4d0aa897a60b23717c13dec6bfe079  # v9.0.0
 
-      # No function is built into another, so what runs can be told apart. The rest is optimized, or
-      # the tests that make GIFs take longer than they may while they are measured.
+      # Nothing is optimized away or merged, so each line that runs can be told from the others.
       - name: Configure
         run: >
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob0 /Zi /DNDEBUG"
+          "-DCMAKE_CXX_FLAGS_RELEASE=/Od /Zi /DNDEBUG"
           "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG /PROFILE"
 
       - name: Build
         run: build-wrapper-win-x86-64 --out-dir build/wrapper cmake --build build --config Release --parallel
 
-      # Whether the tests pass is for tests.yml to say. Here only the lines they run count.
+      # Whether the tests pass is for tests.yml to say. Here only the lines they run count, and each
+      # test may take five times as long, because counting slows down those that make GIFs.
       - name: Measure what the tests run
         timeout-minutes: 15
         run: |
+          (Get-Content build\tests\CTestTestfile.cmake) -replace 'TIMEOUT "60"', 'TIMEOUT "300"' | Set-Content build\tests\CTestTestfile.cmake
           $studio = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $coverage = "$studio\Common7\IDE\Extensions\Microsoft\CodeCoverage.Console\Microsoft.CodeCoverage.Console.exe"
           & $coverage collect "ctest --test-dir build -C Release --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS" --nologo --settings .github\coverage.config --include-files "build\tests\Release\*.exe" --output build\coverage.xml --output-format xml
