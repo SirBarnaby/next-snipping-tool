@@ -4,7 +4,10 @@
 
 #include <d3d11.h>
 #include <dxgi1_6.h>
+#include <initguid.h>
+#include <powrprof.h>
 #include <wrl/client.h>
+#include <wtsapi32.h>
 
 #include <stdexcept>
 
@@ -35,8 +38,42 @@ struct Screen {
     }
 };
 
+// Measurements mean nothing while the PC is locked or its display is off.
+inline void requireVisibleDesktop() {
+    // The input desktop can't tell: behind the lock screen it is still the usual one.
+    WTSINFOEXW* session = nullptr;
+    DWORD size = 0;
+    if (WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx,
+                                    reinterpret_cast<LPWSTR*>(&session), &size)) {
+        const bool locked = session->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
+        WTSFreeMemory(session);
+        if (locked) {
+            throw std::runtime_error("the PC is locked, so nothing can be measured");
+        }
+    }
+
+    DWORD display = 1;
+    DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS tell{
+        [](PVOID context, ULONG, PVOID setting) -> ULONG {
+            *static_cast<DWORD*>(context) = *reinterpret_cast<DWORD*>(static_cast<POWERBROADCAST_SETTING*>(setting)->Data);
+            return ERROR_SUCCESS;
+        },
+        &display};
+    HPOWERNOTIFY registration = nullptr;
+    // Windows calls back with the present state before this returns or shortly after.
+    if (PowerSettingRegisterNotification(&GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_CALLBACK, &tell, &registration) ==
+        ERROR_SUCCESS) {
+        Sleep(50);
+        PowerSettingUnregisterNotification(registration);
+    }
+    if (display == 0) {
+        throw std::runtime_error("the display is off, so nothing can be measured");
+    }
+}
+
 // The first attached output, with a device on the adapter that drives it.
 inline Screen openScreen() {
+    requireVisibleDesktop();
     ComPtr<IDXGIFactory1> factory;
     require(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
     ComPtr<IDXGIAdapter1> adapter;

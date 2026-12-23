@@ -42,7 +42,20 @@ The desktop picture is not yet the light on the screen; that comes later.
 - To solve: the page background and the title bar stay white in dark mode. We must paint the page ourselves.
 - Not tested: live theme change, high contrast, text size, scaling, keyboard, Narrator.
 
+## Shared capture (`src/capture`)
+
+Built and tested in part. The tests ran while the PC was locked with its display off, so Windows redrew nothing. Followers still got a picture, through GDI. Not measured yet: how fast it is, whether a recording stays smooth while snips come and go, and a full-screen dim window kept out of the picture. `SharedCapture` measures all three on an unlocked PC.
+
+## The research, checked
+
+Three checkers tried to refute it. What changes the design:
+
+- **Keys.** Never register raw keyboard input in the process with the key listener. Reports say the listener then goes silent while our own window has focus. Swallow a key only when the snip view is ready for it, otherwise Windows' tool gets it. Ask Windows whether Win and Shift are down, don't rely on our own bookkeeping.
+- **Capture.** Don't wait inside `AcquireNextFrame` on a device that also draws. Layered windows are fine. The view must work by keyboard without focus, because Windows refuses focus over an open menu.
+- **Clipboard.** Put the picture on it at once and for real, promise only the file, and replace the promise when the file is closed. Give each snip a number, so a late file never lands on a newer snip. The clipboard's file is our own copy, not the one in the chosen folder.
+
 ## Not run
 
 - Win+Shift+S, Win+Shift+0 to 9 and the clipboard: they need Windows Sandbox, which needs a restart.
+- A quiet repeat of the timings. A try on 23 December was thrown away, because the PC was locked with its display off. The probes now refuse to run like that.
 - Pins on every desktop, and Windows' own snipping bar on screen.

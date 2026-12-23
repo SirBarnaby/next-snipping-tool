@@ -40,6 +40,15 @@ struct Rect {
         return both.empty() ? Rect{} : both;
     }
 
+    // The smallest area that holds both.
+    [[nodiscard]] constexpr Rect united(const Rect& other) const noexcept {
+        if (empty() || other.empty()) {
+            return empty() ? other : *this;
+        }
+        return {std::min(left, other.left), std::min(top, other.top), std::max(right, other.right),
+                std::max(bottom, other.bottom)};
+    }
+
     friend bool operator==(const Rect&, const Rect&) = default;
 };
 

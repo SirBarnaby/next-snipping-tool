@@ -2,7 +2,7 @@
 # They are not part of the app.
 function(snip_add_probe name)
   add_executable(${name} ${name}.cpp)
-  target_link_libraries(${name} PRIVATE snip_options ${ARGN})
+  target_link_libraries(${name} PRIVATE snip_options powrprof user32 wtsapi32 ${ARGN})
 endfunction()
 
 # Safe on a desktop in use: shows nothing, presses nothing, keeps no picture.
@@ -13,6 +13,9 @@ snip_add_probe(ExcludeFromCapture d3d11 dcomp dwmapi dxgi gdi32 user32)
 
 # Shows the same kind of square, to time redraws and ways of revealing a window.
 snip_add_probe(FrameTiming d3d11 dcomp dwmapi dxgi user32)
+
+# Uses the app's own capture, as a snip and a recording would. Dims the screen ten times.
+snip_add_probe(SharedCapture snip_screen d3d11 dwmapi dxgi)
 
 # Opens a sample settings window for four seconds, made of Windows' own controls.
 snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windowsapp)

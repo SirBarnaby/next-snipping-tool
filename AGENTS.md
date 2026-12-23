@@ -13,8 +13,20 @@ One product, two lines of work:
 - Screen capture, the overlay window, settings and theme are built once, on `main`. If the recorder needs something from them, ask for it there.
 - Merge `main` into `gif-recorder` often. The recorder reaches `main` only when its tests pass.
 
-Capture, as agreed with the recorder: one-shot and continuous modes per monitor; the GPU texture with dirty and move rectangles and the present time in QPC ticks; the pointer delivered separately as position and shape; and a clear signal when capture is lost. A frame is only valid until it is released, so copy what you need first.
+### Pictures of the screen
 
+`capture::ScreenCapture` (`src/capture/ScreenCapture.h`) is the only one that asks Windows for pictures, one for each screen. A snip and a recording both follow it, at the same time if need be.
+
+- Derive from `Follower`, call `follow()`, keep the `Following` for as long as you want frames. Without followers it does nothing.
+- Calls come on the capture's thread. Be quick, and don't follow or leave from inside one.
+- A frame's picture is on the graphics chip and yours to keep. `PictureReader` brings part of it into an `Image`.
+- `nextLook()` says when you want the next frame. Changes until then are put together in `changed`.
+- The pointer is never in the picture. It comes beside it, with its shape as Windows gives it.
+- After `lost(Loss::Screen)` frames come again by themselves. After `lost(Loss::Graphics)` make the device and the capture again.
+- Our own windows use `keepOutOfPictures()` (`src/win/OutOfPictures.h`), on layered windows only. They are missing from snips and recordings alike.
+- Times come from `snip::now()` (`src/win/Clock.h`).
+
+Turned screens are not captured yet.
 ## Style
 
 - C++20. Namespace `snip`, the recorder in `snip::recorder`.
