@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,18 @@ struct PreviewItem {
 
     friend bool operator==(const PreviewItem&, const PreviewItem&) = default;
 };
+
+// The same on a pin.
+struct PinItem {
+    enum class Do { Copy, Draw, ActualSize, Close, CloseAll };
+    Do what{};
+    std::wstring words;
+    bool isChosen = false;
+    bool startsGroup = false;
+
+    friend bool operator==(const PinItem&, const PinItem&) = default;
+};
+[[nodiscard]] std::vector<PinItem> pinMenu(bool isSnip, bool isActualSize, std::size_t pins);
 
 // `hasSnip` is false for a card that is about something else. Only what was saved has a folder to
 // open and a file to delete.

@@ -70,6 +70,18 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - The recorder can keep the usual GIF page or hand in its own through the door `gifPage`.
 - Every change is stored at once with `SettingsStore`, and everyone hears of it from the registry.
 
+### Drawing on a snip
+
+`draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. The pens, the eraser and the ruler are Windows' own (`InkCanvas` and `InkToolbar`), and `withInk()` lets Windows draw the same strokes into the picture.
+
+- `Drawing` knows every step and undoes it, `DrawLife` decides about saving, copying and closing. Both are tested without a window.
+- What was drawn goes to the app in the same messages as an edited GIF, with `isSnip` set and the moment it was taken as its number.
+- `core/CropFrame` is the frame for cropping, for the GIF editor as well.
+
+### Pins
+
+`app::Pins` holds a `ui::PinWindow` for each pinned snip. Where it is and how large follows from `core/PinShape`, which is tested without a window. Unlike the rest of our windows a pin is in later snips and recordings, since it is part of what people see.
+
 ### The snip view
 
 `view::SnipScene` (`src/view/SnipScene.h`) is all of the view's behaviour without a window: toolbar, area, panel, guide lines and keys. `view::SnipPicture` decides which picture is the snip. The window that shows them comes once the real screen has settled how, see `docs/stage0.md`.

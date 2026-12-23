@@ -36,10 +36,12 @@ endif()
 add_library(snip_core STATIC
   src/core/Card.cpp
   src/core/Choosing.cpp
+  src/core/CropFrame.cpp
   src/core/FileNames.cpp
   src/core/Freeform.cpp
   src/core/Image.cpp
   src/core/Panel.cpp
+  src/core/PinShape.cpp
   src/core/PreviewMenu.cpp
   src/core/PreviewStay.cpp
   src/core/Saving.cpp
@@ -48,6 +50,8 @@ add_library(snip_core STATIC
   src/core/StartOrder.cpp
   src/core/TrayMenu.cpp
   src/core/WaitingNote.cpp
+  src/draw/DrawLife.cpp
+  src/draw/Drawing.cpp
   src/link/Message.cpp
   src/settings/PageRows.cpp
   src/text/Text.cpp
@@ -93,7 +97,7 @@ if(MSVC)
   target_link_libraries(snip_link PUBLIC snip_core user32)
 
   # What the app draws.
-  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp)
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/PinWindow.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp)
   target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite ole32 shcore windowscodecs)
 
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
@@ -112,6 +116,11 @@ if(MSVC)
   target_precompile_headers(snip_settings_window PRIVATE src/controls/Xaml.h)
   target_compile_definitions(snip_settings_window PUBLIC SNIP_VERSION="${PROJECT_VERSION}")
 
+  # The window for drawing on a snip. It runs in a process of its own too.
+  add_library(snip_draw STATIC src/draw/DrawWindow.cpp src/draw/InkPicture.cpp)
+  target_link_libraries(snip_draw PUBLIC snip_controls snip_ui d2d1 d3d11 dxgi)
+  target_precompile_headers(snip_draw PRIVATE src/controls/Xaml.h)
+
   # The shortcut and the keys while an area is chosen.
   add_library(snip_keys STATIC src/keys/HotKey.cpp src/keys/KeyListener.cpp)
   target_link_libraries(snip_keys PUBLIC snip_core user32)
@@ -121,12 +130,13 @@ if(MSVC)
     src/app/App.cpp
     src/app/Inbox.cpp
     src/app/Menu.cpp
+    src/app/Pins.cpp
     src/app/Program.cpp
     src/app/Session.cpp
     src/app/Shell.cpp
     src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC
-    snip_clipboard snip_files snip_keys snip_link snip_settings snip_settings_window snip_ui
+    snip_clipboard snip_draw snip_files snip_keys snip_link snip_settings snip_settings_window snip_ui
     advapi32 ole32 shell32 user32 windowscodecs wtsapi32)
 
   # The program. Its name for people stands in the text file and nowhere else.

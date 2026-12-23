@@ -22,4 +22,25 @@ std::vector<PreviewItem> previewMenu(bool hasSnip, bool isSaved) {
     return items;
 }
 
+std::vector<PinItem> pinMenu(bool isSnip, bool isActualSize, std::size_t pins) {
+    using Do = PinItem::Do;
+    std::vector<PinItem> items;
+    const auto add = [&](Do what, Text words) -> PinItem& {
+        return items.emplace_back(PinItem{.what = what, .words = std::wstring(text(words))});
+    };
+    if (isSnip) {  // a GIF is one still picture here
+        add(Do::Copy, Text::Copy);
+        add(Do::Draw, Text::Draw);
+    }
+    if (!isActualSize) {
+        add(Do::ActualSize, Text::ActualSize);
+    }
+    const bool isFirst = items.empty();
+    add(Do::Close, Text::Close).startsGroup = !isFirst;
+    if (pins > 1) {
+        add(Do::CloseAll, Text::CloseAllPins);
+    }
+    return items;
+}
+
 }  // namespace snip

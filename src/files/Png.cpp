@@ -9,20 +9,6 @@
 
 namespace snip::files {
 
-namespace {
-
-bool isOpaque(const Image& image) {
-    const auto pixels = image.pixels();
-    for (std::size_t i = 3; i < pixels.size(); i += Image::BytesPerPixel) {
-        if (pixels[i] != std::byte{0xFF}) {
-            return false;
-        }
-    }
-    return true;
-}
-
-}  // namespace
-
 std::vector<std::byte> toPng(const Image& image) {
     ComPtr<IWICImagingFactory> factory;
     require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "WIC");
@@ -44,8 +30,8 @@ std::vector<std::byte> toPng(const Image& image) {
     require(options->Write(1, &name, &value), "PNG filter");
     require(frame->Initialize(options.Get()), "PNG frame set-up");
     require(frame->SetSize(image.width(), image.height()), "PNG size");
-    // Only a freeform snip has anything to see through. The others are smaller without it.
-    const bool opaque = isOpaque(image);
+    // Smaller without what nobody needs.
+    const bool opaque = image.isOpaque();
     WICPixelFormatGUID format = opaque ? GUID_WICPixelFormat24bppBGR : GUID_WICPixelFormat32bppBGRA;
     require(frame->SetPixelFormat(&format), "PNG format");
     ComPtr<IWICBitmap> source;
@@ -66,6 +52,34 @@ std::vector<std::byte> toPng(const Image& image) {
     std::vector<std::byte> result(bytes, bytes + about.cbSize.QuadPart);
     GlobalUnlock(memory);
     return result;
+}
+
+std::optional<Image> fromPng(std::span<const std::byte> bytes) {
+    ComPtr<IWICImagingFactory> factory;
+    require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "WIC");
+    ComPtr<IWICStream> stream;
+    require(factory->CreateStream(&stream), "WIC stream");
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICBitmapSource> pixels;
+    UINT width = 0;
+    UINT height = 0;
+    if (bytes.empty() ||
+        FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(reinterpret_cast<const BYTE*>(bytes.data())),
+                                            static_cast<DWORD>(bytes.size()))) ||
+        FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
+        FAILED(decoder->GetFrame(0, &frame)) ||
+        FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppBGRA, frame.Get(), &pixels)) ||
+        FAILED(pixels->GetSize(&width, &height))) {
+        return std::nullopt;
+    }
+    Image image(width, height);
+    const auto size = static_cast<UINT>(image.pixels().size());
+    if (FAILED(pixels->CopyPixels(nullptr, static_cast<UINT>(image.stride()), size,
+                                  reinterpret_cast<BYTE*>(image.pixels().data())))) {
+        return std::nullopt;
+    }
+    return image;
 }
 
 }  // namespace snip::files

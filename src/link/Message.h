@@ -41,6 +41,9 @@ struct Message {
 
     What what{};
     std::uint64_t recording = 0;  // the one that the editor was opened for
+    // It is a snip that was drawn on. All of this is the same for it, and `recording` is the moment
+    // it was taken.
+    bool isSnip = false;
     SaveFailure why{};
     std::wstring file;
 

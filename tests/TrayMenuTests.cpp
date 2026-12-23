@@ -83,6 +83,11 @@ void understandsHowItIsStarted() {
     CHECK((read({L"--edit", L"999999999999999999"}).recording == 999'999'999'999'999'999ull));
     CHECK((read({L"--save-here", L"D:\\Client work"}) == StartOrder{.isQuiet = true, .folder = L"D:\\Client work"}));
     CHECK(read({L"--save-here", L"D:\""}).folder == L"D:\\");  // what becomes of "D:\" on a command line
+    const StartOrder::Snip snip{.taken = 77, .file = L"C:\\Own\\a b.png", .saved = {L"D:\\Work\\a.png", 5}};
+    CHECK((read({L"--draw", L"77", L"C:\\Own\\a b.png", L"5", L"D:\\Work\\a.png"}) ==
+           StartOrder{.as = As::Drawing, .snip = snip}));
+    CHECK(wordsFor(snip) == L"--draw 77 \"C:\\Own\\a b.png\" 5 \"D:\\Work\\a.png\"");
+    CHECK(read({L"--draw", L"77", L"a.png"}).snip.saved.place.empty() && read({L"--draw", L"0", L"a.png"}) == StartOrder{});
     CHECK(read({L"--save-here"}) == StartOrder{} && read({L"--save-here", L""}) == StartOrder{});
 }
 

@@ -102,7 +102,12 @@ void SnipFiles::findLeft() {
             continue;
         }
         const SnipNumber snip = static_cast<SnipNumber>(left_.size()) + 1;
-        left_.push_back({.snip = snip, .folder = note->folder, .ownFile = ownFile, .recording = note->recording});
+        left_.push_back({.snip = snip,
+                         .folder = note->folder,
+                         .ownFile = ownFile,
+                         .recording = note->recording,
+                         .taken = note->fileTime,
+                         .stem = note->stem});
         items_[snip] = {.picture = {},
                         .stem = note->stem,
                         .ownFile = ownFile,
@@ -130,13 +135,19 @@ void SnipFiles::addFile(SnipNumber snip, std::uint64_t recording, std::wstring f
                         std::optional<Folder> folder) {
     hand([this, snip, recording, file = std::move(file), stem = std::move(stem), taken, folder = std::move(folder)] {
         Item& item = items_[snip];
+        const std::wstring old = item.ownFile;
         item = {.picture = {},
                 .stem = stem,
                 .ownFile = {},
                 .fileTime = taken.fileTime,
                 .recording = recording,
                 .saved = {}};
-        if (takeIn(snip, item, file, folder ? &*folder : nullptr)) {
+        if (!takeIn(snip, item, file, folder ? &*folder : nullptr)) {
+            item.ownFile = old;  // the version before is still safe
+        } else {
+            if (!old.empty()) {
+                dropNote(old);  // it no longer waits for its folder
+            }
             dropWaiting(snip, recording);
             if (folder) {
                 deliver(snip, item, *folder);

@@ -45,7 +45,7 @@ enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkG
 [[nodiscard]] std::wstring reasonOf(SaveFailure why, const Folder& folder);
 // What was changed in an editor couldn't be written. Without a reason the editor itself is gone,
 // and the changes with it.
-[[nodiscard]] Card changesNotSavedCard(std::optional<SaveFailure> why);
+[[nodiscard]] Card changesNotSavedCard(std::optional<SaveFailure> why, bool isSnip = false);
 
 // Where snips go, and what the preview says about it. There is one choice: a folder, or the
 // clipboard only. The clipboard gets every snip in both cases, which is not decided here.

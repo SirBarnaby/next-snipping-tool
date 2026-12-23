@@ -2,11 +2,13 @@
 
 #include "app/Inbox.h"
 #include "app/Menu.h"
+#include "app/Pins.h"
 #include "app/TrayIcon.h"
 #include "clipboard/Clipboard.h"
 #include "core/FileNames.h"
 #include "core/Saving.h"
 #include "core/Settings.h"
+#include "core/StartOrder.h"
 #include "files/SnipFiles.h"
 #include "link/Link.h"
 #include "settings/SettingsStore.h"
@@ -37,8 +39,7 @@ public:
         std::function<void()> openSettings;
         std::function<void()> startSnip;
         std::function<void(std::uint64_t recording)> openEditor;
-        std::function<void(SnipNumber snip)> draw;
-        std::function<void(SnipNumber snip)> pin;
+        std::function<void(const StartOrder::Snip& snip)> draw;
         std::function<void()> end;
     };
     struct Places {
@@ -75,7 +76,7 @@ public:
     void setSnipping(bool snipping) { preview_.setSnipping(snipping); }
     void setAway(bool away);
     // The process of an editor is gone. One that ended by a fault has lost what was changed.
-    void editorEnded(std::uint64_t recording, bool crashed);
+    void editorEnded(std::uint64_t recording, bool crashed, bool wasSnip = false);
 
     [[nodiscard]] const Saving& saving() const noexcept { return saving_; }
     [[nodiscard]] const Settings& settings() const noexcept { return settings_; }
@@ -86,20 +87,27 @@ public:
     void pressed(Card::Button button);
     void cardClosed();
     void openMenu(POINT at);  // on the preview
+    void openPinMenu(SnipNumber snip, POINT at);
+    [[nodiscard]] const Pins& pins() const noexcept { return pins_; }
 
 private:
     // What the clipboard, the files and the editor know a snip by.
     struct Known {
         std::uint64_t recording = 0;  // 0 for a snip
+        std::uint64_t taken = 0;      // for a snip, the moment, which its drawing window knows it by
+        std::wstring stem;            // its name without the ending
         std::wstring ownFile;
         SavedFile saved;
+        Rect place;                // where on the desktop it was snipped
         HWND editor = nullptr;     // waits to hear what became of it
         bool isCopyOnly = false;   // the editor asked for the clipboard, not for a file
         bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
+        bool isDrawnOn = false;    // our own copy is newer than the picture we have
     };
     // An editor whose window is closed couldn't write the GIF.
     struct EditorTrouble {
         std::uint64_t recording;
+        bool isSnip;
         HWND editor;  // null once it is gone
         SaveFailure why;
     };
@@ -116,7 +124,11 @@ private:
     void saveFromEditor(const link::Message& message, HWND from);
     void copyFromEditor(const link::Message& message, HWND from);
     void answer(Known& known, link::Message message);
-    [[nodiscard]] SnipNumber numberFor(std::uint64_t recording);
+    [[nodiscard]] SnipNumber numberFor(const link::Message& message);
+    [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
+    void draw(SnipNumber snip);
+    void pin(SnipNumber snip);
+    [[nodiscard]] std::shared_ptr<const Image> pictureOf(SnipNumber snip) const;
 
     void save(const std::vector<SaveJob>& jobs);
     void update();
@@ -145,10 +157,12 @@ private:
     SnipNumber next_ = 1;
     SnipNumber shown_ = 0;  // the one that the card is about
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
-    std::shared_ptr<const Image> latestPicture_;
+    std::shared_ptr<const Image> latestPicture_;  // of shown_. For a GIF one picture of it
+    std::optional<SnipNumber> toDraw_;            // as soon as its file is there
     std::optional<EditorTrouble> trouble_;
 
     ui::PreviewWindow preview_;
+    Pins pins_;
     std::unique_ptr<TrayIcon> tray_;
     std::unique_ptr<clipboard::Clipboard> clipboard_;
     std::unique_ptr<files::SnipFiles> files_;  // the last to report, so the first to go

@@ -8,6 +8,7 @@
 #include "app/Program.h"
 #include "app/Session.h"
 #include "app/Shell.h"
+#include "files/Png.h"
 #include "settings/SettingsStore.h"
 
 #include <windows.h>
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -53,8 +55,8 @@ DWORD processOf(HWND window) {
     return process;
 }
 
-// The settings window of that process.
-HWND settingsWindowOf(DWORD process) {
+// The window with Windows' own controls that belongs to that process.
+HWND controlsWindowOf(DWORD process) {
     for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingControls", nullptr)) != nullptr;) {
         if (processOf(window) == process && IsWindowVisible(window)) {
             return window;
@@ -80,13 +82,13 @@ void runsOnce(const Setup& setup) {
     CHECK(waitFor([&] { return Link::find(Role::Settings, name) != nullptr; }));
     const DWORD settings = processOf(Link::find(Role::Settings, name));
     CHECK(settings != processOf(there));
-    CHECK(waitFor([&] { return settingsWindowOf(settings) != nullptr; }));
+    CHECK(waitFor([&] { return controlsWindowOf(settings) != nullptr; }));
     CHECK(endsWell(setup.startSelf(L"")) && endsWell(setup.startSelf(SettingsWord)));
     CHECK(processOf(Link::find(Role::Settings, name)) == settings);
 
     // Closing it ends its process and leaves the app alone.
     const Handle process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, settings));
-    PostMessageW(settingsWindowOf(settings), WM_CLOSE, 0, 0);
+    PostMessageW(controlsWindowOf(settings), WM_CLOSE, 0, 0);
     CHECK(endsWell(process) && !Link::find(Role::Settings, name));
     CHECK(WaitForSingleObject(app.get(), 0) == WAIT_TIMEOUT);
 
@@ -104,9 +106,9 @@ void opensItsSettingsAtTheFirstStart(const Setup& setup) {
         return (WaitForSingleObject(first.get(), 0) == WAIT_OBJECT_0) != (WaitForSingleObject(second.get(), 0) == WAIT_OBJECT_0);
     }));
     const DWORD settings = processOf(Link::find(Role::Settings, name));
-    CHECK(waitFor([&] { return settingsWindowOf(settings) != nullptr; }));
+    CHECK(waitFor([&] { return controlsWindowOf(settings) != nullptr; }));
     const Handle process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, settings));
-    PostMessageW(settingsWindowOf(settings), WM_CLOSE, 0, 0);
+    PostMessageW(controlsWindowOf(settings), WM_CLOSE, 0, 0);
     CHECK(endsWell(process));
     CHECK(Session::end(name));
     CHECK(endsWell(first) && endsWell(second));
@@ -159,6 +161,29 @@ void savesWhereFileExplorerSays(const Setup& setup) {
     CHECK(Session::end(name) && endsWell(app));
 }
 
+void opensADrawingOnce(const Setup& setup) {
+    const fs::path file = fs::temp_directory_path() / setup.places.apart / L"a.png";
+    std::ofstream(file, std::ios::binary) << "no picture";
+    const std::wstring words = wordsFor({.taken = 77, .file = file.wstring(), .saved = {}});
+    CHECK(endsWell(setup.startSelf(words)));  // there is nothing to draw on
+
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const auto png = files::toPng(Image(300, 200));
+    std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    const auto start = std::chrono::steady_clock::now();
+    const Handle first = setup.startSelf(words);
+    const std::wstring name = setup.places.apart + L"-snip-77";
+    CHECK(waitFor([&] { return Link::find(Role::Editor, name) != nullptr; }));
+    const DWORD process = processOf(Link::find(Role::Editor, name));
+    CHECK(waitFor([&] { return controlsWindowOf(process) != nullptr; }));
+    std::printf("window for drawing after %.0f ms\n",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    CHECK(endsWell(setup.startSelf(words)));  // the second one only brings the first forward
+    CHECK(WaitForSingleObject(first.get(), 0) == WAIT_TIMEOUT);
+    PostMessageW(controlsWindowOf(process), WM_CLOSE, 0, 0);
+    CHECK(endsWell(first));
+}
+
 void tellsWhenThePersonIsAway(const std::wstring& name) {
     std::vector<bool> heard;
     int endings = 0;
@@ -200,5 +225,6 @@ int wmain(int argc, wchar_t** argv) {
     runsOnce(setup);
     opensItsSettingsAtTheFirstStart(setup);
     savesWhereFileExplorerSays(setup);
+    opensADrawingOnce(setup);
     return snip::test::checkResult();
 }
