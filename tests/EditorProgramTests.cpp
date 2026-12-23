@@ -133,12 +133,8 @@ struct Stage {
         if (files.size() != 1) {
             return 0;
         }
-        std::ifstream in(files.front(), std::ios::binary);
-        const std::string bytes{std::istreambuf_iterator<char>(in), {}};
-        if (bytes.empty()) {
-            return 0;
-        }
-        return readGif(std::as_bytes(std::span(bytes))).frames.size();
+        const auto bytes = contentsOf(files.front());
+        return bytes.empty() ? 0 : readGif(bytes).frames.size();
     }
     [[nodiscard]] std::ptrdiff_t leftInRecordings() const { return std::distance(fs::directory_iterator(recordings), {}); }
 

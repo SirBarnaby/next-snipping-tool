@@ -414,8 +414,10 @@ void dropsChangesIfTold() {
 void savesAtTheEnd() {
     Editor editor(recordedFrames(4));
     closeAndAnswer(editor, L"Save");
+    CHECK(editor.until([&] { return editor.app.sent.size() == 1; }) && editor.app.sent[0].what == What::SaveGif);
+    editor.hear(What::GifSaved);
     editor.until([] { return false; }, 5s);
-    CHECK(editor.window.window().window() == nullptr && editor.app.sent.size() == 1 && editor.app.sent[0].what == What::SaveGif);
+    CHECK(editor.window.window().window() == nullptr && editor.app.sent.size() == 1);
 }
 
 void savesAndSaysWhatWentWrong() {

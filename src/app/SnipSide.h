@@ -1,7 +1,6 @@
 #pragma once
 
 #include "app/App.h"
-#include "capture/Screens.h"
 #include "keys/KeyListener.h"
 #include "view/SnipView.h"
 
@@ -20,8 +19,9 @@ public:
         std::function<void(const Rect& area)> record;  // on the app's thread
         std::function<void()> openSettings;
     };
-    // For the app's thread. The app has to be there for as long as this is.
-    SnipSide(App& app, capture::Screens& screens, Doors doors);
+    // For the app's thread. The app has to be there for as long as this is. `isTest` keeps it off the
+    // screen, and it hears no keys then.
+    SnipSide(App& app, view::SnipView::FindSights findSights, Doors doors, bool isTest = false);
     ~SnipSide();
     SnipSide(const SnipSide&) = delete;
     SnipSide& operator=(const SnipSide&) = delete;
@@ -32,6 +32,9 @@ public:
     // Something that the view shows may be different now.
     void appChanged();
     void setAway(bool away);
+
+    // For tests, which play the keys and the mouse.
+    [[nodiscard]] view::SnipView& view() noexcept { return *view_; }
 
 private:
     [[nodiscard]] view::SnipView::Doors viewDoors();
@@ -47,7 +50,8 @@ private:
     std::atomic<bool> isHearing_ = false;
     std::atomic<keys::KeyListener*> listener_ = nullptr;
     std::unique_ptr<view::SnipView> view_;
-    std::unique_ptr<keys::KeyListener> keys_;  // goes first, because it talks to the view
+    std::unique_ptr<keys::KeyListener> keys_;  // goes first, because it talks to the view. Null in a test
+    bool isTest_;
 };
 
 }  // namespace snip::app
