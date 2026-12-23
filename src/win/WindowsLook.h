@@ -9,8 +9,8 @@ namespace snip {
 
 // What the user has chosen in Windows about how things look.
 struct WindowsLook {
-    look::Palette apps = look::Light;    // for settings, drawing and the GIF editor
-    look::Palette windows = look::Dark;  // for the toolbar, the recording bar, the preview and menus
+    look::Palette apps = look::Light;    // for windows, and the toolbar as on Windows' own tool
+    look::Palette windows = look::Dark;  // for the tray, and the preview as on notifications
     bool darkApps = false;
     bool darkWindows = true;
     look::Color accent = look::rgb(0x0078D7);

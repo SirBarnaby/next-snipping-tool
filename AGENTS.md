@@ -33,6 +33,7 @@ Turned screens are not captured yet.
 
 - `src/theme/Look.h` has every color and size, `src/text/English.inc` every word.
 - `readWindowsLook()` (`src/win/WindowsLook.h`) reads what is set in Windows: light or dark for apps and for Windows, accent, text size, high contrast and animations. `WindowsLookWatch` follows it: wait for `changed()`, then ask `readAgain()`.
+- A window that we draw ourselves gets its tooltips from `ui::Tips` and tells Narrator what is in it with `ui::WindowAutomation`. Whoever draws the same thing again and again keeps a `ui::Painter`.
 - `src/ui/Canvas.h` draws fills, words, icons and pictures. Layouts are kept apart from drawing, so they can be tested.
 
 ### Windows with Windows' own controls
@@ -87,7 +88,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 ### Pins
 
-`app::Pins` holds a `ui::PinWindow` for each pinned snip. Where it is and how large follows from `core/PinShape`, which is tested without a window. Unlike the rest of our windows a pin is in later snips and recordings, since it is part of what people see.
+`app::Pins` holds a `ui::PinWindow` for each pinned snip or GIF. A `ui::PinFace` brings the picture onto the screen: `StillFace` for a snip, `PlayingFace` for what changes many times a second. `app::PinnedGif` plays a GIF there and lets it rest while `SeenWatch` says that nobody sees it. Where it is and how large follows from `core/PinShape`, which is tested without a window. Unlike the rest of our windows a pin is in later snips and recordings, since it is part of what people see.
 
 ### The snip view
 
@@ -99,7 +100,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 ## Style
 
-- Whatever Windows wants back has an owner: `Handle`, or `Owned<HMENU, DestroyMenu>` for the rest (`src/win/Handle.h`). A hidden window is made with `makeHiddenWindow()` and gets its messages through `windowProcOf<>`, which lets nothing leave a window procedure.
+- Whatever Windows wants back has an owner: `Handle`, or `Owned<HMENU, DestroyMenu>` for the rest (`src/win/Handle.h`). A hidden window is made with `makeHiddenWindow()` and gets its messages through `windowProcOf<>`, which lets nothing leave a window procedure. The last steps of a destructor go through `evenIfItFails()` (`src/win/EvenIfItFails.h`) if they can throw, as everything of Windows' controls can.
 - Tests on Windows find patience, folders and registry places of their own in `tests/OnWindows.h`.
 - C++20. Namespace `snip`, the recorder in `snip::recorder`.
 - Types, constants and file names in PascalCase, functions and variables in camelCase, private members with a trailing underscore. Include paths start at `src/`.

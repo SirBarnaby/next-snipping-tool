@@ -2,6 +2,7 @@
 // window, never by real input.
 
 #include "Check.h"
+#include "Spoken.h"
 #include "core/Saving.h"
 #include "ui/PreviewWindow.h"
 #include "win/OutOfPictures.h"
@@ -187,6 +188,36 @@ void goesWhenItsTimeIsUp() {
     CHECK(GetTickCount64() - start >= seconds * 1000ull);  // at least as long as Windows' own
 }
 
+void tellsNarratorWhatThereIs() {
+    Tested tested;
+    tested.window.show(seriesCard(), std::make_shared<const Image>(300, 200), Snipped);
+    std::vector<std::wstring> names;
+    std::vector<std::wstring> expected;
+    for (const auto& line : tested.window.layout().lines) {
+        expected.push_back(line.words);
+    }
+    for (const auto& button : tested.window.layout().buttons) {
+        expected.push_back(button.words);
+    }
+    expected.emplace_back(L"Close");
+    // It is asked from another thread, and this one has to answer.
+    const auto ask = [&](auto act) {
+        auto asking = std::async(std::launch::async, act);
+        while (asking.wait_for(1ms) != std::future_status::ready) {
+            handleMessages(1ms);
+        }
+        return asking.get();
+    };
+    names = ask([&] { return test::namesIn(tested.window.window()); });
+    CHECK(names == expected && names.size() >= 4);
+    CHECK(ask([&] { return test::pressIn(tested.window.window(), expected[1]); }));
+    handleMessages(20ms);
+    CHECK(tested.heard.size() == 1 && tested.heard[0] != L"closed");
+    CHECK(ask([&] { return test::pressIn(tested.window.window(), L"Close"); }));
+    handleMessages(20ms);
+    CHECK(tested.heard.back() == L"closed" && !tested.window.isVisible());
+}
+
 // The first one in a process, while Windows still loads what it draws with.
 void saysHowQuickTheFirstIs() {
     Tested tested;
@@ -215,6 +246,7 @@ void saysHowQuickItIs() {
 int main() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     saysHowQuickTheFirstIs();
+    tellsNarratorWhatThereIs();
     isNoOrdinaryWindow();
     hearsEachButtonOnce();
     tellsClicksSwipesAndDrags();

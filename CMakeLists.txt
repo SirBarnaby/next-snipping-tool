@@ -74,12 +74,14 @@ if(MSVC)
     src/capture/ScreenCapture.cpp
     src/capture/ScreenPicture.cpp
     src/capture/Screens.cpp
+    src/graphics/Composition.cpp
     src/graphics/Device.cpp
     src/view/ScreenLayers.cpp
     src/view/Shot.cpp
     src/view/SnipPicture.cpp
     src/win/Inbox.cpp
     src/win/OutOfPictures.cpp
+    src/win/SeenWatch.cpp
     src/win/SnipWindows.cpp)
   target_link_libraries(snip_screen PUBLIC snip_core d3d11 dcomp dwmapi dxgi gdi32 shcore user32 winmm)
 
@@ -103,8 +105,10 @@ if(MSVC)
   target_link_libraries(snip_link PUBLIC snip_core user32)
 
   # What the app draws.
-  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/Painter.cpp src/ui/PinWindow.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp)
-  target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite ole32 shcore windowscodecs)
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/Painter.cpp src/ui/PinFace.cpp src/ui/PinWindow.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp
+    src/ui/Tips.cpp src/ui/WindowAutomation.cpp)
+  target_link_libraries(snip_ui PUBLIC snip_screen snip_settings comctl32 d2d1 dwmapi dwrite ole32 oleaut32 shcore uiautomationcore uxtheme
+    windowscodecs)
 
   # The dimmed screen on which an area is chosen.
   add_library(snip_view STATIC src/view/SnipView.cpp)
@@ -146,6 +150,7 @@ if(MSVC)
   add_library(snip_app STATIC
     src/app/App.cpp
     src/app/Menu.cpp
+    src/app/PinnedGif.cpp
     src/app/Pins.cpp
     src/app/Program.cpp
     src/app/RecorderSide.cpp

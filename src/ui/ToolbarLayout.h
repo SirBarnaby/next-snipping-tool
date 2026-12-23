@@ -29,6 +29,7 @@ struct ToolbarState {
 struct ToolbarStyle {
     int button;
     int icon;
+    int fromTop;       // of the screen
     bool fillsChosen;  // with the accent color, instead of a line below
 };
 [[nodiscard]] ToolbarStyle pickedStyle() noexcept;
@@ -51,6 +52,7 @@ struct ToolbarLayout {
     };
 
     Size size;
+    int fromTop = 0;
     int iconSize = 0;
     int arrowSize = 0;
     int fontSize = 0;
@@ -60,6 +62,11 @@ struct ToolbarLayout {
 
     friend bool operator==(const ToolbarLayout&, const ToolbarLayout&) = default;
 };
+
+// What a button is called, for its tooltip and for Narrator.
+[[nodiscard]] std::wstring nameOf(const ToolbarLayout::ButtonPlace& button);
+// The key that does the same without the toolbar, or nothing.
+[[nodiscard]] std::wstring keyOf(ToolbarButton button);
 
 [[nodiscard]] ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const ToolbarState& state,
                                           const ToolbarStyle& style, unsigned dpi, int textPercent,

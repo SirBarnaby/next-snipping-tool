@@ -730,9 +730,21 @@ void pinsSnips() {
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 1; }));
     tested.wanted = L"Close all pins";
     tested.app.openPinMenu(first, {});  // there is only one
-    tested.app.gifTaken(9, place.gif("a"), std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
+    const SnipNumber gif = tested.app.gifTaken(9, place.gif("a"), std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
     tested.app.pressed(Button::Pin);
     CHECK(tested.app.pins().count() == 2);
+    CHECK(tested.app.pins().isPlaying(gif) && !tested.app.pins().isPlaying(first));
+    const bool wasPlaying = *tested.app.pins().isPlaying(gif);  // not if Windows is set to move nothing
+    tested.wanted = wasPlaying ? L"Pause" : L"Play";
+    tested.app.openPinMenu(gif, {});
+    CHECK(tested.app.pins().isPlaying(gif) == !wasPlaying);
+    tested.wanted = L"Copy";
+    tested.app.openPinMenu(gif, {});
+    CHECK(tested.waitFor([&] { return tested.board->holds() == gif; }));
+    tested.wanted = L"Edit";
+    tested.app.openPinMenu(gif, {});
+    CHECK(tested.opened.back() == L"editor 9");
+    tested.wanted = L"Close all pins";
     tested.app.openPinMenu(first, {});
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }));
 }

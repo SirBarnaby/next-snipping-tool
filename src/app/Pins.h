@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/PinnedGif.h"
 #include "core/PreviewMenu.h"
 #include "core/Saving.h"
 #include "ui/PinWindow.h"
@@ -7,14 +8,16 @@
 
 #include <windows.h>
 
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace snip::app {
 
-// The snips that are pinned, each once.
+// The snips and GIFs that are pinned, each once.
 class Pins {
 public:
     struct Doors {
@@ -27,14 +30,24 @@ public:
 
     Pins(Doors doors, bool isUnseen) : doors_(std::move(doors)), isUnseen_(isUnseen) {}
 
-    // `where` is where it was snipped. One that is pinned already comes to the front.
-    void add(SnipNumber snip, std::shared_ptr<const Image> picture, const Rect& where, const std::wstring& name);
+    // `where` is where it was snipped. One that is pinned already comes to the front. Of a GIF the
+    // picture shows until play().
+    enum class Kind { Snip, Gif };
+    void add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture, const Rect& where, const std::wstring& name);
     void close(SnipNumber snip);
     void closeAll();
     void toRealSize(SnipNumber snip);
     void focus(SnipNumber snip) const;  // for the keys. Never by itself, since the person goes on elsewhere
     // The snip was drawn on.
     void setPicture(SnipNumber snip, std::shared_ptr<const Image> picture);
+    // The file of a GIF is there, or another version of it. Does nothing if it isn't pinned.
+    void play(SnipNumber snip, const std::filesystem::path& file);
+    void playOrPause(SnipNumber snip);
+    // Nothing for one that doesn't play at all.
+    [[nodiscard]] std::optional<bool> isPlaying(SnipNumber snip) const;
+    // No GIF moves as long as there is one reason for it.
+    enum class Rest : unsigned { Choosing = 1, Away = 2, ScreenIsOff = 4 };
+    void rest(Rest reason, bool on);
 
     void setLook(const WindowsLook& look);
     void setOnEveryDesktop(bool onEveryDesktop);
@@ -43,12 +56,18 @@ public:
     [[nodiscard]] const ui::PinWindow* find(SnipNumber snip) const noexcept;
 
 private:
+    struct Pin {
+        std::unique_ptr<ui::PinWindow> window;
+        std::unique_ptr<PinnedGif> gif;  // only for one, and it goes first
+    };
+
     Doors doors_;
     bool isUnseen_;
     ui::PinPainter painter_;
     WindowsLook look_;
     bool onEveryDesktop_ = true;
-    std::map<SnipNumber, std::unique_ptr<ui::PinWindow>> pins_;
+    unsigned rests_ = 0;
+    std::map<SnipNumber, Pin> pins_;
 };
 
 }  // namespace snip::app

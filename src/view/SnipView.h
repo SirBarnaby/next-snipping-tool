@@ -119,8 +119,11 @@ private:
     void showToolbar();
     void showPanel();
     void showLine();
+    void showNames();
+    void pressed(std::size_t button);
+    void sayWhereItIs() const;
     [[nodiscard]] ScreenLayers::Lines linesFor(unsigned dpi) const;
-    [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.windows, .accent = known_.look.accent}; }
+    [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.apps, .accent = known_.look.accent}; }
 
     FindSights findSights_;
     Doors doors_;
@@ -155,6 +158,8 @@ private:
     ui::PanelLayout panel_;
     Time panelDrawn_{};
     std::optional<Time> panelDue_;
+    std::optional<std::size_t> saidFocus_;
+    std::optional<SnipKind> saidKind_;
 
     std::thread thread_;
 };

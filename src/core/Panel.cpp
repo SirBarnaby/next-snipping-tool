@@ -6,16 +6,15 @@
 namespace snip {
 
 void colorsAround(const Image& picture, Point at, int side, std::span<std::uint32_t> colors) {
-    const int half = side / 2;
-    const int lastX = static_cast<int>(picture.width()) - 1;
-    const int lastY = static_cast<int>(picture.height()) - 1;
-    std::size_t i = 0;
-    for (int y = at.y - half; y <= at.y + half; ++y) {
-        const auto row = picture.row(static_cast<std::uint32_t>(std::clamp(y, 0, lastY)));
-        for (int x = at.x - half; x <= at.x + half && i < colors.size(); ++x, ++i) {
-            std::memcpy(&colors[i], row.data() + std::clamp(x, 0, lastX) * 4, sizeof(std::uint32_t));
-            colors[i] &= 0x00FFFFFF;
+    const Rect whole{0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())};
+    for (int i = 0; i < side * side; ++i) {
+        const Point place{at.x + i % side - side / 2, at.y + i / side - side / 2};
+        std::uint32_t color = 0;
+        if (whole.contains(place)) {
+            const auto row = picture.row(static_cast<std::uint32_t>(place.y));
+            std::memcpy(&color, row.data() + static_cast<std::size_t>(place.x) * Image::BytesPerPixel, sizeof color);
         }
+        colors[static_cast<std::size_t>(i)] = color & 0xFFFFFF;
     }
 }
 

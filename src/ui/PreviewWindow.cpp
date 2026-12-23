@@ -1,5 +1,6 @@
 #include "ui/PreviewWindow.h"
 
+#include "text/Text.h"
 #include "theme/Look.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
@@ -17,6 +18,7 @@ namespace {
 
 constexpr wchar_t WindowClass[] = L"SnippingPreview";
 constexpr UINT_PTR TimeUp = 1;
+constexpr UINT PressMessage = WM_APP;  // a button, by Narrator
 
 PreviewStay::Time now() noexcept {
     return PreviewStay::Time(GetTickCount64());
@@ -60,6 +62,7 @@ PreviewWindow::PreviewWindow(Events events, const Options& options)
     if (options_.unseen) {
         require(DwmSetWindowAttribute(window_, DWMWA_CLOAK, &yes, sizeof yes), "DWMWA_CLOAK");
     }
+    automation_ = std::make_unique<WindowAutomation>(window_, PressMessage, std::wstring(text(Text::PreviewWindow)));
 
     ComPtr<ID2D1Factory> factory;
     require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()), "D2D1CreateFactory");
@@ -70,6 +73,7 @@ PreviewWindow::PreviewWindow(Events events, const Options& options)
 
 PreviewWindow::~PreviewWindow() {
     SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
+    automation_.reset();
     DestroyWindow(window_);
 }
 
@@ -95,6 +99,14 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
     }
     layOut();
     refresh();
+    // It never takes the focus, so it says by itself what is new on it.
+    std::wstring words;
+    for (const std::wstring& line : card_.lines) {
+        words += (words.empty() ? L"" : L" ") + line;
+    }
+    if (isNews && !words.empty()) {
+        automation_->say(words);
+    }
 }
 
 void PreviewWindow::hide() {
@@ -147,6 +159,15 @@ void PreviewWindow::layOut() {
                             [this](std::wstring_view words, int fontSize, int width) {
                                 return fonts_.measure(words, fontSize, width);
                             });
+    std::vector<WindowAutomation::Item> items;
+    for (const PreviewLayout::Words& line : layout_.lines) {
+        items.push_back({.name = line.words, .value = {}, .place = line.place});
+    }
+    for (const PreviewLayout::ButtonPlace& button : layout_.buttons) {
+        items.push_back({.name = button.words, .value = {}, .isButton = true, .place = button.place});
+    }
+    items.push_back({.name = std::wstring(text(Text::Close)), .value = {}, .isButton = true, .place = layout_.close});
+    automation_->update(std::move(items));
     const RECT& work = about.rcWork;
     place_ = placePreview({work.left, work.top, work.right, work.bottom}, layout_.size.width, layout_.size.height,
                           look::scaled(look::preview::FromScreenEdge, dpi));
@@ -274,6 +295,18 @@ void PreviewWindow::pointerReleased(Point at) {
 LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
     const Point at{GET_X_LPARAM(data), GET_Y_LPARAM(data)};
     switch (message) {
+        case WM_GETOBJECT: return automation_ ? automation_->answer(wide, data) : 0;
+        case PressMessage:
+            // The lines come first, then the buttons, and Close is the last one.
+            if (!stay_.isOpen() || wide < layout_.lines.size()) {
+                return 0;
+            }
+            if (const std::size_t button = wide - layout_.lines.size(); button < layout_.buttons.size()) {
+                events_.pressed(layout_.buttons[button].button);
+            } else {
+                close();
+            }
+            return 0;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_ERASEBKGND: return 1;
         case WM_PAINT: paint(); return 0;

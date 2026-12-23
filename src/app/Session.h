@@ -1,5 +1,7 @@
 #pragma once
 
+#include "win/Handle.h"
+
 #include <windows.h>
 
 #include <functional>
@@ -16,6 +18,7 @@ public:
         // Windows shuts down, or setup wants to replace the program. It may be over as soon as
         // this returns.
         std::function<void()> ending;
+        std::function<void(bool isOff)> screenOff;  // to save power, or by its own button
     };
 
     // Belongs to the thread that makes it, which must handle its window messages.
@@ -37,6 +40,7 @@ private:
 
     Events events_;
     HWND window_ = nullptr;
+    Owned<HPOWERNOTIFY, UnregisterPowerSettingNotification> screen_;
     unsigned reasons_ = 0;
 };
 

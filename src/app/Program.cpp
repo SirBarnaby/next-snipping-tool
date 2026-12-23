@@ -254,7 +254,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                 (void)recordings->finishWithin(ForRecordings);
                                 app->doWaiting();
                                 app->finish();
-                            }},
+                            },
+                        .screenOff = [&app](bool isOff) { app->setScreenOff(isOff); }},
         setup.places.apart);
     if (!setup.places.isTest) {  // a test must not listen to the keys of the person at the PC
         snips = std::make_unique<SnipSide>(*app, screens,

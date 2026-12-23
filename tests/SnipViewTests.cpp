@@ -3,6 +3,8 @@
 
 #include "Check.h"
 #include "OnWindows.h"
+#include "Printed.h"
+#include "Spoken.h"
 #include "capture/Screen.h"
 #include "view/SnipView.h"
 
@@ -18,6 +20,7 @@
 
 using namespace snip;
 using namespace snip::view;
+using test::pixelOf;
 using Kind = KeyAction::Kind;
 using Purpose = SnipView::Purpose;
 using Do = SnipScene::Wish::Do;
@@ -26,12 +29,6 @@ namespace {
 
 constexpr Rect Left{6000, 100, 7920, 1180};
 constexpr Rect Right{7920, 100, 9200, 900};  // smaller, so there is a place that neither shows
-
-std::uint32_t pixel(const Image& image, int x, int y) {
-    std::uint32_t value = 0;
-    std::memcpy(&value, image.row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * Image::BytesPerPixel, sizeof value);
-    return value;
-}
 
 // Each pixel says where it is, so that every shift would show.
 std::uint32_t colorAt(int x, int y) {
@@ -137,26 +134,7 @@ struct Tested {
         const auto of = [](const FILETIME& time) { return (std::uint64_t{time.dwHighDateTime} << 32 | time.dwLowDateTime) / 1e4; };
         return of(times[2]) + of(times[3]);
     }
-    // One of its windows, as Windows puts it together.
-    [[nodiscard]] Image print(std::size_t screen) const {
-        const Rect area = screen == 0 ? Left : Right;
-        DwmFlush();
-        DwmFlush();
-        BITMAPINFO info{};
-        info.bmiHeader = {sizeof(BITMAPINFOHEADER), area.width(), -area.height(), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-        void* bits = nullptr;
-        HDC const memory = CreateCompatibleDC(nullptr);
-        HBITMAP const bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        HGDIOBJ const before = SelectObject(memory, bitmap);
-        CHECK(PrintWindow(view->windows()[screen], memory, PW_RENDERFULLCONTENT));
-        GdiFlush();
-        Image image(static_cast<std::uint32_t>(area.width()), static_cast<std::uint32_t>(area.height()));
-        std::memcpy(image.pixels().data(), bits, image.pixels().size());
-        SelectObject(memory, before);
-        DeleteObject(bitmap);
-        DeleteDC(memory);
-        return image;
-    }
+    [[nodiscard]] Image print(std::size_t screen) const { return test::printed(view->windows()[screen]); }
 
     graphics::Device device;
     std::mutex mutex;  // for the followers
@@ -195,7 +173,7 @@ bool isCutFrom(const SnipView::Snip& snip) {
         for (int x = 0; x < snip.where.width(); ++x) {
             const Point at{snip.where.left + x, snip.where.top + y};
             const bool isSeen = Left.contains(at) || Right.contains(at);
-            if (pixel(*snip.picture, x, y) != (isSeen ? colorAt(at.x, at.y) : 0xFF000000u)) {
+            if (pixelOf(*snip.picture, x, y) != (isSeen ? colorAt(at.x, at.y) : 0xFF000000u)) {
                 return false;
             }
         }
@@ -235,7 +213,7 @@ void waitsForItsPictures(const graphics::Device& device) {
     tested.key(Kind::Snip);
     CHECK(tested.isOpen && tested.following() == 2);
     const Image live = tested.print(0);
-    CHECK(pixel(live, 900, 700) == 0x99000000 || (pixel(live, 900, 700) & 0xFFFFFF) == 0);  // only dimmed, with nothing frozen
+    CHECK(pixelOf(live, 900, 700) == 0x99000000 || (pixelOf(live, 900, 700) & 0xFFFFFF) == 0);  // only dimmed, with nothing frozen
     tested.drag({7850, 200}, {8000, 300});
     CHECK(!tested.isOpen && tested.taken.empty());
     tested.show(1);
@@ -261,9 +239,9 @@ void showsWhatIsChosen(const graphics::Device& device) {
     tested.mouse(WM_MOUSEMOVE, {6100, 400});
     tested.mouse(WM_LBUTTONDOWN, {6100, 400});
     tested.mouse(WM_MOUSEMOVE, {6300, 500});
-    CHECK(tested.until([&] { return pixel(tested.print(0), 100, 300) << 8 == colorAt(6100, 400) << 8; }));
+    CHECK(tested.until([&] { return pixelOf(tested.print(0), 100, 300) << 8 == colorAt(6100, 400) << 8; }));
     const Image seen = tested.print(0);
-    CHECK(pixel(seen, 299, 399) << 8 == colorAt(6299, 499) << 8);  // the last pixel of it
+    CHECK(pixelOf(seen, 299, 399) << 8 == colorAt(6299, 499) << 8);  // the last pixel of it
     const auto dimmed = [](std::uint32_t color) {
         const auto part = [&](int shift) { return ((color >> shift & 0xFF) * 102 + 127) / 255; };
         return std::array{part(16), part(8), part(0)};
@@ -272,13 +250,13 @@ void showsWhatIsChosen(const graphics::Device& device) {
     const auto isNear = [](const auto& a, const auto& b) {
         return std::ranges::equal(a, b, [](std::uint32_t x, std::uint32_t y) { return x <= y + 1 && y <= x + 1; });
     };
-    CHECK(isNear(parts(pixel(seen, 600, 700)), dimmed(colorAt(6600, 800))));
-    CHECK((pixel(seen, 99, 350) & 0xFFFFFF) == 0x0078D7);  // the line around it
+    CHECK(isNear(parts(pixelOf(seen, 600, 700)), dimmed(colorAt(6600, 800))));
+    CHECK((pixelOf(seen, 99, 350) & 0xFFFFFF) == 0x0078D7);  // the line around it
     const Image right = tested.print(1);
-    CHECK(isNear(parts(pixel(right, 10, 10)), dimmed(colorAt(7930, 110))));
+    CHECK(isNear(parts(pixelOf(right, 10, 10)), dimmed(colorAt(7930, 110))));
     tested.view->close();
     CHECK(tested.until([&] { return !tested.isOpen; }) && tested.taken.empty());
-    CHECK((pixel(tested.print(0), 100, 300) & 0xFFFFFF) == 0);  // nothing of it is left
+    CHECK((pixelOf(tested.print(0), 100, 300) & 0xFFFFFF) == 0);  // nothing of it is left
 }
 
 void drawsByHand(const graphics::Device& device) {
@@ -296,12 +274,12 @@ void drawsByHand(const graphics::Device& device) {
     for (const Point at : {Point{6300, 400}, Point{6300, 600}, Point{6100, 600}}) {
         tested.mouse(WM_MOUSEMOVE, at);
     }
-    CHECK(tested.until([&] { return (pixel(tested.print(0), 200, 300) & 0xFFFFFF) == 0x0078D7; }));
-    CHECK((pixel(tested.print(0), 300, 400) & 0xFFFFFF) == 0x0078D7);
+    CHECK(tested.until([&] { return (pixelOf(tested.print(0), 200, 300) & 0xFFFFFF) == 0x0078D7; }));
+    CHECK((pixelOf(tested.print(0), 300, 400) & 0xFFFFFF) == 0x0078D7);
     tested.mouse(WM_LBUTTONUP, {6100, 600});
     CHECK(tested.until([&] { return tested.taken.size() == 1; }));
     const Image& cut = *tested.taken[0].picture;
-    CHECK(cut.width() == 201 && cut.height() == 201 && pixel(cut, 100, 100) == colorAt(6200, 500));
+    CHECK(cut.width() == 201 && cut.height() == 201 && pixelOf(cut, 100, 100) == colorAt(6200, 500));
 }
 
 void asksWithAMenu(const graphics::Device& device) {
@@ -333,6 +311,27 @@ void asksWithAMenu(const graphics::Device& device) {
     CHECK(tested.moved.size() == 1);
     tested.mouse(WM_RBUTTONUP, {6500, 900});
     CHECK(!tested.isOpen && tested.taken.empty());
+}
+
+void tellsNarratorWhatThereIs(const graphics::Device& device) {
+    Tested tested(device);
+    tested.view->know({.settings = {}, .folder = L"Client work", .look = {}});
+    tested.key(Kind::Snip);
+    // The toolbar is on the screen with the pointer, and that is wherever it is right now.
+    HWND window = nullptr;
+    CHECK(tested.until([&] {
+        for (HWND const each : tested.view->windows()) {
+            window = test::namesIn(each).empty() ? window : each;
+        }
+        return window != nullptr;
+    }));
+    const std::vector<std::wstring> names{L"Rectangular snip", L"Freeform snip", L"Window snip", L"Full screen snip", L"Record a GIF",
+                                          L"Where snips go: Client work", L"Panel", L"Delay", L"Close"};
+    CHECK(test::namesIn(window) == names);
+    CHECK(test::pressIn(window, L"Delay"));
+    CHECK(tested.until([&] { return !tested.wishes.empty() && tested.wishes.back().what == Do::DelayMenu; }));
+    CHECK(test::pressIn(window, L"Close"));
+    CHECK(tested.until([&] { return !tested.isOpen; }));
 }
 
 void choosesForARecording(const graphics::Device& device) {
@@ -395,6 +394,7 @@ int main() {
         showsWhatIsChosen(device);
         drawsByHand(device);
         asksWithAMenu(device);
+        tellsNarratorWhatThereIs(device);
         choosesForARecording(device);
         saysHowQuickItIs(device);
     }

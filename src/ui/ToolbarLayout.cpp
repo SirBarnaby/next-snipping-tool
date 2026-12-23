@@ -56,11 +56,31 @@ std::vector<ToolbarButton> toolbarButtons(const Settings& settings, bool folderC
 }
 
 ToolbarStyle pickedStyle() noexcept {
-    return {.button = sizes::Button, .icon = sizes::Icon, .fillsChosen = false};
+    return {.button = sizes::Button, .icon = sizes::Icon, .fromTop = sizes::FromTop, .fillsChosen = false};
 }
 
 ToolbarStyle windowsStyle() noexcept {
-    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .fillsChosen = true};
+    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .fromTop = sizes::WindowsFromTop, .fillsChosen = true};
+}
+
+std::wstring nameOf(const ToolbarLayout::ButtonPlace& button) {
+    switch (button.button) {
+        case ToolbarButton::Rectangle: return std::wstring(text(Text::RectangleSnip));
+        case ToolbarButton::Freeform: return std::wstring(text(Text::FreeformSnip));
+        case ToolbarButton::Window: return std::wstring(text(Text::WindowSnip));
+        case ToolbarButton::FullScreen: return std::wstring(text(Text::FullScreenSnip));
+        case ToolbarButton::Gif: return std::wstring(text(Text::RecordGif));
+        case ToolbarButton::Folder: return text(Text::WhereSnipsGo, {button.words});
+        case ToolbarButton::Panel: return std::wstring(text(Text::PanelButton));
+        case ToolbarButton::Delay: return std::wstring(text(Text::DelayButton));
+        default: return std::wstring(text(Text::Close));
+    }
+}
+
+std::wstring keyOf(ToolbarButton button) {
+    return button == ToolbarButton::Panel   ? std::wstring(text(Text::TabKey))
+           : button == ToolbarButton::Close ? std::wstring(text(Text::EscKey))
+                                            : std::wstring{};
 }
 
 ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const ToolbarState& state,
@@ -74,6 +94,7 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
     layout.iconSize = px(style.icon);
     layout.arrowSize = px(sizes::Arrow);
     layout.fontSize = look::scaledText(look::font::Body, dpi, textPercent);
+    layout.fromTop = look::scaled(style.fromTop, dpi);
     layout.fillsChosen = style.fillsChosen;
 
     int x = 0;
