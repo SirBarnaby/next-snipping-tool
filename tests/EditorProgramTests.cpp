@@ -378,6 +378,21 @@ void recordsEditsAndSaves() {
     CHECK(journey.until([&] { return journey.leftInRecordings() == 0; }));
 }
 
+// The one before is gone, but Windows still has things of it to clear away.
+void opensRightAfterTheOneBefore() {
+    Journey journey(L"in a row");
+    Handle before = journey.open();
+    (void)journey.windowOf(before);
+    for (int i = 0; i < 5; ++i) {
+        TerminateProcess(before.get(), 1);
+        Handle next = journey.open();
+        CHECK(next != nullptr && journey.windowOf(next) != nullptr);
+        before = std::move(next);
+    }
+    TerminateProcess(before.get(), 1);
+    CHECK(journey.until([&] { return WaitForSingleObject(before.get(), 0) == WAIT_OBJECT_0; }));
+}
+
 // Right after the GIF is saved, so it had no time for anything else.
 void goesOnAfterTheEditorIsKilled() {
     WholeJourney journey(L"killed");
@@ -455,6 +470,7 @@ int wmain(int argc, wchar_t** argv) {
     doesNotHoldUpWindows();
     hasWindowsWaitForChanges();
     recordsEditsAndSaves();
+    opensRightAfterTheOneBefore();
     goesOnAfterTheEditorIsKilled();
     goesOnAfterEditWasPressedTwice();
     cancelsAndTakesItBack();

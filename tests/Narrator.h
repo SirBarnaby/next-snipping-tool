@@ -49,6 +49,9 @@ public:
         return found;
     }
     [[nodiscard]] Microsoft::WRL::ComPtr<IUIAutomationElement> findNow(const std::wstring& name, CONTROLTYPEID type) const {
+        if (!root_) {
+            return nullptr;  // there is no such window, and the constructor has said so
+        }
         VARIANT words{};
         words.vt = VT_BSTR;
         words.bstrVal = SysAllocString(name.c_str());

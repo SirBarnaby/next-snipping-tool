@@ -19,6 +19,20 @@ namespace {
 
 constexpr DWORD LongestStartMs = 5000;  // for an editor that is only just starting
 
+// Nothing if there is an editor for the recording already, which comes to the front then. It can't be
+// found while it is only just starting, and one that has ended keeps its place for a moment longer.
+std::optional<app::OnlyOne> beTheOnlyOne(std::uint64_t recording, const std::wstring& apart) {
+    for (const ULONGLONG end = GetTickCount64() + LongestStartMs;; Sleep(20)) {
+        app::OnlyOne only(L"SnippingEditor" + editorName(recording, apart));
+        if (only.isFirst()) {
+            return only;
+        }
+        if (showEditor(recording, apart) || GetTickCount64() >= end) {
+            return std::nullopt;
+        }
+    }
+}
+
 // What startWith() has handed over.
 Recording openRecording(const std::vector<std::uint64_t>& handles, const std::filesystem::path& folder) {
     const auto open = [&](std::size_t i) { return handleFrom(i < handles.size() ? handles[i] : 0); };
@@ -42,11 +56,8 @@ SaveDesk::Offer offer(const Clip& recorded, const Clip& edited, std::uint64_t gi
 
 int runEditor(const StartOrder& order, const app::Setup& setup) {
     const std::wstring& apart = setup.places.apart;
-    const std::wstring name = editorName(order.recording, apart);
-    const app::OnlyOne only(L"SnippingEditor" + name);
-    if (!only.isFirst()) {
-        // Edit was pressed twice, before the first editor could be found.
-        (void)showEditor(order.recording, apart, LongestStartMs);
+    const auto only = beTheOnlyOne(order.recording, apart);
+    if (!only) {
         return 0;
     }
     const std::filesystem::path folder = std::filesystem::path(setup.places.ownFolder) / L"Recordings";
@@ -68,7 +79,8 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
                                        .offer = std::bind_front(offer, recording.clip),
                                        .unseen = setup.places.isTest},
                    link);
-    const app::Session session({.away = [](bool) {}, .ending = [&window] { window->windowsEnds(); }}, name);
+    const app::Session session({.away = [](bool) {}, .ending = [&window] { window->windowsEnds(); }},
+                               editorName(order.recording, apart));
     window->run();
     // The app has the GIF. What the editor still has open are files that go with it.
     controls::Controls::endProcess(0);

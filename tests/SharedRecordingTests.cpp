@@ -344,9 +344,11 @@ void goesOnFromTheEditorBefore() {
         for (int round = 0; round < Frames - 1; ++round) {
             const Handle editor = startWith(share(recording), edited ? &*edited : nullptr, thisProgram(),
                                             {L"again", folder.path.wstring(), std::to_wstring(round)});
-            waitForFile(folder.path / "offer");
             snip::link::Message::Edited numbers;
-            std::ifstream(folder.path / "offer") >> numbers.pictures >> numbers.list;
+            for (int i = 0; i < 3000 && numbers.list == 0; ++i) {  // it can be there and not be readable yet
+                std::ifstream(folder.path / "offer") >> numbers.pictures >> numbers.list;
+                std::this_thread::sleep_for(5ms);
+            }
             edited = takeFrom(editor.get(), numbers);
             TerminateProcess(editor.get(), Killed);
             CHECK(endOf(editor) == Killed && edited.has_value());
