@@ -113,8 +113,8 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Delete frames, delete every other frame, change how long a frame shows, crop, resize, play back and forth.
 - Pointer on or off.
 - Show changes: unchanged parts are painted green, as in GifCam. Turned on at the first frame it goes on to the second, because everything in the first one is new. Back there, the words over the picture say so.
-- Frames are chosen as files are in File Explorer: a click, Shift for all up to there, Ctrl for single ones. Every edit counts for all that are chosen.
-- Freeze: paint over a part, and it stays as it was in the frame before. Useful for a blinking clock or a message that popped up. Each stroke counts as soon as the button is let go, and can be undone. The first frame has nothing before it, so Freeze goes on to the second one too.
+- Frames are chosen as files are in File Explorer: a click, Shift for all up to there, Ctrl for single ones. Every edit counts for all that are chosen, but see Freeze.
+- Freeze: paint over a part, and it stays still. Useful for a blinking clock or a message that popped up. With one frame chosen, as when the editor opens, that is meant for the whole GIF, and what stays is the picture that shows. With several chosen it is for those, they keep the picture from before them, and the words above say how many they are. Each stroke counts as soon as the button is let go, and can be undone.
 - Crop shows the whole picture with a frame around the part that stays, and ends with Done or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Undo and redo for everything.
 - Edit goes on where the person left off: the GIF opens as it was last saved, and one Undo brings back all that was recorded. Nothing that was cut is lost while the recording is kept.

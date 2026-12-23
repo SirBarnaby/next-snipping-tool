@@ -327,8 +327,7 @@ void givesTheKeysBackAfterATime() {
     CHECK(!editor.window.pressInDelay(VirtualKey::Number1));
 }
 
-// Both are about the frame before, and the first one has none.
-void saysThatNothingIsBeforeTheFirst() {
+void saysWhatIsMeant() {
     Editor editor(recordedFrames(4));
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Show changes"); }));
     CHECK(editor.model().current() == 1);
@@ -339,9 +338,9 @@ void saysThatNothingIsBeforeTheFirst() {
                reader.toggle(L"Show changes") && reader.press(L"Freeze part of the picture") &&
                reader.has(L"Paint over what should stay still.", UIA_TextControlTypeId);
     }));
-    CHECK(editor.model().current() == 1 && editor.window.press(VirtualKey::Left, false, false));
+    CHECK(editor.model().current() == 0 && editor.window.press(VirtualKey::Right, false, true));
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.has(L"Nothing comes before the first frame. Choose a later one.", UIA_TextControlTypeId);
+        return reader.has(L"Paint over what should stay still in the 2 chosen frames.", UIA_TextControlTypeId);
     }));
 }
 
@@ -370,9 +369,13 @@ void cropsAndFreezes() {
     }));
     editor.model().beginStroke({2, 2});
     editor.model().endStroke(true);
-    CHECK(colorAt(FrameRenderer(editor.model().clip()).render(editor.model().clip().frames[1]), 0) == 1);
+    const auto colorIn = [&](std::size_t frame) {
+        const Clip& clip = editor.model().clip();
+        return colorAt(FrameRenderer(clip).render(clip.frames[frame]), 0);
+    };
+    CHECK(colorIn(0) == 2 && colorIn(1) == 2 && colorIn(3) == 2);  // what the second frame shows, in all
     CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().mode() == Mode::Usual);
-    CHECK(colorAt(FrameRenderer(editor.model().clip()).render(editor.model().clip().frames[1]), 0) == 2);
+    CHECK(colorIn(0) == 1 && colorIn(3) == 4);
 }
 
 void trimsWithTheKeyboard() {
@@ -508,7 +511,7 @@ const std::map<std::string, void (*)()> Tests{
     {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
     {"showsTheFocusOnlyToTheKeyboard", showsTheFocusOnlyToTheKeyboard},
     {"givesTheKeysBackAfterATime", givesTheKeysBackAfterATime},
-    {"saysThatNothingIsBeforeTheFirst", saysThatNothingIsBeforeTheFirst},
+    {"saysWhatIsMeant", saysWhatIsMeant},
     {"cropsAndFreezes", cropsAndFreezes},
     {"trimsWithTheKeyboard", trimsWithTheKeyboard},
     {"playsTheClip", playsTheClip},

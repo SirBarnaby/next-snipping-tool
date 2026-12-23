@@ -323,7 +323,7 @@ void freezesStrokeByStroke() {
     // Cancel takes back only what was painted since.
     model.run(Command::ShowPointer, Now);
     model.run(Command::Freeze, Now);
-    CHECK(!isOn(model, Command::Undo));
+    CHECK(!isOn(model, Command::Undo) && !model.freezesAll());
     model.beginStroke({30, 20});
     model.endStroke(true);
     model.run(Command::Done, Now);
@@ -350,23 +350,42 @@ void showsWhatChanged() {
     CHECK(playing.isPlaying() && playing.current() == 0);
 }
 
-// The first frame has nothing before it that could stay.
-void freezesFromTheSecondFrameOn() {
-    EditorModel model(recorded(3));
+// Nobody who has only opened the editor and paints means a single frame.
+void freezesTheWholeGifFromOneFrame() {
+    const auto colorsAt = [](const EditorModel& model, std::uint32_t x) {
+        std::vector<Rgb> colors;
+        for (std::size_t i = 0; i < model.clip().frames.size(); ++i) {
+            colors.push_back(colorOf(model, i, x, 5));
+        }
+        return colors;
+    };
+    const auto paintAt = [](EditorModel& model, double x) {
+        model.beginStroke({x, 5});
+        model.endStroke(true);
+    };
+    EditorModel model(recorded(4));
+    model.setBrushSize(10);
     model.run(Command::Freeze, Now);
-    CHECK(isSelected(model, 1, 1) && model.canFreeze());
-    model.beginStroke({5, 5});
-    model.endStroke(true);
-    CHECK(isOn(model, Command::Undo) && colorOf(model, 1, 5, 5) == 1);
-    model.run(Command::PreviousFrame, Now);
-    CHECK(!model.canFreeze());
-    model.beginStroke({5, 5});
-    CHECK(!model.stroke());
+    CHECK(model.current() == 0 && model.freezesAll());
+    paintAt(model, 5);
+    CHECK(colorsAt(model, 5) == std::vector<Rgb>({1, 1, 1, 1}) && colorsAt(model, 50) == std::vector<Rgb>({1, 2, 3, 4}));
+
+    model.select(2);  // from any other frame it is what that one shows, also in those before it
+    paintAt(model, 50);
+    CHECK(colorsAt(model, 50) == std::vector<Rgb>({3, 3, 3, 3}) && colorsAt(model, 5) == std::vector<Rgb>({1, 1, 1, 1}));
+    model.run(Command::Undo, Now);
+    CHECK(colorsAt(model, 50) == std::vector<Rgb>({1, 2, 3, 4}) && isOn(model, Command::Undo));
+
+    model.select(1);
+    model.select(2, true);
+    CHECK(!model.freezesAll());
+    paintAt(model, 80);  // several keep what was there before them
+    CHECK(colorsAt(model, 80) == std::vector<Rgb>({1, 1, 1, 4}));
     model.selectAll();
-    CHECK(model.canFreeze());
-    model.beginStroke({5, 5});
-    model.endStroke(true);
-    CHECK(colorOf(model, 2, 5, 5) == 1);
+    paintAt(model, 100);
+    CHECK(colorsAt(model, 100) == std::vector<Rgb>({1, 1, 1, 1}));
+    model.run(Command::Cancel, Now);
+    CHECK(!model.hasUnsavedChanges() && !isOn(model, Command::Undo));
 }
 
 // A button that can't be used and still looks chosen would say that it does something.
@@ -501,7 +520,7 @@ int main() {
     freezesStrokeByStroke();
     showsWhatChanged();
     knowsWhatIsNotSaved();
-    freezesFromTheSecondFrameOn();
+    freezesTheWholeGifFromOneFrame();
     showsNothingAsChosenThatIsOff();
     goesOnFromWhatWasSaved();
     staysCalmWithOneFrame();

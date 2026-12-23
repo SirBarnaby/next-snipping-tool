@@ -80,8 +80,17 @@ void Clip::setDelay(FrameRange range, Hundredths delay) {
 void Clip::freeze(FrameRange range, const Mask& mask) {
     checkRange(range);
     const std::size_t source = range.first == 0 ? 0 : range.first - 1;
+    takeFrom(source, {.first = source + 1, .count = range.first + range.count - source - 1}, mask);
+}
+
+void Clip::freezeAll(std::size_t stays, const Mask& mask) {
+    checkRange({.first = stays});
+    takeFrom(stays, {.first = 0, .count = frames.size()}, mask);
+}
+
+void Clip::takeFrom(std::size_t source, FrameRange range, const Mask& mask) {
     const auto stays = frames[source].picture;
-    const std::size_t first = source + 1;
+    const std::size_t first = range.first;
     const std::size_t end = range.first + range.count;
     std::vector<const StoredPicture*> pictures;
     for (std::size_t i = first; i < end; ++i) {

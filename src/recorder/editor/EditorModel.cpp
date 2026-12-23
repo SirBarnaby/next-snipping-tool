@@ -137,15 +137,15 @@ void EditorModel::run(Command command, Time now) {
             break;
         case Command::Freeze:
             beginMode(Mode::Freezing);
-            goPastTheFirst();
             break;
         case Command::ShowPointer:
             change([](Clip& clip) { clip.view.showsPointer = !clip.view.showsPointer; });
             break;
         case Command::ShowChanges:
             showsChanges_ = !showsChanges_;
-            if (showsChanges_ && !isPlaying()) {
-                goPastTheFirst();
+            // Everything in the first frame is new, so whoever turns it on there would see nothing.
+            if (showsChanges_ && !isPlaying() && selection_ == std::vector{FrameRange{}}) {
+                select(1);
             }
             break;
         case Command::DeleteEveryOther: {
@@ -251,13 +251,6 @@ void EditorModel::choose(std::vector<FrameRange> frames, std::size_t current) {
 void EditorModel::selectAll() {
     select(0);
     select(clip().frames.size() - 1, true);
-}
-
-// For what is about the frame before. A person who turns it on at the first one would see nothing.
-void EditorModel::goPastTheFirst() {
-    if (isOnlyFirst()) {
-        select(1);
-    }
 }
 
 void EditorModel::step(std::ptrdiff_t by) { select(current_ + static_cast<std::size_t>(by)); }
@@ -368,7 +361,7 @@ void EditorModel::dragCrop(const Area& from, CropGrip grip, int right, int down)
 void EditorModel::setBrushSize(int size) noexcept { brushSize_ = std::clamp(size, SmallestBrush, LargestBrush); }
 
 void EditorModel::beginStroke(Mask::Point at) {
-    if (mode_ == Mode::Freezing && canFreeze()) {
+    if (mode_ == Mode::Freezing) {
         stroke_.emplace(clip().store->width(), clip().store->height());
         strokeAt_ = at;
         moveStroke(at);
@@ -389,6 +382,10 @@ void EditorModel::endStroke(bool counts) {
     }
     const Clip before = clip();
     change([&](Clip& clip) {
+        if (freezesAll()) {
+            clip.freezeAll(current_, *painted);
+            return;
+        }
         for (const FrameRange& range : selection_) {
             clip.freeze(range, *painted);
         }

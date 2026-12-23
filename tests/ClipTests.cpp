@@ -134,6 +134,18 @@ void freezesAPart() {
     CHECK(sameColors(recording.shown(fromStart, 0), plain(Width, Height, 1)));
     CHECK(sameColors(recording.shown(fromStart, 2), expected(3, 1)));
     CHECK(sameColors(recording.shown(recording.clip, 2), plain(Width, Height, 3)));
+
+    // What one frame shows, in all of them, also in those before it.
+    Clip all = recording.clip;
+    all.freezeAll(2, mask);
+    for (std::size_t i = 0; i < all.frames.size(); ++i) {
+        CHECK(sameColors(recording.shown(all, i), expected(static_cast<Rgb>(i + 1), 3)));
+    }
+    CHECK(all.frames[2].picture == recording.clip.frames[2].picture);
+    const Clip once = all;
+    all.freezeAll(4, mask);
+    CHECK(all == once);  // it is the same everywhere by now
+    CHECK(throws<std::invalid_argument>([&] { all.freezeAll(5, mask); }));
 }
 
 void showsCropPointerAndSize() {

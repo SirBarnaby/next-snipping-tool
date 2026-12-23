@@ -633,6 +633,33 @@ struct Editor {
     }
 };
 
+// The photo slides along everywhere else, so there the frames differ a lot.
+void checkFrozen(GifFrames& gif, const Rect& painted) {
+    const Rect beside{painted.left, 40, painted.right, 40 + painted.height()};
+    const Image first = gif.picture(0);
+    const auto away = [&first](const Image& picture, const Rect& where) {
+        double sum = 0;
+        for (int y = where.top; y < where.bottom; ++y) {
+            const auto now = picture.row(static_cast<std::uint32_t>(y));
+            const auto then = first.row(static_cast<std::uint32_t>(y));
+            for (auto i = static_cast<std::size_t>(where.left) * 4; i < static_cast<std::size_t>(where.right) * 4; ++i) {
+                sum += std::abs(std::to_integer<int>(now[i]) - std::to_integer<int>(then[i]));
+            }
+        }
+        return sum / (where.width() * where.height() * 3.0);  // the fourth channel is always the same
+    };
+    double inPainted = 0;
+    double elsewhere = 0;
+    for (std::size_t i = 1; i < gif.delays().size(); ++i) {
+        const Image picture = gif.picture(i);
+        inPainted = std::max(inPainted, away(picture, painted));
+        elsewhere = std::max(elsewhere, away(picture, beside));
+    }
+    // A GIF has few colors, so the same color can come out a little different.
+    say("        from the first frame the painted part differs by %.1f at most, and the part beside it by %.1f\n", inPainted, elsewhere);
+    expect(inPainted < 6 && elsewhere > inPainted * 2, "what was painted is the same in every frame");
+}
+
 void editsWithTheMouse(Journey& journey) {
     const Rect clip = journey.clipPlace();
     const Rect area{clip.left, clip.top + 200, clip.left + 640, clip.bottom};  // with some of the strip
@@ -691,21 +718,26 @@ void editsWithTheMouse(Journey& journey) {
     editor.click(L"Done");
     expect(editor.has(UIA_GroupControlTypeId, L"Finished GIF, " + std::to_wstring(width) + L" by " + std::to_wstring(height), false), "Done crops the GIF");
 
-    expect(editor.current() == 1, "after trimming the first frame shows");
     editor.click(L"Freeze part of the picture");
-    expect(waitUntil([&] { return editor.current() == 2; }, 3000), "Freeze goes on to the second, because nothing comes before the first");
+    expect(editor.has(UIA_TextControlTypeId, L"Paint over what should stay still."), "Freeze is for the whole GIF");
     const Point middle = middleOf(editor.picturePlace());
     glideTo({middle.x - 80, middle.y});
     press();
     glideTo({middle.x + 80, middle.y}, 500);
     journey.picture(L"freezing");
     letGo();
-    expect(waitUntil([&] {
-               const auto undo = journey.reader.find(editor.window, UIA_ButtonControlTypeId, L"Undo", true, 500);
-               return undo && undo->isOn;
-           }, 5000),
-           "a stroke of the brush can be undone");
+    const auto turnsTo = [&](const wchar_t* button, bool isOn) {
+        return waitUntil([&] {
+            const auto part = journey.reader.find(editor.window, UIA_ButtonControlTypeId, button, true, 500);
+            return part && part->isOn == isOn;
+        }, 5000);
+    };
+    expect(turnsTo(L"Undo", true), "a stroke of the brush can be undone");
     journey.picture(L"after the stroke");
+    tapWith({VK_LCONTROL}, 'Z');
+    expect(turnsTo(L"Undo", false), "Ctrl+Z takes it back");
+    tapWith({VK_LCONTROL}, 'Y');
+    expect(turnsTo(L"Undo", true), "Ctrl+Y paints it again");
     editor.click(L"Done");
 
     tap(VK_HOME);
@@ -757,6 +789,7 @@ void editsWithTheMouse(Journey& journey) {
         const Image& first = gif.picture(0);
         expect(static_cast<int>(first.width()) == width && static_cast<int>(first.height()) == height, "it is as large as it was cropped");
         expect(std::ranges::find(gif.delays(), Hundredths{70}) != gif.delays().end(), "and has the time that was typed");
+        checkFrozen(gif, {width / 2 - 60, height / 2 - 8, width / 2 + 60, height / 2 + 8});
     }
     journey.picture(L"saved");
 
