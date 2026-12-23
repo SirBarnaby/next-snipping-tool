@@ -74,6 +74,7 @@ if(MSVC)
     src/capture/ScreenCapture.cpp
     src/capture/ScreenPicture.cpp
     src/capture/Screens.cpp
+    src/graphics/Composition.cpp
     src/graphics/Device.cpp
     src/view/ScreenLayers.cpp
     src/view/Shot.cpp
