@@ -16,6 +16,7 @@ std::wstring reason(SaveFailure why, const Folder& folder) {
         case SaveFailure::NoPermission: return std::wstring(text(Text::NoPermission));
         case SaveFailure::DriveGone: return text(Text::DriveGone, {folder.path.substr(0, 2)});
         case SaveFailure::NetworkGone: return std::wstring(text(Text::NetworkGone));
+        case SaveFailure::FileInUse: return std::wstring(text(Text::FileInUse));
         default: return std::wstring(text(Text::FolderGone));
     }
 }

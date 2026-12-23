@@ -35,6 +35,7 @@ add_library(snip_core STATIC
   src/core/Saving.cpp
   src/core/Settings.cpp
   src/core/SnipKeys.cpp
+  src/link/Message.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
   src/ui/PanelLayout.cpp
@@ -62,9 +63,21 @@ if(MSVC)
     src/win/WindowsLook.cpp)
   target_link_libraries(snip_settings PUBLIC snip_core advapi32 user32)
 
+  # How the app, the settings window and the GIF editor talk to each other.
+  add_library(snip_link STATIC src/link/Link.cpp)
+  target_link_libraries(snip_link PUBLIC snip_core user32)
+
   # What the app draws.
   add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp)
   target_link_libraries(snip_ui PUBLIC snip_core d2d1 dwrite)
+
+  # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
+  add_library(snip_controls STATIC src/controls/ControlsWindow.cpp)
+  target_link_libraries(snip_controls PUBLIC snip_settings dwmapi user32 windowsapp)
+  function(snip_use_controls target)
+    target_link_libraries(${target} PRIVATE snip_controls)
+    target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/controls/Controls.manifest)
+  endfunction()
 
   # The shortcut and the keys while an area is chosen.
   add_library(snip_keys STATIC src/keys/KeyListener.cpp)

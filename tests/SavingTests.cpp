@@ -202,6 +202,15 @@ void aNewFolderForWaitingSnipsLeavesALaterChoiceAlone() {
     }
 }
 
+void saysWhenAnotherAppUsesTheFile() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)saving.snipTaken(1);
+    saving.failed(1, SaveFailure::FileInUse);
+    CHECK(shown(saving) == L"Couldn't save to Client work. / Another app is using this file. | Choose a folder");
+    CHECK(saving.waiting() == 1);
+}
+
 void aFailureHidesNothingElse() {
     Saving saving(Screenshots);
     saving.choose(ClientWork);
@@ -274,6 +283,7 @@ int main() {
     losesNothingWhenSavingFails();
     sendsWaitingSnipsElsewhereOnlyWhenAsked();
     aNewFolderForWaitingSnipsLeavesALaterChoiceAlone();
+    saysWhenAnotherAppUsesTheFile();
     aFailureHidesNothingElse();
     offersOnlySnipsTakenAfterStopping();
     hidesOnlyWhatIsSwitchedOff();

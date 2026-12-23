@@ -1,0 +1,89 @@
+#pragma once
+
+#include "controls/Xaml.h"
+#include "ui/Measure.h"
+#include "win/WindowsLook.h"
+
+#include <functional>
+#include <string>
+
+namespace snip::controls {
+
+// Makes Windows' own controls work on this thread. One for each process, made first and gone
+// last. The program needs Controls.manifest.
+class Controls {
+public:
+    Controls();
+    ~Controls();
+    Controls(const Controls&) = delete;
+    Controls& operator=(const Controls&) = delete;
+
+private:
+    xaml::Hosting::WindowsXamlManager manager_{nullptr};
+};
+
+// A window filled with Windows' own controls. It follows light and dark, scaling and the
+// keyboard, which such controls don't do by themselves inside a window of ours.
+//
+// Run it in a process of its own. Memory that the controls take isn't given back before the
+// process ends, and a fault in them can't touch the snips then.
+class ControlsWindow {
+public:
+    struct Options {
+        std::wstring title;
+        // At 100% scaling
+        ui::Size size{1120, 740};
+        ui::Size least{500, 500};
+        bool unseen = false;  // for tests: works like any other window but never reaches the screen
+    };
+
+    explicit ControlsWindow(const Options& options);
+    ~ControlsWindow();
+    ControlsWindow(const ControlsWindow&) = delete;
+    ControlsWindow& operator=(const ControlsWindow&) = delete;
+
+    void setContent(const xaml::UIElement& content);
+    void setTitle(const std::wstring& title) const;
+
+    // Asked before the window closes. Say no to keep it open, for example to ask a question first.
+    void onClosing(std::function<bool()> mayClose) { mayClose_ = std::move(mayClose); }
+    // Told when something about Windows' look has changed. The controls follow by themselves.
+    void onLookChanged(std::function<void(const WindowsLook&)> changed) { lookChanged_ = std::move(changed); }
+
+    void show() const;
+    void bringForward() const;
+    void close() const;  // without asking
+
+    // Until the window is closed.
+    void run();
+    // Handles what has come in, and waits for something if there is nothing. False once the
+    // window is closed.
+    bool step(DWORD longestWaitMs);
+
+    [[nodiscard]] HWND window() const noexcept { return window_; }
+    [[nodiscard]] const WindowsLook& look() const noexcept { return look_; }
+    // Everything in the window. Dialogs need its XamlRoot.
+    [[nodiscard]] const xaml::Controls::Grid& root() const noexcept { return root_; }
+
+private:
+    static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
+    [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
+    void dispatch(MSG& message) const;
+    void fitContent() const;
+    void lookAgain();
+    void applyLook() const;
+    void closeOpenMenus() const;
+
+    Options options_;
+    std::function<bool()> mayClose_;
+    std::function<void(const WindowsLook&)> lookChanged_;
+    WindowsLook look_;
+    RegistryWatch watch_;
+
+    HWND window_ = nullptr;
+    HWND island_ = nullptr;
+    xaml::Hosting::DesktopWindowXamlSource source_{nullptr};
+    xaml::Controls::Grid root_{nullptr};
+};
+
+}  // namespace snip::controls

@@ -33,6 +33,22 @@ Turned screens are not captured yet.
 - `src/theme/Look.h` has every color and size, `src/text/English.inc` every word.
 - `readWindowsLook()` (`src/win/WindowsLook.h`) reads what is set in Windows: light or dark for apps and for Windows, accent, text size, high contrast and animations. `watchWindowsLook()` gives an event that tells when it may have changed. Call `listenAgain()`, read again and compare.
 - `src/ui/Canvas.h` draws fills, words, icons and pictures. Layouts are kept apart from drawing, so they can be tested.
+### Windows with Windows' own controls
+
+The settings window and the GIF editor use `controls::ControlsWindow` (`src/controls/ControlsWindow.h`), each in a process of its own.
+
+- Make one `Controls` first, then the window. Give it content with `setContent()`, then `show()` and `run()`. In CMake call `snip_use_controls(target)`, which adds the manifest that Windows insists on.
+- It follows light and dark, scaling, size, Tab going round, Alt+F4 and menus that close when the window moves. `onClosing()` can keep it open to ask a question first. Dialogs need `root().XamlRoot()`.
+- With `unseen` it works without ever reaching the screen, which the tests use.
+
+### Talking between our processes
+
+`link::Link` (`src/link/Link.h`) carries a `Message` from one process to another. Settings don't go this way: they are in the registry, where everyone hears of a change.
+
+- `send()` says whether the other side has taken the message. Whoever hears one only notes what to do and answers later.
+- The app alone decides where a finished GIF goes. The editor writes it into the app's own folder, closes it and sends `SaveGif` or `CopyGif`. Once that is taken, the file is the app's. The answer says where the GIF is now, in `saved`.
+- The editor sends the last `saved` back with every save, so an app that was started again knows the place too. The app writes over that file only if its stamp is still the same. Otherwise it is someone else's, and the GIF gets a name of its own beside it.
+- If the app is gone, the editor keeps the file, starts the app and sends again.
 ## Style
 
 - C++20. Namespace `snip`, the recorder in `snip::recorder`.

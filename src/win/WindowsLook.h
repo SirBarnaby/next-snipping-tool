@@ -11,6 +11,8 @@ namespace snip {
 struct WindowsLook {
     look::Palette apps = look::Light;    // for settings, drawing and the GIF editor
     look::Palette windows = look::Dark;  // for the toolbar, the recording bar, the preview and menus
+    bool darkApps = false;
+    bool darkWindows = true;
     look::Color accent = look::rgb(0x0078D7);
     int textPercent = 100;  // 100 to 225, apart from the scaling of the screen
     bool highContrast = false;
