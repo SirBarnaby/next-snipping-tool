@@ -183,7 +183,20 @@ Recording in real time, with the clips side by side to fill the larger picture:
 | Scrolling a page | 27 ms | 51 ms | 92 ms | 1 s |
 | Moving photo | 108 ms | 110 ms | 239 ms | 10 s |
 
-No frame was left out, except for the photo that fills the whole screen: 85 of 250. Storing such a frame takes longer than the 20 ms there are for it. To be measured again on the test PC, before deciding whether it needs two threads.
+No frame was left out, except for the photo that fills the whole screen: 85 of 250. Storing such a frame takes longer than the 20 ms there are for it.
+
+Measured again on the test PC (i7-9700, 8 cores) with the probe `RecordingSpeed`: 250 pictures of 1920 by 1080 made in memory, 50 a second, stored in a file, with four threads for the GIF. Where two runs differ, both are given.
+
+| Clip | Packs to | Storing one, median | Slowest 1 in 100 | Pictures replaced | GIF ready after Stop |
+|---|---|---|---|---|---|
+| Page of text, one line changes | 1% | 1.8 to 1.9 ms | 2.6 to 3.4 ms | 0 | 5 to 12 ms |
+| Moving photo, smooth | 29% | 19.3 ms | 27.8 to 28.7 ms | 0 to 20 | 8.5 to 8.8 s |
+| Moving photo, grainy | 38% | 21.9 to 22.2 ms | 35.2 to 35.8 ms | 28 to 39 | 13.8 to 14.4 s |
+
+- The grainy photo packs as well as the one measured in the cloud. It is just over the 20 ms, so about one picture in eight is replaced by a newer one. In both runs the probe itself was sometimes late with a picture, so some of those are its own doing.
+- Handing over a picture took 0.02 ms at most, so the capture never waits.
+- A second thread for storing should be enough for 50 a second, but that isn't measured. It does nothing for the wait after Stop, which is the encoding.
+- At the starting rate of 20 a second there are 50 ms for each picture, more than twice the median.
 
 Resizing uses a sinc filter in a Hamming window. Against sharper filters it saves 5 to 20% of the file, and text looks the same.
 
