@@ -16,6 +16,13 @@ D2D1_COLOR_F toF(look::Color color) {
             static_cast<float>(color.blue) / 255, static_cast<float>(color.alpha) / 255};
 }
 
+D2D1_ELLIPSE circleIn(const Rect& place, float inset) {
+    const D2D1_RECT_F edges = toF(place);
+    return {{(edges.left + edges.right) / 2, (edges.top + edges.bottom) / 2},
+            (edges.right - edges.left) / 2 - inset,
+            (edges.bottom - edges.top) / 2 - inset};
+}
+
 }  // namespace
 
 Fonts::Fonts() {
@@ -75,6 +82,17 @@ void Canvas::fill(const Rect& place, look::Color color) const {
         brush_->SetColor(toF(color));
         target_.FillRectangle(toF(place), brush_.Get());
     }
+}
+
+void Canvas::disc(const Rect& place, look::Color color) const {
+    brush_->SetColor(toF(color));
+    target_.FillEllipse(circleIn(place, 0), brush_.Get());
+}
+
+void Canvas::ring(const Rect& place, int width, look::Color color) const {
+    brush_->SetColor(toF(color));
+    // The line lies on both sides of its circle.
+    target_.DrawEllipse(circleIn(place, static_cast<float>(width) / 2), brush_.Get(), static_cast<float>(width));
 }
 
 void Canvas::picture(const Rect& place, ID2D1Bitmap* bitmap) const {

@@ -22,7 +22,7 @@ snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windo
 target_sources(NativeSettings PRIVATE NativeSettings.manifest)
 
 # Draws the preview, the toolbar and the panel into files. Shows nothing.
-snip_add_probe(Pictures snip_ui gdi32 ole32 windowscodecs)
+snip_add_probe(Pictures snip_recorder snip_ui gdi32 ole32 windowscodecs)
 
 # Hangs a small square of its own on purpose and takes it away again.
 snip_add_probe(StuckWindow d3d11 dcomp dwmapi dxgi gdi32)

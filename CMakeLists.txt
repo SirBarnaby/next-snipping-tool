@@ -101,12 +101,13 @@ if(MSVC)
 
   # The recorder with its files and the screen.
   target_sources(snip_recorder PRIVATE
+    src/recorder/BarPaint.cpp
     src/recorder/KeepAwake.cpp
     src/recorder/NoticeWindow.cpp
     src/recorder/RecordingFiles.cpp
     src/recorder/RecordingSession.cpp
     src/recorder/ScreenFollower.cpp)
-  target_link_libraries(snip_recorder PUBLIC snip_screen wtsapi32)
+  target_link_libraries(snip_recorder PUBLIC snip_screen snip_ui wtsapi32)
 endif()
 
 enable_testing()
