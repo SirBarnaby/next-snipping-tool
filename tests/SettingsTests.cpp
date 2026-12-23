@@ -35,6 +35,7 @@ void oneClickRemovesEveryExtra() {
     CHECK(!settings.gifButton && !settings.delayButton && !settings.panelButton && !settings.folderButton);
     CHECK(!settings.guideLines && !settings.showPanel);
     CHECK(!settings.previewPin && !settings.previewDraw && !settings.previewMove);
+    CHECK(!settings.trayIcon && !settings.explorerMenu);
     // These change how things work, not how much there is to see.
     CHECK(settings.pinOnEveryDesktop && settings.takeShortcut && settings.keepSnipsForADay && settings.gifPointer);
 

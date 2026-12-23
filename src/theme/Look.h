@@ -36,6 +36,8 @@ struct Palette {
     Color quietText;  // second lines
     Color separator;
     Color button;
+    Color chosen;     // the toolbar button in use, in the look the user picked
+    Color panelEdge;
     Color hover;
     Color pressed;
 };
@@ -48,6 +50,8 @@ inline constexpr Palette Light{
     .quietText = rgb(0x000000, 0.6),
     .separator = rgb(0x000000, 0.2),
     .button = rgb(0x000000, 0.2),
+    .chosen = rgb(0xC4C4C4),
+    .panelEdge = rgb(0xB0B0B0),
     .hover = rgb(0x000000, 0.1),
     .pressed = rgb(0x000000, 0.2),
 };
@@ -59,6 +63,8 @@ inline constexpr Palette Dark{
     .quietText = rgb(0xFFFFFF, 0.6),
     .separator = rgb(0xFFFFFF, 0.2),
     .button = rgb(0xFFFFFF, 0.2),
+    .chosen = rgb(0x4A4A4A),
+    .panelEdge = rgb(0x484848),
     .hover = rgb(0xFFFFFF, 0.1),
     .pressed = rgb(0xFFFFFF, 0.2),
 };
@@ -67,11 +73,24 @@ inline constexpr Color Dim = rgb(0x000000, 0.6);  // over what is not chosen
 inline constexpr int LineWidth = 1;               // guide lines and edges of an area
 
 namespace toolbar {
-inline constexpr int Button = 56;          // Windows: 48
-inline constexpr int Icon = 20;            // Windows: 16
-inline constexpr int ChosenUnderline = 3;  // Windows fills the whole button with the accent color
+inline constexpr int Button = 56;
+inline constexpr int Icon = 20;
+inline constexpr int ChosenUnderline = 3;
+inline constexpr int WindowsButton = 48;
+inline constexpr int WindowsIcon = 16;
 inline constexpr int SeparatorHeight = 20;
+inline constexpr int Arrow = 10;
+inline constexpr int BesideWords = 10;
+inline constexpr int MostWords = 180;  // longer names end in dots
 }  // namespace toolbar
+
+namespace panel {
+inline constexpr int Cell = 12;  // one pixel in the magnifier
+inline constexpr int Padding = 8;
+inline constexpr int Gap = 10;
+inline constexpr int BetweenRows = 2;
+inline constexpr int Swatch = 10;
+}  // namespace panel
 
 namespace preview {
 inline constexpr int Width = 276;

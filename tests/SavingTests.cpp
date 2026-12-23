@@ -214,6 +214,16 @@ void aFailureHidesNothingElse() {
     saving.cardClosed();
     CHECK(shown(saving) == L"Copied. Saving is off. | Save these 2 too, Pin, Draw");
     CHECK((saving.saveTheseToo() == std::vector<SaveJob>{{2, ClientWork}, {3, ClientWork}}));
+
+    // Saving is on again by the time the failure card closes, so there is nothing to undo.
+    saving.cardClosed();
+    saving.choose(ClientWork);
+    (void)saving.snipTaken(4);
+    saving.failed(4, SaveFailure::DiskFull);
+    saving.choose({});
+    saving.choose(Receipts);
+    saving.cardClosed();
+    CHECK(shown(saving) == L"nothing");
 }
 
 void offersOnlySnipsTakenAfterStopping() {

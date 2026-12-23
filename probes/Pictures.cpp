@@ -1,12 +1,13 @@
-// Draws the preview in each of its states into PNG files, to judge its look by eye.
+// Draws the preview in each of its states, the toolbar and the panel into PNG files, to judge
+// their look by eye.
 //
-//   PreviewPictures <folder>
+//   Pictures <folder>
 
 #include "Picture.h"
 
 #include "core/Saving.h"
 #include "core/Settings.h"
-#include "ui/PreviewPainter.h"
+#include "ui/Paint.h"
 
 #include <filesystem>
 #include <string>
@@ -37,6 +38,10 @@ ComPtr<IWICBitmap> sampleSnip(IWICImagingFactory* factory, UINT width, UINT heig
     return bitmap;
 }
 
+Colors colorsFor(bool dark) {
+    return {dark ? look::Dark : look::Light, look::rgb(0x0078D7)};  // the accent of the PC
+}
+
 struct Shot {
     Card card;
     PreviewSettings settings;
@@ -48,8 +53,8 @@ void save(const std::vector<Shot>& shots, Size snip, const std::filesystem::path
     const auto factory = probe::pictureFactory();
     ComPtr<ID2D1Factory> d2d;
     probe::require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()), "D2D1CreateFactory");
-    PreviewPainter painter;
-    const auto measure = [&](std::wstring_view words, int size, int width) { return painter.measure(words, size, width); };
+    Fonts fonts;
+    const auto measure = [&](std::wstring_view words, int size, int width) { return fonts.measure(words, size, width); };
 
     std::vector<PreviewLayout> layouts;
     int width = 24;
@@ -76,8 +81,7 @@ void save(const std::vector<Shot>& shots, Size snip, const std::filesystem::path
         const auto sample = sampleSnip(factory.Get(), static_cast<UINT>(snip.width), static_cast<UINT>(snip.height));
         probe::require(target->CreateBitmapFromWicBitmap(sample.Get(), &picture), "snip bitmap");
         target->BeginDraw();
-        painter.paint(*target.Get(), layouts[i], {shots[i].dark ? look::Dark : look::Light, look::rgb(0x0078D7)},
-                      picture.Get());
+        paint(Canvas(*target.Get(), fonts), layouts[i], colorsFor(shots[i].dark), picture.Get());
         probe::require(target->EndDraw(), "drawing a card");
         ComPtr<ID2D1Bitmap> done;
         probe::require(target->GetBitmap(&done), "card bitmap");
@@ -89,11 +93,78 @@ void save(const std::vector<Shot>& shots, Size snip, const std::filesystem::path
     probe::savePng(*factory.Get(), *page.Get(), file.c_str());
 }
 
+// Toolbars below each other with the panel beside them, on a page that is dimmed as the screen is.
+void saveToolbars(const std::filesystem::path& file) {
+    const auto factory = probe::pictureFactory();
+    ComPtr<ID2D1Factory> d2d;
+    probe::require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()), "D2D1CreateFactory");
+    ComPtr<IWICBitmap> page;
+    probe::require(factory->CreateBitmap(1180, 620, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &page), "page");
+    ComPtr<ID2D1RenderTarget> target;
+    probe::require(d2d->CreateWicBitmapRenderTarget(page.Get(), D2D1::RenderTargetProperties(), &target), "page target");
+    Fonts fonts;
+    const auto measure = [&](std::wstring_view words, int size, int width) { return fonts.measure(words, size, width); };
+    const auto put = [&](Size size, int x, int y, const auto& draw) {
+        ComPtr<ID2D1BitmapRenderTarget> part;
+        probe::require(target->CreateCompatibleRenderTarget(
+                           D2D1_SIZE_F{static_cast<float>(size.width), static_cast<float>(size.height)}, &part), "part");
+        part->BeginDraw();
+        draw(Canvas(*part.Get(), fonts));
+        probe::require(part->EndDraw(), "drawing a part");
+        ComPtr<ID2D1Bitmap> done;
+        probe::require(part->GetBitmap(&done), "part bitmap");
+        const D2D1_RECT_F place{static_cast<float>(x), static_cast<float>(y), static_cast<float>(x + size.width),
+                                static_cast<float>(y + size.height)};
+        target->DrawBitmap(done.Get(), place);
+    };
+
+    target->BeginDraw();
+    target->Clear(D2D1::ColorF(0x666666));  // white under Windows' dim
+    Settings extras;
+    Settings likeWindows;
+    applyLook(likeWindows, Look::LikeWindows);
+    struct Bar {
+        const Settings& settings;
+        std::optional<std::wstring> folder;
+        ToolbarStyle style;
+        bool dark;
+        int textPercent = 100;
+    };
+    int y = 20;
+    for (const Bar& bar : {Bar{extras, L"Client work", pickedStyle(), true}, Bar{extras, {}, pickedStyle(), true},
+                           Bar{extras, L"Client work", windowsStyle(), true}, Bar{extras, {}, windowsStyle(), false},
+                           Bar{likeWindows, {}, windowsStyle(), true}, Bar{likeWindows, {}, windowsStyle(), false},
+                           Bar{likeWindows, L"A folder with quite a long name", windowsStyle(), false},
+                           Bar{extras, L"Client work", pickedStyle(), true, 200}}) {
+        const auto layout = layOutToolbar(toolbarButtons(bar.settings, bar.folder.has_value()), {.folder = bar.folder},
+                                          bar.style, 96, bar.textPercent, measure);
+        put(layout.size, 20, y, [&](const Canvas& canvas) { paint(canvas, layout, colorsFor(bar.dark)); });
+        y += layout.size.height + 20;
+    }
+    PanelFacts facts;
+    for (int i = 0; i < PanelFacts::Side * PanelFacts::Side; ++i) {
+        const int row = i / PanelFacts::Side;
+        const int column = i % PanelFacts::Side;
+        facts.pixels[static_cast<std::size_t>(i)] = look::rgb(row < 4 ? 0x2B579A : (row + column) % 5 == 0 ? 0x4A9E6B : 0xFFFFFF);
+    }
+    facts.position = {1204, 388};
+    facts.area = Size{400, 400};
+    facts.folder = L"Client work";
+    int x = 760;
+    for (const bool dark : {true, false}) {
+        const auto layout = layOutPanel(extras, facts, 96, 100, measure);
+        put(layout.size, x, 20, [&](const Canvas& canvas) { paint(canvas, layout, colorsFor(dark)); });
+        x += layout.size.width + 20;
+    }
+    probe::require(target->EndDraw(), "drawing the page");
+    probe::savePng(*factory.Get(), *page.Get(), file.c_str());
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 2) {
-        std::fputs("PreviewPictures <folder>\n", stderr);
+        std::fputs("Pictures <folder>\n", stderr);
         return 2;
     }
     try {
@@ -136,9 +207,10 @@ int wmain(int argc, wchar_t** argv) {
         }
         keep(dark, {}, true);
         keep(large, {96, 200}, true);
-        save(dark, {1200, 760}, folder / L"preview-states.png");
+        save(dark, {1920, 1080}, folder / L"preview-states.png");
         save(variants, {1200, 760}, folder / L"preview-variants.png");
         save(large, {300, 500}, folder / L"preview-large-text.png");
+        saveToolbars(folder / L"toolbar-and-panel.png");
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;

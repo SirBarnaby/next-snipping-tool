@@ -37,7 +37,9 @@ add_library(snip_core STATIC
   src/core/SnipKeys.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
-  src/ui/PreviewLayout.cpp)
+  src/ui/PanelLayout.cpp
+  src/ui/PreviewLayout.cpp
+  src/ui/ToolbarLayout.cpp)
 target_include_directories(snip_core PUBLIC src)
 target_link_libraries(snip_core PUBLIC snip_options)
 
@@ -89,7 +91,7 @@ if(MSVC)
   target_link_libraries(snip_settings PUBLIC snip_core advapi32)
 
   # What the app draws.
-  add_library(snip_ui STATIC src/ui/PreviewPainter.cpp)
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp)
   target_link_libraries(snip_ui PUBLIC snip_core d2d1 dwrite)
 
   # The shortcut and the keys while an area is chosen.

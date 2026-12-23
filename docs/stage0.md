@@ -58,7 +58,8 @@ Three checkers tried to refute it. What changes the design:
 
 - `keys/KeyListener` with its rules in `core/SnipKeys`. It has never met Windows' own shortcut yet; `probes/sandbox` is ready for that.
 - `core/Saving`: where snips go and what the preview says, with failures, waiting snips and leaving a series.
-- `ui/PreviewLayout` and `ui/PreviewPainter`: the preview card in every state, light and dark, at any scaling and text size. `PreviewPictures` draws them into files. The window around it is not built yet.
+- `src/ui`: the preview card, the toolbar and the panel, in light and dark, at any scaling and text size. The layouts need no Windows headers and are tested. `Pictures` draws all of them into files. The toolbar can look like the picked drawing or like Windows' own; its Windows values were read from Windows' files and still have to be compared on the screen. No window shows any of it yet.
+- `core/Settings` and `settings/SettingsStore`: every switch, the looks and the folders, kept in the registry. Reading them all takes 0.04 ms.
 - `text/English.inc`, `theme/Look.h` and `theme/AccentLine`. For any accent, a line with its edge has a contrast of at least 3.3 to 1 on the dimmed screen. Where nothing is dimmed, as around a recording, this PC's blue falls to 2.1 to 1 on middle gray.
 
 ## Taking a stuck snip view off the screen (`StuckWindow`)
