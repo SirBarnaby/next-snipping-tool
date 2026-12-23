@@ -1,10 +1,10 @@
-#include "app/Inbox.h"
+#include "win/Inbox.h"
 
 #include "win/HiddenWindow.h"
 
 #include <utility>
 
-namespace snip::app {
+namespace snip {
 
 namespace {
 
@@ -55,4 +55,4 @@ LRESULT Inbox::handle(UINT message, WPARAM wide, LPARAM data) {
     return 0;
 }
 
-}  // namespace snip::app
+}  // namespace snip

@@ -92,6 +92,7 @@ struct Tested {
                                .showMenu = [this](POINT, const std::vector<MenuLine>& lines) { return choose(lines); },
                                .showInExplorer = [this](bool shown) { inExplorer.push_back(shown); },
                                .useShortcuts = [this](const Settings& settings) { used = settings; },
+                               .changed = [] {},
                                .openSettings = [this] { opened.emplace_back(L"settings"); },
                                .startSnip = [this] { opened.emplace_back(L"snip"); },
                                .draw =

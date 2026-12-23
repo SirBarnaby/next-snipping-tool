@@ -79,7 +79,7 @@ void thePanelStaysStill() {
     CHECK(before.size.width == after.size.width && before.size.height == after.size.height);
     CHECK(after.rows.size() == 4 && after.cells.size() == 81 && after.middle.size() == 4);
     CHECK(after.rows[0].valueWords == L"-1204, 1079");
-    CHECK(before.rows[1].valueWords.empty() && after.rows[1].valueWords == L"1920 x 1080");
+    CHECK(before.rows[1].valueWords == L"0 x 0" && after.rows[1].valueWords == L"1920 x 1080");
     CHECK(after.rows[2].valueWords == L"#000000" && !after.rows[2].swatch.empty());
     CHECK(after.rows[3].valueWords == L"Clipboard only");
 }

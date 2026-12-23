@@ -42,9 +42,9 @@ public:
     void placeToolbar(std::optional<Point> corner);
     void drawPanel(const Image& picture);
     void placePanel(std::optional<Point> corner);
-    // A line drawn by hand, as a see-through picture of the whole screen of which only `changed`
-    // is new. Nothing takes it away.
-    void drawFreeform(const Image& picture, const Rect& changed);
+    // Part of a line that is drawn by hand, see-through around it. It replaces what was there and
+    // leaves the rest as it is.
+    void drawFreeform(const Image& part, Point corner);
     void removeFreeform();
 
     // Shows all of that at once, with the next redraw. Costs nothing if there is nothing new.

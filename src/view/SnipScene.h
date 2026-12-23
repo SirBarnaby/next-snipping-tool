@@ -35,6 +35,7 @@ public:
         int textPercent = 100;
         ui::ToolbarStyle style;
         ui::MeasureWords measure;
+        bool isRecording = false;
     };
     // What only the program can do.
     struct Wish {
@@ -44,8 +45,7 @@ public:
             FolderMenu,
             DelayMenu,
             ToolbarMenu,  // a click with the right button
-            Record,
-            KeepPanel,  // settings().showPanel is different now
+            KeepPanel,    // it was turned on or off, and `number` is 1 or 0
         };
         Do what{};
         int number = 0;
@@ -68,6 +68,8 @@ public:
     // ---- what comes of it
     [[nodiscard]] Choosing::State state() const noexcept { return choosing_.state(); }
     [[nodiscard]] SnipKind kind() const noexcept { return choosing_.kind(); }
+    // The area is for a GIF. Then a click without dragging takes the window under it.
+    [[nodiscard]] bool isRecording() const noexcept { return facts_.isRecording; }
     [[nodiscard]] Point pointer() const noexcept { return choosing_.pointer(); }
     [[nodiscard]] const Settings& settings() const noexcept { return facts_.settings; }
 
@@ -109,6 +111,7 @@ private:
     Choosing choosing_;
     Screen home_;  // where the toolbar is
     ui::ToolbarLayout toolbar_;
+    std::optional<Point> pressedAt_;
     std::optional<std::size_t> pressed_;
     std::optional<std::size_t> focused_;  // the keys are for the toolbar as long as there is one
 };

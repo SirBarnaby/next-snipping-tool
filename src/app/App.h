@@ -38,6 +38,8 @@ public:
         std::function<std::optional<std::size_t>(POINT at, const std::vector<MenuLine>& lines)> showMenu;
         std::function<void(bool shown)> showInExplorer;
         std::function<void(const Settings& settings)> useShortcuts;
+        // Settings, folders or Windows' look are different now, for whoever shows them.
+        std::function<void()> changed;
         std::function<void()> openSettings;
         std::function<void()> startSnip;
         std::function<void(const StartOrder::Snip& snip)> draw;
@@ -109,6 +111,7 @@ public:
     void chooseFolder(std::optional<Folder> folder);
     void chooseNumber(int number);  // 0 is the clipboard only
     void saveLast();
+    void showPanel(bool shown);  // as chosen while an area is, and it is remembered
     void pinLast();  // the snip or GIF that the last card was about, whether that still shows or not
     void setSnipping(bool snipping);
     void setAway(bool away);

@@ -76,7 +76,6 @@ void theToolbarTakesItsClicks() {
     scene.moveTo({150, 150});
     CHECK(scene.area() == (Rect{100, 100, 500, 400}) && !scene.guides());
 
-    CHECK(click(scene, ToolbarButton::Gif)->what == Do::Record);
     const auto menu = click(scene, ToolbarButton::Folder);
     CHECK(menu->what == Do::FolderMenu && menu->below.contains(middleOf(scene, ToolbarButton::Folder)));
     CHECK(click(scene, ToolbarButton::Panel)->what == Do::KeepPanel && !scene.settings().showPanel);
@@ -90,6 +89,35 @@ void theToolbarTakesItsClicks() {
 
     SnipScene left(factsFor());
     CHECK(!left.pressRight() && left.state() == State::Closed);
+}
+
+void choosesForARecording() {
+    const auto isChosen = [](const SnipScene& scene, ToolbarButton button) {
+        return std::ranges::find(scene.toolbar().buttons, button, &ui::ToolbarLayout::ButtonPlace::button)->isChosen;
+    };
+    SnipScene scene(factsFor());
+    CHECK(!scene.isRecording() && !click(scene, ToolbarButton::Gif) && scene.isRecording());
+    CHECK(isChosen(scene, ToolbarButton::Gif) && isChosen(scene, ToolbarButton::Rectangle));
+    CHECK(!click(scene, ToolbarButton::Gif) && !scene.isRecording());
+    (void)click(scene, ToolbarButton::Gif);
+    // Dragging takes an area as always.
+    scene.moveTo({600, 600});
+    scene.press();
+    scene.moveTo({700, 650});
+    CHECK(!scene.release() && scene.state() == State::Done && scene.area() == (Rect{600, 600, 700, 650}));
+
+    // A click takes the window under it, where a snip would leave the view.
+    auto facts = factsFor();
+    facts.isRecording = true;
+    SnipScene window(facts);
+    window.moveTo({150, 150});
+    window.press();
+    CHECK(!window.release() && window.state() == State::Done && window.area() == (Rect{100, 100, 500, 400}));
+
+    // A GIF can't have a freeform edge.
+    SnipScene freeform(facts);
+    CHECK(!click(freeform, ToolbarButton::Freeform) && !freeform.isRecording() && freeform.kind() == SnipKind::Freeform);
+    CHECK(!click(freeform, ToolbarButton::Gif) && freeform.isRecording() && freeform.kind() == SnipKind::Rectangle);
 }
 
 void keysReachEverything() {
@@ -185,6 +213,7 @@ void fitsEachScreen() {
 int main() {
     drawsAnArea();
     theToolbarTakesItsClicks();
+    choosesForARecording();
     keysReachEverything();
     likeWindowsHasNoExtras();
     followsTheFolder();

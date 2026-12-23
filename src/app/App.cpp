@@ -820,6 +820,12 @@ void App::saveLast() {
     update();
 }
 
+void App::showPanel(bool shown) {
+    const Settings before = settings_;
+    settings_.showPanel = shown;
+    store_.save(settings_, before);
+}
+
 void App::pinLast() {
     // While an area is chosen, a pin would lie on top of everything that can be chosen.
     if (!isSnipping_ && known_.contains(shown_)) {
@@ -911,6 +917,7 @@ TrayState App::trayState() const {
 }
 
 void App::refreshTray() {
+    doors_.changed();  // whatever changes the tray changes the toolbar too
     if (!tray_) {
         return;
     }

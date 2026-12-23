@@ -35,6 +35,11 @@ void SnipPicture::take(const capture::Frame& frame) noexcept {
     }
 }
 
+Time SnipPicture::nextLook(Time now) noexcept {
+    const std::scoped_lock lock(mutex_);
+    return isReady_ ? now + std::chrono::hours(1) : now;
+}
+
 void SnipPicture::lost(capture::Loss) noexcept {
     // What was seen before is older than the change that made Windows take the screen away, such
     // as a full-screen game that started. The next one is right.

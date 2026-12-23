@@ -13,7 +13,7 @@ namespace snip {
 struct KeyAction {
     enum class Kind {
         Prepare,         // Win+Shift are down, or what else the shortcut has, so a snip may follow
-        Release,         // no snip followed
+        Release,         // they aren't held any more. With them held, S can come again at any moment
         Snip,            // Win+Shift+S, or whatever was set instead
         Folder,          // 0 to 9
         ExplorerFolder,  // E

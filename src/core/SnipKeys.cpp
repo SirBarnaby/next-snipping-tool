@@ -108,9 +108,6 @@ SnipKeys::Decision SnipKeys::hear(const KeyEvent& event, const View& view) noexc
                 .hideFromStart = false,
                 .action = wasPrepared ? std::optional(KeyAction{.kind = Kind::Release}) : std::nullopt};
     }
-    if (action->kind == Kind::Snip) {
-        prepared_ = false;
-    }
     return {.take = true, .hideFromStart = event.win || event.alt, .action = action};
 }
 

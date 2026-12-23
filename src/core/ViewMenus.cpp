@@ -1,0 +1,45 @@
+#include "core/ViewMenus.h"
+
+#include "text/Text.h"
+
+#include <utility>
+
+namespace snip {
+
+std::vector<ViewItem> folderMenu(const TrayState& state) {
+    using Do = ViewItem::Do;
+    std::vector<ViewItem> items;
+    const auto add = [&](Do what, std::wstring words, const std::wstring& key = {}) -> ViewItem& {
+        return items.emplace_back(ViewItem{.what = what, .words = std::move(words) + (key.empty() ? L"" : L"\t" + key)});
+    };
+    add(Do::ClipboardOnly, std::wstring(text(Text::ClipboardOnly)), L"0").isChosen = !state.chosen;
+    for (const TrayState::NumberedFolder& folder : state.folders) {
+        ViewItem& item = add(Do::Folder, folder.name, std::to_wstring(folder.number));
+        item.number = folder.number;
+        item.isChosen = state.chosen && state.chosenNumber == folder.number;
+        item.startsGroup = &item == &items[1];
+    }
+    if (state.chosen && !state.chosenNumber) {
+        // In use, but without a number. The menu must still say where snips go.
+        ViewItem& item = add(Do::Folder, *state.chosen);
+        item.isChosen = true;
+        item.startsGroup = items.size() == 2;
+    }
+    add(Do::ExplorerFolder, std::wstring(text(Text::ExplorerFolder)), L"E").startsGroup = true;
+    add(Do::ChooseFolder, std::wstring(text(Text::ChooseFolderMenu)));
+    return items;
+}
+
+std::vector<ViewItem> delayMenu() {
+    std::vector<ViewItem> items;
+    for (const int seconds : {3, 5, 10}) {
+        items.push_back({.what = ViewItem::Do::SnipLater, .words = text(Text::SnipLater, {std::to_wstring(seconds)}), .number = seconds});
+    }
+    return items;
+}
+
+std::vector<ViewItem> toolbarMenu() {
+    return {{.what = ViewItem::Do::Settings, .words = std::wstring(text(Text::Settings))}};
+}
+
+}  // namespace snip

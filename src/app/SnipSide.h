@@ -1,0 +1,53 @@
+#pragma once
+
+#include "app/App.h"
+#include "capture/Screens.h"
+#include "keys/KeyListener.h"
+#include "view/SnipView.h"
+
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
+
+namespace snip::app {
+
+// The snip view with its shortcut, and the app. The view has a thread of its own and so has the
+// listener for the keys, so everything between them and the app goes through here.
+class SnipSide {
+public:
+    struct Doors {
+        std::function<void(const Rect& area)> record;  // on the app's thread
+        std::function<void()> openSettings;
+    };
+    // For the app's thread. The app has to be there for as long as this is.
+    SnipSide(App& app, capture::Screens& screens, Doors doors);
+    ~SnipSide();
+    SnipSide(const SnipSide&) = delete;
+    SnipSide& operator=(const SnipSide&) = delete;
+
+    // From the notification area, whose menu has to be gone from the screen first.
+    void startSnip();
+    void startRecording();
+    // Something that the view shows may be different now.
+    void appChanged();
+    void setAway(bool away);
+
+private:
+    [[nodiscard]] view::SnipView::Doors viewDoors();
+    [[nodiscard]] view::SnipView::Known known() const;
+    void ask(const view::SnipScene::Wish& wish, HWND owner);
+    void doWish(const view::SnipScene::Wish& wish);
+
+    App& app_;
+    Doors doors_;
+    std::mutex mutex_;  // for the state, which the view's thread makes its menus from
+    TrayState state_;
+    std::atomic<bool> isReady_ = false;
+    std::atomic<bool> isHearing_ = false;
+    std::atomic<keys::KeyListener*> listener_ = nullptr;
+    std::unique_ptr<view::SnipView> view_;
+    std::unique_ptr<keys::KeyListener> keys_;  // goes first, because it talks to the view
+};
+
+}  // namespace snip::app

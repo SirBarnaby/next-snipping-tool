@@ -5,7 +5,10 @@
 #include "win/Com.h"
 #include "win/Registry.h"
 
+#include <exdisp.h>
+#include <servprov.h>
 #include <shellapi.h>
+#include <shlguid.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 
@@ -71,6 +74,47 @@ std::optional<std::wstring> pickFolder(HWND owner) {
 
 void openFolder(const std::wstring& path) {
     ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+std::optional<std::wstring> folderInExplorer() {
+    // Windows lists them in the order in which they were opened, and the topmost one is meant.
+    HWND window = nullptr;
+    while ((window = FindWindowExW(nullptr, window, L"CabinetWClass", nullptr)) != nullptr) {
+        if (IsWindowVisible(window) && !IsIconic(window)) {
+            break;
+        }
+    }
+    ComPtr<IShellWindows> all;
+    if (!window || FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&all)))) {
+        return std::nullopt;
+    }
+    long count = 0;
+    all->get_Count(&count);
+    for (long i = 0; i < count; ++i) {
+        VARIANT which{};
+        which.vt = VT_I4;
+        which.lVal = i;
+        ComPtr<IDispatch> item;
+        ComPtr<IWebBrowserApp> browser;
+        SHANDLE_PTR its = 0;
+        if (all->Item(which, &item) != S_OK || !item || FAILED(item.As(&browser)) || FAILED(browser->get_HWND(&its)) ||
+            reinterpret_cast<HWND>(its) != window) {
+            continue;
+        }
+        ComPtr<IServiceProvider> services;
+        ComPtr<IShellBrowser> shell;
+        ComPtr<IShellView> view;
+        ComPtr<IFolderView> folderView;
+        ComPtr<IShellItem> folder;
+        wchar_t* path = nullptr;
+        if (SUCCEEDED(browser.As(&services)) && SUCCEEDED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&shell))) &&
+            SUCCEEDED(shell->QueryActiveShellView(&view)) && SUCCEEDED(view.As(&folderView)) &&
+            SUCCEEDED(folderView->GetFolder(IID_PPV_ARGS(&folder))) && SUCCEEDED(folder->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+            const TaskString owned(path);
+            return std::wstring(path);
+        }
+    }
+    return std::nullopt;
 }
 
 bool recycle(const std::wstring& path) {
