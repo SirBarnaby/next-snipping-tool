@@ -195,20 +195,22 @@ void theRest(Tested& tested) {
 int main() {
     try {
         const Controls controls;
-        const auto start = std::chrono::steady_clock::now();
-        Tested tested;
-        tested.window.window().show();
-        tested.handle();
-        const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
-        std::printf("window with its first page: %.0f ms\n", took.count());
-        everySwitchDoesWhatItSays(tested);
-        showsWhatOthersChange(tested);
-        changesTheLookInOneClick(tested);
-        looksAfterFolders(tested);
-        theRest(tested);
+        {
+            const auto start = std::chrono::steady_clock::now();
+            Tested tested;
+            tested.window.window().show();
+            tested.handle();
+            const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
+            std::printf("window with its first page: %.0f ms\n", took.count());
+            everySwitchDoesWhatItSays(tested);
+            showsWhatOthersChange(tested);
+            changesTheLookInOneClick(tested);
+            looksAfterFolders(tested);
+            theRest(tested);
+        }  // removes its registry place
+        Controls::endProcess(snip::test::checkResult());
     } catch (const winrt::hresult_error& error) {
         std::fprintf(stderr, "0x%08X %ls\n", static_cast<unsigned>(error.code().value), error.message().c_str());
         return 1;
     }
-    return snip::test::checkResult();
 }

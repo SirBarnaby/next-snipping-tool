@@ -88,9 +88,9 @@ int main() {
         holdsControls();
         asksBeforeClosing();
         closesInUse();
+        Controls::endProcess(snip::test::checkResult());
     } catch (const winrt::hresult_error& error) {
         std::fprintf(stderr, "0x%08X %ls\n", static_cast<unsigned>(error.code().value), error.message().c_str());
         return 1;
     }
-    return snip::test::checkResult();
 }

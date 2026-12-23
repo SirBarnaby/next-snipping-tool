@@ -30,6 +30,12 @@ std::wstring nextName(const std::wstring& stem) {
     return stem + L"_2";
 }
 
+std::wstring folderOf(const std::wstring& path) {
+    const std::size_t end = path.rfind(L'\\');
+    const bool isDrive = end == 2 && path[1] == L':';
+    return end == std::wstring::npos ? std::wstring{} : path.substr(0, isDrive ? end + 1 : end);
+}
+
 std::wstring folderName(const std::wstring& path) {
     const std::size_t end = path.find_last_not_of(L'\\');
     if (end == std::wstring::npos) {

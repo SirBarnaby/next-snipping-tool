@@ -1,6 +1,7 @@
 #pragma once
 
 #include "controls/ControlsWindow.h"
+#include "controls/SaveQuestion.h"
 #include "core/CropFrame.h"
 #include "core/Image.h"
 #include "draw/DrawLife.h"
@@ -76,7 +77,6 @@ private:
     void showButtons() const;
     void fit();
     void goOn();
-    void askToSave();
     [[nodiscard]] bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
     void takeStrokes(const Strokes& strokes);
     [[nodiscard]] std::vector<StrokeNumber> numbersOf(const Strokes& strokes) const;
@@ -104,6 +104,8 @@ private:
     };
     std::optional<Drag> drag_;
     std::vector<controls::xaml::Shapes::Ellipse> grips_;
+    controls::SaveQuestion question_;
+    std::optional<SaveAnswer> given_;
     bool isAsking_ = false;
     bool isPenLoaded_ = false;
     bool isFitted_ = true;  // until the person zooms

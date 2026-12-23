@@ -42,6 +42,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - Make one `Controls` first, then the window. Give it content with `setContent()`, then `show()` and `run()`. In CMake call `snip_use_controls(target)`, which adds the manifest that Windows insists on.
 - It follows light and dark, scaling, size, Tab going round, Alt+F4 and menus that close when the window moves. `onClosing()` can keep it open to ask a question first. Dialogs need `root().XamlRoot()`.
 - With `unseen` it works without ever reaching the screen, which the tests use.
+- Such a process ends with `Controls::endProcess()` and not by returning, once everything of ours is done. Otherwise it hangs inside Windows now and then, without a window, and that window can't be opened again.
 
 ### Talking between our processes
 

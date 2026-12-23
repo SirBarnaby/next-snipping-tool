@@ -101,7 +101,7 @@ if(MSVC)
   target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite ole32 shcore windowscodecs)
 
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
-  add_library(snip_controls STATIC src/controls/ControlsWindow.cpp)
+  add_library(snip_controls STATIC src/controls/ControlsWindow.cpp src/controls/SaveQuestion.cpp)
   target_link_libraries(snip_controls PUBLIC snip_settings dwmapi user32 windowsapp)
   # These headers take most of the build otherwise.
   target_precompile_headers(snip_controls PRIVATE src/controls/Xaml.h)

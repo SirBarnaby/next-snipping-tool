@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace snip;
@@ -57,7 +59,15 @@ bool waitFor(Holds holds) {
 }
 
 bool endsWell(const Handle& process) {
-    return process && WaitForSingleObject(process.get(), 10000) == WAIT_OBJECT_0 && test::exitCodeOf(process) == 0;
+    if (!process || WaitForSingleObject(process.get(), 10000) != WAIT_OBJECT_0) {
+        std::fputs(process ? "a process doesn't end\n" : "a process didn't start\n", stderr);
+        return false;
+    }
+    const DWORD code = test::exitCodeOf(process);
+    if (code != 0) {
+        std::fprintf(stderr, "a process ended with 0x%08lX\n", code);
+    }
+    return code == 0;
 }
 
 DWORD processOf(HWND window) {
@@ -68,12 +78,25 @@ DWORD processOf(HWND window) {
 
 // The window with Windows' own controls that belongs to that process.
 HWND controlsWindowOf(DWORD process) {
-    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingControls", nullptr)) != nullptr;) {
-        if (processOf(window) == process && IsWindowVisible(window)) {
-            return window;
-        }
-    }
-    return nullptr;
+    // All at once. Going from one window to the next ends early if another test closes one meanwhile.
+    std::pair<DWORD, HWND> search{process, nullptr};
+    EnumWindows(
+        [](HWND window, LPARAM data) -> BOOL {
+            auto& [wanted, found] = *reinterpret_cast<std::pair<DWORD, HWND>*>(data);
+            wchar_t name[64]{};
+            GetClassNameW(window, name, 64);
+            if (std::wstring_view(name) == L"SnippingControls" && processOf(window) == wanted && IsWindowVisible(window)) {
+                found = window;
+            }
+            return found == nullptr;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    return search.second;
+}
+
+bool close(DWORD process) {
+    HWND const window = controlsWindowOf(process);
+    return window && PostMessageW(window, WM_CLOSE, 0, 0);
 }
 
 void runsOnce(const Setup& setup) {
@@ -99,7 +122,7 @@ void runsOnce(const Setup& setup) {
 
     // Closing it ends its process and leaves the app alone.
     const Handle process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, settings));
-    PostMessageW(controlsWindowOf(settings), WM_CLOSE, 0, 0);
+    CHECK(close(settings));
     CHECK(endsWell(process) && !Link::find(Role::Settings, name));
     CHECK(WaitForSingleObject(app.get(), 0) == WAIT_TIMEOUT);
 
@@ -119,7 +142,7 @@ void opensItsSettingsAtTheFirstStart(const Setup& setup) {
     const DWORD settings = processOf(Link::find(Role::Settings, name));
     CHECK(waitFor([&] { return controlsWindowOf(settings) != nullptr; }));
     const Handle process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, settings));
-    PostMessageW(controlsWindowOf(settings), WM_CLOSE, 0, 0);
+    CHECK(close(settings));
     CHECK(endsWell(process));
     CHECK(Session::end(name));
     CHECK(endsWell(first) && endsWell(second));
@@ -191,7 +214,7 @@ void opensADrawingOnce(const Setup& setup) {
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     CHECK(endsWell(setup.startSelf(words)));  // the second one only brings the first forward
     CHECK(WaitForSingleObject(first.get(), 0) == WAIT_TIMEOUT);
-    PostMessageW(controlsWindowOf(process), WM_CLOSE, 0, 0);
+    CHECK(close(process));
     CHECK(endsWell(first));
 }
 

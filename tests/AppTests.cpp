@@ -541,7 +541,7 @@ void looksAfterASavedSnip() {
     tested.app.saveLast();
     CHECK(tested.waitForCard(L"Saved to Screenshots [Pin] [Draw] [Move]") && place.count(L"Screenshots") == 1);
     choose(L"Open folder");
-    CHECK(tested.opened.back() == place.at(L"Screenshots").path + L"\\");
+    CHECK(tested.opened.back() == place.at(L"Screenshots").path);
     choose(L"Delete");
     CHECK(place.count(L"Screenshots") == 0 && tested.shown() == L"nothing");
     choose(L"Delete");
@@ -565,6 +565,82 @@ void followsFileExplorer() {
     CHECK(tested.waitFor([&] { return tested.inExplorer == std::vector{true, false}; }));
 }
 
+void copiesTheGifThatIsMeant() {
+    // A frame is deleted and the GIF copied. Then that is undone, and it is copied again.
+    const Place place(L"copies");
+    Tested tested(place);
+    Editor editor(place.name());
+    const auto send = [&](Message message) {
+        message.recording = 42;
+        const std::size_t before = editor.heard.size();
+        CHECK(editor.link.send(editor.app, message));
+        CHECK(tested.waitFor([&] { return editor.heard.size() == before + 1; }));
+    };
+    // What would be dragged out is what was copied last.
+    const auto dragged = [&] {
+        tested.opened.clear();
+        tested.app.dragOut();
+        return tested.opened.empty() ? std::string{} : wordsIn(tested.opened.back());
+    };
+    tested.app.gifTaken(42, place.gif("as recorded"), nullptr, {});
+    CHECK(tested.waitFor([&] { return dragged() == "as recorded"; }));
+    send({.what = What::CopyGif, .file = place.gif("shorter")});
+    CHECK(dragged() == "shorter");
+    send({.what = What::CopyGif});
+    CHECK(dragged() == "as recorded");
+
+    send({.what = What::SaveGif, .file = place.gif("saved")});
+    const Message::Saved saved = editor.heard.back().saved;
+    send({.what = What::CopyGif, .file = place.gif("shorter again"), .saved = saved});
+    CHECK(dragged() == "shorter again");
+    send({.what = What::CopyGif, .saved = saved});
+    CHECK(dragged() == "saved" && wordsIn(saved.place) == "saved");
+}
+
+void saysThatALateSaveFailed() {
+    // The GIF was saved, and another snip was taken since. Then its editor saves it again, and
+    // someone has the file open.
+    const Place place(L"late");
+    Tested tested(place);
+    Editor editor(place.name());
+    tested.app.gifTaken(42, place.gif("first"), nullptr, {});
+    CHECK(editor.link.send(editor.app, {.what = What::SaveGif, .recording = 42, .file = place.gif("second")}));
+    CHECK(tested.waitFor([&] { return editor.heard.size() == 1; }));
+    tested.snip();
+    tested.snip();
+    const std::wstring before = tested.shown();
+    const std::wstring path = editor.heard[0].saved.place;
+    {
+        const Handle open(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+        CHECK(editor.link.send(editor.app, {.what = What::SaveGif, .recording = 42, .file = place.gif("third")}));
+        CHECK(tested.waitFor([&] { return editor.heard.size() == 2; }) && editor.heard[1].what == What::GifNotSaved);
+        CHECK(tested.shown().starts_with(L"Couldn't save to Screenshots. / Another app is using this file."));
+    }
+    tested.app.setAway(true);
+    tested.app.setAway(false);
+    CHECK(tested.waitFor([&] { return editor.heard.size() == 3; }) && editor.heard[2].what == What::GifSaved);
+    CHECK(wordsIn(editor.heard[2].saved.place) == "third" && wordsIn(path) == "second");  // a name of its own beside it
+    CHECK(before != tested.shown() && tested.app.saving().waiting() == 0);
+}
+
+void looksAfterTwoEditorsInTrouble() {
+    const Place place(L"two");
+    Tested tested(place);
+    constexpr wchar_t Trouble[] = L"Couldn't save the changes. / The disk is full. [Edit]";
+    Editor first(place.name());
+    Editor second(place.name());
+    CHECK(first.link.send(first.app, {.what = What::GifNotSaved, .recording = 7, .why = SaveFailure::DiskFull}));
+    CHECK(second.link.send(first.app, {.what = What::GifNotSaved, .recording = 8, .why = SaveFailure::DiskFull}));
+    CHECK(first.link.send(first.app, {.what = What::GifNotSaved, .recording = 7, .why = SaveFailure::DiskFull}));  // tried again
+    CHECK(tested.waitForCard(Trouble));
+    tested.app.pressed(Button::EditAgain);
+    CHECK(first.heard.size() == 1 && first.heard[0].what == What::ShowEditor && second.heard.empty());
+    CHECK(tested.shown() == Trouble);  // now about the other one
+    tested.app.cardClosed();
+    CHECK(second.heard.size() == 1 && second.heard[0].what == What::EndEditor && first.heard.size() == 1);
+    CHECK(tested.shown() == L"nothing");
+}
+
 void namesFolders() {
     CHECK(folderName(L"D:\\Client work") == L"Client work" && folderName(L"D:\\Client work\\") == L"Client work");
     CHECK(folderName(L"D:\\") == L"D:\\" && folderName(L"\\\\server\\share") == L"share" && folderName(L"").empty());
@@ -584,6 +660,9 @@ int main() {
     followsTheSettings();
     savesWhatTheEditorHandsOver();
     saysWhatWentWrongWithAnEditedGif();
+    copiesTheGifThatIsMeant();
+    saysThatALateSaveFailed();
+    looksAfterTwoEditorsInTrouble();
     worksWhileAFolderIsChosen();
     savesWhatWasDrawnOnASnip();
     anOlderVersionDoesntComeBack();

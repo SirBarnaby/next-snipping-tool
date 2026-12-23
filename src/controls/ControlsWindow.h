@@ -18,6 +18,12 @@ public:
     Controls(const Controls&) = delete;
     Controls& operator=(const Controls&) = delete;
 
+    // Ends the process at once. Call it instead of returning, once everything of ours is done.
+    // Taking the controls down can hang inside Windows if one of them is just being drawn (about 1
+    // in 350 times, on build 19045). The process would stay then, without a window, and nobody
+    // could open that window again.
+    [[noreturn]] static void endProcess(int code) noexcept;
+
 private:
     xaml::Hosting::WindowsXamlManager manager_{nullptr};
 };

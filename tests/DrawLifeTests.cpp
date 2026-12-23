@@ -175,11 +175,11 @@ void startsTheAppIfItIsGone() {
 void copies() {
     Tested tested(L"");  // a snip that was only copied
     tested.life.copy(0ms);
-    CHECK(tested.sent[0].what == What::CopyGif && tested.sent[0].file.empty());  // the app has it already
+    CHECK(tested.sent[0].what == What::CopyGif && tested.sent[0].file == L"new 1.png");  // the app may have another version
     tested.answer(What::GifCopied);
     tested.stroke();
     tested.life.copy(0ms);
-    CHECK(tested.sent[1].file == L"new 1.png");
+    CHECK(tested.sent[1].file == L"new 2.png");
     tested.answer(What::GifCopied);
     tested.life.close();
     CHECK(tested.ends == 1 && tested.questions == 0);  // it is where it was meant to be

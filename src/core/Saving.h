@@ -47,6 +47,9 @@ enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkG
 // and the changes with it.
 [[nodiscard]] Card changesNotSavedCard(std::optional<SaveFailure> why, bool isSnip = false);
 
+// What the person says when a window with changes is closed.
+enum class SaveAnswer { Save, DontSave, Cancel };
+
 // Where snips go, and what the preview says about it. There is one choice: a folder, or the
 // clipboard only. The clipboard gets every snip in both cases, which is not decided here.
 class Saving {
@@ -69,6 +72,9 @@ public:
     [[nodiscard]] std::optional<SaveJob> saveLast();  // Save, and its shortcut. Saving stays as it is
     // The same for one that an editor hands over and that has no file yet.
     [[nodiscard]] SaveJob saveOnce(SnipNumber snip);
+    // A new version is written over its file in that folder. Nobody has to be told unless that
+    // fails, and then it waits like any other.
+    void saveAgain(SnipNumber snip, const Folder& folder);
     void moved(SnipNumber snip, const Folder& folder);
     // From the card that says saving failed. Only this sends waiting snips somewhere else.
     [[nodiscard]] std::vector<SaveJob> chooseForWaiting(const Folder& folder);
@@ -99,9 +105,12 @@ private:
         State state;
         Folder folder;  // unless only kept
         SaveFailure why{};
+        bool isAgain = false;  // its file is there, and only a newer version is on its way
     };
 
     [[nodiscard]] Snip* find(SnipNumber number) noexcept;
+    // An editor can come back with one that was forgotten long ago. The newest still comes last.
+    [[nodiscard]] Snip& findOrAdd(SnipNumber number, State state);
     [[nodiscard]] SaveJob save(Snip& snip, const Folder& folder);
     void startCount(const Folder& folder);
     [[nodiscard]] bool isSinceStopping(const Snip& snip) const noexcept;

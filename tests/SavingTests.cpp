@@ -310,6 +310,32 @@ void drawnOnWhileTheFailureShows() {
     CHECK(shown(saving).starts_with(L"Couldn't save to Client work."));
 }
 
+void tellsOfANewVersionOnlyIfItFails() {
+    // A GIF was saved long ago, and other snips have come since. Now its editor saves it again.
+    Saving saving(Screenshots);
+    (void)take(saving, 3);
+    (void)take(saving, 4);
+    const std::wstring before = shown(saving);
+    saving.saveAgain(1, ClientWork);
+    saving.saved(1);
+    CHECK(shown(saving) == before && saving.waiting() == 0);
+
+    saving.saveAgain(1, ClientWork);
+    saving.failed(1, SaveFailure::FileInUse);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Client work. / Another app is using this file."));
+    CHECK(saving.waiting() == 1 && (saving.tryAgain() == std::vector<SaveJob>{{1, ClientWork}}));
+    saving.saved(1);  // that was told, so its end is too
+    CHECK(shown(saving).starts_with(L"Saved to Client work"));
+
+    // The newest is still the newest, whatever comes back.
+    (void)take(saving, 5);
+    saving.saveAgain(2, Receipts);
+    saving.saved(2);
+    (void)saving.saveOnce(1);
+    saving.saved(1);
+    CHECK(saving.saveLast()->snip == 5);
+}
+
 void staysWithItsFolder() {
     // A snip waits for its folder, another one goes somewhere else, and then the first is drawn on.
     Saving saving(Screenshots);
@@ -352,6 +378,7 @@ void saysThatCopyingFailed() {
 
 int main() {
     drawnOnWhileTheFailureShows();
+    tellsOfANewVersionOnlyIfItFails();
     staysWithItsFolder();
     saysThatCopyingFailed();
     copiesOnlyAtFirst();

@@ -29,6 +29,11 @@ void namesKeepTheirOrder() {
     CHECK(nextName(L"a_99999999999999999999") == L"a_99999999999999999999_2");
 }
 
+void knowsTheFolderOfAFile() {
+    CHECK(folderOf(L"D:\\Client work\\a.png") == L"D:\\Client work" && folderOf(L"D:\\a.png") == L"D:\\");
+    CHECK(folderOf(L"\\\\server\\share\\a.png") == L"\\\\server\\share" && folderOf(L"a.png").empty());
+}
+
 void notesComeBack() {
     const WaitingNote note{.folder = {.path = std::wstring(L"D:\\") + wchar_t{0x00D5} + L"ue", .name = L"R&D"},
                            .stem = L"Screenshot 2026-12-22 211529_2",
@@ -48,6 +53,7 @@ void notesComeBack() {
 
 int main() {
     namesKeepTheirOrder();
+    knowsTheFolderOfAFile();
     notesComeBack();
     return snip::test::checkResult();
 }

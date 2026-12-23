@@ -38,10 +38,6 @@ std::wstring stemOf(const std::wstring& path) {
     return path.substr(start, path.rfind(L'.') - start);
 }
 
-std::wstring folderOf(const std::wstring& path) {
-    return path.substr(0, path.rfind(L'\\'));
-}
-
 // USB sticks keep the time of a file in steps of two seconds.
 bool isSameTime(std::uint64_t a, std::uint64_t b) {
     constexpr std::uint64_t Step = 2ull * 10'000'000;

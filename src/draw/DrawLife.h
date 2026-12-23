@@ -19,7 +19,7 @@ namespace snip::draw {
 class DrawLife {
 public:
     using Time = std::chrono::milliseconds;
-    enum class Answer { Save, DontSave, Cancel };
+    using Answer = SaveAnswer;
     enum class Trouble {
         CouldNotSave,
         CouldNotCopy,

@@ -36,15 +36,13 @@ void DrawLife::ask(What what, Time now) {
     }
     problem_.reset();
     Waiting next{.message = {.what = what, .recording = snip_, .isSnip = true, .saved = saved_}, .sheet = drawing_.now(), .started = {}};
-    // To copy what the app has already, it needs no file from us.
-    if (what == What::SaveGif || drawing_.isChanged()) {
-        auto written = doors_.write(next.sheet);
-        if (const auto* const why = std::get_if<SaveFailure>(&written)) {
-            fail(what, *why);
-            return;
-        }
-        next.message.file = std::get<std::wstring>(std::move(written));
+    // Also to copy one without changes. The app may have another version by now, and this is quick.
+    auto written = doors_.write(next.sheet);
+    if (const auto* const why = std::get_if<SaveFailure>(&written)) {
+        fail(what, *why);
+        return;
     }
+    next.message.file = std::get<std::wstring>(std::move(written));
     waiting_ = std::move(next);
     reach(now);
 }
@@ -66,9 +64,7 @@ void DrawLife::reach(Time now) {
             doors_.startApp();
         }
     } else if (now - *waiting_->started >= LongestStart) {
-        if (!waiting_->message.file.empty()) {
-            doors_.remove(waiting_->message.file);
-        }
+        doors_.remove(waiting_->message.file);
         waiting_.reset();
         fail(what, std::nullopt);
     }
