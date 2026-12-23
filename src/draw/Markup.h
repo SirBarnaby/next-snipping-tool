@@ -61,7 +61,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
   </Grid>
 
   <Grid Grid.Row="2" Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}">
-    <ScrollViewer x:Name="Room" ZoomMode="Enabled" MinZoomFactor="0.1" MaxZoomFactor="8" IsTabStop="True"
+    <ScrollViewer x:Name="Room" ZoomMode="Enabled" MinZoomFactor="0.1" MaxZoomFactor="8" IsTabStop="True" UseSystemFocusVisuals="False"
                   HorizontalScrollMode="Auto" VerticalScrollMode="Auto"
                   HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
       <Grid x:Name="Shown" HorizontalAlignment="Center" VerticalAlignment="Center">

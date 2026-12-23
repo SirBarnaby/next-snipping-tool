@@ -388,7 +388,7 @@ void DrawWindow::showSheet() {
     shown.Height(seen.height());
     xaml::Media::RectangleGeometry inside;
     inside.Rect({0, 0, static_cast<float>(seen.width()), static_cast<float>(seen.height())});
-    shown.Clip(inside);
+    shown.Clip(cropping_ ? nullptr : inside);  // the handles of the frame reach a little over the edge
     const auto sheet = part<xaml::Controls::Canvas>(content_, L"Sheet");
     sheet.Width(drawing_.picture().width());
     sheet.Height(drawing_.picture().height());

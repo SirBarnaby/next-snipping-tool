@@ -69,6 +69,9 @@ ControlsWindow::ControlsWindow(const Options& options)
     const auto native = source_.as<IDesktopWindowXamlSourceNative>();
     winrt::check_hresult(native->AttachToWindow(window_));
     winrt::check_hresult(native->get_WindowHandle(&island_));
+    // Before there is anything in it. If it is only shown later, Windows draws the controls once
+    // and never again, without their words and icons (measured on build 19045).
+    fitContent();
     // Nothing comes before or after the controls in this window, so Tab goes round.
     source_.TakeFocusRequested([](const auto& source, const auto& arguments) {
         source.NavigateFocus(arguments.Request());
@@ -102,7 +105,6 @@ void ControlsWindow::setTitle(const std::wstring& title) const {
 
 void ControlsWindow::show() const {
     fitContent();
-    ShowWindow(island_, SW_SHOW);
     ShowWindow(window_, options_.unseen ? SW_SHOWNOACTIVATE : SW_SHOW);
 }
 
@@ -213,7 +215,7 @@ void ControlsWindow::fitContent() const {
     if (island_) {
         RECT area{};
         GetClientRect(window_, &area);
-        SetWindowPos(island_, nullptr, 0, 0, area.right, area.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(island_, nullptr, 0, 0, area.right, area.bottom, SWP_SHOWWINDOW | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 

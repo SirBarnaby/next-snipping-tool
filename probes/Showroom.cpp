@@ -1,0 +1,270 @@
+// Shows the app's own windows on the real screen, one after the other, and keeps a picture of each
+// to judge them by eye. The pictures are of these windows alone, never of what else is open.
+//
+//   Showroom <folder> settings|draw|preview|pin [dark]
+//
+// One window with Windows' own controls for each process, as in the app.
+//
+// Starts only if nobody has touched the PC for three minutes, and takes everything away as soon as
+// someone does. Presses no keys, moves no mouse, and leaves settings and the clipboard alone.
+
+#include "Desktop.h"
+#include "Picture.h"
+
+#include "core/Saving.h"
+#include "core/Settings.h"
+#include "draw/DrawWindow.h"
+#include "settings/SettingsWindow.h"
+#include "ui/PinWindow.h"
+#include "ui/PreviewWindow.h"
+#include "ui/Sample.h"
+
+#include <dwmapi.h>
+
+#include <winrt/Windows.Foundation.Numerics.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <set>
+#include <string>
+
+using namespace snip;
+using controls::xaml::ElementTheme;
+
+namespace {
+
+constexpr wchar_t Registry[] = L"Software\\SnippingShowroom";
+
+DWORD lastInput() {
+    LASTINPUTINFO info{.cbSize = sizeof info, .dwTime = 0};
+    GetLastInputInfo(&info);
+    return info.dwTime;
+}
+
+struct SomeoneCame {};
+
+class Alone {
+public:
+    Alone() : since_(lastInput()) {
+        constexpr DWORD LongEnoughMs = 180'000;
+        if (GetTickCount() - since_ < LongEnoughMs) {
+            throw SomeoneCame{};
+        }
+    }
+    void check() const {
+        if (lastInput() != since_) {
+            throw SomeoneCame{};
+        }
+    }
+
+private:
+    DWORD since_;
+};
+
+void handleMessages() {
+    MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+}
+
+template <typename Step>
+void wait(const Alone& alone, DWORD ms, Step step) {
+    for (const ULONGLONG end = GetTickCount64() + ms; GetTickCount64() < end;) {
+        alone.check();
+        step();
+    }
+}
+void wait(const Alone& alone, DWORD ms) {
+    wait(alone, ms, handleMessages);
+}
+
+// Whether nothing but this window is to be seen in that area.
+bool isAllOurs(HWND window, const RECT& area) {
+    DWORD affinity = WDA_NONE;
+    GetWindowDisplayAffinity(window, &affinity);
+    if (affinity != WDA_NONE) {
+        return false;  // a picture would show what is behind it
+    }
+    for (LONG x = 0; x <= 8; ++x) {
+        for (LONG y = 0; y <= 8; ++y) {
+            const POINT at{area.left + (area.right - area.left - 1) * x / 8, area.top + (area.bottom - area.top - 1) * y / 8};
+            if (GetAncestor(WindowFromPoint(at), GA_ROOT) != window) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// The window as it is on the screen. It is brought to the top first, so that nobody else's window
+// can be in the picture.
+void keep(HWND window, const std::filesystem::path& file) {
+    SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    Sleep(60);
+    RECT area{};
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &area, sizeof area)) || !isAllOurs(window, area)) {
+        std::printf("not kept, because something else would be in it: %ls\n", file.filename().c_str());
+        return;
+    }
+    InflateRect(&area, -1, -1);  // the outermost line lets through a little of what is behind
+    probe::saveScreenArea(area, file.c_str());
+    std::printf("kept %ls\n", file.filename().c_str());
+}
+
+void showSettings(const Alone& alone, const std::filesystem::path& folder, bool dark) {
+    SettingsStore store(Registry);
+    FolderSettings folders;
+    folders.numbered[0] = L"C:\\Windows";
+    folders.numbered[1] = L"C:\\Client work that was moved";
+    folders.chosen = L"C:\\Windows";
+    store.saveFolders(folders, {});
+    SettingsWindow window({.pickFolder = [] { return std::nullopt; },
+                           .startsAtSignIn = [] { return true; },
+                           .startAtSignIn = [](bool) {},
+                           .copyDetails = [](const std::wstring&) {},
+                           .gifPage = {}},
+                          Registry, {});
+    if (dark) {
+        window.window().root().RequestedTheme(ElementTheme::Dark);
+        const BOOL yes = TRUE;
+        DwmSetWindowAttribute(window.window().window(), DWMWA_USE_IMMERSIVE_DARK_MODE, &yes, sizeof yes);
+    }
+    SetWindowPos(window.window().window(), nullptr, 200, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    window.window().show();
+    for (std::size_t i = 0; i < SettingsPages; ++i) {
+        window.showPage(static_cast<SettingsPage>(i));
+        wait(alone, i == 0 ? 2500 : 1500, [&] { window.window().step(20); });
+        keep(window.window().window(), folder / (std::wstring(dark ? L"settings-dark-" : L"settings-") + std::to_wstring(i) + L".png"));
+    }
+}
+
+void showPreview(const Alone& alone, const std::filesystem::path& folder) {
+    ui::PreviewWindow window({.pressed = [](Card::Button) {}, .clicked = [] {}, .draggedOut = [] {}, .menuWanted = [](POINT) {}, .closed = [] {}}, {});
+    // It stays out of pictures, and this is one.
+    SetWindowDisplayAffinity(window.window(), WDA_NONE);
+    const auto page = std::make_shared<const Image>(ui::samplePage(1200, 700));
+    const Rect snipped{200, 200, 1400, 900};
+    Saving saving(folderAt(L"C:\\Client work"));
+    const auto show = [&](const wchar_t* name, Look look) {
+        Settings settings;
+        applyLook(settings, look);
+        window.setLook(readWindowsLook(), look == Look::LikeWindows);
+        Card card = saving.card().value();
+        keepWantedButtons(card, settings);
+        window.show(card, page, snipped);
+        wait(alone, 600);
+        keep(window.window(), folder / name);
+        window.hide();
+    };
+    (void)saving.snipTaken(1);
+    show(L"preview-copied.png", Look::WithExtras);
+    show(L"preview-like-windows.png", Look::LikeWindows);
+    saving.choose(folderAt(L"C:\\Client work"));
+    for (SnipNumber snip = 2; snip < 9; ++snip) {
+        (void)saving.snipTaken(snip);
+        saving.saved(snip);
+    }
+    show(L"preview-series.png", Look::WithExtras);
+    (void)saving.snipTaken(9);
+    saving.failed(9, SaveFailure::FolderGone);
+    show(L"preview-failed.png", Look::WithExtras);
+}
+
+void showPin(const Alone& alone, const std::filesystem::path& folder) {
+    ui::PinPainter painter;
+    ui::PinWindow pin(painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .copyWanted = [] {}},
+                      std::make_shared<const Image>(ui::samplePage(600, 400)), {300, 250, 900, 650}, readWindowsLook(),
+                      {.name = L"Pin"});
+    wait(alone, 600);
+    keep(pin.window(), folder / L"pin.png");
+    SendMessageW(pin.window(), WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-5 * WHEEL_DELTA)), MAKELPARAM(300, 250));
+    wait(alone, 400);
+    keep(pin.window(), folder / L"pin-smaller.png");
+}
+
+void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool dark) {
+    namespace inking = winrt::Windows::UI::Input::Inking;
+    draw::DrawWindow window({.picture = ui::samplePage(900, 500),
+                             .snip = 1,
+                             .saved = {L"C:\\Client work\\Screenshot 2026-12-23 051500.png", 1},
+                             .registry = std::wstring(Registry) + L"\\Drawing",
+                             .write = [](const Image&) { return std::wstring(L"x"); },
+                             .remove = [](const std::wstring&) {},
+                             .isAppThere = [] { return true; },
+                             .send = [](const link::Message&) { return true; },
+                             .startApp = [] {}});
+    if (dark) {
+        window.window().root().RequestedTheme(ElementTheme::Dark);
+    }
+    SetWindowPos(window.window().window(), nullptr, 200, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    window.window().show();
+    const auto step = [&] { window.window().step(20); };
+    wait(alone, 2500, step);
+    inking::InkStrokeBuilder builder;
+    const auto stroke = [&](winrt::Windows::UI::Color color, float width, bool highlighter, float y) {
+        inking::InkDrawingAttributes how;
+        how.Color(color);
+        how.Size({width, width});
+        how.DrawAsHighlighter(highlighter);
+        builder.SetDefaultDrawingAttributes(how);
+        const auto points = winrt::single_threaded_vector<inking::InkPoint>();
+        for (int i = 0; i <= 40; ++i) {
+            points.Append(inking::InkPoint({60.0f + 15 * i, y + 25 * std::sin(i / 4.0f)}, 0.5f));
+        }
+        window.draw(winrt::single_threaded_vector<inking::InkStroke>(
+            {builder.CreateStrokeFromInkPoints(points, winrt::Windows::Foundation::Numerics::float3x2::identity())}));
+    };
+    stroke({255, 232, 17, 35}, 4, false, 120);
+    stroke({255, 255, 241, 0}, 22, true, 230);
+    wait(alone, 700, step);
+    const std::wstring ending = dark ? L"-dark.png" : L".png";
+    keep(window.window().window(), folder / (L"draw" + ending));
+    window.run(draw::DrawWindow::Command::Crop);
+    window.dragCrop(CropGrip::TopLeft, 150, 80);
+    wait(alone, 700, step);
+    keep(window.window().window(), folder / (L"draw-crop" + ending));
+}
+
+}  // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc < 3) {
+        std::fputs("Showroom <folder> settings|draw|preview|pin [dark]\n", stderr);
+        return 2;
+    }
+    const std::filesystem::path folder(argv[1]);
+    const std::set<std::wstring> wanted(argv + 2, argv + argc);
+    const auto shows = [&](const wchar_t* what) { return wanted.contains(what); };
+    int code = 0;
+    const controls::Controls controls;
+    try {
+        probe::requireVisibleDesktop();
+        const Alone alone;
+        if (shows(L"settings")) {
+            showSettings(alone, folder, wanted.contains(L"dark"));
+        }
+        if (shows(L"preview")) {
+            showPreview(alone, folder);
+        }
+        if (shows(L"pin")) {
+            showPin(alone, folder);
+        }
+        if (shows(L"draw")) {
+            showDrawing(alone, folder, wanted.contains(L"dark"));
+        }
+    } catch (const SomeoneCame&) {
+        std::puts("someone is using the PC, so nothing more is shown");
+        code = 3;
+    } catch (const winrt::hresult_error& error) {
+        std::printf("0x%08X %ls\n", static_cast<unsigned>(error.code().value), error.message().c_str());
+        code = 1;
+    } catch (const std::exception& error) {
+        std::printf("%s\n", error.what());
+        code = 1;
+    }
+    RegDeleteTreeW(HKEY_CURRENT_USER, Registry);
+    controls::Controls::endProcess(code);
+}

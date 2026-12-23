@@ -70,10 +70,12 @@ xaml::Media::Imaging::WriteableBitmap toBitmap(const Image& image) {
     return bitmap;
 }
 
-// The card after a snip that was only copied, with every button that the page can take away.
-Card sampleCard() {
-    Saving saving({.path = L"C:\\", .name = {}});
+// The card while snips are saved, since it has every button that the page can take away.
+Card sampleCard(const Folder& folder) {
+    Saving saving(folder);
+    saving.choose(folder);
     (void)saving.snipTaken(1);
+    saving.saved(1);
     return saving.card().value();
 }
 
@@ -427,13 +429,16 @@ void SettingsWindow::addLive(const Panel& page, bool preview) {
         const ui::MeasureWords measure = [this](std::wstring_view what, int size, int width) {
             return fonts_.measure(what, size, width);
         };
+        // The one that is used, or was last, as it would stand there.
+        const std::wstring& path = folders_.chosen.empty() ? folders_.lastUsed : folders_.chosen;
+        const Folder folder = folderAt(path.empty() ? std::wstring(text(Text::SampleFolder)) : path);
         std::optional<Image> drawn;
         int most = 0;
         if (preview) {
             const Image page = ui::samplePage(1280, 720);
             const ui::PreviewSettings how{
                 .dpi = dpi, .textPercent = textPercent, .sizeOfWindowsOwn = lookOf(settings_) == Look::LikeWindows};
-            Card card = sampleCard();
+            Card card = sampleCard(folder);
             for (const bool sizeOfWindowsOwn : {false, true}) {
                 most = std::max(most, ui::layOutPreview(card, {1280, 720}, {dpi, textPercent, sizeOfWindowsOwn}, measure).size.height);
             }
@@ -444,7 +449,7 @@ void SettingsWindow::addLive(const Panel& page, bool preview) {
             });
         } else {
             ui::PanelFacts facts = ui::samplePanel();
-            facts.folder = text(Text::PageFolders);
+            facts.folder = folder.name;
             Settings all = settings_;
             for (const SettingSwitch& each : settingSwitches()) {
                 if (each.onlyWith == &Settings::showPanel) {

@@ -27,6 +27,10 @@ snip_add_probe(Pictures snip_ui gdi32 ole32 windowscodecs)
 # Draws the app's icon into a file. Shows nothing.
 snip_add_probe(AppIcon snip_files snip_ui ole32)
 
+# Shows the app's own windows for some seconds, if nobody uses the PC.
+snip_add_probe(Showroom snip_app dwmapi gdi32)
+snip_use_controls(Showroom)
+
 # Hangs a small square of its own on purpose and takes it away again.
 snip_add_probe(StuckWindow d3d11 dcomp dwmapi dxgi gdi32)
 
