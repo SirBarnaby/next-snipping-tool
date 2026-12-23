@@ -3,6 +3,7 @@
 #include <crtdbg.h>
 
 #include <cstdlib>
+#include <initializer_list>
 
 // Part of every test on Windows. A failure is printed and ends the test. Windows would rather
 // show a dialog, which nobody closes while tests run, on a desktop that is in use.
