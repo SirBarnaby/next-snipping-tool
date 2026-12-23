@@ -35,6 +35,8 @@ add_library(snip_core STATIC
   src/core/Saving.cpp
   src/core/Settings.cpp
   src/core/SnipKeys.cpp
+  src/core/StartOrder.cpp
+  src/core/TrayMenu.cpp
   src/link/Message.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
@@ -82,6 +84,10 @@ if(MSVC)
   # The shortcut and the keys while an area is chosen.
   add_library(snip_keys STATIC src/keys/KeyListener.cpp)
   target_link_libraries(snip_keys PUBLIC snip_core user32)
+
+  # What the main program is made of, apart from its main().
+  add_library(snip_app STATIC src/app/Inbox.cpp src/app/TrayIcon.cpp)
+  target_link_libraries(snip_app PUBLIC snip_keys snip_link snip_settings snip_ui ole32 shell32 user32 windowscodecs)
 endif()
 
 add_subdirectory(src/recorder)
