@@ -91,6 +91,8 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
         picture_ = std::move(picture);
         snipped_ = snipped;
         bitmap_.Reset();
+        gifName_.clear();
+        play_ = {};
     }
     press_.reset();
     pressedButton_.reset();
@@ -107,6 +109,33 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
     if (isNews && !words.empty()) {
         automation_->say(words);
     }
+}
+
+void PreviewWindow::setGif(std::wstring name, bool standsStill) {
+    gifName_ = std::move(name);
+    play_ = standsStill ? placeOfPlay(layout_.picture, dpi_) : Rect{};
+    tellNarrator();
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
+void PreviewWindow::setPicture(std::shared_ptr<const Image> picture) {
+    if (!stay_.isOpen()) {
+        return;
+    }
+    const bool isOtherSize = !picture_ || picture->width() != picture_->width() || picture->height() != picture_->height();
+    picture_ = std::move(picture);
+    if (isOtherSize) {
+        bitmap_.Reset();
+        layOut();
+        refresh();
+        return;
+    }
+    const auto same = D2D1::RectU(0, 0, picture_->width(), picture_->height());
+    if (bitmap_ && FAILED(bitmap_->CopyFromMemory(&same, picture_->pixels().data(), static_cast<UINT32>(picture_->stride())))) {
+        bitmap_.Reset();
+    }
+    const RECT place{layout_.picture.left, layout_.picture.top, layout_.picture.right, layout_.picture.bottom};
+    InvalidateRect(window_, &place, FALSE);
 }
 
 void PreviewWindow::hide() {
@@ -159,18 +188,37 @@ void PreviewWindow::layOut() {
                             [this](std::wstring_view words, int fontSize, int width) {
                                 return fonts_.measure(words, fontSize, width);
                             });
-    std::vector<WindowAutomation::Item> items;
-    for (const PreviewLayout::Words& line : layout_.lines) {
-        items.push_back({.name = line.words, .value = {}, .place = line.place});
+    dpi_ = dpi;
+    if (!play_.empty()) {
+        play_ = placeOfPlay(layout_.picture, dpi);
     }
-    for (const PreviewLayout::ButtonPlace& button : layout_.buttons) {
-        items.push_back({.name = button.words, .value = {}, .isButton = true, .place = button.place});
-    }
-    items.push_back({.name = std::wstring(text(Text::Close)), .value = {}, .isButton = true, .place = layout_.close});
-    automation_->update(std::move(items));
+    tellNarrator();
     const RECT& work = about.rcWork;
     place_ = placePreview({work.left, work.top, work.right, work.bottom}, layout_.size.width, layout_.size.height,
                           look::scaled(look::preview::FromScreenEdge, dpi));
+}
+
+void PreviewWindow::tellNarrator() {
+    std::vector<WindowAutomation::Item> items;
+    presses_.clear();
+    const auto add = [&](const std::wstring& name, const Rect& place, std::function<void()> press = {}) {
+        items.push_back({.name = name, .value = {}, .isButton = static_cast<bool>(press), .place = place});
+        presses_.push_back(std::move(press));
+    };
+    for (const PreviewLayout::Words& line : layout_.lines) {
+        add(line.words, line.place);
+    }
+    if (!gifName_.empty()) {
+        add(gifName_, layout_.picture);
+    }
+    if (!play_.empty()) {
+        add(std::wstring(text(Text::Play)), play_, [this] { events_.playWanted(); });
+    }
+    for (const PreviewLayout::ButtonPlace& button : layout_.buttons) {
+        add(button.words, button.place, [this, which = button.button] { events_.pressed(which); });
+    }
+    add(std::wstring(text(Text::Close)), layout_.close, [this] { close(); });
+    automation_->update(std::move(items));
 }
 
 void PreviewWindow::refresh() {
@@ -207,8 +255,12 @@ void PreviewWindow::paint() {
             }
         }
         target_->BeginDraw();
-        ui::paint(Canvas(*target_.Get(), fonts_), layout_, {.palette = look_.windows, .accent = look_.accent}, bitmap_.Get(),
-                  pointed_);
+        const Canvas canvas(*target_.Get(), fonts_);
+        ui::paint(canvas, layout_, {.palette = look_.windows, .accent = look_.accent}, bitmap_.Get(), pointed_);
+        if (!play_.empty()) {
+            canvas.fill(play_, look::preview::BehindPlay);
+            canvas.icon(play_, look::icon::Play, look::scaled(look::preview::PlayIcon, dpi_), look::rgb(0xFFFFFF));
+        }
         if (target_->EndDraw() == D2DERR_RECREATE_TARGET) {
             bitmap_.Reset();
             InvalidateRect(window_, nullptr, FALSE);
@@ -256,7 +308,8 @@ void PreviewWindow::pointerPressed(Point at) {
     SetCapture(window_);
     pressedButton_ = buttonAt(layout_.buttons, at);
     isOnClose_ = layout_.close.contains(at);
-    if (!pressedButton_ && !isOnClose_) {
+    isOnPlay_ = play_.contains(at);
+    if (!pressedButton_ && !isOnClose_ && !isOnPlay_) {
         // Measured on the desktop, because the window follows the pointer.
         press_.emplace(Point{at.x + place_.left, at.y + place_.top}, GetSystemMetrics(SM_CXDRAG));
     }
@@ -267,6 +320,7 @@ void PreviewWindow::pointerReleased(Point at) {
     const auto press = std::exchange(press_, std::nullopt);
     const auto button = std::exchange(pressedButton_, std::nullopt);
     const bool wasOnClose = std::exchange(isOnClose_, false);
+    const bool wasOnPlay = std::exchange(isOnPlay_, false);
     ReleaseCapture();
     pointed_ = {.button = buttonAt(layout_.buttons, at), .pressed = false};
     InvalidateRect(window_, nullptr, FALSE);
@@ -274,6 +328,10 @@ void PreviewWindow::pointerReleased(Point at) {
     if (wasOnClose) {
         if (layout_.close.contains(at)) {
             close();
+        }
+    } else if (wasOnPlay) {
+        if (play_.contains(at)) {
+            events_.playWanted();
         }
     } else if (button) {
         // The second click of two on "Stop saving" would hit the Undo that has taken its place.
@@ -297,14 +355,10 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
     switch (message) {
         case WM_GETOBJECT: return automation_ ? automation_->answer(wide, data) : 0;
         case PressMessage:
-            // The lines come first, then the buttons, and Close is the last one.
-            if (!stay_.isOpen() || wide < layout_.lines.size()) {
-                return 0;
-            }
-            if (const std::size_t button = wide - layout_.lines.size(); button < layout_.buttons.size()) {
-                events_.pressed(layout_.buttons[button].button);
-            } else {
-                close();
+            if (stay_.isOpen() && wide < presses_.size()) {
+                if (const auto press = presses_[wide]) {  // a copy, since it may change what there is to press
+                    press();
+                }
             }
             return 0;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;

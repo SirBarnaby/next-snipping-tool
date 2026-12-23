@@ -161,7 +161,7 @@ void showSettings(const Alone& alone, const std::filesystem::path& folder, bool 
 }
 
 void showPreview(const Alone& alone, const std::filesystem::path& folder) {
-    ui::PreviewWindow window({.pressed = [](Card::Button) {}, .clicked = [] {}, .draggedOut = [] {}, .menuWanted = [](POINT) {}, .closed = [] {}}, {});
+    ui::PreviewWindow window({.pressed = [](Card::Button) {}, .clicked = [] {}, .draggedOut = [] {}, .menuWanted = [](POINT) {}, .closed = [] {}, .playWanted = [] {}}, {});
     // It stays out of pictures, and this is one.
     SetWindowDisplayAffinity(window.window(), WDA_NONE);
     const auto page = std::make_shared<const Image>(ui::samplePage(1200, 700));

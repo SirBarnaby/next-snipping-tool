@@ -3,9 +3,13 @@
 
 #include "Check.h"
 #include "OnWindows.h"
+#include "Printed.h"
 #include "app/App.h"
 #include "clipboard/MemoryBoard.h"
 #include "files/Png.h"
+#include "recorder/RecordingFiles.h"
+#include "recorder/gif/EncodingThreads.h"
+#include "recorder/gif/GifEncoder.h"
 
 #include <objbase.h>
 
@@ -654,6 +658,59 @@ void finishesAGif() {
     CHECK(tested.waitFor([&] { return place.count(L"Client work") == 1; }));
 }
 
+// A real one, each color for 40 ms
+std::wstring gifOf(const Place& place, const std::vector<std::uint8_t>& shades, std::uint32_t width, std::uint32_t height) {
+    static int number = 0;
+    const fs::path path = place.folder() / (L"real " + std::to_wstring(++number) + L".gif");
+    recorder::gif::EncodingThreads threads(1);
+    recorder::GifFile file(path);
+    recorder::gif::GifEncoder encoder(width, height, file, threads);
+    int time = 0;
+    for (const std::uint8_t shade : shades) {
+        Image image(width, height);
+        std::ranges::fill(image.pixels(), std::byte{shade});
+        encoder.add(image, recorder::Hundredths(4 * time++));
+    }
+    encoder.finish(recorder::Hundredths(4 * time));
+    return path.wstring();
+}
+
+void playsAGifOnItsCard() {
+    const Place place(L"cardgif");
+    Tested tested(place);
+    const auto shade = [&] {
+        const auto& preview = tested.app.preview();
+        const Rect picture = preview.layout().picture;
+        return test::pixelOf(test::drawnIn(preview.window()), picture.left + 1, picture.top + 1) & 0xFF;
+    };
+    const auto shows = [&](std::set<std::uint32_t> wanted) {
+        return tested.waitFor([&] {
+            wanted.erase(shade());
+            return wanted.empty();
+        });
+    };
+    fs::create_directories(place.folder() / L"own");
+    (void)tested.app.gifStopped(7, stillOf(0x77), {10, 10, 50, 40});
+    CHECK(shade() == 0x77);
+    tested.app.gifFinished(7, gifOf(place, {0x10, 0x90, 0xE0}, 40, 30));
+    if (readWindowsLook().animations) {
+        CHECK(shows({0x10, 0x90, 0xE0}));
+        // While an area is chosen the card is away, and then it goes on.
+        tested.app.setSnipping(true);
+        tested.app.setSnipping(false);
+        CHECK(shows({0x10, 0x90, 0xE0}));
+    } else {
+        CHECK(shows({0x10}));
+    }
+    // A snip takes the card, and the GIF is over.
+    const SnipNumber snip = tested.snip();
+    CHECK(tested.waitFor([&] { return tested.board->holds() == snip; }));
+    for (int i = 0; i < 20; ++i) {
+        (void)tested.app.step(10);
+        CHECK(shade() == 0xFF);
+    }
+}
+
 void aRecordingThatComesToNothing() {
     const Place place(L"nogif");
     Tested tested(place);
@@ -922,6 +979,7 @@ int main() {
     aCopyDoesntMakeItForgetTheFolder();
     anOlderVersionDoesntComeBack();
     finishesAGif();
+    playsAGifOnItsCard();
     aRecordingThatComesToNothing();
     pinsSnips();
     pinsTheLastOneByShortcut();

@@ -15,6 +15,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace snip::ui {
 
@@ -22,7 +24,7 @@ namespace snip::ui {
 // hidden. It never takes the keyboard, a place in the taskbar or one in Alt+Tab, and it is
 // missing from every snip and recording.
 //
-// Not there yet: names for Narrator.
+// A GIF plays on it.
 class PreviewWindow {
 public:
     // All are called on the thread of the window.
@@ -32,6 +34,7 @@ public:
         std::function<void()> draggedOut;          // the button is still held down
         std::function<void(POINT at)> menuWanted;  // where on the desktop
         std::function<void()> closed;              // its time was up, or the person closed it
+        std::function<void()> playWanted;          // the button on a GIF that stands still
     };
     struct Options {
         // As long as Windows' own notifications if those stay longer.
@@ -48,6 +51,11 @@ public:
     // picture the one before stays, so that only the words change. The same card again changes
     // nothing.
     void show(Card card, std::shared_ptr<const Image> picture, const Rect& snipped);
+    // The picture is a GIF, and `name` is what Narrator calls it. One that stands still gets a button
+    // to play it. show() with another picture ends this.
+    void setGif(std::wstring name, bool standsStill);
+    // It goes on. That is no news, so it changes nothing about how long the card stays.
+    void setPicture(std::shared_ptr<const Image> picture);
     // Without telling anyone.
     void hide();
 
@@ -63,6 +71,7 @@ private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
 
     void layOut();
+    void tellNarrator();
     void refresh();  // shows, hides and sets the timer as stay_ says
     void paint();
     void moveTo(int offset) const;
@@ -86,11 +95,16 @@ private:
     WindowsLook look_;
     bool sizeOfWindowsOwn_ = false;
     PreviewLayout layout_;
+    std::wstring gifName_;  // empty for a snip
+    Rect play_;             // empty if there is nothing to play
+    unsigned dpi_ = 96;
+    std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;
 
     PreviewStay stay_;
     Pointed pointed_;
     bool isOnClose_ = false;
+    bool isOnPlay_ = false;
     std::optional<PreviewPress> press_;
     std::optional<std::size_t> pressedButton_;
     PreviewStay::Time buttonsChanged_{};  // a second click must not hit what has taken their place

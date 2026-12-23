@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Image.h"
+#include "recorder/Hundredths.h"
 #include "win/Clock.h"
 #include "win/Handle.h"
 
@@ -31,6 +32,8 @@ public:
     // While nobody can see it. It goes on where it was.
     void pause() noexcept { setPaused(true); }
     void goOn() noexcept { setPaused(false); }
+    // One round. Known once the first picture is there.
+    [[nodiscard]] Hundredths length() const noexcept { return Hundredths(length_.load()); }
 
 private:
     void setPaused(bool paused) noexcept;
@@ -43,6 +46,7 @@ private:
     std::array<std::shared_ptr<Image>, 3> pictures_;
     std::atomic<bool> isPaused_;
     std::atomic<bool> isOver_ = false;
+    std::atomic<int> length_ = 0;
     Handle changed_;  // one of these two
     Handle timer_;
     std::thread thread_;  // last, because it uses all the others

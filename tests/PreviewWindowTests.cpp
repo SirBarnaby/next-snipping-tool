@@ -2,6 +2,7 @@
 // window, never by real input.
 
 #include "Check.h"
+#include "Printed.h"
 #include "Spoken.h"
 #include "core/Saving.h"
 #include "ui/PreviewWindow.h"
@@ -49,7 +50,8 @@ struct Tested {
                 .clicked = [this] { heard.emplace_back(L"click"); },
                 .draggedOut = [this] { heard.emplace_back(L"drag"); },
                 .menuWanted = [this](POINT) { heard.emplace_back(L"menu"); },
-                .closed = [this] { heard.emplace_back(L"closed"); }};
+                .closed = [this] { heard.emplace_back(L"closed"); },
+                .playWanted = [this] { heard.emplace_back(L"play"); }};
     }
 
     void send(UINT message, Point at) { SendMessageW(window.window(), message, 0, MAKELPARAM(at.x, at.y)); }
@@ -182,6 +184,7 @@ void goesWhenItsTimeIsUp() {
     tested.window.show(seriesCard(), nullptr, {});  // only the words change
     CHECK(!tested.window.layout().picture.empty());
     while (tested.heard.empty() && GetTickCount64() - start < 12000) {
+        tested.window.setPicture(picture());  // a GIF that plays is no reason to stay longer
         handleMessages(20ms);
     }
     CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !tested.window.isVisible());
@@ -209,6 +212,16 @@ void tellsNarratorWhatThereIs() {
         return asking.get();
     };
     names = ask([&] { return test::namesIn(tested.window.window()); });
+    tested.window.setGif(L"GIF, 3 seconds", true);
+    auto withGif = expected;
+    const auto afterLines = withGif.begin() + static_cast<std::ptrdiff_t>(tested.window.layout().lines.size());
+    withGif.insert(afterLines, {L"GIF, 3 seconds", L"Play"});
+    CHECK(ask([&] { return test::namesIn(tested.window.window()); }) == withGif);
+    CHECK(ask([&] { return test::pressIn(tested.window.window(), L"Play"); }));
+    handleMessages(20ms);
+    CHECK(tested.heard == std::vector<std::wstring>{L"play"});
+    tested.heard.clear();
+    tested.window.setGif(L"GIF, 3 seconds", false);
     CHECK(names == expected && names.size() >= 4);
     CHECK(ask([&] { return test::pressIn(tested.window.window(), expected[1]); }));
     handleMessages(20ms);
@@ -216,6 +229,44 @@ void tellsNarratorWhatThereIs() {
     CHECK(ask([&] { return test::pressIn(tested.window.window(), L"Close"); }));
     handleMessages(20ms);
     CHECK(tested.heard.back() == L"closed" && !tested.window.isVisible());
+}
+
+std::shared_ptr<const Image> plain(std::uint32_t color, std::uint32_t width, std::uint32_t height) {
+    Image image(width, height);
+    std::fill_n(reinterpret_cast<std::uint32_t*>(image.pixels().data()), std::size_t{width} * height, color);
+    return std::make_shared<const Image>(std::move(image));
+}
+
+void showsAGif() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    window.show(seriesCard(), plain(0xFF202020, 300, 200), Snipped);
+    const auto colorAt = [&](Point at) {
+        handleMessages(1ms);
+        return test::pixelOf(test::drawnIn(window.window()), at.x, at.y) & 0xFFFFFF;
+    };
+    const Rect picture = window.layout().picture;
+    const Point corner{picture.left + 2, picture.top + 2};
+    window.setGif(L"GIF, 3 seconds", true);
+    const Rect play = placeOfPlay(picture, GetDpiForWindow(window.window()));
+    CHECK(!play.empty() && colorAt(corner) == 0x202020 && colorAt({play.left + 1, play.top + 1}) == 0x0D0D0D);
+    tested.click(Tested::middle(play));
+    CHECK(tested.heard == std::vector<std::wstring>{L"play"});
+    window.setGif(L"GIF, 3 seconds", false);
+    window.setPicture(plain(0xFF3060A0, 300, 200));
+    CHECK(colorAt(corner) == 0x3060A0 && colorAt({play.left + 1, play.top + 1}) == 0x3060A0);
+    tested.click(Tested::middle(play));  // the card itself again
+    CHECK(tested.heard.back() == L"click");
+    // Another size, as after cropping
+    window.setPicture(plain(0xFF20A040, 100, 100));
+    CHECK(window.layout().picture.width() == 100 && colorAt(Tested::middle(window.layout().picture)) == 0x20A040);
+    window.hide();
+    window.setPicture(plain(0xFF20A040, 100, 100));  // one that was still on its way
+    CHECK(!window.isVisible());
+    // The next card is about a snip.
+    window.show(seriesCard(), plain(0xFF202020, 300, 200), Snipped);
+    const Point middle = Tested::middle(window.layout().picture);
+    CHECK(colorAt(middle) == 0x202020);
 }
 
 // The first one in a process, while Windows still loads what it draws with.
@@ -247,6 +298,7 @@ int main() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     saysHowQuickTheFirstIs();
     tellsNarratorWhatThereIs();
+    showsAGif();
     isNoOrdinaryWindow();
     hearsEachButtonOnce();
     tellsClicksSwipesAndDrags();

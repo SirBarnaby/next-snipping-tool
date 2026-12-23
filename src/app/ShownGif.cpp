@@ -1,4 +1,4 @@
-#include "app/PinnedGif.h"
+#include "app/ShownGif.h"
 
 #include <mutex>
 #include <utility>
@@ -6,22 +6,22 @@
 namespace snip::app {
 
 // Between the thread that plays and the one of the window. Only the newest picture counts.
-struct PinnedGif::Waiting {
+struct ShownGif::Waiting {
     std::mutex mutex;
     std::shared_ptr<const Image> picture;
-    PinnedGif* gif = nullptr;  // null once it is gone. Only for the thread of the window
+    ShownGif* gif = nullptr;  // null once it is gone. Only for the thread of the window
 };
 
-PinnedGif::PinnedGif(ui::PinWindow& window, Later later, bool isPaused)
-    : window_(window), later_(std::move(later)), seen_(window.window(), [this] { update(); }), isPaused_(isPaused) {}
+ShownGif::ShownGif(HWND window, Show show, Later later, bool isPaused)
+    : show_(std::move(show)), later_(std::move(later)), seen_(window, [this] { update(); }), isPaused_(isPaused) {}
 
-PinnedGif::~PinnedGif() {
+ShownGif::~ShownGif() {
     if (waiting_) {
         waiting_->gif = nullptr;
     }
 }
 
-void PinnedGif::play(const std::filesystem::path& file) {
+void ShownGif::play(const std::filesystem::path& file) {
     gif_.reset();
     if (waiting_) {
         waiting_->gif = nullptr;  // pictures of the version before
@@ -33,7 +33,7 @@ void PinnedGif::play(const std::filesystem::path& file) {
         if (!std::exchange(waiting->picture, std::move(picture))) {
             later([waiting] {
                 if (waiting->gif) {
-                    waiting->gif->show();
+                    waiting->gif->take();
                 }
             });
         }
@@ -41,27 +41,27 @@ void PinnedGif::play(const std::filesystem::path& file) {
     gif_ = std::make_unique<recorder::PlayingGif>(file, isNew, !mayMove());
 }
 
-void PinnedGif::show() {
+void ShownGif::take() {
     std::shared_ptr<const Image> picture;
     {
         const std::scoped_lock lock(waiting_->mutex);
         picture = std::exchange(waiting_->picture, nullptr);
     }
-    window_.setPicture(std::move(picture));
     seen_.look();
+    show_(std::move(picture));  // the last step, since whoever gets it may be done with this
 }
 
-void PinnedGif::setPaused(bool paused) {
+void ShownGif::setPaused(bool paused) {
     isPaused_ = paused;
     update();
 }
 
-void PinnedGif::setResting(bool resting) {
+void ShownGif::setResting(bool resting) {
     isResting_ = resting;
     update();
 }
 
-void PinnedGif::update() {
+void ShownGif::update() {
     if (gif_) {
         mayMove() ? gif_->goOn() : gif_->pause();
     }

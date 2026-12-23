@@ -23,6 +23,12 @@ std::shared_ptr<const Image> pictureIn(const std::wstring& file) {
     return picture ? std::make_shared<const Image>(std::move(*picture)) : nullptr;
 }
 
+// For Narrator
+std::wstring gifWords(recorder::Hundredths length) {
+    const auto seconds = std::max<long long>(1, std::chrono::round<std::chrono::seconds>(length).count());
+    return seconds == 1 ? std::wstring(text(Text::GifPictureOne)) : text(Text::GifPictureOther, {std::to_wstring(seconds)});
+}
+
 }  // namespace
 
 App::App(Places places, Doors doors)
@@ -36,7 +42,12 @@ App::App(Places places, Doors doors)
                 .clicked = [this] { pressed(Button::Draw); },
                 .draggedOut = [this] { dragOut(); },
                 .menuWanted = [this](POINT at) { openMenu(at); },
-                .closed = [this] { cardClosed(); }},
+                .closed = [this] { cardClosed(); },
+                .playWanted =
+                    [this] {
+                        cardGif_->setPaused(false);
+                        preview_.setGif(gifWords(cardGif_->length()), false);
+                    }},
                {.unseen = places_.isTest}),
       pins_({.openMenu = [this](SnipNumber snip, POINT at) { openPinMenu(snip, at); },
              .copy = [this](SnipNumber snip) { copyAgain(snip); },
@@ -667,6 +678,7 @@ void App::refreshCard() {
     if (!card) {
         preview_.hide();
         inPreview_.reset();
+        playOnCard();
         return;
     }
     const bool isAboutNotice = troubles_.empty() && notice_;
@@ -680,6 +692,42 @@ void App::refreshCard() {
         preview_.show(std::move(*card), picture, isAboutNotice ? notice_->where : known == known_.end() ? Rect{} : known->second.place);
     } else {
         preview_.show(std::move(*card), {}, {});
+    }
+    playOnCard();
+}
+
+// A finished GIF moves on its card too. Before that, and for all else, one picture is there.
+void App::playOnCard() {
+    const auto known = known_.find(shown_);
+    const bool isAboutIt = inPreview_ && troubles_.empty() && !notice_ && known != known_.end() && known->second.recording != 0;
+    const std::wstring file = isAboutIt ? known->second.ownFile : std::wstring{};
+    if (file.empty()) {
+        cardGif_.reset();
+        cardGifFile_.clear();
+        return;
+    }
+    if (file == cardGifFile_) {
+        return;
+    }
+    cardGifFile_ = file;
+    const bool standsStill = cardGif_ ? cardGif_->isPaused() : !look_.look().animations;
+    cardGif_ = std::make_unique<ShownGif>(
+        preview_.window(),
+        [this, isFirst = true](std::shared_ptr<const Image> picture) mutable {
+            preview_.setPicture(std::move(picture));
+            if (std::exchange(isFirst, false)) {
+                preview_.setGif(gifWords(cardGif_->length()), cardGif_->isPaused());
+            }
+        },
+        [this](std::function<void()> work) { inbox_.add(std::move(work)); }, standsStill);
+    cardGif_->setResting(pins_.isResting());
+    cardGif_->play(file);
+}
+
+void App::rest(Pins::Rest reason, bool on) {
+    pins_.rest(reason, on);
+    if (cardGif_) {
+        cardGif_->setResting(pins_.isResting());
     }
 }
 
@@ -854,7 +902,7 @@ void App::pinLast() {
 void App::setSnipping(bool snipping) {
     isSnipping_ = snipping;
     preview_.setSnipping(snipping);
-    pins_.rest(Pins::Rest::Choosing, snipping);
+    rest(Pins::Rest::Choosing, snipping);
 }
 
 void App::save(const std::vector<SaveJob>& jobs) {
@@ -901,7 +949,7 @@ void App::readLookAgain() {
 
 void App::setAway(bool away) {
     preview_.setAway(away);
-    pins_.rest(Pins::Rest::Away, away);
+    rest(Pins::Rest::Away, away);
     if (away) {
         return;
     }
