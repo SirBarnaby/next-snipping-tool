@@ -68,10 +68,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
         <Canvas x:Name="Sheet" HorizontalAlignment="Left" VerticalAlignment="Top">
           <Image x:Name="Picture" Stretch="Fill"/>
           <InkCanvas x:Name="Ink"/>
-          <Canvas x:Name="CropFrame" Visibility="Collapsed" Background="Transparent" ManipulationMode="None">
-            <Path x:Name="CutOff" Fill="#99000000"/>
-            <Rectangle x:Name="FrameEdge" Stroke="White"/>
-          </Canvas>
+          <Canvas x:Name="CropFrame" Visibility="Collapsed" Background="Transparent" ManipulationMode="None"/>
         </Canvas>
       </Grid>
     </ScrollViewer>

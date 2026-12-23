@@ -1,6 +1,7 @@
 #pragma once
 
 #include "controls/ControlsWindow.h"
+#include "controls/CropFrameView.h"
 #include "controls/SaveQuestion.h"
 #include "core/CropFrame.h"
 #include "core/Image.h"
@@ -8,8 +9,6 @@
 #include "draw/Drawing.h"
 #include "draw/InkPicture.h"
 #include "win/Registry.h"
-
-#include <winrt/Windows.UI.Xaml.Shapes.h>
 
 #include <map>
 #include <optional>
@@ -72,7 +71,7 @@ private:
     void step(const std::function<void()>& change);  // something was done, so everything is shown anew
     void showInk();
     void showSheet();
-    void showCropFrame() const;
+    void showCropFrame();
     void showProblem() const;
     void showButtons() const;
     void fit();
@@ -90,6 +89,7 @@ private:
     controls::xaml::Controls::InkCanvas ink_{nullptr};
     controls::xaml::Controls::InkToolbar tools_{nullptr};
     controls::xaml::Controls::ScrollViewer room_{nullptr};
+    controls::CropFrameView cropFrame_;
     controls::xaml::DispatcherTimer timer_;
 
     Drawing drawing_;
@@ -103,7 +103,6 @@ private:
         Point start;
     };
     std::optional<Drag> drag_;
-    std::vector<controls::xaml::Shapes::Ellipse> grips_;
     controls::SaveQuestion question_;
     std::optional<SaveAnswer> given_;
     bool isAsking_ = false;

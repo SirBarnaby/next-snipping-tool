@@ -8,11 +8,8 @@
 #include "ui/Paint.h"
 #include "ui/Sample.h"
 
-#include <winrt/Windows.Storage.Streams.h>
-#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 
 #include <algorithm>
-#include <cstring>
 #include <utility>
 
 namespace snip {
@@ -71,9 +68,8 @@ bool isGone(const std::wstring& path) {
 }
 
 xaml::Media::Imaging::WriteableBitmap toBitmap(const Image& image) {
-    xaml::Media::Imaging::WriteableBitmap bitmap(static_cast<int>(image.width()), static_cast<int>(image.height()));
-    std::memcpy(bitmap.PixelBuffer().data(), image.pixels().data(), image.pixels().size());
-    bitmap.Invalidate();
+    xaml::Media::Imaging::WriteableBitmap bitmap{nullptr};
+    controls::copyInto(bitmap, image);
     return bitmap;
 }
 

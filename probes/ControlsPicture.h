@@ -64,8 +64,8 @@ inline void saveWindow(HWND window, const wchar_t* path) {
     savePng(*factory.Get(), *picture.Get(), path);
 }
 
-inline void saveControls(snip::controls::ControlsWindow& window, const wchar_t* path) {
-    putBesideTheScreens(window.window());
+// What is in the window, without its title bar.
+inline void saveContent(snip::controls::ControlsWindow& window, const wchar_t* path) {
     winrt::Windows::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
     const auto drawing = bitmap.RenderAsync(window.root());
     waitFor(window, drawing);
@@ -82,6 +82,11 @@ inline void saveControls(snip::controls::ControlsWindow& window, const wchar_t* 
                                             pixels.data(), &picture),
             "WIC bitmap");
     savePng(*factory.Get(), *picture.Get(), path);
+}
+
+inline void saveControls(snip::controls::ControlsWindow& window, const wchar_t* path) {
+    putBesideTheScreens(window.window());
+    saveContent(window, path);
 }
 
 }  // namespace probe
