@@ -18,6 +18,10 @@ add_library(snip_recorder STATIC
   RecordingControl.cpp
   RecordingPipeline.cpp
   Resizer.cpp
+  editor/CropFrame.cpp
+  editor/EditorModel.cpp
+  editor/FinishedGif.cpp
+  editor/Player.cpp
   gif/ColorCounter.cpp
   gif/ColorReducer.cpp
   gif/ColorTable.cpp

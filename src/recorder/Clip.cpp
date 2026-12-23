@@ -4,6 +4,7 @@
 #include <iterator>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 
 namespace snip::recorder {
 namespace {
@@ -80,8 +81,10 @@ void Clip::freeze(FrameRange range, const Mask& mask) {
     const std::size_t source = range.first == 0 ? 0 : range.first - 1;
     const auto stays = frames[source].picture;
     for (std::size_t i = source + 1; i < range.first + range.count; ++i) {
-        frames[i].picture = std::make_shared<const StoredPicture>(
-            store->combine(*frames[i].picture, *stays, mask));
+        StoredPicture frozen = store->combine(*frames[i].picture, *stays, mask);
+        if (frozen != *frames[i].picture) {  // or painting over what never moves would be an edit
+            frames[i].picture = std::make_shared<const StoredPicture>(std::move(frozen));
+        }
     }
 }
 
