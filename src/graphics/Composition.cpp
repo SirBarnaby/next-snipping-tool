@@ -46,15 +46,15 @@ Composition::Composition(Device device, HWND window) : device_(std::move(device)
     require(DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&composition_)), "DCompositionCreateDevice");
     require(composition_->CreateTargetForHwnd(window, TRUE, &target_), "CreateTargetForHwnd");
     require(composition_->CreateVisual(&root_), "CreateVisual");
-    setSmooth(false);
+    // One pixel of a color is made as large as needed, with sharp edges.
+    require(root_->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR), "SetBitmapInterpolationMode");
     require(root_->SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD), "SetBorderMode");
     require(target_->SetRoot(root_.Get()), "SetRoot");
 }
 
-void Composition::setSmooth(bool isSmooth) {
-    // Otherwise one pixel of a color is made as large as needed, with sharp edges.
-    require(root_->SetBitmapInterpolationMode(isSmooth ? DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR
-                                                       : DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR),
+void Composition::setSmooth(Layer& layer, bool isSmooth) {
+    require(layer.visual->SetBitmapInterpolationMode(isSmooth ? DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR
+                                                              : DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR),
             "SetBitmapInterpolationMode");
     isNew_ = true;
 }

@@ -45,9 +45,9 @@ public:
     // `corner` is where its corner goes, and as many pixels wide and high as `shownAs`, if given.
     void put(Layer& layer, Point corner, std::optional<Rect> shownAs = std::nullopt);
     void remove(Layer& layer);
+    void setSmooth(Layer& layer, bool isSmooth);  // for a picture that isn't shown at its own size
 
     void setOpacity(double opacity);  // of everything together
-    void setSmooth(bool isSmooth);    // for pictures that aren't shown at their own size
 
     // With the next redraw, all at once. Costs nothing if there is nothing new.
     void show();

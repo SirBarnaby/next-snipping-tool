@@ -293,6 +293,9 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     if (picture) {
         showChanged(snip, picture);
     }
+    if (!isSnip) {
+        pins_.play(snip, ownFile);
+    }
     // A new version takes the place of the old one on the clipboard, but never that of anything newer.
     const bool wasAsked = version == Version::Copied;
     const bool goesThere = wasAsked || std::exchange(known.mustCopy, false) || clipboard_->holds() == snip;
@@ -496,7 +499,10 @@ void App::answer(Known& known, link::Message message) {
         message.saved = known.saved;
         // What couldn't be saved is tried again, and then the editor hears of it once more.
         const bool isOver = message.what != What::GifNotSaved || message.isCopy || message.isLost;
-        if (isOver && --known.asked <= 0) {
+        if (isOver) {
+            --known.asked;
+        }
+        if (known.asked <= 0) {
             known.editor = nullptr;
         }
         (void)link_->send(editor, message);  // it may have ended, which is its own affair
@@ -532,7 +538,13 @@ void App::pin(SnipNumber snip) {
         corner = {std::max(0, (GetSystemMetrics(SM_CXSCREEN) - width) / 2),
                   std::max(0, (GetSystemMetrics(SM_CYSCREEN) - height) / 2)};
     }
-    pins_.add(snip, picture, {corner.x, corner.y, corner.x + width, corner.y + height}, known.stem);
+    const bool isGif = known.recording != 0;
+    const bool isNew = !pins_.find(snip);
+    pins_.add(snip, isGif ? Pins::Kind::Gif : Pins::Kind::Snip, picture,
+              {corner.x, corner.y, corner.x + width, corner.y + height}, known.stem);
+    if (isGif && isNew && !known.ownFile.empty()) {
+        pins_.play(snip, known.ownFile);  // or it comes with kept()
+    }
 }
 
 void App::openPinMenu(SnipNumber snip, POINT at) {
@@ -541,7 +553,10 @@ void App::openPinMenu(SnipNumber snip, POINT at) {
     if (!window) {
         return;
     }
-    const auto items = pinMenu(known_[snip].recording == 0, window->shape().isRealSize(), pins_.count());
+    const auto items = pinMenu({.isPlaying = pins_.isPlaying(snip),
+                                .canEdit = known_[snip].recording != 0 && doors_.recorder.canEdit(known_[snip].recording),
+                                .isActualSize = window->shape().isRealSize(),
+                                .pins = pins_.count()});
     const bool hadFocus = GetForegroundWindow() == window->window();
     const auto chosen = doors_.showMenu(at, linesOf(items));
     if (hadFocus) {
@@ -553,6 +568,9 @@ void App::openPinMenu(SnipNumber snip, POINT at) {
     switch (items[*chosen].what) {
         case Do::Copy: copyAgain(snip); return;
         case Do::Draw: draw(snip); return;
+        case Do::Edit: doors_.recorder.openEditor(known_[snip].recording, known_[snip].saved); return;
+        case Do::Pause:
+        case Do::Play: pins_.playOrPause(snip); return;
         case Do::ActualSize: pins_.toRealSize(snip); return;
         // Not at once, because this comes from inside a message to the pin.
         case Do::Close:
@@ -836,6 +854,7 @@ void App::pinLast() {
 void App::setSnipping(bool snipping) {
     isSnipping_ = snipping;
     preview_.setSnipping(snipping);
+    pins_.rest(Pins::Rest::Choosing, snipping);
 }
 
 void App::save(const std::vector<SaveJob>& jobs) {
@@ -882,6 +901,7 @@ void App::readLookAgain() {
 
 void App::setAway(bool away) {
     preview_.setAway(away);
+    pins_.rest(Pins::Rest::Away, away);
     if (away) {
         return;
     }

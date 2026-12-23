@@ -1,6 +1,7 @@
 // A real pin that never reaches the screen. The mouse and the keys are messages to it alone.
 
 #include "Check.h"
+#include "Printed.h"
 #include "ui/PinWindow.h"
 #include "ui/Sample.h"
 #include "win/OutOfPictures.h"
@@ -15,6 +16,7 @@
 
 using namespace snip;
 using namespace snip::ui;
+using test::pixelOf;
 
 namespace {
 
@@ -26,12 +28,6 @@ std::shared_ptr<const Image> plain(std::uint32_t color, std::uint32_t width = 20
     return std::make_shared<const Image>(std::move(image));
 }
 
-std::uint32_t pixel(const Image& image, std::uint32_t x, std::uint32_t y) {
-    std::uint32_t value = 0;
-    std::memcpy(&value, image.row(y).data() + x * Image::BytesPerPixel, sizeof value);
-    return value;
-}
-
 Image drawPin(const Image& picture, Size size, int edge, look::Color accent, Fonts& fonts) {
     return drawImage({size.width + 2 * edge, size.height + 2 * edge}, fonts, [&](const Canvas& canvas, ID2D1RenderTarget& target) {
         paintPin(canvas, target, toBitmap(target, multipliedByAlpha(picture)).Get(), size, edge, accent);
@@ -39,11 +35,12 @@ Image drawPin(const Image& picture, Size size, int edge, look::Color accent, Fon
 }
 
 struct Tested {
-    explicit Tested(std::shared_ptr<const Image> picture = plain(0xFF336699))
+    explicit Tested(std::shared_ptr<const Image> picture = plain(0xFF336699), bool plays = false)
         : pin(painter, {.closed = [this] { heard.emplace_back(L"closed"); },
                .menuWanted = [this](POINT at) { heard.push_back(L"menu " + std::to_wstring(at.x) + L" " + std::to_wstring(at.y)); },
-               .copyWanted = [this] { heard.emplace_back(L"copy"); }},
-              std::move(picture), Snipped, readWindowsLook(), {.name = L"Screenshot 1", .unseen = true}) {}
+               .copyWanted = [this] { heard.emplace_back(L"copy"); },
+               .clicked = [this] { heard.emplace_back(L"click"); }},
+              std::move(picture), Snipped, readWindowsLook(), {.name = L"Screenshot 1", .plays = plays, .unseen = true}) {}
 
     void send(UINT message, WPARAM wide, int x = 0, int y = 0) { SendMessageW(pin.window(), message, wide, MAKELPARAM(x, y)); }
     [[nodiscard]] Rect window() const {
@@ -78,7 +75,16 @@ void movesZoomsAndFades() {
     CHECK((tested.pin.shape().area() == Rect{400, 250, 600, 350}));
     tested.send(WM_LBUTTONUP, 0, 20, 20);
     tested.send(WM_MOUSEMOVE, 0, 60, 60);  // no longer held
+    CHECK((tested.pin.shape().area() == Rect{400, 250, 600, 350}) && tested.heard.empty());
+
+    // A hand that isn't quite still, and the space bar
+    tested.send(WM_LBUTTONDOWN, MK_LBUTTON, 20, 20);
+    tested.send(WM_MOUSEMOVE, MK_LBUTTON, 21, 19);
+    tested.send(WM_LBUTTONUP, 0, 21, 19);
+    tested.send(WM_KEYDOWN, VK_SPACE);
     CHECK((tested.pin.shape().area() == Rect{400, 250, 600, 350}));
+    CHECK((tested.heard == std::vector<std::wstring>{L"click", L"click"}));
+    tested.heard.clear();
 
     tested.send(WM_MOUSEWHEEL, Tested::wheel(WHEEL_DELTA), 400, 250);  // on the desktop, as Windows sends it
     CHECK((tested.pin.shape().area() == Rect{400, 250, 620, 360}));
@@ -115,14 +121,14 @@ void looksLikeTheSnip() {
     const look::Color accent = look::rgb(0x0078D7);
     const Image drawn = drawPin(*plain(0xFF336699), {200, 100}, 3, accent, fonts);
     CHECK(drawn.width() == 206 && drawn.height() == 106);
-    CHECK(pixel(drawn, 100, 50) == 0xFF336699 && pixel(drawn, 3, 3) == 0xFF336699 && pixel(drawn, 202, 102) == 0xFF336699);
-    CHECK(pixel(drawn, 2, 50) == 0xFFFFFFFF && pixel(drawn, 1, 50) == 0xFF0078D7 && pixel(drawn, 0, 50) == 0xFF000000);
-    CHECK(pixel(drawPin(*plain(0xFF336699), {100, 50}, 0, accent, fonts), 50, 25) == 0xFF336699);
+    CHECK(pixelOf(drawn, 100, 50) == 0xFF336699 && pixelOf(drawn, 3, 3) == 0xFF336699 && pixelOf(drawn, 202, 102) == 0xFF336699);
+    CHECK(pixelOf(drawn, 2, 50) == 0xFFFFFFFF && pixelOf(drawn, 1, 50) == 0xFF0078D7 && pixelOf(drawn, 0, 50) == 0xFF000000);
+    CHECK(pixelOf(drawPin(*plain(0xFF336699), {100, 50}, 0, accent, fonts), 50, 25) == 0xFF336699);
 
     // A freeform one has no line around it, and what is outside can be seen through.
     Tested freeform(plain(0x00000000));
     CHECK(freeform.window() == Snipped);
-    CHECK(pixel(drawPin(*plain(0x80FF0000), {200, 100}, 0, accent, fonts), 50, 25) == 0x80800000);
+    CHECK(pixelOf(drawPin(*plain(0x80FF0000), {200, 100}, 0, accent, fonts), 50, 25) == 0x80800000);
 
     freeform.pin.setPicture(plain(0xFF00FF00, 80, 60));  // cropped in the window for drawing
     CHECK((freeform.pin.shape().area() == Rect{300, 200, 380, 260}));
@@ -137,6 +143,47 @@ void looksLikeTheSnip() {
     CHECK(before > 0 && atEdge.pin.shape().area().right > 0);
 }
 
+// The same pin again, put together by the graphics chip.
+void looksTheSameWhenItPlays() {
+    Tested tested(plain(0xFF336699), true);
+    const int edge = (tested.window().width() - 200) / 2;
+    const auto isAt = [&](std::uint32_t color, Size size) {
+        const Image image = test::printed(tested.pin.window());
+        const auto shown = [&](int x, int y) { return pixelOf(image, x, y) & 0xFFFFFF; };
+        const int right = static_cast<int>(image.width()) - 1;
+        const int bottom = static_cast<int>(image.height()) - 1;
+        return right + 1 == size.width + 2 * edge && bottom + 1 == size.height + 2 * edge && shown(edge, edge) == color &&
+               shown(right / 2, bottom / 2) == color && shown(right - edge, bottom - edge) == color &&
+               shown(0, bottom / 2) == 0 && shown(right - edge + 1, bottom / 2) == 0xFFFFFF && shown(edge - 1, edge) == 0xFFFFFF &&
+               shown(right / 2, 1) == shown(1, bottom / 2);
+    };
+    CHECK(isAt(0x336699, {200, 100}));
+    tested.pin.setPicture(plain(0xFF20C040));
+    CHECK(isAt(0x20C040, {200, 100}) && tested.pin.shape().area() == Snipped);
+    tested.send(WM_MOUSEWHEEL, Tested::wheel(2 * WHEEL_DELTA), 300, 200);
+    CHECK(isAt(0x20C040, {242, 121}));
+    tested.pin.setPicture(plain(0xFF336699));
+    tested.send(WM_MOUSEWHEEL, Tested::wheel(-4 * WHEEL_DELTA), 300, 200);
+    CHECK(isAt(0x336699, {165, 83}));
+    tested.pin.toRealSize();
+    tested.pin.setPicture(plain(0xFFAA5500, 80, 60));  // cropped in the editor
+    CHECK(isAt(0xAA5500, {80, 60}));
+    tested.pin.setOnEveryDesktop(false);
+    CHECK((GetWindowLongPtrW(tested.pin.window(), GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST)) == WS_EX_TOPMOST);
+    CHECK(isAt(0xAA5500, {80, 60}));
+
+    // The graphics chip is reset.
+    Tested::painter.makeAgain();
+    tested.pin.setPicture(plain(0xFF112233, 80, 60));
+    CHECK(isAt(0x112233, {80, 60}));
+
+    // Faded, over black
+    tested.send(WM_MOUSEWHEEL, Tested::wheel(-5 * WHEEL_DELTA, true), 300, 200);
+    tested.pin.setPicture(plain(0xFFFFFFFF, 80, 60));
+    const std::uint32_t half = pixelOf(test::printed(tested.pin.window()), 40, 30) & 0xFF;
+    CHECK(half >= 0x7E && half <= 0x82);
+}
+
 void saysHowQuickItIs() {
     using Clock = std::chrono::steady_clock;
     const auto screen = std::make_shared<const Image>(samplePage(1920, 1080));
@@ -147,7 +194,7 @@ void saysHowQuickItIs() {
         const Tested tested(picture);
         std::printf("a pin of %u x %u is there after %.0f ms\n", picture->width(), picture->height(), ms(start));
     }
-    PinWindow large(Tested::painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .copyWanted = [] {}}, screen, {0, 0, 1920, 1080},
+    PinWindow large(Tested::painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .copyWanted = [] {}, .clicked = [] {}}, screen, {0, 0, 1920, 1080},
                     readWindowsLook(), {.name = L"large", .unseen = true});
     for (const int direction : {-1, 1}) {
         start = Clock::now();
@@ -161,6 +208,19 @@ void saysHowQuickItIs() {
         SendMessageW(large.window(), WM_MOUSEWHEEL, Tested::wheel(-WHEEL_DELTA, true), MAKELPARAM(500, 500));
     }
     std::printf("fading it takes %.1f ms for each step\n", ms(start) / 5);
+
+    PinWindow playing(Tested::painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .copyWanted = [] {}, .clicked = [] {}}, screen,
+                      {0, 0, 1920, 1080}, readWindowsLook(), {.name = L"playing", .plays = true, .unseen = true});
+    const auto other = plain(0xFF336699, 1920, 1080);
+    constexpr int Frames = 50;
+    std::chrono::duration<double, std::milli> spent{};
+    for (int i = 0; i < Frames; ++i) {
+        start = Clock::now();
+        playing.setPicture(i % 2 == 0 ? other : screen);
+        spent += Clock::now() - start;
+        DwmFlush();
+    }
+    std::printf("the next picture of a GIF takes %.1f ms\n", spent.count() / Frames);
 }
 
 }  // namespace
@@ -173,6 +233,7 @@ int main() {
     coversExactlyWhatWasSnipped();
     movesZoomsAndFades();
     looksLikeTheSnip();
+    looksTheSameWhenItPlays();
     saysHowQuickItIs();
     return test::checkResult();
 }

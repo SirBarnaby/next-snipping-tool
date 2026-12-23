@@ -4,6 +4,7 @@
 
 #include <wtsapi32.h>
 
+#include <cstring>
 #include <memory>
 #include <utility>
 
@@ -30,11 +31,14 @@ Session::Session(Events events, const std::wstring& apart)
       // A message-only window wouldn't hear that Windows shuts down.
       window_(makeHiddenWindow(WindowClass + apart, windowProcOf<Session, &Session::handle>, this, Hears::Broadcasts)) {
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);
+    // Windows says at once how it is now.
+    screen_.reset(RegisterPowerSettingNotification(window_, &GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE));
     // It may have been started again after a fault while the PC is locked.
     set(Locked, isLocked());
 }
 
 Session::~Session() {
+    screen_.reset();
     WTSUnRegisterSessionNotification(window_);
     DestroyWindow(window_);
 }
@@ -62,6 +66,13 @@ LRESULT Session::handle(UINT message, WPARAM wide, LPARAM data) {
                 set(Asleep, true);
             } else if (wide == PBT_APMRESUMEAUTOMATIC || wide == PBT_APMRESUMESUSPEND) {
                 set(Asleep, false);
+            } else if (wide == PBT_POWERSETTINGCHANGE && events_.screenOff) {
+                const auto& setting = *reinterpret_cast<const POWERBROADCAST_SETTING*>(data);
+                if (setting.PowerSetting == GUID_SESSION_DISPLAY_STATUS && setting.DataLength == sizeof(DWORD)) {
+                    DWORD status = PowerMonitorOn;
+                    std::memcpy(&status, setting.Data, sizeof status);
+                    events_.screenOff(status == PowerMonitorOff);
+                }
             }
             return TRUE;
         case WM_ENDSESSION:

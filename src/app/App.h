@@ -115,6 +115,7 @@ public:
     void pinLast();  // the snip or GIF that the last card was about, whether that still shows or not
     void setSnipping(bool snipping);
     void setAway(bool away);
+    void setScreenOff(bool isOff) { pins_.rest(Pins::Rest::ScreenIsOff, isOff); }
     // The process of an editor is gone. One that ended by a fault has lost what was changed.
     void editorEnded(std::uint64_t recording, bool crashed, bool wasSnip = false);
 

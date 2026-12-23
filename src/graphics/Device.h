@@ -12,7 +12,8 @@ struct Device {
     ComPtr<ID3D11DeviceContext> context;
 };
 
-[[nodiscard]] Device createDevice(IDXGIAdapter* adapter);
+// Without an adapter, the one that Windows prefers.
+[[nodiscard]] Device createDevice(IDXGIAdapter* adapter = nullptr);
 
 // A texture for pixels of the screen. Readable ones can be brought into memory, the others drawn.
 [[nodiscard]] ComPtr<ID3D11Texture2D> makeTexture(const Device& device, UINT width, UINT height, bool readable);
