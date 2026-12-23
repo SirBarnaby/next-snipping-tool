@@ -10,3 +10,10 @@ snip_add_probe(CaptureTiming d3d11 dxgi gdi32 user32)
 
 # Shows a small square in the lower right for a few seconds. Takes no focus or input.
 snip_add_probe(ExcludeFromCapture d3d11 dcomp dwmapi dxgi gdi32 user32)
+
+# Shows the same kind of square, to time redraws and ways of revealing a window.
+snip_add_probe(FrameTiming d3d11 dcomp dwmapi dxgi user32)
+
+# Opens a sample settings window for four seconds, made of Windows' own controls.
+snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windowsapp)
+target_sources(NativeSettings PRIVATE NativeSettings.manifest)
