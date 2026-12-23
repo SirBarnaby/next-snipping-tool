@@ -61,9 +61,6 @@ SNIP_TEXT(Move, L"Move")
 SNIP_TEXT(Undo, L"Undo")
 SNIP_TEXT(EditGif, L"Edit")
 
-// File Explorer
-SNIP_TEXT(SaveSnipsHere, L"Save snips here")
-
 // Everywhere
 SNIP_TEXT(Copy, L"Copy")
 SNIP_TEXT(Delete, L"Delete")
@@ -139,6 +136,9 @@ SNIP_TEXT(DetailsCopied, L"Details copied")
 
 // The app's name. It stands here and nowhere else, so it can still change.
 SNIP_TEXT(AppName, L"Snipping")
+
+// File Explorer
+SNIP_TEXT(SaveSnipsHere, L"Save snips here")
 
 // Notification area
 SNIP_TEXT(NewSnip, L"New snip")
