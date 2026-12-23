@@ -1,5 +1,6 @@
 #include "view/SnipView.h"
 
+#include "core/Panel.h"
 #include "text/Text.h"
 #include "theme/AccentLine.h"
 #include "ui/Sample.h"
@@ -15,7 +16,6 @@
 #include <windowsx.h>
 
 #include <algorithm>
-#include <cstring>
 #include <utility>
 
 namespace snip::view {
@@ -606,7 +606,7 @@ void SnipView::showToolbar() {
     const Rect place = scene.toolbarPlace();
     const ui::Pointed pointed{.button = scene.hoveredButton(), .pressed = scene.isButtonPressed(), .focused = scene.focusedButton()};
     const bool isDrawn = toolbarColors_ && toolbarColors_->accent == known_.look.accent &&
-                         toolbarColors_->palette == known_.look.windows && toolbar_ == scene.toolbar() && pointed_ == pointed;
+                         toolbarColors_->palette == known_.look.apps && toolbar_ == scene.toolbar() && pointed_ == pointed;
     if (!isDrawn) {
         const Image& picture = toolbarPainter_->paint(scene.toolbar().size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
             ui::paint(canvas, scene.toolbar(), colors(), pointed);
@@ -641,7 +641,7 @@ void SnipView::showNames() {
             items.push_back({.name = name, .value = {}, .isButton = true, .isChosen = button.isChosen, .place = where});
         }
         if (pane->tips) {
-            pane->tips->setDark(known_.look.darkWindows);
+            pane->tips->setDark(known_.look.darkApps);
             pane->tips->set(std::move(tips));
         }
         if (scene.showsToolbar()) {
@@ -692,21 +692,10 @@ void SnipView::showPanel() {
             screen = sights_[i].area;
         }
     }
-    const SnipScene::ColorsAround colorsAround = [&](Point at, std::span<std::uint32_t> colors) {
-        constexpr int Side = ui::PanelFacts::Side;
-        for (int i = 0; i < Side * Side; ++i) {
-            const int x = at.x - screen.left + i % Side - Side / 2;
-            const int y = at.y - screen.top + i / Side - Side / 2;
-            const bool isThere = x >= 0 && y >= 0 && x < static_cast<int>(pixels->width()) && y < static_cast<int>(pixels->height());
-            std::uint32_t color = 0;  // beyond the edge there is nothing
-            if (isThere) {
-                std::memcpy(&color, pixels->row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * Image::BytesPerPixel,
-                            sizeof color);
-            }
-            colors[static_cast<std::size_t>(i)] = color & 0xFFFFFF;
-        }
+    const SnipScene::ColorsAround read = [&](Point at, std::span<std::uint32_t> colors) {
+        colorsAround(*pixels, {at.x - screen.left, at.y - screen.top}, ui::PanelFacts::Side, colors);
     };
-    const auto panel = pixels ? scene.panel(colorsAround) : std::nullopt;
+    const auto panel = pixels ? scene.panel(read) : std::nullopt;
     if (panel && panel->layout != panel_) {
         const Time time = now();
         const bool isOtherSize = panel->layout.size != panel_.size;

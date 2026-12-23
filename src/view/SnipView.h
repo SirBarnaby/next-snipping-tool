@@ -123,7 +123,7 @@ private:
     void pressed(std::size_t button);
     void sayWhereItIs() const;
     [[nodiscard]] ScreenLayers::Lines linesFor(unsigned dpi) const;
-    [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.windows, .accent = known_.look.accent}; }
+    [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.apps, .accent = known_.look.accent}; }
 
     FindSights findSights_;
     Doors doors_;

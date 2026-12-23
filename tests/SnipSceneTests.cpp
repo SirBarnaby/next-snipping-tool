@@ -71,6 +71,13 @@ void theToolbarTakesItsClicks() {
     CHECK(!scene.isButtonPressed() && !scene.release());
     CHECK(scene.kind() == SnipKind::Rectangle && scene.state() == State::Open);
 
+    // Thrown against the edge of the screen above it, the mouse still means the button.
+    const Point window = middleOf(scene, ToolbarButton::Window);
+    scene.moveTo({window.x, 0});
+    CHECK(scene.hasArrowPointer() && scene.toolbar().buttons[*scene.hoveredButton()].button == ToolbarButton::Window);
+    scene.moveTo({10, 0});
+    CHECK(!scene.hasArrowPointer());
+
     CHECK(!click(scene, ToolbarButton::Window) && scene.kind() == SnipKind::Window);
     CHECK(!scene.area());  // not while the pointer is on the toolbar
     scene.moveTo({150, 150});

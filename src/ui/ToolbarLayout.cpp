@@ -56,11 +56,11 @@ std::vector<ToolbarButton> toolbarButtons(const Settings& settings, bool folderC
 }
 
 ToolbarStyle pickedStyle() noexcept {
-    return {.button = sizes::Button, .icon = sizes::Icon, .fillsChosen = false};
+    return {.button = sizes::Button, .icon = sizes::Icon, .fromTop = sizes::FromTop, .fillsChosen = false};
 }
 
 ToolbarStyle windowsStyle() noexcept {
-    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .fillsChosen = true};
+    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .fromTop = sizes::WindowsFromTop, .fillsChosen = true};
 }
 
 std::wstring nameOf(const ToolbarLayout::ButtonPlace& button) {
@@ -94,6 +94,7 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
     layout.iconSize = px(style.icon);
     layout.arrowSize = px(sizes::Arrow);
     layout.fontSize = look::scaledText(look::font::Body, dpi, textPercent);
+    layout.fromTop = look::scaled(style.fromTop, dpi);
     layout.fillsChosen = style.fillsChosen;
 
     int x = 0;

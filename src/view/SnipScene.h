@@ -106,6 +106,7 @@ public:
 private:
     [[nodiscard]] const Screen& screenAt(Point at) const noexcept;
     void layOutToolbar();
+    [[nodiscard]] Point belowEdge(Point at) const noexcept;
     [[nodiscard]] bool isOnToolbar() const noexcept;
     [[nodiscard]] std::optional<Wish> choose(std::size_t button);
     [[nodiscard]] std::optional<Wish> actInToolbar(KeyAction::Kind action);
