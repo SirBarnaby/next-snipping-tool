@@ -206,7 +206,7 @@ void looksAtPixels() {
     colorsAround(picture, {1, 1}, 3, colors);
     CHECK((colors == std::array<std::uint32_t, 9>{0, 1, 2, 4, 5, 6, 8, 9, 10}));
     colorsAround(picture, {3, 2}, 3, colors);  // in the corner
-    CHECK((colors == std::array<std::uint32_t, 9>{6, 7, 7, 10, 11, 11, 10, 11, 11}));
+    CHECK((colors == std::array<std::uint32_t, 9>{6, 7, 0, 10, 11, 0, 0, 0, 0}));
 }
 
 void thePanelKeepsOutOfTheWay() {

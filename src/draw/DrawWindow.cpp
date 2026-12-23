@@ -5,6 +5,7 @@
 #include "draw/Markup.h"
 #include "text/Text.h"
 #include "win/Clock.h"
+#include "win/EvenIfItFails.h"
 
 #include <winrt/Windows.UI.Input.h>
 
@@ -124,7 +125,7 @@ DrawWindow::DrawWindow(Setup setup)
 }
 
 DrawWindow::~DrawWindow() {
-    timer_.Stop();
+    evenIfItFails([this] { timer_.Stop(); });
 }
 
 void DrawWindow::run() {

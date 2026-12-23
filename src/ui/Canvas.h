@@ -22,6 +22,8 @@ enum class Lines { Break, OneWithDots };  // what happens to words that are too 
 class Fonts {
 public:
     Fonts();
+    Fonts(const Fonts&) = delete;
+    Fonts& operator=(const Fonts&) = delete;
 
     [[nodiscard]] Size measure(std::wstring_view words, int size, int width);
     [[nodiscard]] IDWriteTextFormat* get(Font font, int size, Align align, Lines lines);
