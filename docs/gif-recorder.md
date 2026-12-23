@@ -194,7 +194,7 @@ The pictures that `EditGif` makes have been looked at: 16 states in light and da
 - Nothing in the bar moves while its numbers grow or when it is paused: "Paused" takes the place of the size. Only at 100 minutes it gets wider once, on the side away from the buttons.
 - The line is four thin windows. One window over the whole area would lie on what is recorded, and games and videos could run slower under it. Not measured yet.
 - In a full-screen recording the bar goes after 2 seconds, but not under the pointer. It comes back while paused, and for 5 seconds when a window doesn't allow recording.
-- The bar and line follow the color mode for Windows, the editor and settings page the one for apps.
+- The bar follows the color mode for apps, as Windows' own snip bar does (measured on the test PC) and the app's toolbar too. So do the editor and the settings page. The line has only the accent color, with its two edges.
 - High contrast: system colors only, no shadows.
 - Paused is said in words and by the Resume button, never by color alone.
 - Narrator says "Recording started", "Paused" and "Saved to Client work". The running time is never read out. The frame strip is one Tab stop with arrow keys, and a frame is called "Frame 6 of 8, 0.90 seconds".

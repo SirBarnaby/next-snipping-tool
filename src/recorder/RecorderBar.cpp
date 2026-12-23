@@ -9,7 +9,6 @@
 #include "win/Handle.h"
 #include "win/OutOfPictures.h"
 
-#include <commctrl.h>
 #include <dwmapi.h>
 #include <ole2.h>
 #include <uiautomation.h>
@@ -136,20 +135,11 @@ RecorderBar::RecorderBar(const Place& where, std::wstring stopShortcut, ui::Font
     try {
         keepOutOfPictures(bar_);
         automation_ = std::make_unique<ui::WindowAutomation>(bar_, PressMessage, std::wstring(text(Text::RecordingControls)));
-        INITCOMMONCONTROLSEX controls{.dwSize = sizeof controls, .dwICC = ICC_BAR_CLASSES};
-        InitCommonControlsEx(&controls);
-        // Shown although the bar is never the active window.
-        tooltip_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, TOOLTIPS_CLASSW,
-                                   nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0, bar_, nullptr,
-                                   GetModuleHandleW(nullptr), nullptr);
-        if (tooltip_) {
-            SetLayeredWindowAttributes(tooltip_, 0, 255, LWA_ALPHA);
-            keepOutOfPictures(tooltip_);
-        }
+        tips_.emplace(bar_);
         changeLook(look_);
     } catch (...) {
         automation_.reset();
-        destroy(tooltip_);
+        tips_.reset();
         destroy(bar_);
         throw;
     }
@@ -157,7 +147,7 @@ RecorderBar::RecorderBar(const Place& where, std::wstring stopShortcut, ui::Font
 
 RecorderBar::~RecorderBar() {
     automation_.reset();
-    destroy(tooltip_);
+    tips_.reset();
     destroy(bar_);
 }
 
@@ -198,6 +188,7 @@ void RecorderBar::changeLook(const WindowsLook& look) {
                                         {.dpi = place_.dpi, .textPercent = look_.textPercent}, measure);
     side_ = sideOfBar(place_.area, tallest.size.height, place_.workArea, place_.dpi);
     makeLine();
+    tips_->setDark(look_.darkApps && !look_.highContrast);
     target_.Reset();
     layout_ = {};  // so that everything is drawn anew
     refresh();
@@ -288,31 +279,13 @@ void RecorderBar::setCloaked(bool cloaked) {
 }
 
 void RecorderBar::updateTooltips() {
-    if (!tooltip_) {
-        return;
-    }
-    struct Tip {
-        Rect place;
-        std::wstring words;
-    };
     const auto wordsOf = [this](Text words, const std::wstring& shortcut = {}) {
         return shortcut.empty() ? std::wstring(text(words)) : text(Text::TooltipWithShortcut, {text(words), shortcut});
     };
-    std::array<Tip, 4> tips{Tip{layout_.buttons[0].place, wordsOf(wasPaused_ ? Text::Resume : Text::Pause)},
-                            Tip{layout_.buttons[1].place, wordsOf(Text::Stop, stopShortcut_)},
-                            Tip{layout_.buttons[2].place, wordsOf(Text::Cancel)},
-                            Tip{layout_.detail, layout_.detailName}};
-    for (std::size_t i = 0; i < tips.size(); ++i) {
-        TOOLINFOW tool{};
-        tool.cbSize = sizeof tool;
-        tool.uFlags = TTF_SUBCLASS;
-        tool.hwnd = bar_;
-        tool.uId = i;
-        SendMessageW(tooltip_, TTM_DELTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
-        tool.rect = toWindows(tips[i].place);
-        tool.lpszText = tips[i].words.data();
-        SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
-    }
+    tips_->set({{layout_.buttons[0].place, wordsOf(wasPaused_ ? Text::Resume : Text::Pause)},
+                {layout_.buttons[1].place, wordsOf(Text::Stop, stopShortcut_)},
+                {layout_.buttons[2].place, wordsOf(Text::Cancel)},
+                {layout_.detail, layout_.detailName}});
 }
 
 void RecorderBar::updateAutomation() {
@@ -341,7 +314,7 @@ void RecorderBar::draw() {
     const RECT whole{0, 0, layout_.size.width, layout_.size.height};
     require(target_->BindDC(painting.dc(), &whole), "BindDC");
     target_->BeginDraw();
-    paint(ui::Canvas(*target_.Get(), fonts_), layout_, {look_.windows, look_.accent}, pointed_);
+    paint(ui::Canvas(*target_.Get(), fonts_), layout_, {look_.apps, look_.accent}, pointed_);
     if (target_->EndDraw() == D2DERR_RECREATE_TARGET) {
         target_.Reset();
         InvalidateRect(bar_, nullptr, FALSE);

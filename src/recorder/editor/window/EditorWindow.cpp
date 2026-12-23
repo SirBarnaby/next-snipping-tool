@@ -5,6 +5,7 @@
 #include "recorder/editor/window/Markup.h"
 #include "text/Text.h"
 #include "win/Clock.h"
+#include "win/EvenIfItFails.h"
 
 #include <algorithm>
 #include <array>
@@ -123,9 +124,9 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
 }
 
 EditorWindow::~EditorWindow() {
-    timer_.Stop();
-    progressTimer_.Stop();
-    frames_.revoke();
+    evenIfItFails([this] { timer_.Stop(); });
+    evenIfItFails([this] { progressTimer_.Stop(); });
+    evenIfItFails([this] { frames_.revoke(); });
 }
 
 void EditorWindow::run() {

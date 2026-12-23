@@ -6,6 +6,7 @@
 #include "ui/Canvas.h"
 #include "ui/WindowAutomation.h"
 #include "ui/Paint.h"
+#include "ui/Tips.h"
 #include "win/Clock.h"
 #include "win/Com.h"
 #include "win/WindowsLook.h"
@@ -99,7 +100,7 @@ private:
     ComPtr<ID2D1Factory> factory_;
     ComPtr<ID2D1DCRenderTarget> target_;
     HWND bar_ = nullptr;
-    HWND tooltip_ = nullptr;
+    std::optional<ui::Tips> tips_;
     std::unique_ptr<ui::WindowAutomation> automation_;
     std::vector<std::unique_ptr<LineWindow>> line_;
 };

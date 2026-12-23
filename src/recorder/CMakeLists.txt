@@ -58,7 +58,7 @@ if(MSVC)
     editor/AppLink.cpp
     editor/SharedRecording.cpp
     gif/GifFrames.cpp)
-  target_link_libraries(snip_recorder PUBLIC snip_link snip_screen snip_settings snip_ui comctl32 dwmapi ole32 propsys shlwapi uiautomationcore windowscodecs wtsapi32)
+  target_link_libraries(snip_recorder PUBLIC snip_link snip_screen snip_settings snip_ui dwmapi ole32 propsys shlwapi uiautomationcore windowscodecs wtsapi32)
 
   # The editor's window. A program with it also needs snip_use_controls().
   add_library(snip_editor STATIC
