@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -254,6 +255,10 @@ void leavesItForTheNextStart() {
     desk.desk.ask(Task::Copy, withDelay(desk.clip, 10), desk.now);
     desk.desk.keepWhatIsLeft();  // the window was closed
     CHECK(desk.untilTold(2) && !desk.told[0].isDone && !desk.told[1].isDone);
+    // The thread that wrote them can hold on to them a little longer.
+    for (int i = 0; i < 2000 && desk.files->given + desk.files->deleted < 2; ++i) {
+        std::this_thread::sleep_for(1ms);
+    }
     CHECK(desk.files->given == 1 && desk.files->deleted >= 1);
 }
 

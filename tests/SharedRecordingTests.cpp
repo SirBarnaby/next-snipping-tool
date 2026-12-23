@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -112,6 +113,9 @@ DWORD endOf(const Handle& process) {
     } else {
         TerminateProcess(process.get(), Killed);
     }
+    if (code != Fine && code != Killed) {
+        std::fprintf(stderr, "  a process ended with %lu\n", code);
+    }
     return code;
 }
 
@@ -135,17 +139,30 @@ bool canWrite(HANDLE pictures) {
     return WriteFile(pictures, "x", 1, &written, &at) || writable || (gotMore && WriteFile(more, "x", 1, &written, &at));
 }
 
+// Whether this process has a handle to something the app left open. The number alone says
+// nothing, because one of its own handles can have the same.
+bool hasInherited(const std::wstring& secret) {
+    const std::size_t comma = secret.find(L',');
+    const auto number = reinterpret_cast<HANDLE>(std::stoull(secret.substr(0, comma)));  // not ours to close
+    DWORD flags = 0;
+    // Before the real one is opened here, because that can get this very number.
+    if (!GetHandleInformation(number, &flags)) {
+        return false;
+    }
+    const Handle real(OpenEventW(SYNCHRONIZE, FALSE, secret.substr(comma + 1).c_str()));
+    return real && CompareObjectHandles(number, real.get());
+}
+
 DWORD edit(const std::vector<std::wstring>& arguments) {
     const std::wstring& what = arguments[1];
     const std::filesystem::path folder = arguments[2];
-    const Handle secret = handleFrom(arguments[3]);
+    if (hasInherited(arguments[3])) {
+        return GotMore;
+    }
     Handle pictures = handleFrom(arguments[4]);
     Handle list = handleFrom(arguments[5]);
     if (canWrite(pictures.get())) {
         return CouldWrite;
-    }
-    if (secret && WaitForSingleObject(secret.get(), 0) == WAIT_OBJECT_0) {
-        return GotMore;
     }
     Recording recording = openShared(pictures.get(), list.get(), folder);
     pictures.reset();
@@ -172,20 +189,24 @@ DWORD edit(const std::vector<std::wstring>& arguments) {
 // ---- The app ----
 
 // An open handle that can be inherited, as a library may leave one. The editor must not get it.
-Handle leaveSomethingOpen() {
+struct Secret {
+    [[nodiscard]] std::wstring asArgument() const {
+        return std::to_wstring(reinterpret_cast<std::uintptr_t>(handle.get())) + L"," + name;
+    }
+
+    std::wstring name = L"Local\\SharedRecordingTests" + std::to_wstring(GetCurrentProcessId());
     SECURITY_ATTRIBUTES inheritable{.nLength = sizeof inheritable, .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE};
-    return Handle(CreateEventW(&inheritable, TRUE, TRUE, nullptr));
-}
+    Handle handle{CreateEventW(&inheritable, TRUE, TRUE, name.c_str())};
+};
 
 Process startEditor(const Recording& recording, const std::filesystem::path& folder, const wchar_t* what,
-                    const Handle& secret) {
-    return startWith(share(recording), thisProgram(),
-                     {what, folder.wstring(), std::to_wstring(reinterpret_cast<std::uintptr_t>(secret.get()))});
+                    const Secret& secret) {
+    return startWith(share(recording), thisProgram(), {what, folder.wstring(), secret.asArgument()});
 }
 
 // Starts an editor and is gone before that has read a picture.
 DWORD recordAndDie(const std::filesystem::path& folder) {
-    const Handle secret = leaveSomethingOpen();
+    const Secret secret;
     const Recording recording = record(folder);
     const Process editor = startEditor(recording, folder, L"outlive", secret);
     std::ofstream(folder / "editor") << editor.id;
@@ -196,9 +217,25 @@ DWORD recordAndDie(const std::filesystem::path& folder) {
 
 // ---- Tests ----
 
+// Without the list of handles the editor would get the secret. This shows that it can tell.
+void wouldNoticeALeak() {
+    const TestFolder folder;
+    const Secret secret;
+    std::wstring command = commandLine({thisProgram().wstring(), L"edit", folder.path.wstring(), secret.asArgument(), L"0", L"0"});
+    STARTUPINFOW startup{.cb = sizeof startup};
+    PROCESS_INFORMATION started{};
+    CHECK(CreateProcessW(thisProgram().c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+                         nullptr, &startup, &started) != FALSE);
+    const Handle thread(started.hThread);
+    const Handle process(started.hProcess);
+    DWORD code = 0;
+    CHECK(WaitForSingleObject(process.get(), 20'000) == WAIT_OBJECT_0 && GetExitCodeProcess(process.get(), &code));
+    CHECK(code == GotMore);
+}
+
 void editsInAnotherProcess() {
     const TestFolder folder;
-    const Handle secret = leaveSomethingOpen();
+    const Secret secret;
     {
         const Recording recording = record(folder.path);
         CHECK(endOf(startEditor(recording, folder.path, L"edit", secret).handle) == Fine);
@@ -212,7 +249,7 @@ void editsInAnotherProcess() {
 
 void survivesTheDeathOfTheEditor() {
     const TestFolder folder;
-    const Handle secret = leaveSomethingOpen();
+    const Secret secret;
     {
         const Recording recording = record(folder.path);
         CHECK(endOf(startEditor(recording, folder.path, L"die", secret).handle) == Killed);
@@ -225,7 +262,7 @@ void survivesTheDeathOfTheEditor() {
 // The app lets go of the recording, because its card is gone, while the editor is still open.
 void survivesTheAppLettingGo() {
     const TestFolder folder;
-    const Handle secret = leaveSomethingOpen();
+    const Secret secret;
     Process editor;
     {
         const Recording recording = record(folder.path);
@@ -293,6 +330,7 @@ int wmain(int count, wchar_t* given[]) {
             return static_cast<int>(Threw);
         }
     }
+    wouldNoticeALeak();
     editsInAnotherProcess();
     survivesTheDeathOfTheEditor();
     survivesTheAppLettingGo();
