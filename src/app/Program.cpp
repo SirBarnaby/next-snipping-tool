@@ -15,6 +15,7 @@
 #include "keys/HotKey.h"
 #include "keys/KeyChooser.h"
 #include "settings/SettingsWindow.h"
+#include "text/Text.h"
 #include "win/Clock.h"
 
 #include <ole2.h>
@@ -176,14 +177,14 @@ int runApp(const StartOrder& order, const Setup& setup) {
             return 0;
         }
     }
-    const OnlyOne only(L"SnippingApp" + setup.places.apart);
-    if (!only.isFirst()) {
+    const OnlyOne only(L"SnippingApp" + setup.places.apart, [&] {
         // It runs already. Someone who starts it by hand wants to see its settings.
-        if (!order.folder.empty()) {
-            (void)tell(Role::App, setup.places.apart, LongestStartMs, {.what = Message::What::UseFolder, .file = order.folder});
-        } else if (!order.isQuiet) {
-            (void)bringForward(Role::App, setup.places.apart, LongestStartMs);
-        }
+        const std::wstring& apart = setup.places.apart;
+        return !order.folder.empty() ? tell(Role::App, apart, 0, {.what = Message::What::UseFolder, .file = order.folder})
+               : order.isQuiet       ? Link::find(Role::App, apart) != nullptr
+                                     : bringForward(Role::App, apart, 0);
+    });
+    if (!only.isFirst()) {
         return 0;
     }
     if (!setup.places.isTest) {
@@ -309,9 +310,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
 
 int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
     const std::wstring name = drawingName(setup, snip.taken);
-    const OnlyOne only(L"SnippingDrawing" + name);
+    const OnlyOne only(L"SnippingDrawing" + name, [&] { return bringForward(Role::Editor, name, 0); });
     if (!only.isFirst()) {
-        (void)bringForward(Role::Editor, name, LongestStartMs);
         return 0;
     }
     const controls::Controls controls;
@@ -368,9 +368,8 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
 }
 
 int runSettings(const Setup& setup) {
-    const OnlyOne only(L"SnippingSettings" + setup.places.apart);
+    const OnlyOne only(L"SnippingSettings" + setup.places.apart, [&] { return bringForward(Role::Settings, setup.places.apart, 0); });
     if (!only.isFirst()) {
-        (void)bringForward(Role::Settings, setup.places.apart, LongestStartMs);
         return 0;
     }
     const controls::Controls controls;
@@ -442,7 +441,12 @@ int run(const StartOrder& order, const Setup& setup) {
         case StartOrder::As::Drawing: return runDrawing(order.snip, setup);
         case StartOrder::As::End: return endRunning(isThisProgram, LongestQuestion) ? 0 : 1;
         case StartOrder::As::SaveRest: saveTheRest(setup); return 0;
-        case StartOrder::As::CleanUp: leaveNothingBehind(setup, isThisProgram); return 0;
+        case StartOrder::As::CleanUp:
+            if (const std::wstring left = leaveNothingBehind(setup, isThisProgram); !left.empty() && !order.isQuiet) {
+                MessageBoxW(nullptr, text(Text::LeftUnsaved, {left}).c_str(), std::wstring(text(Text::AppName)).c_str(),
+                            MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+            }
+            return 0;
         default: return setup.edit ? setup.edit(order, setup) : 0;
     }
 }

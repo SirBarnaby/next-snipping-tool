@@ -22,7 +22,8 @@ namespace snip::app {
 // the usual folder if theirs is gone. Can be done any number of times.
 void saveTheRest(const Setup& setup);
 // Takes back all that the program has told Windows, and its settings and own files. Does nothing as
-// long as somebody still works on a drawing.
-void leaveNothingBehind(const Setup& setup, const std::function<bool(DWORD process)>& isOurs);
+// long as somebody still works on a drawing. Snips and GIFs that couldn't be saved stay where they
+// are, and it returns that folder. Otherwise it is empty.
+[[nodiscard]] std::wstring leaveNothingBehind(const Setup& setup, const std::function<bool(DWORD process)>& isOurs);
 
 }  // namespace snip::app

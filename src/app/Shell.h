@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -69,7 +70,10 @@ private:
 // Holds the place of the only one of its kind. Whoever comes second finds it taken.
 class OnlyOne {
 public:
-    explicit OnlyOne(const std::wstring& name);
+    // Tries until the place is free, or until `hasTold` says that whoever has it knows what this one
+    // was started for. A process that has ended keeps its place for a moment, and one that is only
+    // just starting can't be told anything yet. Without `hasTold` it tries once.
+    explicit OnlyOne(const std::wstring& name, const std::function<bool()>& hasTold = {});
     [[nodiscard]] bool isFirst() const noexcept { return isFirst_; }
 
 private:

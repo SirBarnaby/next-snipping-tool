@@ -95,8 +95,8 @@ void goesWhereItBelongs(const std::wstring& setup) {
     const auto when = [&](const wchar_t* step) {
         return std::ranges::find(order, step, [](const auto& each) { return each.second; })->first;
     };
-    CHECK(when(L"EndIt") < when(L"InstallValidate") && when(L"CleanUp") < when(L"RemoveFiles"));
-    CHECK(when(L"SaveRest") < when(L"CleanUp") && order.at(-2) == L"StartAfterCancel" && order.at(-3) == L"StartAfterFailure");
+    CHECK(when(L"EndIt") < when(L"InstallValidate") && when(L"CleanUp") < when(L"RemoveFiles") && when(L"CleanUpSilently") < when(L"RemoveFiles"));
+    CHECK(when(L"SaveRest") < when(L"CleanUpSilently") && order.at(-2) == L"StartAfterCancel" && order.at(-3) == L"StartAfterFailure");
     CHECK(when(L"InstallInitialize") < when(L"RemoveExistingProducts") && when(L"InstallFinalize") < when(L"StartIt"));
 
     // Which of its own steps are taken
@@ -121,7 +121,7 @@ void goesWhereItBelongs(const std::wstring& setup) {
     CHECK((taken({}) == Steps{L"StartItSilently"}));  // nothing is shown in this test
     CHECK((taken({{L"OLDER", L"{1}"}}) == Steps{L"EndIt", L"StartItAgain"}));
     CHECK((taken({{L"NEWER", L"{1}"}})[0] == L"StayWithNewer"));
-    CHECK((taken({{L"Installed", L"1"}, {L"REMOVE", L"ALL"}}) == Steps{L"EndIt", L"SaveRest", L"CleanUp"}));
+    CHECK((taken({{L"Installed", L"1"}, {L"REMOVE", L"ALL"}}) == Steps{L"EndIt", L"SaveRest", L"CleanUpSilently"}));
     // The one before, while the next one takes its place
     CHECK((taken({{L"Installed", L"1"}, {L"REMOVE", L"ALL"}, {L"UPGRADINGPRODUCTCODE", L"{1}"}}) == Steps{L"EndIt"}));
 }

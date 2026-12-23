@@ -252,9 +252,20 @@ void ExplorerMenu::show(bool shown) const {
     }
 }
 
-OnlyOne::OnlyOne(const std::wstring& name) : mutex_(CreateMutexW(nullptr, FALSE, (L"Local\\" + name).c_str())) {
-    // It is gone with the process, also after a crash.
-    isFirst_ = mutex_ && GetLastError() != ERROR_ALREADY_EXISTS;
+OnlyOne::OnlyOne(const std::wstring& name, const std::function<bool()>& hasTold) {
+    constexpr DWORD LongestMs = 5000;
+    for (const ULONGLONG end = GetTickCount64() + LongestMs;; Sleep(20)) {
+        // It is gone with the process, also after a crash.
+        mutex_.reset(CreateMutexW(nullptr, FALSE, (L"Local\\" + name).c_str()));
+        isFirst_ = mutex_ && GetLastError() != ERROR_ALREADY_EXISTS;
+        if (isFirst_) {
+            return;
+        }
+        mutex_.reset();  // or this one would keep the place taken by itself
+        if (!hasTold || hasTold() || GetTickCount64() >= end) {
+            return;
+        }
+    }
 }
 
 }  // namespace snip::app

@@ -152,7 +152,10 @@ struct Journey {
     [[nodiscard]] std::size_t framesSaved() const {
         std::vector<fs::path> files;
         for (const auto& each : fs::directory_iterator(work)) {
-            files.push_back(each.path());
+            // While it is being written it is there already, whole or not, but has another name.
+            if (each.path().extension() == L".gif") {
+                files.push_back(each.path());
+            }
         }
         if (files.size() != 1) {
             return 0;
