@@ -1,9 +1,9 @@
 #pragma once
 
 #include "capture/ScreenCapture.h"
+#include "capture/Screens.h"
 #include "core/Image.h"
 #include "core/Rect.h"
-#include "graphics/Device.h"
 #include "recorder/Hundredths.h"
 #include "recorder/KeepAwake.h"
 #include "recorder/NoticeWindow.h"
@@ -33,8 +33,8 @@ struct ScreenSource {
     std::function<bool()> isLocked;  // the PC
     std::function<bool()> isThere;   // the screen, with the same size and in the same place
 };
-// The device must be the one that the capture uses. The capture has to outlive the source.
-[[nodiscard]] ScreenSource sourceFrom(capture::ScreenCapture& capture, graphics::Device device);
+// A real one. Following a turned screen throws std::runtime_error, because that can't be recorded yet.
+[[nodiscard]] ScreenSource sourceFrom(const capture::Screens::One& screen);
 
 // Records a part of the screen, from when it is made until it is stopped or something else ends
 // it. While nobody records there is none, and so no thread, timer or memory of the recorder.

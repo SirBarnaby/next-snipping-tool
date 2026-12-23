@@ -244,6 +244,13 @@ void guardsWhatIsNotTakenYet() {
         gif.giveAway();
     }
     CHECK(leftBehindIn(folder.path) == std::vector{path});
+    {
+        EditedGif gif(folder.path);
+        (void)gif.close();
+        gif.giveAway();
+        gif.takeBack();  // the app had no room for it, and the editor still has the changes
+    }
+    CHECK(leftBehindIn(folder.path) == std::vector{path});
 }
 
 // Windows ends an editor that is still writing one GIF, and has another one ready to be saved.

@@ -301,7 +301,7 @@ The newest frame is held back, because a GIF states a frame's delay before its p
 
 ## Measured
 
-Made on six clips of 800 by 600 pixels, 33 frames a second. Sizes in bytes. To be repeated on the test PC against GifCam and ScreenToGif.
+Made on six clips of 800 by 600 pixels, 33 frames a second. Sizes in bytes. Still to be compared with GifCam.
 
 | Clip | ffmpeg, no dithering | gifski, quality 100 | gifski, quality 80 | Ours |
 |---|---|---|---|---|
@@ -313,6 +313,19 @@ Made on six clips of 800 by 600 pixels, 33 frames a second. Sizes in bytes. To b
 | Fading | 553,714 | 1,499,178 | 444,622 | 529,074 |
 
 Likeness to the original (SSIM, 1 is identical): ours 0.977, 0.994, 1.000, 0.977, 0.982, 0.991. gifski at quality 80 has 0.972 for menus, 0.909 for the photo and 0.980 for fading.
+
+Against ScreenToGif, on the same clips. Its own encoder was built from the public source and run by itself on Linux, with the program's way of leaving out what didn't change. In brackets the likeness to the original as PSNR in dB, over every eleventh frame, where more is closer.
+
+| Clip | Ours | Default | "High quality" | "Graphics" |
+|---|---|---|---|---|
+| Menus | 144,962 (38.7) | 217,421 (37.2) | 218,136 (39.1) | 148,894 (35.5) |
+| Scrolling a page | 5,782,394 (40.1) | 8,624,083 (41.4) | 8,358,510 (42.7) | 6,112,598 (37.2) |
+| Typing | 18,435 (76.0) | 127,618 (58.6) | 127,668 (60.4) | 37,912 (87.1) |
+| Moving photo | 12,816,358 (37.5) | 25,740,742 (39.3) | 25,154,519 (40.2) | 17,861,858 (35.0) |
+| Dragging a window | 3,816,158 (40.2) | 5,061,658 (40.1) | 4,933,585 (41.4) | 3,975,179 (38.5) |
+| Fading | 529,074 (47.3) | 1,010,636 (45.6) | 977,083 (45.6) | 732,712 (48.3) |
+
+Ours is the smallest on all six, 25 to 86% smaller than its default. For the photo and scrolling its default is 1 to 2 dB closer to the original, in a file 1.5 to 2 times as large. Its two other encoders, KGy SOFT and System, were not run.
 
 Encoding took 26 ms a frame for the photo, 7 ms for scrolling and under 2 ms for menus and typing, on four threads of a cloud machine.
 
@@ -356,6 +369,17 @@ One run each. The last row is what we do. The memory is without the made-up pict
 Open: a second thread for storing should end the replacing at 50 a second. In the cloud storing a photo took 22 to 27 ms, here 22, and there are 20. It would do nothing for the wait after Stop.
 
 Resizing uses a sinc filter in a Hamming window. Against sharper filters it saves 5 to 20% of the file, and text looks the same.
+
+### The real screen
+
+One run of the probe `RecordScreen` on the test PC: 12 seconds of the whole screen, 1920 by 1080 at 75 Hz, 50 frames a second, while other programs kept all cores 87% busy.
+
+- 600 pictures were read and stored, and none was replaced by a newer one. 13 of them were exactly like the one before, which then shows for longer, so the GIF has 587 frames.
+- Reading a picture took 10.6 ms in the middle and 22 ms at most, storing it 8.1 ms and 22.6 ms. The first one was there after 37 ms.
+- The clip's own clock says 11,960 ms where the GIF has 11,980. A frame's time is 30 ms behind that clock in the middle and 50 ms at most.
+- The GIF of 71.9 MB was ready 78 ms after Stop. Read back, every frame has the right size and shows the right time.
+- The pointer was in every frame, exactly where Windows had it. It didn't move in this run.
+- The bar and the line were on the screen all the time and are in no frame.
 
 ### A pinned GIF
 

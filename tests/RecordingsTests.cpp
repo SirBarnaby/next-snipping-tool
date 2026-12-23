@@ -4,6 +4,7 @@
 #include "Check.h"
 #include "GifReader.h"
 #include "GifSamples.h"
+#include "MadeUpScreen.h"
 #include "OnWindows.h"
 #include "recorder/Recordings.h"
 #include "win/Clock.h"
@@ -36,74 +37,9 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr Rect ScreenArea{-1920, -200, 0, 880};
-constexpr Rect Area{-1900, -150, -1860, -120};  // 40 by 30
-constexpr DWORD OneFrame = 60;
-
 constexpr Rgb Red = 0xFF0000;
 constexpr Rgb Green = 0x00FF00;
 constexpr Rgb Blue = 0x0000FF;
-
-// A screen that has one color at a time.
-class MadeUpScreen {
-public:
-    [[nodiscard]] ScreenSource source() {
-        return {.screen = {.name = L"made up", .area = ScreenArea, .redraw = 1ms, .turned = false, .adapter = {}, .output = {}},
-                .follow = [this](capture::Follower& follower) -> std::shared_ptr<void> {
-                    const std::lock_guard lock(mutex_);
-                    follower_ = &follower;
-                    return {this, [](MadeUpScreen* self) {
-                                const std::lock_guard leaving(self->mutex_);
-                                self->follower_ = nullptr;
-                            }};
-                },
-                .read = [this](const capture::ScreenPicture& picture, const Rect&, Image) {
-                    ++asked_;
-                    const std::lock_guard waitsWhileHeld(reading_);
-                    const std::lock_guard lock(mutex_);
-                    return plain(40, 30, colors_.at(picture.appeared));
-                },
-                .isLocked = [] { return false; },
-                .isThere = [this] { return isThere; }};
-    }
-
-    // Each stays until the recorder has asked for it, because on a busy PC the next one would take
-    // its place.
-    void show(std::initializer_list<Rgb> colors) {
-        for (const Rgb color : colors) {
-            const int before = asked_;
-            const bool isWatched = isFollowed();
-            {
-                const std::lock_guard lock(mutex_);
-                const Time time = now();
-                colors_[time] = color;
-                if (follower_) {
-                    const auto picture = std::make_shared<const capture::ScreenPicture>(
-                        capture::ScreenPicture{.texture = nullptr, .screen = ScreenArea, .appeared = time});
-                    const std::vector<Rect> whole{picture->whole()};
-                    follower_->take({.picture = picture, .pictureChanged = true, .changed = whole, .pointer = {}});
-                }
-            }
-            Sleep(OneFrame);
-            (void)waitFor([&] { return !isWatched || asked_ > before; }, sleepBriefly, 2000);
-        }
-    }
-    // Nobody can read a picture as long as this exists, so no GIF gets finished.
-    [[nodiscard]] std::unique_lock<std::mutex> hold() { return std::unique_lock(reading_); }
-    [[nodiscard]] bool isFollowed() {
-        const std::lock_guard lock(mutex_);
-        return follower_ != nullptr;
-    }
-
-    bool isThere = true;
-
-private:
-    std::atomic<int> asked_ = 0;
-    std::mutex reading_;
-    std::mutex mutex_;
-    capture::Follower* follower_ = nullptr;
-    std::map<Time, Rgb> colors_;
-};
 
 struct Heard {
     std::string what;
@@ -136,7 +72,7 @@ public:
     [[nodiscard]] Recordings& operator*() { return *recordings_; }
     [[nodiscard]] Recordings* operator->() { return &*recordings_; }
 
-    bool start(MadeUpScreen& screen) { return recordings_->start({.area = Area}, screen.source()); }
+    bool start(MadeUpScreen& screen) { return recordings_->start({.area = MadeUpScreen::Area}, screen.source()); }
 
     void doLater() {
         for (;;) {
@@ -268,7 +204,7 @@ void stopsAndHandsOver(const std::filesystem::path& folder) {
     app.doLater();  // before any message is handled, so while the GIF is still being finished
     CHECK(app.story() == "stopped");
     const Heard stopped = app.last("stopped");
-    CHECK(stopped.reason == RecordingEnd::Asked && stopped.where == Area);
+    CHECK(stopped.reason == RecordingEnd::Asked && stopped.where == MadeUpScreen::Area);
     CHECK(stopped.still && stopped.still->width() == 40 && stopped.still->isOpaque() && colorAt(*stopped.still, 0) == Red);
     CHECK(!app->canEdit(stopped.number));
 
@@ -365,7 +301,7 @@ void takesCancelBack(const std::filesystem::path& folder) {
     app.rest();
     CHECK(app.story() == "canceled" && app->trayLines().empty() && !screen.isFollowed());
     const Heard canceled = app.last("canceled");
-    CHECK(canceled.still && colorAt(*canceled.still, 0) == Red && canceled.where == Area);
+    CHECK(canceled.still && colorAt(*canceled.still, 0) == Red && canceled.where == MadeUpScreen::Area);
     CHECK(!app->stop(now()));
 
     CHECK(app->undoCancel(canceled.number) && !app->undoCancel(canceled.number));

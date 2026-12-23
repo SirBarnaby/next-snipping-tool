@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <stdexcept>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -37,19 +38,21 @@ RecordingSession::OwnGif::~OwnGif() {
     }
 }
 
-ScreenSource sourceFrom(capture::ScreenCapture& capture, graphics::Device device) {
-    const capture::Screen screen = capture.screen();
-    return {.screen = screen,
-            .follow = [&capture](capture::Follower& follower) -> std::shared_ptr<void> {
-                return std::make_shared<capture::ScreenCapture::Following>(capture.follow(follower));
+ScreenSource sourceFrom(const capture::Screens::One& screen) {
+    return {.screen = screen.screen,
+            .follow = [capture = screen.capture](capture::Follower& follower) -> std::shared_ptr<void> {
+                if (!capture) {
+                    throw std::runtime_error("a turned screen can't be recorded yet");
+                }
+                return std::make_shared<capture::ScreenCapture::Following>(capture->follow(follower));
             },
             // Only one thread reads.
-            .read = [reader = std::make_shared<capture::PictureReader>(std::move(device))](
+            .read = [reader = std::make_shared<capture::PictureReader>(screen.device)](
                         const capture::ScreenPicture& picture, const Rect& part, Image reuse) {
                 return reader->read(picture, part, std::move(reuse));
             },
             .isLocked = isPcLocked,
-            .isThere = [screen] { return isStillThere(screen); }};
+            .isThere = [there = screen.screen] { return isStillThere(there); }};
 }
 
 RecordingSession::RecordingSession(ScreenSource source, const Request& request, Events events)

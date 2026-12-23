@@ -6,10 +6,12 @@
 #include "Check.h"
 #include "GifReader.h"
 #include "GifSamples.h"
+#include "MadeUpScreen.h"
 #include "Narrator.h"
 #include "OnWindows.h"
 #include "app/App.h"
 #include "app/Program.h"
+#include "app/RecorderSide.h"
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "clipboard/MemoryBoard.h"
@@ -17,11 +19,13 @@
 #include "recorder/ClipWriter.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/RecordingNumber.h"
+#include "recorder/Recordings.h"
 #include "recorder/editor/AppLink.h"
 #include "recorder/editor/window/RunEditor.h"
 
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -85,42 +89,16 @@ App::Doors closedDoors() {
                          .trayChosen = [](int) {}}};
 }
 
-// A recording of four frames that the app has saved, and the editor for it.
-struct Journey {
-    explicit Journey(const wchar_t* what)
-        : name(ownName(what)), folder(what), key(what), setup(setupFor(name)) {
+// The app with places of its own, and an editor beside it.
+struct Stage {
+    explicit Stage(const wchar_t* what) : name(ownName(what)), folder(what), key(what), setup(setupFor(name)) {
         fs::create_directories(recordings);
         fs::create_directories(work);
-        app.emplace(setup.places, closedDoors());
-        app->chooseFolder(setup.places.usualFolder);
-
-        Clip& clip = recording.clip;
-        clip.store = std::make_shared<PictureStore>(64, 48, std::make_unique<FileBlocks>(recordings));
-        for (std::uint32_t i = 0; i < 4; ++i) {
-            clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(clip.store->add(plain(64, 48, i + 1))),
-                                   .pointer = {},
-                                   .delay = Hundredths{10}});
-        }
-        clip.view.crop = clip.store->area();
-        const fs::path file = unfinishedGifIn(recordings);
-        {
-            GifFile gif(file);
-            gif::EncodingThreads threads(2);
-            CHECK(writeGif(clip, gif, threads, {}));
-            recording.gifBytes = gif.size();
-        }
-        app->gifTaken(recording.number, file.wstring(), std::make_shared<const Image>(plain(64, 48, 1)), {0, 0, 64, 48});
-        CHECK(until([&] { return framesSaved() == 4; }));
-        const std::wstring place = fs::directory_iterator(work)->path().wstring();
-        recording.saved = {.place = place, .stamp = files::stampOf(place)};
     }
 
     // The app goes on meanwhile, if it is there.
     bool until(const std::function<bool()>& holds, DWORD longestMs = 15000) {
         return test::waitFor(holds, [&] { return app ? app->step(10) : sleepBriefly(); }, longestMs);
-    }
-    [[nodiscard]] Handle open() const {
-        return recorder::editor::openEditor(recording, thisProgram(), {name, EditorWord, std::to_wstring(recording.number)}, name);
     }
     // The editor's window, once it can be used.
     HWND windowOf(const Handle& editor) {
@@ -169,8 +147,78 @@ struct Journey {
     Setup setup;
     fs::path recordings = folder / L"own" / L"Recordings";
     fs::path work = folder / L"Client work";
-    Recording recording{.number = newRecordingNumber()};
     std::optional<App> app;
+};
+
+// A recording of four frames that the app has saved, and the editor for it.
+struct Journey : Stage {
+    explicit Journey(const wchar_t* what) : Stage(what) {
+        app.emplace(setup.places, closedDoors());
+        app->chooseFolder(setup.places.usualFolder);
+
+        Clip& clip = recording.clip;
+        clip.store = std::make_shared<PictureStore>(64, 48, std::make_unique<FileBlocks>(recordings));
+        for (std::uint32_t i = 0; i < 4; ++i) {
+            clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(clip.store->add(plain(64, 48, i + 1))),
+                                   .pointer = {},
+                                   .delay = Hundredths{10}});
+        }
+        clip.view.crop = clip.store->area();
+        const fs::path file = unfinishedGifIn(recordings);
+        {
+            GifFile gif(file);
+            gif::EncodingThreads threads(2);
+            CHECK(writeGif(clip, gif, threads, {}));
+            recording.gifBytes = gif.size();
+        }
+        app->gifTaken(recording.number, file.wstring(), std::make_shared<const Image>(plain(64, 48, 1)), {0, 0, 64, 48});
+        CHECK(until([&] { return framesSaved() == 4; }));
+        const std::wstring place = fs::directory_iterator(work)->path().wstring();
+        recording.saved = {.place = place, .stamp = files::stampOf(place)};
+    }
+
+    [[nodiscard]] Handle open() const {
+        return recorder::editor::openEditor(recording, thisProgram(), {name, EditorWord, std::to_wstring(recording.number)}, name);
+    }
+
+    Recording recording{.number = newRecordingNumber()};
+};
+
+// The app and the recorder, put together as the program does it. Only the screen is made up.
+struct WholeJourney : Stage {
+    explicit WholeJourney(const wchar_t* what) : Stage(what) {
+        App::Doors doors = closedDoors();
+        doors.recorder = app::recorderDoors([this] { return all ? &*all : nullptr; },
+                                            [this](std::uint64_t, Handle process) { editor = std::move(process); });
+        app.emplace(setup.places, std::move(doors));
+        all.emplace(Recordings::Setup{.folder = recordings,
+                                      .editor = thisProgram(),
+                                      .editorWords = {name, EditorWord},
+                                      .later = [this](std::function<void()> what) { app->later(std::move(what)); },
+                                      .apart = name,
+                                      .isTest = true},
+                    app::recorderEvents([this]() -> App& { return *app; }));
+        app->chooseFolder(setup.places.usualFolder);
+    }
+
+    // Whether the card says that, among other things.
+    bool says(const std::wstring& words) {
+        return until([&] {
+            const auto card = app->card();
+            return card && std::ranges::find(card->lines, words) != card->lines.end();
+        });
+    }
+    bool offers(Card::Button button) {
+        return until([&] {
+            const auto card = app->card();
+            return card && std::ranges::find(card->offers, button, &Card::Offer::button) != card->offers.end();
+        });
+    }
+    [[nodiscard]] std::ptrdiff_t gifs() const { return std::distance(fs::directory_iterator(work), {}); }
+
+    MadeUpScreen screen;
+    std::optional<Recordings> all;
+    Handle editor;
 };
 
 bool deleteOneFrame(const Reader& reader) { return reader.press(L"Delete frame"); }
@@ -275,6 +323,64 @@ void hasWindowsWaitForChanges() {
     CHECK(journey.hasEnded(editor) && journey.framesSaved() == 3);
 }
 
+void recordsEditsAndSaves() {
+    WholeJourney journey(L"whole");
+    CHECK(journey.all->start({.area = MadeUpScreen::Area}, journey.screen.source()));
+    journey.screen.show({0xFF0000, 0x00FF00});
+    CHECK(journey.until([&] { return journey.app->trayState().recorder.size() == 3; }));
+    journey.screen.show({0x0000FF, 0xFFFFFF});
+    CHECK(journey.all->stop(now()));
+    CHECK(journey.says(L"Saved to Client work") && journey.framesSaved() == 4);
+    CHECK(journey.app->trayState().recorder.empty());
+
+    // Edit on the card, a change, and Save.
+    CHECK(journey.offers(Card::Button::Draw));
+    journey.app->pressed(Card::Button::Draw);
+    CHECK(journey.until([&] { return journey.editor != nullptr; }));
+    const Handle first = std::move(journey.editor);
+    const HWND window = journey.windowOf(first);
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+    CHECK(journey.until([&] { return journey.framesSaved() == 3; }) && journey.gifs() == 1);  // the same file
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(first));
+
+    // Once more from the card, this time closed with Save.
+    CHECK(journey.offers(Card::Button::Draw));
+    journey.app->pressed(Card::Button::Draw);
+    CHECK(journey.until([&] { return journey.editor != nullptr; }));
+    const Handle second = std::move(journey.editor);
+    const HWND again = journey.windowOf(second);
+    CHECK(journey.asNarrator(again, [](const Reader& reader) { return deleteOneFrame(reader) && deleteOneFrame(reader); }));
+    PostMessageW(again, WM_CLOSE, 0, 0);
+    CHECK(journey.asNarrator(again, [](const Reader& reader) {
+        return reader.has(L"Do you want to save changes to this GIF?", UIA_TextControlTypeId) && reader.press(L"Save");
+    }));
+    CHECK(journey.hasEnded(second) && journey.until([&] { return journey.framesSaved() == 2; }) && journey.gifs() == 1);
+
+    // Nobody needs the recording any more when its card goes.
+    journey.app->cardClosed();
+    CHECK(journey.until([&] { return journey.leftInRecordings() == 0; }));
+}
+
+void cancelsAndTakesItBack() {
+    WholeJourney journey(L"canceled");
+    const auto recordAndCancel = [&] {
+        CHECK(journey.all->start({.area = MadeUpScreen::Area}, journey.screen.source()));
+        journey.screen.show({0xFF0000, 0x00FF00});
+        CHECK(journey.until([&] { return journey.app->trayState().recorder.size() == 3; }));
+        journey.app->trayChosen(journey.app->trayState().recorder[2]);
+        CHECK(journey.says(L"Recording canceled") && journey.offers(Card::Button::UndoCancel));
+    };
+    recordAndCancel();
+    journey.app->pressed(Card::Button::UndoCancel);
+    CHECK(journey.says(L"Saved to Client work") && journey.framesSaved() == 2);
+
+    recordAndCancel();
+    journey.app->cardClosed();
+    journey.until([&] { return journey.leftInRecordings() == 0; }, 3000);
+    CHECK(journey.leftInRecordings() == 0 && journey.gifs() == 1);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -290,5 +396,7 @@ int wmain(int argc, wchar_t** argv) {
     startsTheAppAgain();
     doesNotHoldUpWindows();
     hasWindowsWaitForChanges();
+    recordsEditsAndSaves();
+    cancelsAndTakesItBack();
     return checkResult();
 }
