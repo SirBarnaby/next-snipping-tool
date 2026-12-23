@@ -114,6 +114,7 @@ SaveJob Saving::saveOnce(SnipNumber number) {
     Snip& snip = findOrAdd(number, State::Kept);
     // One that is on its way to a folder, or waits for it, still belongs there.
     const bool hasFolder = snip.state == State::Writing || snip.state == State::Waiting;
+    snip.before = snip.state;
     const Folder folder = hasFolder ? snip.folder : lastUsed_;
     if (showing_ != Showing::Counting || countFolder_ != folder) {
         startCount(folder);
@@ -123,10 +124,23 @@ SaveJob Saving::saveOnce(SnipNumber number) {
 
 void Saving::saveAgain(SnipNumber number, const Folder& folder) {
     Snip& snip = findOrAdd(number, State::Saved);
+    snip.before = snip.state;
     snip.isAgain = snip.state == State::Saved;  // one that waits was told about, so its success is too
     snip.state = State::Writing;
     snip.folder = folder;
     failureOpen_ = failureOpen_ && waiting() > 0;
+}
+
+void Saving::takenBack(SnipNumber number) {
+    Snip* const snip = find(number);
+    if (!snip || snip->state != State::Writing) {
+        return;
+    }
+    snip->state = snip->before;
+    snip->isAgain = false;
+    if (showing_ == Showing::Counting && count_ == 0) {
+        showing_ = Showing::Nothing;  // it was opened for this one, and has nothing to say
+    }
 }
 
 void Saving::goOn(const SaveJob& left) {

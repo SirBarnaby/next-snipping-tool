@@ -60,6 +60,10 @@ public:
 
     // Asked before the window closes. Say no to keep it open, for example to ask a question first.
     void onClosing(std::function<bool()> mayClose) { mayClose_ = std::move(mayClose); }
+    // Asked when Windows is about to shut down or to sign out: what would be lost now, as one
+    // sentence for the person, or nothing. Windows then waits and shows it, and the window is
+    // closed like by hand, so onClosing() can ask its question.
+    void onWindowsEnds(std::function<std::wstring()> wouldLose) { wouldLose_ = std::move(wouldLose); }
     // Told when something about Windows' look or the scaling has changed. The controls follow by
     // themselves, but not what a program draws for them.
     void onLookChanged(std::function<void(const WindowsLook&)> changed) { lookChanged_ = std::move(changed); }
@@ -97,6 +101,7 @@ private:
 
     Options options_;
     std::function<bool()> mayClose_;
+    std::function<std::wstring()> wouldLose_;
     std::function<void(const WindowsLook&)> lookChanged_;
     HANDLE event_ = nullptr;
     std::function<void()> eventHappened_;

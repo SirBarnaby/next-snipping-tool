@@ -4,6 +4,7 @@
 #include "core/PinShape.h"
 #include "core/Rect.h"
 #include "ui/Canvas.h"
+#include "win/Handle.h"
 #include "win/WindowsLook.h"
 
 #include <windows.h>
@@ -88,7 +89,7 @@ private:
     ComPtr<ID2D1Bitmap> bitmap_;
     unsigned bitmapRound_ = 0;
     bool isDrawn_ = false;        // as shape_ says
-    HWND owner_ = nullptr;
+    Owned<HWND, DestroyWindow> owner_;  // takes the pin with it
     HWND window_ = nullptr;
     std::optional<Point> dragged_;  // from its corner to the pointer, while it is held
     int scrolled_ = 0;              // what is left of a step

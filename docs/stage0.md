@@ -1,6 +1,6 @@
 # Stage 0: what is proven on the PC
 
-Test PC: Windows 10 22H2 19045.6456, UHD 630, 1920 x 1080 at 75 Hz (13.3 ms per redraw), 22 December 2026. The PC was busy during these runs, so repeat the timings on a quiet one.
+The test PC: Windows 10 22H2 19045.6456, UHD 630, 1920 x 1080 at 75 Hz (13.3 ms per redraw), 22 December 2026. The PC was busy during these runs, so repeat the timings on a quiet one. Older numbers came from a probe with a timing error.
 
 ## Capture (`CaptureTiming`, 300 runs)
 

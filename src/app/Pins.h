@@ -32,6 +32,7 @@ public:
     void close(SnipNumber snip);
     void closeAll();
     void toRealSize(SnipNumber snip);
+    void focus(SnipNumber snip) const;  // for the keys. Never by itself, since the person goes on elsewhere
     // The snip was drawn on.
     void setPicture(SnipNumber snip, std::shared_ptr<const Image> picture);
 

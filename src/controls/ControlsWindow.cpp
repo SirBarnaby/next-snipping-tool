@@ -205,6 +205,22 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             }
             return 0;
         }
+        case WM_QUERYENDSESSION: {
+            // Nobody is asked when the battery is about to run out or the PC is too hot.
+            const bool canWait = (static_cast<DWORD>(data) & ENDSESSION_CRITICAL) == 0;
+            const std::wstring lost = wouldLose_ && canWait ? wouldLose_() : std::wstring{};
+            if (lost.empty()) {
+                return TRUE;
+            }
+            ShutdownBlockReasonCreate(window, lost.c_str());
+            PostMessageW(window, WM_CLOSE, 0, 0);
+            return FALSE;
+        }
+        case WM_ENDSESSION:
+            if (!wide) {
+                ShutdownBlockReasonDestroy(window);  // the person has decided to stay
+            }
+            return 0;
         case WM_CLOSE:
             if (!mayClose_ || mayClose_()) {
                 DestroyWindow(window);

@@ -81,12 +81,24 @@ void dragsTheCropFrame() {
     CHECK(gripAt({100, 100, 110, 110}, {105, 105}, 8) == Whole);        // it can still be moved
 }
 
+void startsWithChanges() {
+    // The snip was drawn on before and only copied, so its file doesn't have that yet.
+    Drawing drawing(Picture, true);
+    CHECK(drawing.isChanged() && !drawing.canUndo());
+    drawing.add(std::array{1u});
+    drawing.undo();
+    CHECK(drawing.isChanged());
+    drawing.saved(drawing.now());
+    CHECK(!drawing.isChanged());
+}
+
 }  // namespace
 
 int main() {
     undoesEverything();
     takesNoStepForNothing();
     knowsWhatIsSaved();
+    startsWithChanges();
     dragsTheCropFrame();
     return snip::test::checkResult();
 }

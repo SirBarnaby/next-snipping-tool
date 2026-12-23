@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <new>
 #include <utility>
 #include <vector>
 
@@ -226,6 +227,19 @@ bool Clipboard::open(SnipNumber snip) {
 }
 
 void Clipboard::put(SnipNumber snip, const Image* picture, const std::wstring& file) {
+    bool worked = false;
+    try {
+        worked = tryToPut(snip, picture, file);
+    } catch (const std::bad_alloc&) {
+        worked = false;  // too large for the memory that is left. Whoever asked hears of it all the same
+    }
+    copied_(snip, worked);
+    if (worked && picture) {
+        keepPromise(snip);  // the file may have been quicker
+    }
+}
+
+bool Clipboard::tryToPut(SnipNumber snip, const Image* picture, const std::wstring& file) {
     // Made before the clipboard is opened, so that others don't have to wait for it.
     Memory made = picture ? makePicture(*picture) : makeFileList(file);
     bool worked = false;
@@ -250,10 +264,7 @@ void Clipboard::put(SnipNumber snip, const Image* picture, const std::wstring& f
         }
         CloseClipboard();
     }
-    copied_(snip, worked);
-    if (worked && picture) {
-        keepPromise(snip);  // the file may have been quicker
-    }
+    return worked;
 }
 
 void Clipboard::keepPromise(SnipNumber snip) {

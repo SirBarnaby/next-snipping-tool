@@ -4,6 +4,7 @@
 #include "Check.h"
 #include "OnWindows.h"
 #include "app/App.h"
+#include "clipboard/MemoryBoard.h"
 #include "files/Png.h"
 
 #include <objbase.h>
@@ -98,7 +99,12 @@ struct Tested {
                                        opened.push_back(L"draw");
                                        drawing = snip;
                                    },
-                               .end = [this] { app.close(); }}) {}
+                               .end = [this] { app.close(); },
+                               .makeClipboard = [this](App::Doors::Copied copied) {
+                                   auto made = std::make_unique<clipboard::MemoryBoard>(std::move(copied));
+                                   board = made.get();
+                                   return made;
+                               }}) {}
 
     template <typename Holds>
     bool waitFor(Holds holds) {
@@ -140,6 +146,7 @@ struct Tested {
     StartOrder::Snip drawing;
     std::vector<bool> inExplorer;
     std::optional<Settings> used;  // those with the shortcuts in use
+    clipboard::MemoryBoard* board = nullptr;
     App app;
 };
 
@@ -392,6 +399,68 @@ std::uint8_t shadeOf(const std::wstring& path) {
     return image ? std::to_integer<std::uint8_t>(image->pixels()[0]) : std::uint8_t{0};
 }
 
+std::uint8_t shadeOf(const std::shared_ptr<const Image>& image) {
+    return image ? std::to_integer<std::uint8_t>(image->pixels()[0]) : std::uint8_t{0};
+}
+
+// Save and Copy are pressed right after each other, before anything has become of the first one.
+void eachVersionGetsWhereItBelongs() {
+    const Place place(L"quick");
+    Tested tested(place);
+    Editor window(place.name());
+    tested.app.chooseFolder(place.at(L"Client work"));
+    const SnipNumber snip = tested.snip();
+    tested.app.pressed(Button::Pin);
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    const auto send = [&](What what, std::uint8_t shade, int number) {
+        const std::wstring file = drawnFile(place, shade);
+        const std::wstring own = place.at(L"own").path + L"\\quick " + std::to_wstring(number) + L".png";
+        CHECK(MoveFileW(file.c_str(), own.c_str()));
+        CHECK(window.link.send(window.app, {.what = what, .recording = tested.drawing.taken, .isSnip = true, .file = own,
+                                            .saved = tested.drawing.saved}));
+    };
+    send(What::SaveGif, 0x80, 1);
+    send(What::CopyGif, 0x90, 2);
+    CHECK(tested.waitFor([&] { return window.heard.size() == 2; }));
+    CHECK(window.heard[0].what == What::GifSaved && window.heard[1].what == What::GifCopied);
+    CHECK(shadeOf(window.heard[0].saved.place) == 0x80);  // the file as it was saved
+    CHECK(shadeOf(tested.board->picture()) == 0x90 && shadeOf(tested.app.pins().find(snip)->picture()) == 0x90);
+
+    send(What::SaveGif, 0xA0, 3);
+    send(What::SaveGif, 0xB0, 4);
+    CHECK(tested.waitFor([&] { return window.heard.size() == 4; }));
+    CHECK(shadeOf(window.heard[3].saved.place) == 0xB0 && shadeOf(tested.board->picture()) == 0xB0);
+    CHECK(shadeOf(tested.app.pins().find(snip)->picture()) == 0xB0);
+    CHECK(place.count(L"Client work") == 1);  // each over the one before, however quick
+}
+
+// The folder is gone, and then the snip is drawn on and only copied. It still belongs there.
+void aCopyDoesntMakeItForgetTheFolder() {
+    const Place place(L"copyonly");
+    {
+        Tested tested(place);
+        Editor window(place.name());
+        tested.app.chooseFolder(place.at(L"Client work"));
+        moveFolder(place.at(L"Client work").path, place.at(L"moved").path);
+        tested.snip();
+        CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 1; }));
+        tested.app.cardClosed();
+        tested.app.pressed(Button::Draw);
+        CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+        CHECK(window.link.send(window.app, {.what = What::CopyGif, .recording = tested.drawing.taken, .isSnip = true,
+                                            .file = drawnFile(place, 0x90)}));
+        CHECK(tested.waitFor([&] { return window.heard.size() == 1; }) && window.heard[0].what == What::GifCopied);
+        CHECK(tested.app.saving().waiting() == 1);
+    }
+    moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
+    Tested later(place);
+    CHECK(later.waitFor([&] { return place.count(L"Client work") == 1 && later.app.saving().waiting() == 0; }));
+    for (const auto& file : fs::directory_iterator(place.at(L"Client work").path)) {
+        CHECK(shadeOf(file.path().wstring()) == 0xFF);  // the snip as it was taken
+    }
+}
+
 void savesWhatWasDrawnOnASnip() {
     const Place place(L"drawing");
     SavedFile saved;
@@ -426,11 +495,27 @@ void savesWhatWasDrawnOnASnip() {
         const Message second = send(What::SaveGif, 0x90);
         CHECK(second.saved.place == saved.place && shadeOf(saved.place) == 0x90 && place.count(L"Screenshots") == 1);
         saved = second.saved;
+        CHECK(!tested.drawing.isChanged);
         CHECK(send(What::CopyGif, 0xA0).what == What::GifCopied && shadeOf(saved.place) == 0x90);
+        CHECK(shadeOf(tested.board->picture()) == 0xA0 && shadeOf(tested.board->file()) == 0xA0);
 
-        // Drawing once more starts from what it looks like now.
+        // Drawing once more starts from what it looks like now, and knows that it isn't saved.
         tested.app.pressed(Button::Draw);
         CHECK(shadeOf(tested.drawing.file) == 0xA0 && tested.drawing.saved == saved && tested.drawing.taken == taken);
+        CHECK(tested.drawing.isChanged);
+
+        // Another program keeps the clipboard. Nobody may think that it worked.
+        tested.board->isTaken = true;
+        const Message busy = send(What::CopyGif, 0xA8);
+        CHECK(busy.what == What::GifNotSaved && busy.isCopy && !busy.isLost && shadeOf(tested.board->picture()) == 0xA0);
+        tested.board->isTaken = false;
+        // And this one can't be taken at all, since it isn't there.
+        CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = taken, .isSnip = true,
+                                            .file = place.at(L"own").path + L"\\nothing.png", .saved = saved}));
+        const std::size_t before = window.heard.size();
+        CHECK(tested.waitFor([&] { return window.heard.size() == before + 1; }));
+        CHECK(window.heard.back().what == What::GifNotSaved && window.heard.back().isLost && !window.heard.back().isCopy);
+        CHECK(tested.app.saving().waiting() == 0 && shadeOf(saved.place) == 0x90);
     }
     // The app was started again, and the window for drawing is still open.
     Tested later(place);
@@ -517,6 +602,11 @@ void pinsSnips() {
 
     SendMessageW(tested.app.pins().find(second)->window(), WM_LBUTTONDBLCLK, 0, 0);
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 1; }) && !tested.app.pins().find(second));
+    // Pinned again it has the size that it was cropped to, at the same corner.
+    tested.app.pressed(Button::Pin);
+    CHECK(tested.app.pins().find(second)->shape().area() == after && tested.app.pins().find(second)->shape().isRealSize());
+    SendMessageW(tested.app.pins().find(second)->window(), WM_LBUTTONDBLCLK, 0, 0);
+    CHECK(tested.waitFor([&] { return tested.app.pins().count() == 1; }));
     tested.wanted = L"Close all pins";
     tested.app.openPinMenu(first, {});  // there is only one
     tested.app.gifTaken(9, place.gif("a"), std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
@@ -695,6 +785,8 @@ int main() {
     looksAfterTwoEditorsInTrouble();
     worksWhileAFolderIsChosen();
     savesWhatWasDrawnOnASnip();
+    eachVersionGetsWhereItBelongs();
+    aCopyDoesntMakeItForgetTheFolder();
     anOlderVersionDoesntComeBack();
     pinsSnips();
     pinsTheLastOneByShortcut();

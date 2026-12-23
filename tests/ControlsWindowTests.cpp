@@ -110,6 +110,31 @@ void asksBeforeClosing() {
     CHECK(asked == 2 && window.window() == nullptr);
 }
 
+void letsWindowsWait() {
+    ControlsWindow window(unseen());
+    window.setContent(xaml::Controls::Button());
+    window.show();
+    const auto mayWindowsEnd = [&](LPARAM why = 0) { return SendMessageW(window.window(), WM_QUERYENDSESSION, 0, why) != 0; };
+    CHECK(mayWindowsEnd());  // there is nothing to lose
+    std::wstring lost;
+    int asked = 0;
+    window.onWindowsEnds([&] { return lost; });
+    window.onClosing([&] {
+        ++asked;
+        return false;
+    });
+    CHECK(mayWindowsEnd());
+    lost = L"Your drawing isn't saved yet.";
+    CHECK(mayWindowsEnd(static_cast<LPARAM>(ENDSESSION_CRITICAL)));
+    CHECK(!mayWindowsEnd());
+    wchar_t shown[64]{};
+    DWORD size = 64;
+    CHECK(ShutdownBlockReasonQuery(window.window(), shown, &size) && shown == lost);
+    CHECK(waitFor(window, [&] { return asked == 1; }));  // and the person is asked, as when closing it
+    SendMessageW(window.window(), WM_ENDSESSION, FALSE, 0);
+    CHECK(!ShutdownBlockReasonQuery(window.window(), nullptr, &size));
+}
+
 void closesInUse() {
     // As when the PC shuts down, or after the editor has asked its own question.
     ControlsWindow window(unseen());
@@ -128,6 +153,7 @@ int main() {
         holdsControls();
         keepsDrawing();
         asksBeforeClosing();
+        letsWindowsWait();
         closesInUse();
         Controls::endProcess(snip::test::checkResult());
     } catch (const winrt::hresult_error& error) {

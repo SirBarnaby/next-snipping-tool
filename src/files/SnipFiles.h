@@ -31,13 +31,24 @@ inline constexpr std::uint64_t Day = 24ull * 60 * 60 * 10'000'000;  // in steps 
 // a restart or a crash.
 class SnipFiles {
 public:
+    // What a file of our own shows.
+    enum class Version {
+        Taken,    // the snip or GIF as it came
+        Changed,  // a new version of it that is saved, or is to be
+        Copied,   // one that is only for the clipboard
+    };
     // All of these are called on the thread, in order for each snip, and must be quick.
     struct Events {
-        std::function<void(SnipNumber snip, const std::wstring& ownFile)> kept;
+        std::function<void(SnipNumber snip, const std::wstring& ownFile, Version version)> kept;
         // Our own disk is full, so it is only in memory. It is tried again with each save.
         std::function<void(SnipNumber snip, SaveFailure why)> notKept;
-        std::function<void(SnipNumber snip, const Saved& where)> saved;
+        // `ownFile` is our copy of what was saved.
+        std::function<void(SnipNumber snip, const Saved& where, const std::wstring& ownFile)> saved;
+        // It waits for its folder now.
         std::function<void(SnipNumber snip, SaveFailure why)> failed;
+        // What was handed over couldn't even be kept, so it is still where it was. Nothing about the
+        // snip has changed.
+        std::function<void(SnipNumber snip, SaveFailure why, Version version)> refused;
     };
     // What a crash or the last sign-out has left. It has a number already and is not tried by
     // itself: give each to save().
@@ -66,9 +77,12 @@ public:
              std::optional<Folder> folder);
     // A finished GIF, closed and on the same disk as our own folder. It is moved there and gets
     // this name. If one of the same recording waits already, this one takes its place, since the
-    // same GIF was handed over twice.
+    // same GIF was handed over twice. The same for a snip that was drawn on and never saved.
     void addFile(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring stem, Moment taken,
                  std::optional<Folder> folder);
+    // One that is only for the clipboard. It changes nothing about where the snip is saved, or for
+    // which folder it waits. Only a snip that has no place at all goes on as this version.
+    void addCopy(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring stem, Moment taken);
     // The first save, or another try, or another folder.
     void save(const SaveJob& job);
     // A new version of a GIF that is known already, or was before the app was started again. It
@@ -78,7 +92,7 @@ public:
     // Into another folder. The file in the one before goes, if it is still ours.
     void move(SnipNumber snip, Folder folder);
     // Makes a copy of our own from a file that was saved, if it is still the same one. For a GIF
-    // that is to be copied after the app was started again. Tells kept() or failed().
+    // that is to be copied after the app was started again. Tells kept() or refused().
     void keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& saved);
 
     // The person has deleted the file that it was saved as.
@@ -107,14 +121,16 @@ private:
     void findLeft();
 
     // `folder` is where it is still to be saved, or null.
-    [[nodiscard]] DWORD putOwn(SnipNumber snip, Item& item, const std::wstring& ending, const Folder* folder,
+    [[nodiscard]] DWORD putOwn(SnipNumber snip, Item& item, Version version, const std::wstring& ending, const Folder* folder,
                                const std::function<DWORD(const std::wstring& place)>& put);
     [[nodiscard]] bool keep(SnipNumber snip, Item& item, const Folder* folder, std::vector<std::byte>* packed = nullptr);
-    [[nodiscard]] bool takeIn(SnipNumber snip, Item& item, const std::wstring& file, const Folder* folder);
+    [[nodiscard]] bool takeIn(SnipNumber snip, Item& item, Version version, const std::wstring& file, const Folder* folder);
+    // Whether it is saved, or still to be. Then a copy leaves it alone.
+    [[nodiscard]] static bool hasPlace(const Item& item);
     [[nodiscard]] std::wstring freePlace(const std::wstring& stem, const std::wstring& ending) const;
     void dropWaiting(SnipNumber newOne, std::uint64_t recording);
     void deliver(SnipNumber snip, Item& item, const Folder& folder);
-    void replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& before, Moment changed);
+    void replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& given, Moment changed);
     void deliverAgain(SnipNumber snip, Item& item);
     void tell(SnipNumber snip, Item& item, const Written& file, const std::wstring& folder);
     [[nodiscard]] DWORD note(const std::wstring& ownFile, const Item& item, const Folder& folder);

@@ -19,7 +19,7 @@ constexpr std::uint64_t Snip = 77;
 struct Tested {
     explicit Tested(const std::wstring& place = L"D:\\Work\\a.png")
         : life(drawing, Snip, {.place = place, .stamp = place.empty() ? 0u : 5u},
-               {.write = [this](const Sheet&) -> std::variant<std::wstring, SaveFailure> {
+               {.write = [this](const Sheet&) -> DrawLife::Written {
                     if (cannotWrite) {
                         return *cannotWrite;
                     }
@@ -39,8 +39,9 @@ struct Tested {
                 .end = [this] { ++ends; }}) {}
 
     void stroke() { drawing.add(std::array{++strokes}); }
-    void answer(What what, SaveFailure why = {}) {
-        CHECK(life.hear({.what = what, .recording = Snip, .isSnip = true, .why = why, .saved = {.place = L"D:\\Work\\b.png", .stamp = 6}}));
+    void answer(What what, SaveFailure why = {}, bool isCopy = false, bool isLost = false) {
+        CHECK(life.hear({.what = what, .recording = Snip, .isSnip = true, .why = why, .isCopy = isCopy, .isLost = isLost,
+                         .saved = {.place = L"D:\\Work\\b.png", .stamp = 6}}));
     }
 
     Drawing drawing{Rect{0, 0, 100, 100}};
@@ -94,8 +95,8 @@ void keepsTwoQuickSavesApart() {
     tested.life.copy(0ms);
     tested.stroke();
     tested.life.save(0ms);
-    tested.answer(What::GifNotSaved, SaveFailure::DiskFull);  // that was the copy
-    CHECK(tested.life.problem()->what == Trouble::CouldNotCopy);
+    tested.answer(What::GifNotSaved, SaveFailure::DiskFull, true, true);
+    CHECK(tested.life.problem()->what == Trouble::CouldNotCopy && tested.life.problem()->why == SaveFailure::DiskFull);
     tested.answer(What::GifSaved);
     CHECK(!tested.drawing.isChanged() && !tested.life.problem());
 
@@ -172,6 +173,112 @@ void startsTheAppIfItIsGone() {
     CHECK(never.ends == 0 && never.removed == std::vector<std::wstring>{L"new 1.png"});
 }
 
+void forgetsNoWishWhileTheAppStarts() {
+    Tested tested(L"");
+    tested.stroke();
+    tested.isThere = false;
+    tested.life.copy(0ms);
+    tested.life.close();
+    CHECK(tested.questions == 1);
+    tested.life.answered(Answer::Save, 10ms);  // the copy isn't taken yet
+    CHECK(tested.ends == 0 && tested.sent.empty());
+    tested.isThere = true;
+    CHECK(!tested.life.goOn(200ms));
+    CHECK(tested.sent.size() == 2 && tested.sent[0].what == What::CopyGif && tested.sent[1].what == What::SaveGif);
+    CHECK(tested.ends == 1);
+
+    // Thinking better of it means that the window stays, also after the next save.
+    Tested stays;
+    stays.stroke();
+    stays.isThere = false;
+    stays.life.copy(0ms);
+    stays.life.answered(Answer::Save, 0ms);
+    stays.life.close();
+    stays.life.answered(Answer::Cancel, 0ms);
+    stays.isThere = true;
+    CHECK(!stays.life.goOn(100ms));
+    stays.life.save(200ms);
+    CHECK(stays.ends == 0);
+
+    // "Don't save" takes back a save that nobody has taken yet, but not a copy.
+    Tested dropped;
+    dropped.stroke();
+    dropped.isThere = false;
+    dropped.life.save(0ms);
+    dropped.life.answered(Answer::DontSave, 0ms);
+    CHECK(dropped.ends == 1 && dropped.removed == std::vector<std::wstring>{L"new 1.png"});
+    Tested copied;
+    copied.stroke();
+    copied.isThere = false;
+    copied.life.copy(0ms);
+    copied.life.answered(Answer::DontSave, 0ms);
+    CHECK(copied.ends == 0);
+    copied.isThere = true;
+    CHECK(!copied.life.goOn(100ms) && copied.ends == 1 && copied.sent.size() == 1 && copied.questions == 0);
+
+    // Drawn on while the window was waiting to close
+    Tested more;
+    more.stroke();
+    more.isThere = false;
+    more.life.answered(Answer::Save, 0ms);
+    more.stroke();
+    more.isThere = true;
+    CHECK(!more.life.goOn(100ms) && more.ends == 0 && more.questions == 1);
+
+    // The app can't be started. What wasn't saved matters more than what wasn't copied.
+    Tested never;
+    never.stroke();
+    never.isThere = false;
+    never.life.copy(0ms);
+    never.life.save(0ms);
+    for (auto now = 100ms; never.life.goOn(now); now += 100ms) {
+        CHECK(now < 20s);
+    }
+    CHECK(never.life.problem()->what == Trouble::CouldNotSave && never.sent.empty());
+}
+
+void trustsTheAppWithWhatItHas() {
+    // The folder is gone. The app has the drawing and says on its card that it waits, so closing
+    // the window asks nothing that has been answered already.
+    Tested tested;
+    tested.stroke();
+    tested.life.save(0ms);
+    tested.answer(What::GifNotSaved, SaveFailure::FolderGone);
+    CHECK(tested.life.problem() && !tested.life.hasUnsaved());
+    tested.life.copy(0ms);
+    tested.answer(What::GifCopied);  // which says nothing about the save that still waits
+    tested.life.close();
+    CHECK(tested.ends == 1 && tested.questions == 0);
+
+    // Saved once more meanwhile, only the newer one counts.
+    Tested again;
+    again.stroke();
+    again.life.save(0ms);
+    again.answer(What::GifNotSaved, SaveFailure::FolderGone);
+    again.stroke();
+    again.life.save(0ms);
+    again.answer(What::GifSaved);
+    CHECK(!again.drawing.isChanged() && !again.life.isBusy());
+
+    // But if it couldn't even keep the file, the drawing is only here.
+    Tested lost;
+    lost.stroke();
+    lost.life.save(0ms);
+    lost.answer(What::GifNotSaved, SaveFailure::DiskFull, false, true);
+    CHECK(lost.life.hasUnsaved() && lost.life.problem()->why == SaveFailure::DiskFull);
+    lost.life.close();
+    CHECK(lost.ends == 0 && lost.questions == 1);
+
+    // Another program had the clipboard.
+    Tested busy(L"");
+    busy.stroke();
+    busy.life.copy(0ms);
+    busy.answer(What::GifNotSaved, {}, true);
+    CHECK(busy.life.problem()->what == Trouble::CouldNotCopy && !busy.life.problem()->why);
+    busy.life.close();
+    CHECK(busy.questions == 1);
+}
+
 void copies() {
     Tested tested(L"");  // a snip that was only copied
     tested.life.copy(0ms);
@@ -204,6 +311,8 @@ int main() {
     asksBeforeItCloses();
     keepsTheDrawingWhenSavingFails();
     startsTheAppIfItIsGone();
+    forgetsNoWishWhileTheAppStarts();
+    trustsTheAppWithWhatItHas();
     copies();
     return snip::test::checkResult();
 }

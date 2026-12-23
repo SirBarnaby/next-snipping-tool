@@ -41,12 +41,15 @@ struct Report {
     std::map<SnipNumber, SaveFailure> failed;
     std::vector<SnipNumber> notKept;
     std::vector<SnipNumber> savedInOrder;
+    std::map<SnipNumber, SnipFiles::Version> versions;  // of what was kept last
+    std::map<SnipNumber, SnipFiles::Version> refused;
 
     SnipFiles::Events events() {
         return {.kept =
-                    [this](SnipNumber snip, const std::wstring& file) {
+                    [this](SnipNumber snip, const std::wstring& file, SnipFiles::Version version) {
                         const std::scoped_lock lock(mutex);
                         kept[snip] = file;
+                        versions[snip] = version;
                     },
                 .notKept =
                     [this](SnipNumber snip, SaveFailure) {
@@ -54,7 +57,7 @@ struct Report {
                         notKept.push_back(snip);
                     },
                 .saved =
-                    [this](SnipNumber snip, const Saved& where) {
+                    [this](SnipNumber snip, const Saved& where, const std::wstring&) {
                         const std::scoped_lock lock(mutex);
                         saved[snip] = where;
                         savedInOrder.push_back(snip);
@@ -64,6 +67,11 @@ struct Report {
                     [this](SnipNumber snip, SaveFailure why) {
                         const std::scoped_lock lock(mutex);
                         failed[snip] = why;
+                    },
+                .refused =
+                    [this](SnipNumber snip, SaveFailure, SnipFiles::Version version) {
+                        const std::scoped_lock lock(mutex);
+                        refused[snip] = version;
                     }};
     }
 };
@@ -332,7 +340,7 @@ void movesAndCopies(const test::OwnFolder& test) {
     again.keepCopy(5, 50, saved);
     again.keepCopy(6, 60, {.place = saved.place, .stamp = saved.stamp + 1});  // someone has changed it
     CHECK(again.finish(10s));
-    CHECK(later.kept.contains(5) && !later.kept.contains(6) && later.failed.contains(6));
+    CHECK(later.kept.contains(5) && !later.kept.contains(6) && later.refused.contains(6) && later.failed.empty());
     CHECK(isWholePng(later.kept[5]) && namesIn(to).size() == 1);
 }
 
@@ -362,6 +370,57 @@ void putsAQuickChangeOverTheFirst(const test::OwnFolder& test) {
     later.addFile(5, 0, change(6), L"gone", Moment::now(), folderAt(test / L"elsewhere"));
     CHECK(later.finish(10s));
     CHECK(namesIn(test / L"elsewhere") == std::vector<std::wstring>{L"gone.png"});
+}
+
+void copiesLeaveTheRestAlone(const test::OwnFolder& test) {
+    const fs::path own = test / L"own10";
+    const fs::path work = test / L"copied";
+    const fs::path other = test / L"copied elsewhere";
+    fs::create_directories(work);
+    fs::create_directories(other);
+    const auto drawn = [&](std::uint8_t shade) {
+        const std::wstring file = (test / L"drawn.png").wstring();
+        CHECK(writeNew(file, toPng(*picture(shade))) == ERROR_SUCCESS);
+        return file;
+    };
+    const auto isGone = [&] { return test::waitFor([&] { return !fs::exists(test / L"drawn.png"); }, test::sleepBriefly); };
+    const auto shows = [](const fs::path& file, std::uint8_t shade) { return readWhole(file.wstring()) == toPng(*picture(shade)); };
+    Report report;
+    {
+        SnipFiles files(own.wstring(), report.events());
+        // One waits for its folder. That it was copied since is no reason to forget it.
+        files.add(1, picture(1), L"waits", Moment::now(), folderAt(test / L"not there yet"));
+        files.addCopy(1, 0, drawn(11), L"waits", Moment::now());
+        CHECK(isGone());
+        // One is saved. Moved, it goes as it was saved, and nothing stays behind.
+        files.add(2, picture(2), L"saved", Moment::now(), folderAt(work));
+        files.addCopy(2, 0, drawn(12), L"saved", Moment::now());
+        CHECK(isGone());
+        files.move(2, folderAt(other));
+        // One has no place at all, so it goes on as it was copied.
+        files.add(3, picture(3), L"only copied", Moment::now(), std::nullopt);
+        files.addCopy(3, 0, drawn(13), L"only copied", Moment::now());
+        CHECK(isGone());
+        files.save({.snip = 3, .folder = folderAt(work)});
+        CHECK(files.finish(10s));
+    }
+    CHECK(report.versions[1] == SnipFiles::Version::Copied && shows(report.kept[1], 11));
+    CHECK(namesIn(work) == std::vector<std::wstring>{L"only copied.png"} && shows(work / L"only copied.png", 13));
+    CHECK(namesIn(other) == std::vector<std::wstring>{L"saved.png"} && shows(other / L"saved.png", 2));
+
+    fs::create_directories(test / L"not there yet");
+    Report later;
+    SnipFiles files(own.wstring(), later.events());
+    CHECK(files.leftFromBefore().size() == 1);
+    for (const auto& left : files.leftFromBefore()) {
+        files.save({.snip = left.snip, .folder = left.folder});
+    }
+    // A file that isn't there can't be taken, and then everything stays as it is.
+    files.addCopy(7, 0, (test / L"nothing.png").wstring(), L"nothing", Moment::now());
+    files.addFile(8, 0, (test / L"nothing.png").wstring(), L"nothing", Moment::now(), folderAt(work));
+    CHECK(files.finish(10s));
+    CHECK(shows(test / L"not there yet" / L"waits.png", 1));
+    CHECK(later.refused[7] == SnipFiles::Version::Copied && later.refused.contains(8) && later.failed.empty());
 }
 
 void cleansUp(const test::OwnFolder& test) {
@@ -548,6 +607,7 @@ int wmain(int argc, wchar_t** argv) {
     writesOverOnlyTheSameFile(test);
     movesAndCopies(test);
     putsAQuickChangeOverTheFirst(test);
+    copiesLeaveTheRestAlone(test);
     cleansUp(test);
     losesNothingInACrash(test, argv[0]);
     losesNothingAtTheWorstMoment(test, argv[0]);

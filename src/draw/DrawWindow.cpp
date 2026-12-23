@@ -1,19 +1,15 @@
 #include "draw/DrawWindow.h"
 
+#include "controls/Parts.h"
 #include "core/FileNames.h"
 #include "draw/Markup.h"
 #include "text/Text.h"
 #include "win/Clock.h"
 
-#include <winrt/Windows.System.h>
-#include <winrt/Windows.Storage.Streams.h>
-#include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Input.h>
-#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <utility>
 
 namespace snip::draw {
@@ -21,32 +17,20 @@ namespace snip::draw {
 namespace {
 
 namespace xaml = controls::xaml;
+using controls::isDown;
+using controls::part;
+using controls::visibleIf;
 using winrt::Windows::System::VirtualKey;
-using winrt::Windows::UI::Core::CoreCursor;
-using winrt::Windows::UI::Core::CoreCursorType;
 using winrt::Windows::UI::Core::CoreInputDeviceTypes;
 using xaml::Automation::AutomationProperties;
 using xaml::Controls::InkToolbarPenButton;
 using xaml::Controls::InkToolbarTool;
 
-constexpr double GripSize = 12;  // on the screen, whatever the zoom
+constexpr double GripReach = 12;  // on the screen, whatever the zoom
 constexpr double Margin = 24;    // around the snip
-
-template <typename Control>
-Control part(const xaml::FrameworkElement& window, std::wstring_view name) {
-    return window.FindName(winrt::hstring(name)).as<Control>();
-}
-
-xaml::Visibility visibleIf(bool shows) {
-    return shows ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
-}
 
 DrawLife::Time now() {
     return std::chrono::duration_cast<DrawLife::Time>(snip::now());
-}
-
-bool isDown(VirtualKey key) {
-    return GetKeyState(static_cast<int>(key)) < 0;
 }
 
 Rect wholeOf(const Image& picture) {
@@ -64,25 +48,6 @@ void place(const xaml::FrameworkElement& element, double left, double top, doubl
 ui::Size roomFor(const Image& picture) {
     const auto scaled = [](std::uint32_t pixels) { return static_cast<int>(pixels * 96 / GetDpiForSystem()); };
     return {std::clamp(scaled(picture.width()) + 80, 760, 1280), std::clamp(scaled(picture.height()) + 150, 480, 820)};
-}
-
-CoreCursorType cursorFor(CropGrip grip) {
-    switch (grip) {
-        case CropGrip::Whole: return CoreCursorType::SizeAll;
-        case CropGrip::Left:
-        case CropGrip::Right: return CoreCursorType::SizeWestEast;
-        case CropGrip::Top:
-        case CropGrip::Bottom: return CoreCursorType::SizeNorthSouth;
-        case CropGrip::TopLeft:
-        case CropGrip::BottomRight: return CoreCursorType::SizeNorthwestSoutheast;
-        default: return CoreCursorType::SizeNortheastSouthwest;
-    }
-}
-
-void setCursor(std::optional<CropGrip> grip) {
-    if (const auto window = winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread()) {
-        window.PointerCursor(CoreCursor(grip ? cursorFor(*grip) : CoreCursorType::Arrow, 0));
-    }
 }
 
 struct Button {
@@ -111,9 +76,10 @@ DrawWindow::DrawWindow(Setup setup)
       ink_(part<xaml::Controls::InkCanvas>(content_, L"Ink")),
       tools_(part<xaml::Controls::InkToolbar>(content_, L"Tools")),
       room_(part<xaml::Controls::ScrollViewer>(content_, L"Room")),
-      drawing_(wholeOf(setup_.picture)),
+      cropFrame_(part<xaml::Controls::Canvas>(content_, L"CropFrame")),
+      drawing_(wholeOf(setup_.picture), setup_.isChanged),
       life_(drawing_, setup_.snip, setup_.saved,
-            {.write = [this](const Sheet& sheet) { return setup_.write(withInk(setup_.picture, strokesOf(sheet), sheet.crop)); },
+            {.write = [this](const Sheet& sheet) { return write(sheet); },
              .remove = setup_.remove,
              .isAppThere = setup_.isAppThere,
              .send = setup_.send,
@@ -122,6 +88,7 @@ DrawWindow::DrawWindow(Setup setup)
                  [this] {
                      isAsking_ = true;
                      if (!setup_.isUnseen) {  // a test answers by itself
+                         window_.bringForward();  // closed from the taskbar it may be minimized
                          question_.ask();
                      }
                  },
@@ -133,10 +100,8 @@ DrawWindow::DrawWindow(Setup setup)
                     PostMessageW(window_.window(), WM_NULL, 0, 0);
                 }) {
     const auto picture = part<xaml::Controls::Image>(content_, L"Picture");
-    xaml::Media::Imaging::WriteableBitmap bitmap(static_cast<int>(setup_.picture.width()),
-                                                 static_cast<int>(setup_.picture.height()));
-    const Image shown = multipliedByAlpha(setup_.picture);
-    std::memcpy(bitmap.PixelBuffer().data(), shown.pixels().data(), shown.pixels().size());
+    xaml::Media::Imaging::WriteableBitmap bitmap{nullptr};
+    controls::copyInto(bitmap, multipliedByAlpha(setup_.picture));
     picture.Source(bitmap);
     AutomationProperties::SetName(picture, winrt::hstring(text(Text::SnipName)));
     for (const xaml::FrameworkElement& each : {xaml::FrameworkElement(picture), xaml::FrameworkElement(ink_)}) {
@@ -146,7 +111,15 @@ DrawWindow::DrawWindow(Setup setup)
     bind();
     bindCropFrame();
     window_.setContent(content_);
-    tools_.Loaded([this](const auto&, const auto&) { loadPen(); });  // it has no pens before that
+    tools_.Loaded([this](const auto&, const auto&) {
+        loadPen();  // it has no pens before that
+        // The window hears of another scaling before its controls do.
+        content_.XamlRoot().Changed([this](const auto&, const auto&) {
+            if (isFitted_) {
+                fit();
+            }
+        });
+    });
     step([] {});
 }
 
@@ -188,10 +161,7 @@ void DrawWindow::bind() {
         button.Label(words);
         AutomationProperties::SetName(button, words);
         AutomationProperties::SetAcceleratorKey(button, keys);
-        if (!setup_.isUnseen) {  // tips have windows of their own, which would reach the screen
-            xaml::Controls::ToolTipService::SetToolTip(
-                button, winrt::box_value(winrt::hstring(keys.empty() ? words : text(Text::TooltipWithShortcut, {words, keys}))));
-        }
+        window_.setTip(button, keys.empty() ? words : text(Text::TooltipWithShortcut, {words, keys}));
         button.Click([this, command = each.command](const auto&, const auto&) { run(command); });
     }
     const auto close = part<xaml::Controls::Button>(content_, L"CloseProblem");
@@ -226,6 +196,9 @@ void DrawWindow::bind() {
             life_.close();
         }
         return false;  // it ends once nothing is needed any more
+    });
+    window_.onWindowsEnds([this] {
+        return life_.hasUnsaved() ? std::wstring(text(Text::DrawingNotSaved)) : std::wstring{};
     });
     window_.onLookChanged([this](const WindowsLook&) {
         if (isFitted_) {
@@ -406,21 +379,12 @@ void DrawWindow::showSheet() {
 void DrawWindow::bindCropFrame() {
     const auto frame = part<xaml::Controls::Canvas>(content_, L"CropFrame");
     place(frame, 0, 0, setup_.picture.width(), setup_.picture.height());
-    constexpr int Sides = 8;  // four sides and four corners
-    for (int i = 0; i < Sides; ++i) {
-        const auto grip = xaml::Markup::XamlReader::Load(
-                   LR"(<Ellipse xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Stroke="White"
-                        Fill="{ThemeResource SystemControlHighlightAccentBrush}"/>)")
-                   .as<xaml::Shapes::Ellipse>();
-        frame.Children().Append(grip);
-        grips_.push_back(grip);
-    }
     const auto at = [frame](const xaml::Input::PointerRoutedEventArgs& pointer) {
         const auto position = pointer.GetCurrentPoint(frame).Position();
         return Point{static_cast<int>(std::lround(position.X)), static_cast<int>(std::lround(position.Y))};
     };
     const auto grip = [this](Point point) {
-        return gripAt(*cropping_, point, std::max(1, static_cast<int>(GripSize / room_.ZoomFactor())));
+        return gripAt(*cropping_, point, std::max(1, static_cast<int>(GripReach / room_.ZoomFactor())));
     };
     frame.PointerPressed([this, frame, at, grip](const auto&, const auto& pointer) {
         const Point point = at(pointer);
@@ -437,7 +401,7 @@ void DrawWindow::bindCropFrame() {
                                     drawing_.picture());
             showCropFrame();
         } else if (cropping_) {
-            setCursor(grip(point));
+            controls::showCropCursor(grip(point));
         }
     });
     frame.PointerReleased([this, frame](const auto&, const auto& pointer) {
@@ -445,7 +409,7 @@ void DrawWindow::bindCropFrame() {
         frame.ReleasePointerCapture(pointer.Pointer());
     });
     frame.PointerCaptureLost([this](const auto&, const auto&) { drag_.reset(); });
-    frame.PointerExited([](const auto&, const auto&) { setCursor(std::nullopt); });
+    frame.PointerExited([](const auto&, const auto&) { controls::showCropCursor(std::nullopt); });
 }
 
 void DrawWindow::dragCrop(CropGrip grip, int right, int down) {
@@ -455,41 +419,19 @@ void DrawWindow::dragCrop(CropGrip grip, int right, int down) {
     }
 }
 
-void DrawWindow::showCropFrame() const {
-    const auto layer = part<xaml::Controls::Canvas>(content_, L"CropFrame");
-    layer.Visibility(visibleIf(cropping_.has_value()));
+void DrawWindow::showCropFrame() {
     if (!cropping_) {
-        setCursor(std::nullopt);
+        cropFrame_.hide();
+        controls::showCropCursor(std::nullopt);
+        AutomationProperties::SetName(room_, {});
         return;
     }
     const Rect& frame = *cropping_;
-    xaml::Media::GeometryGroup shape;
-    shape.FillRule(xaml::Media::FillRule::EvenOdd);
-    for (const Rect& each : {drawing_.picture(), frame}) {
-        xaml::Media::RectangleGeometry rectangle;
-        rectangle.Rect({static_cast<float>(each.left), static_cast<float>(each.top), static_cast<float>(each.width()),
-                        static_cast<float>(each.height())});
-        shape.Children().Append(rectangle);
-    }
-    part<xaml::Shapes::Path>(content_, L"CutOff").Data(shape);
-
-    // Lines and handles keep their size on the screen.
-    const double one = 1 / static_cast<double>(room_.ZoomFactor());
-    const auto edge = part<xaml::Shapes::Rectangle>(content_, L"FrameEdge");
-    edge.StrokeThickness(one);
-    place(edge, frame.left, frame.top, frame.width(), frame.height());
-    std::size_t next = 0;
-    for (const double down : {0.0, 0.5, 1.0}) {
-        for (const double right : {0.0, 0.5, 1.0}) {
-            if (right == 0.5 && down == 0.5) {
-                continue;
-            }
-            const auto& grip = grips_[next++];
-            grip.StrokeThickness(2 * one);
-            place(grip, frame.left + frame.width() * right - GripSize * one / 2,
-                  frame.top + frame.height() * down - GripSize * one / 2, GripSize * one, GripSize * one);
-        }
-    }
+    const auto inSheet = [](const Rect& each) {
+        return winrt::Windows::Foundation::Rect{static_cast<float>(each.left), static_cast<float>(each.top),
+                                                static_cast<float>(each.width()), static_cast<float>(each.height())};
+    };
+    cropFrame_.show(inSheet(drawing_.picture()), inSheet(frame), 1 / static_cast<double>(room_.ZoomFactor()));
     const std::wstring width = std::to_wstring(frame.width());
     const std::wstring height = std::to_wstring(frame.height());
     part<xaml::Controls::TextBlock>(content_, L"CropWords").Text(text(Text::AreaSize, {width, height}));
@@ -510,6 +452,16 @@ void DrawWindow::fit() {
 }
 
 // ---- saving
+
+// Windows can fail in the middle of it, for a very large snip or with little memory. The drawing is
+// still there then, so it is only told.
+DrawLife::Written DrawWindow::write(const Sheet& sheet) const {
+    try {
+        return setup_.write(withInk(setup_.picture, strokesOf(sheet), sheet.crop));
+    } catch (...) {
+        return std::nullopt;
+    }
+}
 
 bool DrawWindow::hear(const link::Message& message) {
     if (message.what == link::Message::What::ShowEditor && message.isSnip && message.recording == setup_.snip) {

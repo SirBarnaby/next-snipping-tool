@@ -1,13 +1,17 @@
 // Shows the app's own windows on the real screen, one after the other, and keeps a picture of each
 // to judge them by eye. The pictures are of these windows alone, never of what else is open.
 //
-//   Showroom <folder> settings|draw|preview|pin [dark]
+//   Showroom <folder> settings|draw|preview|pin [dark] [unseen]
 //
 // One window with Windows' own controls for each process, as in the app.
 //
 // Starts only if nobody has touched the PC for three minutes, and takes everything away as soon as
 // someone does. Presses no keys, moves no mouse, and leaves settings and the clipboard alone.
+//
+// Unseen, which works for settings and draw, nothing reaches the screen, and it can run while the PC
+// is used. The windows then draw themselves into the pictures, without the title bar.
 
+#include "ControlsPicture.h"
 #include "Desktop.h"
 #include "Picture.h"
 
@@ -45,19 +49,22 @@ struct SomeoneCame {};
 
 class Alone {
 public:
-    Alone() : since_(lastInput()) {
+    explicit Alone(bool isUnseen) : isUnseen_(isUnseen), since_(lastInput()) {
         constexpr DWORD LongEnoughMs = 180'000;
-        if (GetTickCount() - since_ < LongEnoughMs) {
+        if (!isUnseen && GetTickCount() - since_ < LongEnoughMs) {
             throw SomeoneCame{};
         }
     }
     void check() const {
-        if (lastInput() != since_) {
+        if (!isUnseen_ && lastInput() != since_) {
             throw SomeoneCame{};
         }
     }
 
+    [[nodiscard]] bool isUnseen() const { return isUnseen_; }
+
 private:
+    bool isUnseen_;
     DWORD since_;
 };
 
@@ -114,6 +121,14 @@ void keep(HWND window, const std::filesystem::path& file) {
     std::printf("kept %ls\n", file.filename().c_str());
 }
 
+void keep(const Alone& alone, controls::ControlsWindow& window, const std::filesystem::path& file) {
+    if (alone.isUnseen()) {
+        probe::saveControls(window, file.wstring());
+    } else {
+        keep(window.window(), file);
+    }
+}
+
 void showSettings(const Alone& alone, const std::filesystem::path& folder, bool dark) {
     SettingsStore store(Registry);
     FolderSettings folders;
@@ -128,7 +143,7 @@ void showSettings(const Alone& alone, const std::filesystem::path& folder, bool 
                            .listenForKeys = [](SettingsWindow::Doors::Pressed) { return std::shared_ptr<void>(); },
                            .isFree = [](const Shortcut&) { return true; },
                            .gifPage = {}},
-                          Registry, {});
+                          Registry, {.unseen = alone.isUnseen()});
     if (dark) {
         window.window().setTheme(ElementTheme::Dark);
     }
@@ -137,7 +152,7 @@ void showSettings(const Alone& alone, const std::filesystem::path& folder, bool 
     for (std::size_t i = 0; i < SettingsPages; ++i) {
         window.showPage(static_cast<SettingsPage>(i));
         wait(alone, i == 0 ? 2500 : 1500, [&] { window.window().step(20); });
-        keep(window.window().window(), folder / (std::wstring(dark ? L"settings-dark-" : L"settings-") + std::to_wstring(i) + L".png"));
+        keep(alone, window.window(), folder / (std::wstring(dark ? L"settings-dark-" : L"settings-") + std::to_wstring(i) + L".png"));
     }
 }
 
@@ -191,6 +206,7 @@ void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool d
                              .snip = 1,
                              .saved = {L"C:\\Client work\\Screenshot 2026-12-23 051500.png", 1},
                              .registry = std::wstring(Registry) + L"\\Drawing",
+                             .isUnseen = alone.isUnseen(),
                              .write = [](const Image&) { return std::wstring(L"x"); },
                              .remove = [](const std::wstring&) {},
                              .isAppThere = [] { return true; },
@@ -221,18 +237,18 @@ void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool d
     stroke({255, 255, 241, 0}, 22, true, 230);
     wait(alone, 700, step);
     const std::wstring ending = dark ? L"-dark.png" : L".png";
-    keep(window.window().window(), folder / (L"draw" + ending));
+    keep(alone, window.window(), folder / (L"draw" + ending));
     window.run(draw::DrawWindow::Command::Crop);
     window.dragCrop(CropGrip::TopLeft, 150, 80);
     wait(alone, 700, step);
-    keep(window.window().window(), folder / (L"draw-crop" + ending));
+    keep(alone, window.window(), folder / (L"draw-crop" + ending));
 }
 
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        std::fputs("Showroom <folder> settings|draw|preview|pin [dark]\n", stderr);
+        std::fputs("Showroom <folder> settings|draw|preview|pin [dark] [unseen]\n", stderr);
         return 2;
     }
     const std::filesystem::path folder(argv[1]);
@@ -242,14 +258,14 @@ int wmain(int argc, wchar_t** argv) {
     const controls::Controls controls;
     try {
         probe::requireVisibleDesktop();
-        const Alone alone;
+        const Alone alone(wanted.contains(L"unseen"));
         if (shows(L"settings")) {
             showSettings(alone, folder, wanted.contains(L"dark"));
         }
-        if (shows(L"preview")) {
+        if (shows(L"preview") && !alone.isUnseen()) {
             showPreview(alone, folder);
         }
-        if (shows(L"pin")) {
+        if (shows(L"pin") && !alone.isUnseen()) {
             showPin(alone, folder);
         }
         if (shows(L"draw")) {
