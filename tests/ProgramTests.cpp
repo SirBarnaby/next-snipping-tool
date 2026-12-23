@@ -18,6 +18,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -253,9 +254,21 @@ void endsEverythingForSetup(const Setup& setup) {
     const auto isOurs = [&](DWORD process) {
         return process == GetProcessId(app.get()) || process == GetProcessId(settings.get()) || process == GetProcessId(drawing.get());
     };
-    CHECK(waitFor([&] {
-        return Link::find(Role::App, name) && controlsWindowOf(GetProcessId(settings.get())) && controlsWindowOf(GetProcessId(drawing.get()));
-    }));
+    const auto isThere = [&] {
+        return std::array{Link::find(Role::App, name) != nullptr, controlsWindowOf(GetProcessId(settings.get())) != nullptr,
+                          controlsWindowOf(GetProcessId(drawing.get())) != nullptr};
+    };
+    if (!waitFor([&] { return isThere() == std::array{true, true, true}; })) {
+        const auto there = isThere();
+        const Handle* const processes[]{&app, &settings, &drawing};
+        for (std::size_t i = 0; i < there.size(); ++i) {
+            std::fprintf(stderr, "%s: %s, %s\n", std::array{"app", "settings", "drawing"}[i], there[i] ? "is there" : "didn't come",
+                         WaitForSingleObject(processes[i]->get(), 0) == WAIT_TIMEOUT
+                             ? "still runs"
+                             : ("ended with " + std::to_string(test::exitCodeOf(*processes[i]))).c_str());
+        }
+        CHECK(!"all three are there");
+    }
     CHECK(endRunning(isOurs, 20s));
     CHECK(endsWell(app) && endsWell(settings) && endsWell(drawing));
     CHECK(endRunning(isOurs, 0s));  // there is nothing left to end

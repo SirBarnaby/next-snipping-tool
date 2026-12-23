@@ -15,6 +15,7 @@
 #include "keys/HotKey.h"
 #include "keys/KeyChooser.h"
 #include "settings/SettingsWindow.h"
+#include "win/Clock.h"
 
 #include <ole2.h>
 
@@ -67,11 +68,29 @@ std::wstring drawingName(const Setup& setup, std::uint64_t taken) {
     return setup.places.apart + L"-snip-" + std::to_wstring(taken);
 }
 
-void openSettings(const Setup& setup) {
-    if (!bringForward(Role::Settings, setup.places.apart, 0)) {
-        (void)setup.startSelf(SettingsWord);
+class SettingsDoor {
+public:
+    explicit SettingsDoor(const Setup& setup) : setup_(setup) {}
+
+    void open() {
+        if (bringForward(Role::Settings, setup_.places.apart, 0)) {
+            return;
+        }
+        // Asked for twice in a row, as with an impatient second double click, the first one is only just
+        // starting. A second one would wait for that and open again after it was closed.
+        const bool isStarting = started_ && now() - startedAt_ < std::chrono::milliseconds(LongestStartMs) &&
+                                WaitForSingleObject(started_.get(), 0) == WAIT_TIMEOUT;
+        if (!isStarting) {
+            started_ = setup_.startSelf(SettingsWord);
+            startedAt_ = now();
+        }
     }
-}
+
+private:
+    const Setup& setup_;
+    Handle started_;
+    Time startedAt_{};
+};
 
 // The editors that are open. Each is a process, and one that ends by a fault can't say so.
 class Editors {
@@ -180,6 +199,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
     capture::Screens screens;
     std::unique_ptr<SnipSide> snips;  // the first to go, since it talks to all the others
     const ExplorerMenu explorerMenu(setup.classes);
+    SettingsDoor settings(setup);
     Editors editors([&app](std::uint64_t recording, bool wasSnip, bool crashed) {
         app->later([&app, recording, wasSnip, crashed] { app->editorEnded(recording, crashed, wasSnip); });
     });
@@ -213,7 +233,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                snips->appChanged();
                            }
                        },
-                   .openSettings = [&setup] { openSettings(setup); },
+                   .openSettings = [&settings] { settings.open(); },
                    .startSnip =
                        [&snips] {
                            if (snips) {
@@ -271,7 +291,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
     if (!setup.places.isTest) {  // a test must not listen to the keys of the person at the PC
         snips = std::make_unique<SnipSide>(*app, screens,
                                            SnipSide::Doors{.record = [&](const Rect& area) { record(area, screens, *app, *recordings); },
-                                                           .openSettings = [&setup] { openSettings(setup); }});
+                                                           .openSettings = [&settings] { settings.open(); }});
     }
     if (!order.folder.empty()) {
         app->chooseFolder(folderAt(order.folder));
@@ -280,7 +300,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
         SignIn(setup.signIn).set(true);
     }
     if (!order.isQuiet) {
-        openSettings(setup);
+        settings.open();
     }
     app->run();
     snips.reset();
