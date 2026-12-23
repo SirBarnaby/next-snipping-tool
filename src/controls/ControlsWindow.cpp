@@ -1,0 +1,240 @@
+#include "controls/ControlsWindow.h"
+
+#include "win/Handle.h"
+
+#include <dwmapi.h>
+#include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
+
+#include <algorithm>
+
+namespace snip::controls {
+
+namespace {
+
+constexpr wchar_t WindowClass[] = L"SnippingControls";
+
+int scaledFor(HWND window, int size) {
+    return look::scaled(size, GetDpiForWindow(window));
+}
+
+}  // namespace
+
+Controls::Controls() {
+    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    manager_ = xaml::Hosting::WindowsXamlManager::InitializeForCurrentThread();
+}
+
+Controls::~Controls() {
+    manager_.Close();
+    // What is still on its way inside the controls gets done, or it would be done too late.
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        DispatchMessageW(&message);
+    }
+}
+
+ControlsWindow::ControlsWindow(const Options& options)
+    : options_(options), look_(readWindowsLook()), watch_(watchWindowsLook()) {
+    static const ATOM windowClass = [] {
+        WNDCLASSW description{};
+        description.lpfnWndProc = onMessage;
+        description.hInstance = GetModuleHandleW(nullptr);
+        description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        description.lpszClassName = WindowClass;
+        return RegisterClassW(&description);
+    }();
+    if (!windowClass || !CreateWindowExW(options.unseen ? WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE : 0, WindowClass,
+                                         options.title.c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                                         CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, GetModuleHandleW(nullptr),
+                                         this)) {
+        throwLastError("a window for controls");
+    }
+    const BOOL yes = TRUE;
+    if (options.unseen) {
+        winrt::check_hresult(DwmSetWindowAttribute(window_, DWMWA_CLOAK, &yes, sizeof yes));
+    }
+    SetWindowPos(window_, nullptr, 0, 0, scaledFor(window_, options.size.width), scaledFor(window_, options.size.height),
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+
+    source_ = xaml::Hosting::DesktopWindowXamlSource();
+    const auto native = source_.as<IDesktopWindowXamlSourceNative>();
+    winrt::check_hresult(native->AttachToWindow(window_));
+    winrt::check_hresult(native->get_WindowHandle(&island_));
+    // Nothing comes before or after the controls in this window, so Tab goes round.
+    source_.TakeFocusRequested([](const auto& source, const auto& arguments) {
+        source.NavigateFocus(arguments.Request());
+    });
+
+    // Written as markup, because only then does the background follow light and dark.
+    root_ = xaml::Markup::XamlReader::Load(
+                LR"(<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>)")
+                .as<xaml::Controls::Grid>();
+    applyLook();
+    source_.Content(root_);
+    fitContent();
+}
+
+ControlsWindow::~ControlsWindow() {
+    source_.Close();
+    if (window_) {
+        DestroyWindow(window_);
+    }
+}
+
+void ControlsWindow::setContent(const xaml::UIElement& content) {
+    root_.Children().Clear();
+    root_.Children().Append(content);
+}
+
+void ControlsWindow::setTitle(const std::wstring& title) const {
+    SetWindowTextW(window_, title.c_str());
+}
+
+void ControlsWindow::show() const {
+    fitContent();
+    ShowWindow(island_, SW_SHOW);
+    ShowWindow(window_, options_.unseen ? SW_SHOWNOACTIVATE : SW_SHOW);
+}
+
+void ControlsWindow::bringForward() const {
+    if (IsIconic(window_)) {
+        ShowWindow(window_, SW_RESTORE);
+    }
+    SetForegroundWindow(window_);
+}
+
+void ControlsWindow::close() const {
+    DestroyWindow(window_);
+}
+
+void ControlsWindow::run() {
+    while (step(INFINITE)) {
+    }
+}
+
+bool ControlsWindow::step(DWORD longestWaitMs) {
+    HANDLE changed = watch_.changed();
+    if (window_ && MsgWaitForMultipleObjectsEx(1, &changed, longestWaitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE) ==
+                       WAIT_OBJECT_0) {
+        lookAgain();
+    }
+    MSG message;
+    while (window_ && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        dispatch(message);
+    }
+    return window_ != nullptr;
+}
+
+void ControlsWindow::dispatch(MSG& message) const {
+    // The controls would keep these from the window.
+    if (message.message == WM_SYSKEYDOWN && (message.wParam == VK_F4 || message.wParam == VK_SPACE)) {
+        PostMessageW(window_, WM_SYSCOMMAND, message.wParam == VK_F4 ? SC_CLOSE : SC_KEYMENU,
+                     message.wParam == VK_F4 ? 0 : VK_SPACE);
+        return;
+    }
+    BOOL handled = FALSE;
+    winrt::check_hresult(source_.as<IDesktopWindowXamlSourceNative2>()->PreTranslateMessage(&message, &handled));
+    if (!handled) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+}
+
+LRESULT CALLBACK ControlsWindow::onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
+    if (message == WM_NCCREATE) {
+        auto* const self = static_cast<ControlsWindow*>(reinterpret_cast<const CREATESTRUCTW*>(data)->lpCreateParams);
+        self->window_ = window;
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    auto* const self = reinterpret_cast<ControlsWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    try {
+        return self ? self->handle(message, wide, data) : DefWindowProcW(window, message, wide, data);
+    } catch (...) {
+        // Nothing may leave a window procedure. The window stays as it was.
+        return DefWindowProcW(window, message, wide, data);
+    }
+}
+
+LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
+    HWND window = window_;
+    switch (message) {
+        case WM_SIZE:
+            closeOpenMenus();
+            fitContent();
+            return 0;
+        case WM_MOVE:
+            closeOpenMenus();
+            break;
+        case WM_SETFOCUS:
+            SetFocus(island_);
+            return 0;
+        case WM_GETMINMAXINFO:
+            reinterpret_cast<MINMAXINFO*>(data)->ptMinTrackSize = {scaledFor(window, options_.least.width),
+                                                                   scaledFor(window, options_.least.height)};
+            return 0;
+        case WM_DPICHANGED: {
+            const RECT& place = *reinterpret_cast<const RECT*>(data);
+            SetWindowPos(window, nullptr, place.left, place.top, place.right - place.left, place.bottom - place.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            return 0;
+        }
+        case WM_CLOSE:
+            if (!mayClose_ || mayClose_()) {
+                DestroyWindow(window);
+            }
+            return 0;
+        case WM_NCDESTROY:
+            SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+            window_ = nullptr;
+            break;
+        default: break;
+    }
+    return DefWindowProcW(window, message, wide, data);
+}
+
+void ControlsWindow::fitContent() const {
+    if (island_) {
+        RECT area{};
+        GetClientRect(window_, &area);
+        SetWindowPos(island_, nullptr, 0, 0, area.right, area.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+void ControlsWindow::lookAgain() {
+    watch_.listenAgain();
+    const WindowsLook now = readWindowsLook();
+    if (now != look_) {
+        look_ = now;
+        applyLook();
+        if (lookChanged_) {
+            lookChanged_(look_);
+        }
+    }
+}
+
+void ControlsWindow::applyLook() const {
+    // High contrast is the one thing that the controls follow by themselves.
+    const bool dark = look_.darkApps && !look_.highContrast;
+    root_.RequestedTheme(look_.highContrast ? xaml::ElementTheme::Default
+                         : dark             ? xaml::ElementTheme::Dark
+                                            : xaml::ElementTheme::Light);
+    // Named only since Windows 11, but it works from Windows 10 2004 on. If it doesn't, the title
+    // bar stays light.
+    const BOOL darkTitle = dark;
+    DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkTitle, sizeof darkTitle);
+}
+
+// Open menus and lists don't move with the window, so they close, as those of other windows do.
+// A dialog stays.
+void ControlsWindow::closeOpenMenus() const {
+    if (root_ && root_.XamlRoot()) {
+        for (const auto& popup : xaml::Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root_.XamlRoot())) {
+            if (popup.IsLightDismissEnabled()) {
+                popup.IsOpen(false);
+            }
+        }
+    }
+}
+
+}  // namespace snip::controls

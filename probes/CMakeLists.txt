@@ -19,7 +19,7 @@ snip_add_probe(SharedCapture snip_screen d3d11 dwmapi dxgi)
 
 # Opens a sample settings window for four seconds, made of Windows' own controls.
 snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windowsapp)
-target_sources(NativeSettings PRIVATE NativeSettings.manifest)
+snip_use_controls(NativeSettings)
 
 # Draws the preview, the toolbar and the panel into files. Shows nothing.
 snip_add_probe(Pictures snip_ui gdi32 ole32 windowscodecs)

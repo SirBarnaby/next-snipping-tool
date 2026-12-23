@@ -49,11 +49,11 @@ bool isHighContrast() noexcept {
 WindowsLook readWindowsLook() noexcept {
     WindowsLook result;
     // 1 means light. Windows itself takes a missing value for light.
-    const auto paletteOf = [](const wchar_t* name) {
-        return readUserNumber(Personalize, name).value_or(1) != 0 ? look::Light : look::Dark;
-    };
-    result.apps = paletteOf(L"AppsUseLightTheme");
-    result.windows = paletteOf(L"SystemUsesLightTheme");
+    const auto isDark = [](const wchar_t* name) { return readUserNumber(Personalize, name).value_or(1) == 0; };
+    result.darkApps = isDark(L"AppsUseLightTheme");
+    result.darkWindows = isDark(L"SystemUsesLightTheme");
+    result.apps = result.darkApps ? look::Dark : look::Light;
+    result.windows = result.darkWindows ? look::Dark : look::Light;
     if (const auto accent = readUserNumber(Dwm, L"AccentColor")) {
         result.accent = fromBlueFirst(*accent);
     }
