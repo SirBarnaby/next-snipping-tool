@@ -21,5 +21,8 @@ snip_add_probe(SharedCapture snip_screen d3d11 dwmapi dxgi)
 snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windowsapp)
 target_sources(NativeSettings PRIVATE NativeSettings.manifest)
 
+# Hangs a small square of its own on purpose and takes it away again.
+snip_add_probe(StuckWindow d3d11 dcomp dwmapi dxgi gdi32)
+
 # Presses keys. Runs only in Windows Sandbox, see sandbox/README.md.
 snip_add_probe(ShortcutTest snip_keys dwmapi)

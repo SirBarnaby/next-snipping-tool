@@ -60,6 +60,10 @@ Three checkers tried to refute it. What changes the design:
 - `core/Saving`: where snips go and what the preview says, with failures, waiting snips and leaving a series.
 - `text/English.inc`, `theme/Look.h` and `theme/AccentLine`. For any accent, a line with its edge has a contrast of at least 3.3 to 1 on the dimmed screen. Where nothing is dimmed, as around a recording, this PC's blue falls to 2.1 to 1 on middle gray.
 
+## Taking a stuck snip view off the screen (`StuckWindow`)
+
+Half proven. With the window's own thread hung, another thread can cloak it, make it transparent or empty its picture. Each call returned within 1 ms, and Windows then reported the window as cloaked. The PC was locked, so whether the picture really goes, and stays gone once Windows takes the program for hung, is not known yet.
+
 ## Not run
 
 - Win+Shift+S, Win+Shift+0 to 9 and the clipboard: they need Windows Sandbox, which needs a restart.
