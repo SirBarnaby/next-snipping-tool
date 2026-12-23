@@ -315,6 +315,43 @@ void asksWithAMenu(const graphics::Device& device) {
     CHECK(!tested.isOpen && tested.taken.empty());
 }
 
+void letsTheScreenShineThrough(const graphics::Device& device) {
+    Settings settings;
+    applyLook(settings, Look::LikeWindows);
+    Tested tested(device);
+    SnipView::Known known{.settings = settings, .folder = {}, .look = {}};
+    known.look.seeThrough = true;
+    tested.view->know(known);
+    // The toolbar is in the middle of the first screen, one pixel from the top. This place in it is empty.
+    const auto atToolbar = [&] { return pixelOf(tested.print(0), Left.width() / 2 + 30, 4) & 0xFFFFFF; };
+    const auto screen = [&] { return pixelOf(tested.print(0), 100, 4) & 0xFFFFFF; };
+    tested.key(Kind::Prepare);
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    const auto isLight = [](std::uint32_t color) { return (color >> 8 & 0xFF) > 120; };
+    CHECK(tested.until([&] { return isLight(atToolbar()); }));
+    const std::uint32_t through = atToolbar();
+    std::printf("the toolbar is %06X over %06X\n", through, screen());
+    CHECK(through != 0xE6E6E6);
+    tested.view->close();
+    CHECK(tested.until([&] { return !tested.isOpen; }));
+
+    // Without a picture there is nothing to shine through, and it doesn't wait for long.
+    tested.key(Kind::Release);
+    tested.key(Kind::Snip);
+    CHECK(tested.until([&] { return atToolbar() == 0xE6E6E6; }));
+    tested.view->close();
+    CHECK(tested.until([&] { return !tested.isOpen; }));
+
+    // Switched off in Windows
+    known.look.seeThrough = false;
+    tested.view->know(known);
+    tested.key(Kind::Prepare);
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    CHECK(tested.until([&] { return atToolbar() == 0xE6E6E6; }));
+}
+
 void tellsNarratorWhatThereIs(const graphics::Device& device) {
     Tested tested(device);
     tested.view->know({.settings = {}, .folder = L"Client work", .look = {}});
@@ -395,10 +432,26 @@ void saysHowQuickItIs(const graphics::Device& device) {
         CHECK(tested.until([&] { return tested.taken.size() == i + 1; }));
         taking.push_back(ms(tested.takenAt - start));
     }
+    // In the look of Windows, with the screen shining through the toolbar. Opened and closed only.
+    std::vector<double> likeWindows;
+    Settings settings;
+    applyLook(settings, Look::LikeWindows);
+    tested.view->know({.settings = settings, .folder = {}, .look = {}});
+    for (int i = 0; i < 20; ++i) {
+        tested.showBoth();
+        const auto start = Clock::now();
+        tested.key(Kind::Snip);
+        likeWindows.push_back(ms(tested.openedAt - start));
+        Sleep(60);
+        tested.view->close();
+        CHECK(tested.until([&] { return !tested.isOpen; }));
+    }
+    const auto [openLikeWindows, slowestLikeWindows] = middle(likeWindows);
     const auto [open, slowestOpen] = middle(opening);
     const auto [move, slowestMove] = middle(moving);
     const auto [take, slowestTake] = middle(taking);
     std::printf("two screens, S to dimmed: %.1f ms, slowest of 20 %.1f ms\n", open, slowestOpen);
+    std::printf("the same in the look of Windows: %.1f ms, slowest of 20 %.1f ms\n", openLikeWindows, slowestLikeWindows);
     std::printf("one move of the mouse with the panel: %.2f ms of work, at most %.2f ms\n", move, slowestMove);
     std::printf("mouse released to the snip: %.1f ms, slowest %.1f ms\n", take, slowestTake);
 }
@@ -415,6 +468,7 @@ int main() {
         showsWhatIsChosen(device);
         drawsByHand(device);
         asksWithAMenu(device);
+        letsTheScreenShineThrough(device);
         tellsNarratorWhatThereIs(device);
         comesBackAfterAFault(device);
         choosesForARecording(device);

@@ -31,6 +31,7 @@ struct ToolbarStyle {
     int icon;
     int fromTop;       // of the screen
     bool fillsChosen;  // with the accent color, instead of a line below
+    bool isFrosted;    // see-through, if Windows is set to that
 };
 [[nodiscard]] ToolbarStyle pickedStyle() noexcept;
 [[nodiscard]] ToolbarStyle windowsStyle() noexcept;
