@@ -160,6 +160,7 @@ void EditorModel::run(Command command, Time now) {
             if (isPlaying()) {
                 player_.stop();
             } else {
+                select(current_);  // while it plays only the one that shows is chosen
                 player_.start(clip(), current_, now);
             }
             break;

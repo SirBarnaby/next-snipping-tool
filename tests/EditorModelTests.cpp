@@ -175,6 +175,12 @@ void nudgesInOneStep() {
 void playsAtTheRightTimes() {
     EditorModel model(recorded(3));  // 20, 30 and 40 ms
     CHECK(!model.play(Now) && model.look(Command::Play).words == L"Play");
+    model.select(1, true);
+    model.select(0);
+    model.select(1, true);
+    model.run(Command::Play, Now);
+    CHECK(isSelected(model, 1, 1) && model.look(Command::Delete).words == L"Delete frame");
+    model.select(0);
     model.run(Command::Play, Now);
     CHECK(model.look(Command::Play).words == L"Pause");
     CHECK(model.play(Now) == Now + 20ms && model.current() == 0);

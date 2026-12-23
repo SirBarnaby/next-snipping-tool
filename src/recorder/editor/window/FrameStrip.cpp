@@ -34,20 +34,6 @@ constexpr auto ScrollStep = 16ms;
 
 IInspectable numbered(std::size_t frame) { return winrt::box_value(static_cast<std::uint32_t>(frame)); }
 
-template <typename Type>
-Type findInside(const xaml::DependencyObject& element) {
-    using xaml::Media::VisualTreeHelper;
-    if (const auto found = element.try_as<Type>()) {
-        return found;
-    }
-    for (int i = 0; i < VisualTreeHelper::GetChildrenCount(element); ++i) {
-        if (const auto found = findInside<Type>(VisualTreeHelper::GetChild(element, i))) {
-            return found;
-        }
-    }
-    return nullptr;
-}
-
 }  // namespace
 
 FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model, Change change, const Later& later)
@@ -102,7 +88,14 @@ void FrameStrip::bindList() {
         });
         refresh();
     });
-    list_.SizeChanged([this](const auto&, const auto&) {
+    list_.SizeChanged([this](const auto&, const xaml::SizeChangedEventArgs& change) {
+        // What was in view stays in view when the window gets narrower.
+        StripPlace before = place();
+        before.width = change.PreviousSize().Width;
+        const double left = before.leftOf(model_.current());
+        if (left >= 0 && left + ItemWidth <= before.width) {
+            bringIntoView(model_.current());
+        }
         showEnds();
         wantPicturesSoon();
     });

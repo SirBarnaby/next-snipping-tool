@@ -251,15 +251,22 @@ void ControlsWindow::lookAgain() {
 }
 
 void ControlsWindow::applyLook() const {
+    using xaml::ElementTheme;
     // High contrast is the one thing that the controls follow by themselves.
-    const bool dark = look().darkApps && !look().highContrast;
-    root_.RequestedTheme(look().highContrast ? xaml::ElementTheme::Default
-                         : dark             ? xaml::ElementTheme::Dark
-                                            : xaml::ElementTheme::Light);
+    setTheme(look().highContrast ? ElementTheme::Default : look().darkApps ? ElementTheme::Dark : ElementTheme::Light);
+}
+
+void ControlsWindow::setTheme(xaml::ElementTheme theme) const {
+    const BOOL dark = theme == xaml::ElementTheme::Dark;
+    // Tips, the menu of a text box and the list behind "..." lie over the window and go by the
+    // program. Without this they stay light over a dark window.
+    if (const auto program = xaml::Application::Current(); program && theme != xaml::ElementTheme::Default) {
+        program.RequestedTheme(dark ? xaml::ApplicationTheme::Dark : xaml::ApplicationTheme::Light);
+    }
+    root_.RequestedTheme(theme);
     // Named only since Windows 11, but it works from Windows 10 2004 on. If it doesn't, the title
     // bar stays light.
-    const BOOL darkTitle = dark;
-    DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkTitle, sizeof darkTitle);
+    DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
 }
 
 // Open menus and lists don't move with the window, so they close, as those of other windows do.

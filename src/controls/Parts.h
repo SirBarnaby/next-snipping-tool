@@ -22,6 +22,21 @@ template <typename Type>
     return root.FindName(winrt::hstring(name)).as<Type>();
 }
 
+// Something that a control has made for itself, by its type. Nothing if there is none yet.
+template <typename Type>
+[[nodiscard]] Type findInside(const xaml::DependencyObject& element) {
+    using xaml::Media::VisualTreeHelper;
+    if (const auto found = element.try_as<Type>()) {
+        return found;
+    }
+    for (int i = 0; i < VisualTreeHelper::GetChildrenCount(element); ++i) {
+        if (const auto found = findInside<Type>(VisualTreeHelper::GetChild(element, i))) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
 [[nodiscard]] inline xaml::Visibility visibleIf(bool condition) noexcept {
     return condition ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
 }

@@ -134,14 +134,16 @@ Measured on the test PC with 3,000 frames of 1920x1080, unseen:
 
 The editor takes 54 MB, and 58 MB after a while of editing. A step that can be undone costs little, because all of them share what is the same: 50 strokes across all 3,000 frames take 35 MB together and 7 ms each. If every tile of every frame is new, as in a video, it is about 3 KB for each frame and stroke; the painted tiles themselves go into the file.
 
-`EditGif` in `probes/` measures this and lists everything in the window as Narrator finds it. It can also take pictures of the window, which Windows doesn't always draw while nobody sees it.
+`EditGif` in `probes/` measures this and lists everything in the window as Narrator finds it. It also has the window draw itself in every state, light and dark, while the PC is unlocked and its display is on.
 
 ### To look at on the screen
 
 Everything here works in tests without a screen. These are the things that only eyes, ears and a hand can judge, in the order in which to go through them. "Unsure" means that a review expected a problem.
 
-1. The window as it opens: 1048 by 788 with title, commands, picture, times and strip, whole on the screen. Light, dark, high contrast, and a change between them while it is open. No black edges while it is made larger (unsure).
-2. The commands: spacing, icons, disabled ones, "Previous frame" without a gray box at the first frame, and what goes into the "..." menu in a narrow window. The list of sizes under Resize, and all tooltips.
+The pictures that `EditGif` makes have been looked at: 16 states in light and dark. They leave out the title bar, the pointer, movement and true scaling, since 150% is only the same window drawn larger.
+
+1. The window as it opens: 1048 by 788 with title, commands, picture, times and strip, whole on the screen. High contrast, and a change between light and dark while it is open. No black edges while it is made larger (unsure).
+2. The commands with the mouse over them, and where the list of sizes, the "..." list and the tooltips open.
 3. The picture at its real size and fitted, sharp at 100%, 125%, 150% and 200%.
 4. The strip: scrolling with the wheel, a touchpad and a finger, the pictures that come in, and a selection with Shift and Ctrl.
 5. Playing: even, and the mark that goes along in the strip. Then minimized and back.

@@ -252,12 +252,55 @@ void fitsWhateverTheSize() {
         return part<xaml::UIElement>(content, name).Visibility() == xaml::Visibility::Visible;
     };
     CHECK(shows(L"DelayWords") && shows(L"FinishedWords") && shows(L"Pixels"));
+    editor.model().select(7);
+    editor.window.press(VirtualKey::Right, false, false);  // the last frame that still fits
+    const auto isInView = [&](std::size_t frame) {
+        const StripPlace strip = editor.window.strip().place();
+        return strip.leftOf(frame) >= 0 && strip.leftOf(frame + 1) <= strip.width;
+    };
+    CHECK(editor.until([&] { return isInView(8) && !isInView(9); }));
     const HWND window = editor.window.window().window();
     SetWindowPos(window, nullptr, 0, 0, MulDiv(640, static_cast<int>(GetDpiForWindow(window)), 96), 600,
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     const auto size = part<xaml::FrameworkElement>(content, L"Size");
     CHECK(editor.until([&] { return content.ActualWidth() < 640 && !shows(L"DelayWords"); }));
     CHECK(editor.until([&] { return leftIn(size, content) + size.ActualWidth() <= content.ActualWidth(); }));
+    CHECK(editor.until([&] { return isInView(8); }));
+}
+
+void opensItsListInItsOwnTheme() {
+    Editor editor(recordedFrames(4));
+    const auto root = editor.window.window().root();
+    const auto bar = part<xaml::Controls::CommandBar>(root.Children().GetAt(0).as<xaml::FrameworkElement>(), L"EditBar");
+    const auto themeOfList = [&] {
+        const auto open = xaml::Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root.XamlRoot());
+        return open.Size() == 0 ? xaml::ElementTheme::Default : open.GetAt(0).Child().as<xaml::FrameworkElement>().ActualTheme();
+    };
+    for (const auto theme : {xaml::ElementTheme::Dark, xaml::ElementTheme::Light}) {
+        editor.window.window().setTheme(theme);
+        bar.IsOpen(true);
+        CHECK(editor.until([&] { return themeOfList() == theme; }));
+        bar.IsOpen(false);
+        CHECK(editor.until([&] { return themeOfList() == xaml::ElementTheme::Default; }));
+    }
+}
+
+// The line around the picture is only for someone who came there with the keyboard.
+void showsTheFocusOnlyToTheKeyboard() {
+    using xaml::FocusState;
+    Editor editor(recordedFrames(4));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto picture = part<xaml::Controls::Border>(content, L"PicturePlace").Child().as<xaml::Controls::Control>();
+    const auto list = part<xaml::Controls::ListView>(content, L"Strip");
+    CHECK(editor.until([&] { return list.ContainerFromIndex(1) != nullptr; }));
+    const auto frame = list.ContainerFromIndex(1).as<xaml::Controls::Control>();
+
+    frame.Focus(FocusState::Pointer);
+    editor.window.picture().focus();
+    CHECK(picture.FocusState() == FocusState::Pointer);
+    frame.Focus(FocusState::Keyboard);
+    editor.window.picture().focus();
+    CHECK(picture.FocusState() == FocusState::Keyboard);
 }
 
 void cropsAndFreezes() {
@@ -418,6 +461,8 @@ const std::map<std::string, void (*)()> Tests{
     {"saysWhatHappens", saysWhatHappens},
     {"savesWhatWasBegun", savesWhatWasBegun},
     {"fitsWhateverTheSize", fitsWhateverTheSize},
+    {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
+    {"showsTheFocusOnlyToTheKeyboard", showsTheFocusOnlyToTheKeyboard},
     {"cropsAndFreezes", cropsAndFreezes},
     {"trimsWithTheKeyboard", trimsWithTheKeyboard},
     {"playsTheClip", playsTheClip},

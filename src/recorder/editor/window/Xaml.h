@@ -13,6 +13,7 @@
 namespace snip::recorder::editor {
 
 namespace xaml = controls::xaml;
+using controls::findInside;
 using controls::part;
 using controls::visibleIf;
 using xaml::Automation::AutomationProperties;

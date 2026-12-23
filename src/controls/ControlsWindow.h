@@ -54,6 +54,10 @@ public:
     // its own.
     void setTip(const xaml::DependencyObject& control, const std::wstring& words) const;
 
+    // Light or dark, with everything that opens over the window. It follows Windows by itself, so
+    // this is only for tests and pictures.
+    void setTheme(xaml::ElementTheme theme) const;
+
     // Asked before the window closes. Say no to keep it open, for example to ask a question first.
     void onClosing(std::function<bool()> mayClose) { mayClose_ = std::move(mayClose); }
     // Told when something about Windows' look or the scaling has changed. The controls follow by

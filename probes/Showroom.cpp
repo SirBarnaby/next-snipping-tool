@@ -128,9 +128,7 @@ void showSettings(const Alone& alone, const std::filesystem::path& folder, bool 
                            .gifPage = {}},
                           Registry, {});
     if (dark) {
-        window.window().root().RequestedTheme(ElementTheme::Dark);
-        const BOOL yes = TRUE;
-        DwmSetWindowAttribute(window.window().window(), DWMWA_USE_IMMERSIVE_DARK_MODE, &yes, sizeof yes);
+        window.window().setTheme(ElementTheme::Dark);
     }
     SetWindowPos(window.window().window(), nullptr, 200, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     window.window().show();
@@ -197,7 +195,7 @@ void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool d
                              .send = [](const link::Message&) { return true; },
                              .startApp = [] {}});
     if (dark) {
-        window.window().root().RequestedTheme(ElementTheme::Dark);
+        window.window().setTheme(ElementTheme::Dark);
     }
     SetWindowPos(window.window().window(), nullptr, 200, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     window.window().show();
