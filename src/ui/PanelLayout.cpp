@@ -36,9 +36,9 @@ std::vector<Fact> factsToShow(const Settings& settings, const PanelFacts& facts)
     }
     if (settings.panelSize) {
         result.push_back({.label = Text::PanelSize,
-                          .value = facts.area ? text(Text::AreaSize, {std::to_wstring(facts.area->width),
-                                                                      std::to_wstring(facts.area->height)})
-                                              : std::wstring{},
+                          // Without an area it is 0 x 0, because an empty line looks broken.
+                          .value = text(Text::AreaSize, {std::to_wstring(facts.area ? facts.area->width : 0),
+                                                         std::to_wstring(facts.area ? facts.area->height : 0)}),
                           .widest = L"00000 x 00000"});
     }
     if (settings.panelColor) {

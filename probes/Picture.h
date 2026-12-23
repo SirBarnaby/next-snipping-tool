@@ -62,4 +62,33 @@ inline void saveScreenArea(const RECT& area, const wchar_t* path) {
     savePng(*factory.Get(), *source.Get(), path);
 }
 
+// A window as Windows puts it together, also one that is cloaked and that nobody sees.
+inline void saveWindow(HWND window, const wchar_t* path) {
+    RECT place{};
+    GetWindowRect(window, &place);
+    const int width = place.right - place.left;
+    const int height = place.bottom - place.top;
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* bits = nullptr;
+    HDC const memory = CreateCompatibleDC(nullptr);
+    HBITMAP const bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ const before = SelectObject(memory, bitmap);
+    const BOOL isPrinted = PrintWindow(window, memory, PW_RENDERFULLCONTENT);
+    GdiFlush();
+    const auto factory = pictureFactory();
+    ComPtr<IWICBitmap> picture;
+    const HRESULT made = factory->CreateBitmapFromMemory(static_cast<UINT>(width), static_cast<UINT>(height),
+                                                         GUID_WICPixelFormat32bppBGR, static_cast<UINT>(width) * 4,
+                                                         static_cast<UINT>(width * height * 4), static_cast<BYTE*>(bits), &picture);
+    SelectObject(memory, before);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    if (!isPrinted) {
+        throw std::runtime_error("the window doesn't draw itself");
+    }
+    require(made, "WIC bitmap");
+    savePng(*factory.Get(), *picture.Get(), path);
+}
+
 }  // namespace probe

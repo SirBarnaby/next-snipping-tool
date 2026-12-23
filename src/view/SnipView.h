@@ -5,6 +5,7 @@
 #include "core/SnipKeys.h"
 #include "ui/Canvas.h"
 #include "ui/Paint.h"
+#include "ui/Painter.h"
 #include "view/ScreenLayers.h"
 #include "view/Shot.h"
 #include "view/SnipScene.h"
@@ -130,6 +131,8 @@ private:
     // From here on only the view's own thread
     std::optional<Inbox> inbox_;
     std::optional<ui::Fonts> fonts_;
+    std::optional<ui::Painter> toolbarPainter_;  // each thing has its own, because they differ in size
+    std::optional<ui::Painter> panelPainter_;
     std::optional<Worker> reader_;
     std::vector<Sight> sights_;
     std::vector<std::unique_ptr<Pane>> panes_;

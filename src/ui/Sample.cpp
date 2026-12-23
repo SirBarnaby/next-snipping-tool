@@ -34,26 +34,8 @@ PanelFacts samplePanel() {
     return facts;
 }
 
-Image drawImage(Size size, Fonts& fonts, const std::function<void(const Canvas& canvas, ID2D1RenderTarget& target)>& draw) {
-    ComPtr<IWICImagingFactory> pictures;
-    require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pictures)), "WIC");
-    Image image(static_cast<std::uint32_t>(size.width), static_cast<std::uint32_t>(size.height));
-    ComPtr<IWICBitmap> drawn;
-    require(pictures->CreateBitmap(image.width(), image.height(), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &drawn),
-            "a bitmap to draw into");
-    ComPtr<ID2D1Factory> factory;
-    require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()), "D2D1CreateFactory");
-    ComPtr<ID2D1RenderTarget> target;
-    require(factory->CreateWicBitmapRenderTarget(drawn.Get(), D2D1::RenderTargetProperties(), &target), "a target");
-    // Smooth in shades of gray, because what is behind it isn't always known.
-    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    target->BeginDraw();
-    draw(Canvas(*target.Get(), fonts), *target.Get());
-    require(target->EndDraw(), "drawing into memory");
-    require(drawn->CopyPixels(nullptr, static_cast<UINT>(image.stride()), static_cast<UINT>(image.pixels().size()),
-                              reinterpret_cast<BYTE*>(image.pixels().data())),
-            "reading what was drawn");
-    return image;
+Image drawImage(Size size, Fonts& fonts, const Painter::Draw& draw) {
+    return Painter().paint(size, fonts, draw);
 }
 
 ComPtr<ID2D1Bitmap> toBitmap(ID2D1RenderTarget& target, const Image& image) {

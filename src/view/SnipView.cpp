@@ -190,6 +190,8 @@ void SnipView::run(std::promise<void> started) noexcept {
     try {
         inbox_.emplace();
         fonts_.emplace();
+        toolbarPainter_.emplace();
+        panelPainter_.emplace();
         reader_.emplace();
         setUp();
         started.set_value();
@@ -211,6 +213,8 @@ void SnipView::run(std::promise<void> started) noexcept {
     doors_.ready(false);
     takeDown();
     reader_.reset();
+    panelPainter_.reset();
+    toolbarPainter_.reset();
     fonts_.reset();
     if (hasCom) {
         CoUninitialize();
@@ -582,7 +586,7 @@ void SnipView::showToolbar() {
     const bool isDrawn = toolbarColors_ && toolbarColors_->accent == known_.look.accent &&
                          toolbarColors_->palette == known_.look.windows && toolbar_ == scene.toolbar() && pointed_ == pointed;
     if (!isDrawn) {
-        const Image picture = ui::drawImage(scene.toolbar().size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
+        const Image& picture = toolbarPainter_->paint(scene.toolbar().size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
             ui::paint(canvas, scene.toolbar(), colors(), pointed);
         });
         // On every screen, since the next time it may be on another one.
@@ -629,7 +633,7 @@ void SnipView::showPanel() {
         const Time time = now();
         const bool isOtherSize = panel->layout.size != panel_.size;
         if (isOtherSize || time - panelDrawn_ >= BetweenPanels) {
-            const Image picture = ui::drawImage(panel->layout.size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
+            const Image& picture = panelPainter_->paint(panel->layout.size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
                 ui::paint(canvas, panel->layout, colors());
             });
             for (const auto& pane : panes_) {
