@@ -21,10 +21,14 @@ if(WIN32)
     NTDDI_VERSION=0x0A000008)
 endif()
 if(MSVC)
-  target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
+  target_compile_options(snip_options INTERFACE /W4 /WX
+    /w44505  # a function that nothing calls, such as a test that main() forgets
+    /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
   target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
 else()
   target_compile_options(snip_options INTERFACE -Wall -Wextra -Wconversion -Wshadow -Werror
+    # A member that is left out has its default value, which is what it has one for.
+    -Wno-missing-field-initializers
     # GCC takes an empty std::optional for a mistake when it optimizes.
     $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
 endif()
@@ -100,15 +104,32 @@ if(MSVC)
   # The settings window. It runs in a process of its own.
   add_library(snip_settings_window STATIC src/settings/SettingsWindow.cpp)
   target_link_libraries(snip_settings_window PUBLIC snip_controls snip_ui)
+  target_compile_definitions(snip_settings_window PUBLIC SNIP_VERSION="${PROJECT_VERSION}")
 
   # The shortcut and the keys while an area is chosen.
   add_library(snip_keys STATIC src/keys/KeyListener.cpp)
   target_link_libraries(snip_keys PUBLIC snip_core user32)
 
   # What the main program is made of, apart from its main().
-  add_library(snip_app STATIC src/app/App.cpp src/app/Inbox.cpp src/app/TrayIcon.cpp)
+  add_library(snip_app STATIC
+    src/app/App.cpp
+    src/app/Inbox.cpp
+    src/app/Program.cpp
+    src/app/Session.cpp
+    src/app/Shell.cpp
+    src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC
-    snip_clipboard snip_files snip_keys snip_link snip_settings snip_ui ole32 shell32 user32 windowscodecs)
+    snip_clipboard snip_files snip_keys snip_link snip_settings snip_settings_window snip_ui
+    advapi32 ole32 shell32 user32 windowscodecs wtsapi32)
+
+  # The program. Its name for people stands in the text file and nowhere else.
+  file(STRINGS src/text/English.inc SNIP_APP_NAME REGEX "^SNIP_TEXT\\(AppName,")
+  string(REGEX REPLACE "^[^\"]*\"([^\"]+)\".*$" "\\1" SNIP_APP_NAME "${SNIP_APP_NAME}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/text/English.inc)
+  configure_file(src/app/App.rc.in App.rc @ONLY)
+  add_executable(Snipping WIN32 src/app/Main.cpp ${CMAKE_CURRENT_BINARY_DIR}/App.rc)
+  target_link_libraries(Snipping PRIVATE snip_app)
+  snip_use_controls(Snipping)
 endif()
 
 enable_testing()

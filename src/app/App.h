@@ -54,6 +54,10 @@ public:
     // Handles what has come in, and waits if there is nothing. False once it is closed.
     bool step(DWORD longestWaitMs);
     void close() noexcept { isClosed_ = true; }
+    // As close(), for when the process may be over at any moment.
+    void finish();
+    // From any thread: does this on the thread of the app.
+    void later(std::function<void()> work) { inbox_.add(std::move(work)); }
 
     // The mouse was let go. `where` is the area on the desktop.
     SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where);
@@ -66,6 +70,8 @@ public:
     void saveLast();
     void setSnipping(bool snipping) { preview_.setSnipping(snipping); }
     void setAway(bool away);
+    // The process of an editor is gone. One that ended by a fault has lost what was changed.
+    void editorEnded(std::uint64_t recording, bool crashed);
 
     [[nodiscard]] const Saving& saving() const noexcept { return saving_; }
     [[nodiscard]] const Settings& settings() const noexcept { return settings_; }
@@ -89,7 +95,7 @@ private:
     // An editor whose window is closed couldn't write the GIF.
     struct EditorTrouble {
         std::uint64_t recording;
-        HWND editor;
+        HWND editor;  // null once it is gone
         SaveFailure why;
     };
 
@@ -112,10 +118,13 @@ private:
     void readSettingsAgain();
     void readLookAgain();
     [[nodiscard]] Folder folderAt(const std::wstring& path) const;
+    [[nodiscard]] std::optional<Folder> pickFolder();
+    void makeUsualFolder(const Folder& folder) const noexcept;
 
     Places places_;
     Doors doors_;
     bool isClosed_ = false;
+    bool isPicking_ = false;
     Inbox inbox_;  // before everything that reports to it
 
     SettingsStore store_;

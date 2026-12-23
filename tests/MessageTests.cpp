@@ -36,7 +36,7 @@ void refusesWhatIsNotOurs() {
     auto longer = good;
     longer.push_back({});
     CHECK(!unpack(longer));
-    for (const std::size_t place : {0, 4, 24, 28, 32}) {  // version, what, why and both lengths
+    for (const unsigned place : {0U, 4U, 24U, 28U, 32U}) {  // version, what, why and both lengths
         auto wrong = good;
         wrong[place] = std::byte{0xEE};
         CHECK(!unpack(wrong));

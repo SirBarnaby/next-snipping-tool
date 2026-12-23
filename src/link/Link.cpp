@@ -51,14 +51,14 @@ HWND Link::find(Role role, const std::wstring& apart) noexcept {
     return FindWindowExW(HWND_MESSAGE, nullptr, className(role, apart).c_str(), nullptr);
 }
 
-bool Link::send(HWND to, const Message& message) const {
+bool Link::send(HWND to, const Message& message, HWND from) {
     std::vector<std::byte> bytes = pack(message);
     COPYDATASTRUCT data{};
     data.cbData = static_cast<DWORD>(bytes.size());
     data.lpData = bytes.data();
     DWORD_PTR answer = FALSE;
     // Messages for us get through while we wait, so two that send at once don't block each other.
-    return SendMessageTimeoutW(to, WM_COPYDATA, reinterpret_cast<WPARAM>(window_), reinterpret_cast<LPARAM>(&data),
+    return SendMessageTimeoutW(to, WM_COPYDATA, reinterpret_cast<WPARAM>(from), reinterpret_cast<LPARAM>(&data),
                                SMTO_ABORTIFHUNG, PatienceMs, &answer) != 0 &&
            answer == TRUE;
 }

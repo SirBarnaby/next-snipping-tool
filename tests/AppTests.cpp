@@ -72,7 +72,13 @@ std::string wordsIn(const std::wstring& path) {
 
 struct Tested {
     explicit Tested(const Place& place)
-        : app(place.places(), {.pickFolder = [this] { return std::exchange(picked, std::nullopt); },
+        : app(place.places(), {.pickFolder =
+                                  [this] {
+                                      if (whilePicking) {
+                                          whilePicking();
+                                      }
+                                      return std::exchange(picked, std::nullopt);
+                                  },
                                .openFolder = [this](const std::wstring& path) { opened.push_back(path); },
                                .openSettings = [this] { opened.emplace_back(L"settings"); },
                                .startSnip = [this] { opened.emplace_back(L"snip"); },
@@ -117,6 +123,7 @@ struct Tested {
 
     std::optional<Folder> picked;
     std::vector<std::wstring> opened;
+    std::function<void()> whilePicking;
     App app;
 };
 
@@ -317,7 +324,40 @@ void saysWhatWentWrongWithAnEditedGif() {
         CHECK(editor.link.send(editor.app, {.what = What::GifNotSaved, .recording = 7, .why = SaveFailure::DiskFull}));
         CHECK(tested.waitForCard(L"Couldn't save the changes. / The disk is full. [Edit]"));
     }  // the editor crashes
-    CHECK(tested.shown() == L"Couldn't save the changes. / The GIF is as it was before.");
+    constexpr wchar_t Lost[] = L"Couldn't save the changes. / The GIF is as it was before.";
+    CHECK(tested.shown() == Lost);
+    tested.app.pressed(Button::EditAgain);  // the card on the screen may still have had its button
+    CHECK(tested.shown() == Lost);
+    tested.app.cardClosed();
+    CHECK(tested.shown() == L"nothing");
+
+    tested.app.editorEnded(8, false);
+    CHECK(tested.shown() == L"nothing");
+    tested.app.later([&] { tested.app.editorEnded(8, true); });
+    CHECK(tested.waitForCard(Lost));
+}
+
+void worksWhileAFolderIsChosen() {
+    const Place place(L"choosing");
+    std::error_code ignored;
+    fs::remove_all(place.at(L"Screenshots").path, ignored);
+    Tested tested(place);
+    tested.snip();
+    tested.app.saveLast();  // no folder was ever used, and Windows hasn't made this one yet
+    CHECK(tested.waitForCard(L"Saved to Screenshots [Pin] [Draw] [Move]") && place.count(L"Screenshots") == 1);
+
+    // While the window for the folder is open, another snip is taken and the button is pressed again.
+    int asked = 0;
+    tested.whilePicking = [&] {
+        ++asked;
+        tested.snip();
+        tested.app.pressed(Button::Move);
+    };
+    tested.picked = place.at(L"Receipts");
+    tested.app.pressed(Button::Move);
+    CHECK(asked == 1 && tested.waitFor([&] { return place.count(L"Receipts") == 1; }));
+    CHECK(place.count(L"Screenshots") == 0 && tested.app.saving().lastUsed() == place.at(L"Receipts"));
+    CHECK(tested.shown().starts_with(L"Copied "));  // still about the newer one
 }
 
 void namesFolders() {
@@ -339,5 +379,6 @@ int main() {
     followsTheSettings();
     savesWhatTheEditorHandsOver();
     saysWhatWentWrongWithAnEditedGif();
+    worksWhileAFolderIsChosen();
     return test::checkResult();
 }

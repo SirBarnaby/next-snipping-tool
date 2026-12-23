@@ -40,6 +40,7 @@ ControlsWindow::ControlsWindow(const Options& options)
         description.lpfnWndProc = onMessage;
         description.hInstance = GetModuleHandleW(nullptr);
         description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        description.hIcon = LoadIconW(description.hInstance, MAKEINTRESOURCEW(1));  // the program's own, if it has one
         description.lpszClassName = WindowClass;
         return RegisterClassW(&description);
     }();

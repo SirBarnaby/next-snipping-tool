@@ -84,6 +84,6 @@ private:
 
 // For someone who asks for help: the version, Windows and the screens. No names and no paths.
 [[nodiscard]] std::wstring supportDetails();
-inline constexpr wchar_t AppVersion[] = L"0.1.0";
+inline constexpr wchar_t AppVersion[] = L"" SNIP_VERSION;  // from CMakeLists.txt
 
 }  // namespace snip

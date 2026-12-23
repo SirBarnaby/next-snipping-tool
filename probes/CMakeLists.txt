@@ -24,6 +24,9 @@ snip_use_controls(NativeSettings)
 # Draws the preview, the toolbar and the panel into files. Shows nothing.
 snip_add_probe(Pictures snip_ui gdi32 ole32 windowscodecs)
 
+# Draws the app's icon into a file. Shows nothing.
+snip_add_probe(AppIcon snip_files snip_ui ole32)
+
 # Hangs a small square of its own on purpose and takes it away again.
 snip_add_probe(StuckWindow d3d11 dcomp dwmapi dxgi gdi32)
 

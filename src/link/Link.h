@@ -29,7 +29,9 @@ public:
     Link& operator=(const Link&) = delete;
 
     // Whether the other side has taken it. False if it is gone, hangs or says no.
-    [[nodiscard]] bool send(HWND to, const Message& message) const;
+    [[nodiscard]] bool send(HWND to, const Message& message) const { return send(to, message, window_); }
+    // The same without an end of our own, for when there is nothing to answer.
+    [[nodiscard]] static bool tell(HWND to, const Message& message) { return send(to, message, nullptr); }
 
     // Lets the other side bring its window to the front, right after a click on ours. Without it
     // Windows only makes the taskbar blink.
@@ -39,6 +41,7 @@ public:
     [[nodiscard]] static HWND find(Role role, const std::wstring& apart = {}) noexcept;
 
 private:
+    [[nodiscard]] static bool send(HWND to, const Message& message, HWND from);
     static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
 
     Heard heard_;

@@ -3,6 +3,7 @@
 #include "text/Text.h"
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace snip::app {
@@ -96,6 +97,14 @@ bool App::step(DWORD longestWaitMs) {
         DispatchMessageW(&message);
     }
     return !isClosed_;
+}
+
+void App::finish() {
+    isClosed_ = true;
+    // Whatever isn't on our own disk yet, or only promised to the clipboard.
+    constexpr std::chrono::milliseconds Longest{2000};
+    files_->finish(Longest);
+    clipboard_.reset();
 }
 
 // ---- a snip and a GIF
@@ -250,6 +259,7 @@ void App::saveFromEditor(const link::Message& message, HWND from) {
     }
     // It was never saved, so this is the same as Save on the card.
     const SaveJob job = saving_.saveOnce(snip);
+    makeUsualFolder(job.folder);
     files_->addFile(snip, message.recording, message.file, names_.next(FileKind::Gif, now.wall), now, job.folder);
     keepFolders();
     refreshCard();
@@ -283,13 +293,20 @@ void App::answer(Known& known, link::Message message) {
     }
 }
 
+void App::editorEnded(std::uint64_t recording, bool crashed) {
+    if (crashed) {
+        trouble_ = {.recording = recording, .editor = nullptr, .why = {}};
+        refreshCard();
+    }
+}
+
 // ---- the preview
 
 std::optional<Card> App::card() const {
     std::optional<Card> card;
     if (trouble_) {
         // Only an editor that is still there can go on with the changes.
-        const bool isThere = IsWindow(trouble_->editor) != FALSE;
+        const bool isThere = trouble_->editor && IsWindow(trouble_->editor);
         card = Card{.lines = {std::wstring(text(Text::ChangesNotSaved))}, .staysOpen = true};
         if (isThere) {
             card->lines.push_back(reasonOf(trouble_->why, {}));
@@ -334,7 +351,7 @@ void App::pressed(Button button) {
         case Button::SaveTo: saveLast(); return;
         case Button::SaveTheseToo: save(saving_.saveTheseToo()); break;
         case Button::ChooseFolder:
-            if (const auto folder = doors_.pickFolder()) {
+            if (const auto folder = pickFolder()) {
                 save(saving_.chooseForWaiting(*folder));
                 keepFolders();
             }
@@ -343,8 +360,11 @@ void App::pressed(Button button) {
         case Button::EditAgain:
             if (trouble_) {
                 link::Link::letComeForward(trouble_->editor);
-                (void)link_->send(trouble_->editor, {.what = What::ShowEditor, .recording = trouble_->recording});
-                trouble_.reset();  // it is in the person's hands again
+                if (link_->send(trouble_->editor, {.what = What::ShowEditor, .recording = trouble_->recording})) {
+                    trouble_.reset();  // it is in the person's hands again
+                } else {
+                    trouble_->editor = nullptr;
+                }
             }
             break;
         case Button::Pin: doors_.pin(next_ - 1); return;
@@ -353,13 +373,15 @@ void App::pressed(Button button) {
             known.recording != 0 ? doors_.openEditor(known.recording) : doors_.draw(next_ - 1);
             return;
         }
-        case Button::Move:
-            if (const auto folder = doors_.pickFolder()) {
-                files_->move(next_ - 1, *folder);
-                saving_.movedLast(*folder);
+        case Button::Move: {
+            const SnipNumber snip = next_ - 1;  // another may be taken while the folder is chosen
+            if (const auto folder = pickFolder()) {
+                files_->move(snip, *folder);
+                saving_.moved(snip, *folder);
                 keepFolders();
             }
             break;
+        }
         default: return;
     }
     refreshCard();
@@ -369,7 +391,9 @@ void App::pressed(Button button) {
 void App::cardClosed() {
     if (trouble_) {
         // Closing this card drops the changes. No other card ever ends an editor.
-        (void)link_->send(trouble_->editor, {.what = What::EndEditor, .recording = trouble_->recording});
+        if (trouble_->editor) {
+            (void)link_->send(trouble_->editor, {.what = What::EndEditor, .recording = trouble_->recording});
+        }
         trouble_.reset();
     } else {
         saving_.cardClosed();
@@ -381,6 +405,24 @@ void App::cardClosed() {
 }
 
 // ---- folders
+
+std::optional<Folder> App::pickFolder() {
+    // Everything goes on while the window for it is open, also a second click on the same button.
+    if (std::exchange(isPicking_, true)) {
+        return std::nullopt;
+    }
+    const auto folder = doors_.pickFolder();
+    isPicking_ = false;
+    return folder;
+}
+
+void App::makeUsualFolder(const Folder& folder) const noexcept {
+    // Windows makes this one with its first screenshot, so it may not be there yet. Any other
+    // folder that is missing was moved or deleted by someone.
+    if (folder.path == places_.usualFolder.path) {
+        CreateDirectoryW(folder.path.c_str(), nullptr);
+    }
+}
 
 Folder App::folderAt(const std::wstring& path) const {
     return {.path = path, .name = folderName(path)};
@@ -414,6 +456,7 @@ void App::saveLast() {
 
 void App::save(const std::vector<SaveJob>& jobs) {
     for (const SaveJob& job : jobs) {
+        makeUsualFolder(job.folder);
         files_->save(job);
     }
 }
@@ -517,7 +560,7 @@ void App::trayChosen(const TrayItem& item) {
         case Do::ClipboardOnly: chooseFolder(std::nullopt); return;
         case Do::Folder: chooseNumber(item.number > 0 ? item.number : 10); return;  // without one it is in use already
         case Do::ChooseFolder:
-            if (const auto folder = doors_.pickFolder()) {
+            if (const auto folder = pickFolder()) {
                 chooseFolder(*folder);
             }
             return;

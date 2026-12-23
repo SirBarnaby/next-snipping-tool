@@ -115,9 +115,10 @@ std::vector<Folder> Saving::waitedFor() const {
     return folders;
 }
 
-void Saving::movedLast(const Folder& folder) {
+void Saving::moved(SnipNumber snip, const Folder& folder) {
     lastUsed_ = folder;
-    if (!snips_.empty() && snips_.back().state == State::Saved) {
+    // The card speaks of the newest one only.
+    if (!snips_.empty() && snips_.back().number == snip && snips_.back().state == State::Saved) {
         snips_.back().folder = folder;
         startCount(folder);
         count_ = 1;

@@ -1,0 +1,28 @@
+#include <windows.h>
+
+// The first icon is the one that Windows shows for the program.
+1 ICON "@PROJECT_SOURCE_DIR@/src/app/App.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            // Task Manager and Windows' settings show the description as the name of the app.
+            VALUE "FileDescription", "@SNIP_APP_NAME@"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "ProductName", "@SNIP_APP_NAME@"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END

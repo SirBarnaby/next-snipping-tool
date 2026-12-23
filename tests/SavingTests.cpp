@@ -103,7 +103,7 @@ void undoTurnsSavingBackOn() {
     Saving saving(Screenshots);
     saving.choose(ClientWork);
     (void)take(saving, 1);
-    saving.movedLast(Receipts);  // changes the last used folder, not the chosen one
+    saving.moved(1, Receipts);  // changes the last used folder, not the chosen one
     saving.choose({});
     saving.undoStop();
     CHECK(saving.chosen() == ClientWork);
@@ -135,10 +135,12 @@ void savesOneWithoutASeries() {
     saving.saved(1);
     CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move");
     CHECK(!saving.chosen());
-    saving.movedLast(Receipts);
+    saving.moved(1, Receipts);
     CHECK(shown(saving) == L"Saved to Receipts | Pin, Draw, Move");
     (void)take(saving, 2);
     CHECK(shown(saving) == L"Copied | Save to Receipts, Pin, Draw");
+    saving.moved(1, ClientWork);  // chosen while the second one was taken
+    CHECK(shown(saving) == L"Copied | Save to Client work, Pin, Draw");
 }
 
 void losesNothingWhenSavingFails() {
