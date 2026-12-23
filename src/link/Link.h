@@ -31,6 +31,10 @@ public:
     // Whether the other side has taken it. False if it is gone, hangs or says no.
     [[nodiscard]] bool send(HWND to, const Message& message) const;
 
+    // Lets the other side bring its window to the front, right after a click on ours. Without it
+    // Windows only makes the taskbar blink.
+    static void letComeForward(HWND to) noexcept;
+
     // Null if there is none.
     [[nodiscard]] static HWND find(Role role, const std::wstring& apart = {}) noexcept;
 

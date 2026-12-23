@@ -283,7 +283,7 @@ void writesOverOnlyTheSameFile(const TestFolder& test) {
     const auto after = [&](const Saved& before, const char* words) {
         Report report;
         SnipFiles files((test / L"own6").wstring(), report.events());
-        files.saveAgain(7, finished(words), before, Moment::now());
+        files.saveAgain(7, 70, finished(words), before, Moment::now());
         CHECK(files.finish(10s));
         CHECK(!fs::exists(test / L"finished.gif"));  // it was taken in
         CHECK(report.failed.empty() || report.saved.empty());
@@ -292,7 +292,7 @@ void writesOverOnlyTheSameFile(const TestFolder& test) {
     Report first;
     {
         SnipFiles files((test / L"own6").wstring(), first.events());
-        files.addFile(7, finished("first"), L"Recording 1", Moment::now(), folderAt(work));
+        files.addFile(7, 70, finished("first"), L"Recording 1", Moment::now(), folderAt(work));
         CHECK(files.finish(10s));
     }
     const Saved one = first.saved[7];
@@ -316,8 +316,21 @@ void writesOverOnlyTheSameFile(const TestFolder& test) {
         CHECK(failed.contains(7) && failed.at(7) == SaveFailure::FileInUse);
     }
     CHECK(wordsIn(two.place) == "second");
+    // It waits, also after a restart. Then the editor hands the same GIF over once more, because
+    // it never got an answer. There must not be two of them in the end.
     Report late;
-    CHECK(SnipFiles((test / L"own6").wstring(), late.events()).leftFromBefore().size() == 1);  // it waits
+    SnipFiles files((test / L"own6").wstring(), late.events());
+    CHECK(files.leftFromBefore().size() == 1 && files.leftFromBefore()[0].recording == 70);
+    files.addFile(2, 70, finished("sixth"), L"Recording 1", Moment::now(), folderAt(test / L"not there"));
+    CHECK(files.finish(10s));
+    std::size_t waiting = 0;
+    for (const std::wstring& name : namesIn(test / L"own6")) {
+        if (name.ends_with(L".waiting")) {
+            ++waiting;
+            CHECK(wordsIn((test / L"own6" / name.substr(0, name.size() - 8)).wstring()) == "sixth");
+        }
+    }
+    CHECK(waiting == 1);
 }
 
 void cleansUp(const TestFolder& test) {
@@ -335,6 +348,69 @@ void cleansUp(const TestFolder& test) {
     CHECK(files.finish(10s));
     CHECK((namesIn(own) == std::vector<std::wstring>{L"after.png", L"new.png", L"on the clipboard.png", L"waits.png",
                                                      L"waits.png.waiting"}));
+}
+
+// The child: three snips, and the end of the process right before or after one certain write.
+int writeUntil(const fs::path& own, const fs::path& work, int last, bool after) {
+    Report report;
+    int writes = 0;
+    const auto end = [] { TerminateProcess(GetCurrentProcess(), 7); };
+    SnipFiles files(own.wstring(), report.events(), [&](const std::wstring& path, std::span<const std::byte> bytes) {
+        const bool isLast = ++writes == last;
+        if (isLast && !after) {
+            (void)writeNew(path, bytes.first(bytes.size() / 2));
+            end();
+        }
+        const DWORD error = writeNew(path, bytes);
+        if (isLast) {
+            end();
+        }
+        return error;
+    });
+    for (SnipNumber snip = 1; snip <= 3; ++snip) {
+        files.add(snip, picture(static_cast<std::uint8_t>(snip)), L"snip " + std::to_wstring(snip), Moment::now(), folderAt(work));
+    }
+    return files.finish(10s) ? 0 : 1;
+}
+
+void losesNothingAtTheWorstMoment(const TestFolder& test, const wchar_t* program) {
+    int crashes = 0;
+    for (int last = 1; last <= 10; ++last) {
+        for (const wchar_t* moment : {L"before", L"after"}) {
+            const std::wstring round = std::to_wstring(last) + L" " + moment;
+            const fs::path own = test / (L"worst own " + round).c_str();
+            const fs::path work = test / (L"worst work " + round).c_str();
+            fs::create_directories(work);
+            std::wstring command = L"\"" + std::wstring(program) + L"\" worst \"" + own.wstring() + L"\" \"" +
+                                   work.wstring() + L"\" " + round;
+            STARTUPINFOW start{};
+            start.cb = sizeof start;
+            PROCESS_INFORMATION process{};
+            CHECK(CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process));
+            CloseHandle(process.hThread);
+            const Handle child(process.hProcess);
+            CHECK(WaitForSingleObject(child.get(), 15000) == WAIT_OBJECT_0);
+            DWORD code = 0;
+            GetExitCodeProcess(child.get(), &code);
+            crashes += code == 7 ? 1 : 0;
+
+            Report report;
+            {
+                SnipFiles files(own.wstring(), report.events());
+                for (const auto& each : files.leftFromBefore()) {
+                    files.save({.snip = each.snip, .folder = each.folder});
+                }
+                CHECK(files.finish(10s));
+            }
+            // What had got into our own folder is in theirs now, once and whole, and nothing else.
+            CHECK(namesIn(own) == namesIn(work));
+            for (const std::wstring& name : namesIn(work)) {
+                CHECK(isWholePng(work / name));
+            }
+        }
+    }
+    std::printf("ended at %d different moments\n", crashes);
+    CHECK(crashes >= 18);  // three writes for each snip: note, own copy, chosen folder
 }
 
 // The child: snips without end, until it is ended.
@@ -432,6 +508,9 @@ int wmain(int argc, wchar_t** argv) {
     if (argc == 4 && std::wstring(argv[1]) == L"child") {
         return writeUntilEnded(argv[2], argv[3]);
     }
+    if (argc == 6 && std::wstring(argv[1]) == L"worst") {
+        return writeUntil(argv[2], argv[3], std::stoi(argv[4]), std::wstring(argv[5]) == L"after");
+    }
     if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
         return 1;
     }
@@ -444,6 +523,7 @@ int wmain(int argc, wchar_t** argv) {
     writesOverOnlyTheSameFile(test);
     cleansUp(test);
     losesNothingInACrash(test, argv[0]);
+    losesNothingAtTheWorstMoment(test, argv[0]);
     saysHowQuickItIs();
     return snip::test::checkResult();
 }

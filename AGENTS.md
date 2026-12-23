@@ -49,6 +49,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - The app alone decides where a finished GIF goes. The editor writes it into the app's own folder, closes it and sends `SaveGif` or `CopyGif`. Once that is taken, the file is the app's. The answer says where the GIF is now, in `saved`.
 - The editor sends the last `saved` back with every save, so an app that was started again knows the place too. The app writes over that file only if its stamp is still the same. Otherwise it is someone else's, and the GIF gets a name of its own beside it.
 - If the app is gone, the editor keeps the file, starts the app and sends again.
+- An editor whose window is closed goes on until the new GIF is written. If that fails it sends `GifNotSaved`, and the app's card offers Edit, which is `ShowEditor`. Closing that card is `EndEditor`. Closing any other card never ends an editor.
 ## Style
 
 - C++20. Namespace `snip`, the recorder in `snip::recorder`.

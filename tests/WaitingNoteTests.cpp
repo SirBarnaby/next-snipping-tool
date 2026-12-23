@@ -32,7 +32,8 @@ void namesKeepTheirOrder() {
 void notesComeBack() {
     const WaitingNote note{.folder = {.path = std::wstring(L"D:\\") + wchar_t{0x00D5} + L"ue", .name = L"R&D"},
                            .stem = L"Screenshot 2026-12-22 211529_2",
-                           .fileTime = 134'000'000'000'000'000ull};
+                           .fileTime = 134'000'000'000'000'000ull,
+                           .recording = 7};
     const auto back = readNote(write(note));
     CHECK(back == note && back->folder.name == note.folder.name);
     const std::wstring whole = write(note);

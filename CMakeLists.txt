@@ -71,6 +71,10 @@ if(MSVC)
   add_library(snip_files STATIC src/files/Disk.cpp src/files/Png.cpp src/files/SnipFiles.cpp)
   target_link_libraries(snip_files PUBLIC snip_core ole32 windowscodecs)
 
+  # Snips and GIFs on the clipboard.
+  add_library(snip_clipboard STATIC src/clipboard/Clipboard.cpp)
+  target_link_libraries(snip_clipboard PUBLIC snip_core shell32 user32)
+
   # How the app, the settings window and the GIF editor talk to each other.
   add_library(snip_link STATIC src/link/Link.cpp)
   target_link_libraries(snip_link PUBLIC snip_core user32)

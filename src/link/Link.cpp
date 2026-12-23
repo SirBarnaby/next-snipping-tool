@@ -40,6 +40,13 @@ Link::~Link() {
     DestroyWindow(window_);
 }
 
+void Link::letComeForward(HWND to) noexcept {
+    DWORD process = 0;
+    if (GetWindowThreadProcessId(to, &process) != 0) {
+        AllowSetForegroundWindow(process);
+    }
+}
+
 HWND Link::find(Role role, const std::wstring& apart) noexcept {
     return FindWindowExW(HWND_MESSAGE, nullptr, className(role, apart).c_str(), nullptr);
 }

@@ -10,12 +10,15 @@
 namespace snip {
 
 // Lies beside a file of our own that is still to be saved somewhere, and says where. It is
-// written before the first try and removed after the one that worked, so a crash at any moment
+// written before the file itself and removed once the file is saved, so a crash at any moment
 // loses nothing.
 struct WaitingNote {
     Folder folder;
     std::wstring stem;            // the name it is to get, without the ending
     std::uint64_t fileTime = 0;  // when it was taken
+    // The recorder's own number for a GIF, or 0. It stands here and not in the file's name,
+    // because the name is what people see when they paste the file.
+    std::uint64_t recording = 0;
 
     friend bool operator==(const WaitingNote&, const WaitingNote&) = default;
 };

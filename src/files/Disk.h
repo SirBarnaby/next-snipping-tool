@@ -44,6 +44,9 @@ struct Written {
 [[nodiscard]] Written writeOver(const std::wstring& path, std::span<const std::byte> bytes, std::uint64_t fileTime,
                                 const WriteNew& write);
 
+// Removes what a crash has left of this file: the half-written one beside its place.
+void removeUnfinished(const std::wstring& path) noexcept;
+
 // When a file was last written, or 0 if there is none.
 [[nodiscard]] std::uint64_t stampOf(const std::wstring& path) noexcept;
 [[nodiscard]] std::uint64_t sizeOf(const std::wstring& path) noexcept;
