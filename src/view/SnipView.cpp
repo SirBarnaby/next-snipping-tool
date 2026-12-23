@@ -1,7 +1,10 @@
 #include "view/SnipView.h"
 
+#include "text/Text.h"
 #include "theme/AccentLine.h"
 #include "ui/Sample.h"
+#include "ui/Tips.h"
+#include "ui/WindowAutomation.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
 #include "win/SnipWindows.h"
@@ -23,6 +26,7 @@ using Do = SnipScene::Wish::Do;
 namespace {
 
 constexpr wchar_t WindowClass[] = L"SnippingView";
+constexpr UINT PressMessage = WM_APP;  // a button, by Narrator
 // The numbers in the panel change this often at most. Nobody reads faster, and its place and all
 // lines follow the pointer with every redraw all the same.
 constexpr Time BetweenPanels = 8ms;
@@ -109,10 +113,18 @@ public:
             throwLastError("SetWindowDisplayAffinity");
         }
         layers.emplace(sight.device, window_.get(), area_);
+        if (!isUnseen) {
+            tips.emplace(window_.get());
+        }
+        automation = std::make_unique<ui::WindowAutomation>(window_.get(), PressMessage, std::wstring(text(Text::SnipToolbar)));
         SetWindowLongPtrW(window_.get(), GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
         ShowWindow(window_.get(), SW_SHOWNOACTIVATE);
     }
-    ~Pane() { SetWindowLongPtrW(window_.get(), GWLP_USERDATA, 0); }
+    ~Pane() {
+        SetWindowLongPtrW(window_.get(), GWLP_USERDATA, 0);
+        automation.reset();
+        tips.reset();
+    }
     Pane(const Pane&) = delete;
     Pane& operator=(const Pane&) = delete;
 
@@ -123,7 +135,11 @@ public:
         require(cloak(window_.get(), false), "DWMWA_CLOAK");
     }
 
+    [[nodiscard]] const Rect& area() const noexcept { return area_; }
+
     std::optional<ScreenLayers> layers;
+    std::optional<ui::Tips> tips;
+    std::unique_ptr<ui::WindowAutomation> automation;
 
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data) {
@@ -142,6 +158,8 @@ private:
                 SetCursor(LoadCursorW(nullptr, isArrow ? IDC_ARROW : IDC_CROSS));
                 return TRUE;
             }
+            case WM_GETOBJECT: return automation ? automation->answer(wide, data) : 0;
+            case PressMessage: view_.pressed(wide); return 0;
             case WM_CAPTURECHANGED:
                 // Something else has taken the mouse, such as a question from Windows. Nobody would
                 // hear where the button is let go.
@@ -190,6 +208,8 @@ void SnipView::run(std::promise<void> started) noexcept {
     try {
         inbox_.emplace();
         fonts_.emplace();
+        toolbarPainter_.emplace();
+        panelPainter_.emplace();
         reader_.emplace();
         setUp();
         started.set_value();
@@ -211,6 +231,8 @@ void SnipView::run(std::promise<void> started) noexcept {
     doors_.ready(false);
     takeDown();
     reader_.reset();
+    panelPainter_.reset();
+    toolbarPainter_.reset();
     fonts_.reset();
     if (hasCom) {
         CoUninitialize();
@@ -336,6 +358,7 @@ void SnipView::act(const KeyAction& action) {
     const auto wish = open_->scene.act(action);
     if (open_->scene.pointer() != before) {
         doors_.movePointer(open_->scene.pointer());
+        sayWhereItIs();
     }
     handleWish(wish);
     goOnAfter();
@@ -405,6 +428,8 @@ void SnipView::hide() {
         return;
     }
     open_.reset();
+    saidFocus_.reset();
+    saidKind_.reset();
     ReleaseCapture();
     for (const auto& pane : panes_) {
         (void)cloak(pane->window(), true);
@@ -569,6 +594,7 @@ void SnipView::update() {
     }
     showLine();
     showToolbar();
+    showNames();
     showPanel();
     for (const auto& pane : panes_) {
         pane->layers->show();
@@ -582,7 +608,7 @@ void SnipView::showToolbar() {
     const bool isDrawn = toolbarColors_ && toolbarColors_->accent == known_.look.accent &&
                          toolbarColors_->palette == known_.look.windows && toolbar_ == scene.toolbar() && pointed_ == pointed;
     if (!isDrawn) {
-        const Image picture = ui::drawImage(scene.toolbar().size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
+        const Image& picture = toolbarPainter_->paint(scene.toolbar().size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
             ui::paint(canvas, scene.toolbar(), colors(), pointed);
         });
         // On every screen, since the next time it may be on another one.
@@ -596,6 +622,62 @@ void SnipView::showToolbar() {
     for (const auto& pane : panes_) {
         pane->layers->placeToolbar(scene.showsToolbar() ? std::optional(Point{place.left, place.top}) : std::nullopt);
     }
+}
+
+// Tooltips, and what Narrator knows and says.
+void SnipView::showNames() {
+    const SnipScene& scene = open_->scene;
+    const Rect place = scene.toolbarPlace();
+    for (const auto& pane : panes_) {
+        const bool isHere = scene.showsToolbar() && pane->area().contains({place.left, place.top});
+        const Rect& screen = pane->area();
+        std::vector<ui::Tips::Tip> tips;
+        std::vector<ui::WindowAutomation::Item> items;
+        for (const auto& button : isHere ? scene.toolbar().buttons : std::vector<ui::ToolbarLayout::ButtonPlace>{}) {
+            const Rect where = button.place.moved(place.left - screen.left, place.top - screen.top);
+            const std::wstring name = ui::nameOf(button);
+            const std::wstring key = ui::keyOf(button.button);
+            tips.push_back({.place = where, .words = key.empty() ? name : text(Text::TooltipWithShortcut, {name, key})});
+            items.push_back({.name = name, .value = {}, .isButton = true, .isChosen = button.isChosen, .place = where});
+        }
+        if (pane->tips) {
+            pane->tips->setDark(known_.look.darkWindows);
+            pane->tips->set(std::move(tips));
+        }
+        if (scene.showsToolbar()) {
+            pane->automation->update(std::move(items));
+        }
+    }
+    const auto& speaker = *panes_.front()->automation;
+    if (const auto focused = scene.focusedButton(); focused != saidFocus_) {
+        saidFocus_ = focused;
+        if (focused) {
+            speaker.say(ui::nameOf(scene.toolbar().buttons[*focused]));
+        }
+    }
+    if (scene.kind() != saidKind_) {
+        saidKind_ = scene.kind();
+        const auto chosen = std::ranges::find(scene.toolbar().buttons, true, &ui::ToolbarLayout::ButtonPlace::isChosen);
+        if (chosen != scene.toolbar().buttons.end()) {
+            speaker.say(ui::nameOf(*chosen));
+        }
+    }
+}
+
+void SnipView::pressed(std::size_t button) {
+    if (open_ && !isInMenu_) {
+        handleWish(open_->scene.pressButton(button));
+        goOnAfter();
+    }
+}
+
+// After an arrow key, for someone who can't see the lines.
+void SnipView::sayWhereItIs() const {
+    const SnipScene& scene = open_->scene;
+    const auto area = scene.area();
+    const auto words = area ? text(Text::AreaSize, {std::to_wstring(area->width()), std::to_wstring(area->height())})
+                            : std::to_wstring(scene.pointer().x) + L", " + std::to_wstring(scene.pointer().y);
+    panes_.front()->automation->say(words);
 }
 
 void SnipView::showPanel() {
@@ -629,7 +711,7 @@ void SnipView::showPanel() {
         const Time time = now();
         const bool isOtherSize = panel->layout.size != panel_.size;
         if (isOtherSize || time - panelDrawn_ >= BetweenPanels) {
-            const Image picture = ui::drawImage(panel->layout.size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
+            const Image& picture = panelPainter_->paint(panel->layout.size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
                 ui::paint(canvas, panel->layout, colors());
             });
             for (const auto& pane : panes_) {

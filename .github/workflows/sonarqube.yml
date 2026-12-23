@@ -1,0 +1,54 @@
+name: SonarQube
+
+# Builds with Visual Studio while Sonar's Build Wrapper notes how each file is compiled, then scans
+# exactly that. Without a real build the headers of Windows are missing, and findings with them.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: sonarqube-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    # Forks can't sign in to SonarQube.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2022  # Visual Studio 2022, as in Build.ps1
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write  # signs in to SonarQube, so no token is stored
+    env:
+      MSBUILDDISABLENODEREUSE: '1'  # Build Wrapper doesn't see what a reused build process compiles
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # SonarQube tells new code from old by the history
+
+      - uses: SonarSource/sonarqube-scan-action/install-build-wrapper@df8fcbf68e4d0aa897a60b23717c13dec6bfe079  # v9.0.0
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: build-wrapper-win-x86-64 --out-dir build/wrapper cmake --build build --config Release --parallel
+
+      - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad  # v1.2.0
+        id: auth
+
+      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079  # v9.0.0
+        with:
+          args: >
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            -Dsonar.sources=src,probes
+            -Dsonar.tests=tests
+            -Dsonar.sourceEncoding=UTF-8
+            -Dsonar.cfamily.compile-commands=build/wrapper/compile_commands.json

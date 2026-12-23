@@ -1,14 +1,17 @@
 // Shows the app's own windows on the real screen, one after the other, and keeps a picture of each
 // to judge them by eye. The pictures are of these windows alone, never of what else is open.
 //
-//   Showroom <folder> settings|draw|preview|pin [dark] [unseen]
+//   Showroom <folder> settings|draw|preview|pin|view [dark] [unseen]
 //
 // One window with Windows' own controls for each process, as in the app.
 //
 // Starts only if nobody has touched the PC for three minutes, and takes everything away as soon as
 // someone does. Presses no keys, moves no mouse, and leaves settings and the clipboard alone.
 //
-// Unseen, which works for settings and draw, nothing reaches the screen, and it can run while the PC
+// `view` is the dimmed screen for choosing an area, over a made-up picture that fills the whole
+// screen, so nothing of what is open can be seen or kept.
+//
+// Unseen, which works for settings, draw and view, nothing reaches the screen, and it can run while the PC
 // is used. The windows then draw themselves into the pictures, without the title bar.
 
 #include "ControlsPicture.h"
@@ -22,6 +25,7 @@
 #include "ui/PinWindow.h"
 #include "ui/PreviewWindow.h"
 #include "ui/Sample.h"
+#include "view/SnipView.h"
 
 #include <dwmapi.h>
 
@@ -244,11 +248,79 @@ void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool d
     keep(alone, window.window(), folder / (L"draw-crop" + ending));
 }
 
+// The real view on the real screen, but its pictures are made up. It hears no keys here and the
+// mouse is left alone: what a person would do comes as messages to its windows.
+void showView(const Alone& alone, const std::filesystem::path& folder) {
+    using Kind = KeyAction::Kind;
+    capture::Screens screens;
+    const auto real = view::sightsOf(screens.look());
+    std::vector<std::shared_ptr<const capture::ScreenPicture>> pages;
+    for (const view::Sight& sight : real) {
+        const Image page = ui::samplePage(static_cast<std::uint32_t>(sight.area.width()), static_cast<std::uint32_t>(sight.area.height()));
+        auto picture = std::make_shared<capture::ScreenPicture>();
+        picture->texture = graphics::makeTexture(sight.device, page.width(), page.height(), false);
+        sight.device.context->UpdateSubresource(picture->texture.Get(), 0, nullptr, page.pixels().data(), static_cast<UINT>(page.stride()), 0);
+        picture->screen = sight.area;
+        pages.push_back(std::move(picture));
+    }
+    const auto madeUp = [&] {
+        std::vector<view::Sight> sights = real;
+        for (std::size_t i = 0; i < sights.size(); ++i) {
+            sights[i].follow = [page = pages[i]](capture::Follower& follower) -> std::shared_ptr<void> {
+                const capture::Pointer none{};
+                follower.take({.picture = page, .pictureChanged = true, .changed = {}, .pointer = none});
+                return nullptr;
+            };
+        }
+        return sights;
+    };
+    const Rect screen = real.front().area;
+    const auto at = [&](int x, int y) { return Point{screen.left + x, screen.top + y}; };
+    for (const Look look : {Look::WithExtras, Look::LikeWindows}) {
+        Settings settings;
+        applyLook(settings, look);
+        const std::wstring name = look == Look::LikeWindows ? L"view-like-windows" : L"view";
+        view::SnipView view(madeUp,
+                            {.ready = [](bool) {}, .open = [](bool) {}, .hears = [](bool) {}, .taken = [](view::SnipView::Snip) {},
+                             .record = [](const Rect&) {}, .wished = [](const view::SnipScene::Wish&) {},
+                             .ask = [](const view::SnipScene::Wish&, HWND) {}, .movePointer = [](Point) {}},
+                            {.settings = settings, .folder = look == Look::WithExtras ? std::optional<std::wstring>(L"Client work") : std::nullopt,
+                             .look = readWindowsLook()},
+                            alone.isUnseen());
+        HWND const window = view.windows().front();
+        const auto mouse = [&](UINT message, Point to) {
+            SendMessageW(window, message, 0, MAKELPARAM(to.x - screen.left, to.y - screen.top));
+        };
+        const auto shoot = [&](const std::wstring& what) {
+            wait(alone, 500);
+            const std::filesystem::path file = folder / (name + what + L".png");
+            if (alone.isUnseen()) {
+                probe::saveWindow(window, file.c_str());
+            } else {
+                // It stays out of pictures, and this is one.
+                SetWindowDisplayAffinity(window, WDA_NONE);
+                probe::saveScreenArea({screen.left, screen.top, screen.right, screen.bottom}, file.c_str());
+            }
+            std::printf("kept %ls\n", file.filename().c_str());
+        };
+        view.hear({.kind = Kind::Snip});
+        wait(alone, 300);  // before that the mouse means nothing to it
+        mouse(WM_MOUSEMOVE, at(700, 420));
+        shoot(L"");
+        mouse(WM_MOUSEMOVE, at(500, 300));
+        mouse(WM_LBUTTONDOWN, at(500, 300));
+        mouse(WM_MOUSEMOVE, at(1200, 700));
+        shoot(L"-area");
+        view.close();
+        wait(alone, 200);
+    }
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        std::fputs("Showroom <folder> settings|draw|preview|pin [dark] [unseen]\n", stderr);
+        std::fputs("Showroom <folder> settings|draw|preview|pin|view [dark] [unseen]\n", stderr);
         return 2;
     }
     const std::filesystem::path folder(argv[1]);
@@ -267,6 +339,9 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (shows(L"pin") && !alone.isUnseen()) {
             showPin(alone, folder);
+        }
+        if (shows(L"view")) {
+            showView(alone, folder);
         }
         if (shows(L"draw")) {
             showDrawing(alone, folder, wanted.contains(L"dark"));

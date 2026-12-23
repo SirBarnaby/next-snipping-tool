@@ -13,6 +13,8 @@ SNIP_TEXT(PanelButton, L"Panel")
 SNIP_TEXT(DelayButton, L"Delay")
 SNIP_TEXT(WhereSnipsGo, L"Where snips go: {0}")
 SNIP_TEXT(SnipLater, L"Snip in {0} seconds")
+SNIP_TEXT(SnipToolbar, L"Snipping toolbar")
+SNIP_TEXT(PreviewWindow, L"Snip preview")
 SNIP_TEXT(TooltipWithShortcut, L"{0} ({1})")
 
 // Panel
@@ -192,6 +194,7 @@ SNIP_TEXT(PageUpKey, L"PgUp")
 SNIP_TEXT(PageDownKey, L"PgDn")
 SNIP_TEXT(EnterKey, L"Enter")
 SNIP_TEXT(EscKey, L"Esc")
+SNIP_TEXT(TabKey, L"Tab")
 SNIP_TEXT(SaveSnipQuestion, L"Do you want to save changes to this snip?")
 SNIP_TEXT(DontSave, L"Don't save")
 // Windows shows this one while it waits to shut down

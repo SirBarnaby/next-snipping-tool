@@ -3,6 +3,7 @@
 
 #include "Check.h"
 #include "OnWindows.h"
+#include "Spoken.h"
 #include "capture/Screen.h"
 #include "view/SnipView.h"
 
@@ -42,7 +43,13 @@ struct Tested {
     explicit Tested(const graphics::Device& chip, Settings settings = {}) : device(chip) {
         view.emplace([this] { return std::vector<Sight>{sight(0, Left, 96), sight(1, Right, 144)}; },
                      SnipView::Doors{.ready = [this](bool is) { note([&] { isReady = is; }); },
-                                     .open = [this](bool is) { note([&] { isOpen = is; }); },
+                                     .open =
+                                         [this](bool is) {
+                                             note([&] {
+                                                 isOpen = is;
+                                                 openedAt = std::chrono::steady_clock::now();
+                                             });
+                                         },
                                      .hears = [this](bool is) { note([&] { isHearing = is; }); },
                                      .taken =
                                          [this](SnipView::Snip snip) {
@@ -123,6 +130,14 @@ struct Tested {
         const std::scoped_lock lock(mutex);
         return static_cast<int>(std::ranges::count_if(followers, [](const auto* each) { return each != nullptr; }));
     }
+    // Processor time of its thread so far, in milliseconds. Unlike a clock this says the same on a busy PC.
+    [[nodiscard]] double workOfView() const {
+        const Handle thread(OpenThread(THREAD_QUERY_INFORMATION, FALSE, GetWindowThreadProcessId(view->windows().front(), nullptr)));
+        FILETIME times[4]{};
+        GetThreadTimes(thread.get(), &times[0], &times[1], &times[2], &times[3]);
+        const auto of = [](const FILETIME& time) { return (std::uint64_t{time.dwHighDateTime} << 32 | time.dwLowDateTime) / 1e4; };
+        return of(times[2]) + of(times[3]);
+    }
     // One of its windows, as Windows puts it together.
     [[nodiscard]] Image print(std::size_t screen) const {
         const Rect area = screen == 0 ? Left : Right;
@@ -152,6 +167,7 @@ struct Tested {
     bool isHearing = false;
     std::vector<SnipView::Snip> taken;
     std::chrono::steady_clock::time_point takenAt;
+    std::chrono::steady_clock::time_point openedAt;
     std::vector<Rect> recorded;
     std::vector<SnipScene::Wish> wishes;
     std::vector<Point> moved;
@@ -320,6 +336,27 @@ void asksWithAMenu(const graphics::Device& device) {
     CHECK(!tested.isOpen && tested.taken.empty());
 }
 
+void tellsNarratorWhatThereIs(const graphics::Device& device) {
+    Tested tested(device);
+    tested.view->know({.settings = {}, .folder = L"Client work", .look = {}});
+    tested.key(Kind::Snip);
+    // The toolbar is on the screen with the pointer, and that is wherever it is right now.
+    HWND window = nullptr;
+    CHECK(tested.until([&] {
+        for (HWND const each : tested.view->windows()) {
+            window = test::namesIn(each).empty() ? window : each;
+        }
+        return window != nullptr;
+    }));
+    const std::vector<std::wstring> names{L"Rectangular snip", L"Freeform snip", L"Window snip", L"Full screen snip", L"Record a GIF",
+                                          L"Where snips go: Client work", L"Panel", L"Delay", L"Close"};
+    CHECK(test::namesIn(window) == names);
+    CHECK(test::pressIn(window, L"Delay"));
+    CHECK(tested.until([&] { return !tested.wishes.empty() && tested.wishes.back().what == Do::DelayMenu; }));
+    CHECK(test::pressIn(window, L"Close"));
+    CHECK(tested.until([&] { return !tested.isOpen; }));
+}
+
 void choosesForARecording(const graphics::Device& device) {
     Tested tested(device);
     tested.view->open(Purpose::Recording);
@@ -344,15 +381,17 @@ void saysHowQuickItIs(const graphics::Device& device) {
         tested.showBoth();
         auto start = Clock::now();
         tested.key(Kind::Snip);
-        opening.push_back(ms(Clock::now() - start));
+        opening.push_back(ms(tested.openedAt - start));
         Sleep(60);
         tested.mouse(WM_MOUSEMOVE, {6100, 200});
         tested.mouse(WM_LBUTTONDOWN, {6100, 200});
-        start = Clock::now();
-        for (int step = 1; step <= 50; ++step) {
+        // Slow enough for the panel to be drawn again nearly every time.
+        const double before = tested.workOfView();
+        for (int step = 1; step <= 40; ++step) {
+            Sleep(9);
             tested.mouse(WM_MOUSEMOVE, {6100 + 10 * step, 200 + 8 * step});
         }
-        moving.push_back(ms(Clock::now() - start) / 50);
+        moving.push_back((tested.workOfView() - before) / 40);
         start = Clock::now();
         tested.mouse(WM_LBUTTONUP, {6900, 700});
         CHECK(tested.until([&] { return tested.taken.size() == i + 1; }));
@@ -362,7 +401,7 @@ void saysHowQuickItIs(const graphics::Device& device) {
     const auto [move, slowestMove] = middle(moving);
     const auto [take, slowestTake] = middle(taking);
     std::printf("two screens, S to dimmed: %.1f ms, slowest of 20 %.1f ms\n", open, slowestOpen);
-    std::printf("one move of the mouse with the panel: %.2f ms, slowest %.2f ms\n", move, slowestMove);
+    std::printf("one move of the mouse with the panel: %.2f ms of work, at most %.2f ms\n", move, slowestMove);
     std::printf("mouse released to the snip: %.1f ms, slowest %.1f ms\n", take, slowestTake);
 }
 
@@ -378,6 +417,7 @@ int main() {
         showsWhatIsChosen(device);
         drawsByHand(device);
         asksWithAMenu(device);
+        tellsNarratorWhatThereIs(device);
         choosesForARecording(device);
         saysHowQuickItIs(device);
     }

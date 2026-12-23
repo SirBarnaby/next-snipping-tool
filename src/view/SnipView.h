@@ -5,6 +5,7 @@
 #include "core/SnipKeys.h"
 #include "ui/Canvas.h"
 #include "ui/Paint.h"
+#include "ui/Painter.h"
 #include "view/ScreenLayers.h"
 #include "view/Shot.h"
 #include "view/SnipScene.h"
@@ -118,6 +119,9 @@ private:
     void showToolbar();
     void showPanel();
     void showLine();
+    void showNames();
+    void pressed(std::size_t button);
+    void sayWhereItIs() const;
     [[nodiscard]] ScreenLayers::Lines linesFor(unsigned dpi) const;
     [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.windows, .accent = known_.look.accent}; }
 
@@ -130,6 +134,8 @@ private:
     // From here on only the view's own thread
     std::optional<Inbox> inbox_;
     std::optional<ui::Fonts> fonts_;
+    std::optional<ui::Painter> toolbarPainter_;  // each thing has its own, because they differ in size
+    std::optional<ui::Painter> panelPainter_;
     std::optional<Worker> reader_;
     std::vector<Sight> sights_;
     std::vector<std::unique_ptr<Pane>> panes_;
@@ -152,6 +158,8 @@ private:
     ui::PanelLayout panel_;
     Time panelDrawn_{};
     std::optional<Time> panelDue_;
+    std::optional<std::size_t> saidFocus_;
+    std::optional<SnipKind> saidKind_;
 
     std::thread thread_;
 };

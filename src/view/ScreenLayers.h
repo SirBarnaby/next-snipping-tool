@@ -3,20 +3,16 @@
 #include "capture/ScreenPicture.h"
 #include "core/Image.h"
 #include "core/Rect.h"
-#include "graphics/Device.h"
+#include "graphics/Composition.h"
 #include "theme/Look.h"
-#include "ui/Measure.h"
-
-#include <windows.h>
-#include <dcomp.h>
 
 #include <array>
 #include <optional>
 
 namespace snip::view {
 
-// What the snip view shows on one screen, as layers that Windows puts together by itself. They are
-// made once and then only moved, so following the mouse costs next to nothing.
+// What the snip view shows on one screen, as layers that are made once and then only moved. So
+// following the mouse costs next to nothing.
 //
 // Every place is in pixels of the desktop. Nothing reaches the screen before show().
 class ScreenLayers {
@@ -38,54 +34,42 @@ public:
     void dim(const std::optional<Rect>& area, bool isOutlined);
     void guide(const std::optional<Point>& crossing);
     // Goes over everything so far. Drawn once, it can be moved. The picture stays until another.
-    void drawToolbar(const Image& picture);
-    void placeToolbar(std::optional<Point> corner);
-    void drawPanel(const Image& picture);
-    void placePanel(std::optional<Point> corner);
+    void drawToolbar(const Image& picture) { drawWhole(toolbar_, picture); }
+    void placeToolbar(std::optional<Point> corner) { place(toolbar_, corner); }
+    void drawPanel(const Image& picture) { drawWhole(panel_, picture); }
+    void placePanel(std::optional<Point> corner) { place(panel_, corner); }
     // Part of a line that is drawn by hand, see-through around it. It replaces what was there and
     // leaves the rest as it is.
     void drawFreeform(const Image& part, Point corner);
-    void removeFreeform();
+    void removeFreeform() { layers_.remove(freeform_); }
 
     // Shows all of that at once, with the next redraw. Costs nothing if there is nothing new.
-    void show();
+    void show() { layers_.show(); }
     // Takes everything off. show() comes after it too.
     void clear();
 
     [[nodiscard]] const Rect& screen() const noexcept { return screen_; }
 
 private:
-    struct Layer {
-        ComPtr<IDCompositionVisual> visual;
-        ComPtr<IDCompositionSurface> surface;  // its own, unless it is of one color
-        ui::Size size{};
-        IDCompositionSurface* shown = nullptr;
-        Rect place;
-    };
-    [[nodiscard]] ComPtr<IDCompositionSurface> makeSurface(int width, int height, bool isOpaque) const;
-    [[nodiscard]] ComPtr<IDCompositionSurface> makeColor(look::Color color) const;
-    void add(Layer& layer);
-    void fill(Layer& layer, IDCompositionSurface* color, const Rect& place);
-    void put(Layer& layer, std::optional<Point> corner);
-    void draw(Layer& layer, const Image& picture, const Rect& changed);
-    void setContent(Layer& layer, IDCompositionSurface* surface);
+    using Layer = graphics::Composition::Layer;
+    // The part of it on this screen, in pixels of the window.
+    [[nodiscard]] Rect here(const Rect& place) const noexcept;
+    void fill(Layer& layer, const graphics::Composition::Surface& color, const Rect& place);
+    void drawWhole(Layer& layer, const Image& picture);
+    void place(Layer& layer, std::optional<Point> corner);
     void outline(const std::optional<Rect>& area);
 
-    graphics::Device device_;
     Rect screen_;
-    ComPtr<IDCompositionDevice> composition_;
-    ComPtr<IDCompositionTarget> target_;
-    ComPtr<IDCompositionVisual> root_;
-    ComPtr<IDCompositionSurface> dimColor_;
-    ComPtr<IDCompositionSurface> lineColor_;
-    ComPtr<IDCompositionSurface> edgeColor_;
+    graphics::Composition layers_;
+    graphics::Composition::Surface dimColor_;
+    graphics::Composition::Surface lineColor_;
+    graphics::Composition::Surface edgeColor_;
     Lines lines_;
-    bool isNew_ = false;
 
     // From the bottom to the top
     Layer picture_;
     std::array<Layer, 4> dimmed_;
-    std::array<Layer, 4> guides_;   // across, its edge, down, its edge
+    std::array<Layer, 4> guides_;   // the two edges, and then the two lines
     std::array<Layer, 8> outline_;  // four sides, and their edges
     Layer freeform_;
     Layer panel_;
