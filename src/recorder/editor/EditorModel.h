@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/CropFrame.h"
 #include "recorder/Clip.h"
 #include "recorder/EditHistory.h"
 #include "recorder/Hundredths.h"
 #include "recorder/Mask.h"
-#include "recorder/editor/CropFrame.h"
 #include "recorder/editor/Player.h"
 
 #include <array>
@@ -131,7 +131,6 @@ public:
 private:
     [[nodiscard]] bool isOn(Command command) const;
     [[nodiscard]] bool isChecked(Command command) const;
-    [[nodiscard]] Extent recordedSize() const noexcept;
 
     // `edit` changes a copy of the clip, which becomes the next step.
     template <typename Edit>

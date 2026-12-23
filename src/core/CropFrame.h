@@ -13,7 +13,8 @@ enum class CropGrip { Whole, Left, Right, Top, Bottom, TopLeft, TopRight, Bottom
 // gets smaller than a few pixels, or than it was if that is even less.
 [[nodiscard]] Rect draggedCrop(const Rect& from, CropGrip grip, int right, int down, const Rect& picture) noexcept;
 
-// What a press there takes hold of. Sides and corners reach `reach` pixels in both directions.
+// What a press there takes hold of. Sides and corners reach `reach` pixels in both directions, but
+// on a small frame less far inwards, so that something is left to move it by.
 [[nodiscard]] std::optional<CropGrip> gripAt(const Rect& frame, Point at, int reach) noexcept;
 
 }  // namespace snip

@@ -16,6 +16,7 @@ using namespace std::chrono_literals;
 using namespace snip::test;
 using namespace snip::recorder;
 using namespace snip::recorder::editor;
+using snip::CropGrip;
 using snip::Image;
 using Time = EditorModel::Time;
 
@@ -241,8 +242,9 @@ void neverLosesTheCropFrame() {
     std::mt19937 numbers(4);
     const auto below = [&](int limit) { return static_cast<int>(numbers() % static_cast<unsigned>(limit)); };
     Area frame{0, 0, 1, Height};  // one pixel wide, as an old crop can be
+    const snip::Rect picture{0, 0, Width, Height};
     for (int i = 0; i < 20'000; ++i) {
-        frame = draggedCrop(frame, static_cast<CropGrip>(below(9)), below(300) - 150, below(200) - 100, {Width, Height});
+        frame = asArea(snip::draggedCrop(asRect(frame), static_cast<CropGrip>(below(9)), below(300) - 150, below(200) - 100, picture));
         CHECK(!frame.empty() && frame.right <= Width && frame.bottom <= Height);
     }
     CHECK(frame.width() >= 8 && frame.height() >= 8);

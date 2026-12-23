@@ -47,6 +47,9 @@ enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkG
 // and the changes with it.
 [[nodiscard]] Card changesNotSavedCard(std::optional<SaveFailure> why, bool isSnip = false);
 
+// What the person says when a window with changes is closed.
+enum class SaveAnswer { Save, DontSave, Cancel };
+
 // Where snips go, and what the preview says about it. There is one choice: a folder, or the
 // clipboard only. The clipboard gets every snip in both cases, which is not decided here.
 class Saving {

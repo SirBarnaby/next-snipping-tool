@@ -2,6 +2,7 @@
 
 #include "app/Inbox.h"
 #include "controls/ControlsWindow.h"
+#include "controls/SaveQuestion.h"
 #include "recorder/editor/EditorLife.h"
 #include "recorder/editor/EditorModel.h"
 #include "recorder/editor/EditorWords.h"
@@ -102,7 +103,7 @@ private:
     std::vector<Button> buttons_;
     xaml::DispatcherTimer timer_;  // for goOn()
     winrt::Windows::UI::Xaml::Media::CompositionTarget::Rendering_revoker frames_;  // while it plays
-    xaml::Controls::ContentDialog question_{nullptr};
+    controls::SaveQuestion question_;
     winrt::hstring delayShown_;
 
     PictureView picture_;

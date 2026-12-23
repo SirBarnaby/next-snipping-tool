@@ -316,8 +316,6 @@ FrameRange EditorModel::kept() const noexcept {
     return trim_.value_or(FrameRange{.first = 0, .count = clip().frames.size()});
 }
 
-Extent EditorModel::recordedSize() const noexcept { return {clip().store->width(), clip().store->height()}; }
-
 void EditorModel::setCropFrame(const Area& frame) {
     const Area inside = overlap(frame, clip().store->area());
     if (mode_ == Mode::Cropping && !inside.empty()) {
@@ -326,15 +324,14 @@ void EditorModel::setCropFrame(const Area& frame) {
 }
 
 void EditorModel::dragCrop(const Area& from, CropGrip grip, int right, int down) {
-    setCropFrame(draggedCrop(from, grip, right, down, recordedSize()));
+    setCropFrame(asArea(draggedCrop(asRect(from), grip, right, down, asRect(clip().store->area()))));
 }
 
 void EditorModel::setBrushSize(int size) noexcept { brushSize_ = std::clamp(size, SmallestBrush, LargestBrush); }
 
 void EditorModel::beginStroke(Mask::Point at) {
     if (mode_ == Mode::Freezing) {
-        const Extent size = recordedSize();
-        stroke_.emplace(size.width, size.height);
+        stroke_.emplace(clip().store->width(), clip().store->height());
         strokeAt_ = at;
         moveStroke(at);
     }

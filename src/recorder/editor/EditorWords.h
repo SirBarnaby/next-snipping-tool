@@ -1,7 +1,7 @@
 #pragma once
 
+#include "recorder/Area.h"
 #include "recorder/Hundredths.h"
-#include "recorder/editor/CropFrame.h"
 #include "recorder/editor/EditorLife.h"
 
 #include <cstddef>
@@ -32,7 +32,7 @@ struct GifWords {
 
 struct ProblemWords {
     std::wstring what;
-    std::wstring why;  // empty if nobody knows
+    std::wstring why;  // or what to do. Empty if the first says it all
 };
 // `place` is where the GIF is, or empty.
 [[nodiscard]] ProblemWords problemWords(const EditorLife::Problem& problem, const std::wstring& place);

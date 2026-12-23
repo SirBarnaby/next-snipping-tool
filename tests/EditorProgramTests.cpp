@@ -77,8 +77,7 @@ App::Doors closedDoors() {
             .openSettings = [] {},
             .startSnip = [] {},
             .openEditor = [](std::uint64_t) {},
-            .draw = [](SnipNumber) {},
-            .pin = [](SnipNumber) {},
+            .draw = [](const StartOrder::Snip&) {},
             .end = [] {}};
 }
 

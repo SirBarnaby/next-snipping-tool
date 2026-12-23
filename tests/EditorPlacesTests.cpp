@@ -51,17 +51,6 @@ void findsRecordedPlaces() {
     CHECK(isBox(place.ofRecorded({.left = 80, .top = 50, .right = 300, .bottom = 150}), 190, 125, 110, 50));
 }
 
-void findsTheGrip() {
-    const Box frame{.left = 100, .top = 100, .width = 200, .height = 100};
-    CHECK(gripAt(frame, 200, 150, 12) == CropGrip::Whole);
-    CHECK(gripAt(frame, 92, 95, 12) == CropGrip::TopLeft && gripAt(frame, 305, 110, 12) == CropGrip::TopRight);
-    CHECK(gripAt(frame, 200, 208, 12) == CropGrip::Bottom && gripAt(frame, 105, 150, 12) == CropGrip::Left);
-    CHECK(!gripAt(frame, 80, 150, 12) && !gripAt(frame, 200, 220, 12));
-    const Box tiny{.left = 100, .top = 100, .width = 8, .height = 8};
-    CHECK(gripAt(tiny, 104, 104, 12) == CropGrip::Whole);  // can still be moved
-    CHECK(gripAt(tiny, 109, 109, 12) == CropGrip::BottomRight && gripAt(tiny, 99, 104, 12) == CropGrip::Left);
-}
-
 void findsFramesInTheStrip() {
     StripPlace strip{.frames = 10, .frameWidth = 100, .before = 20, .scrolled = 0, .width = 400};
     CHECK(isClose(strip.leftOf(0), 20) && isClose(strip.leftOf(9), 920));
@@ -97,12 +86,12 @@ void findsTheRightWords() {
     const auto save = [](std::optional<SaveFailure> why, const std::wstring& place) {
         return problemWords({.task = Task::Save, .why = why}, place);
     };
-    CHECK(save(std::nullopt, L"").what == L"Couldn't save the changes." && save(std::nullopt, L"").why.empty());
+    CHECK(save(std::nullopt, L"").what == L"Couldn't save the changes." && save(std::nullopt, L"").why == L"Try again.");
     CHECK(save(SaveFailure::DiskFull, L"").why == L"The disk is full.");
     CHECK(save(SaveFailure::DriveGone, L"E:\\a.gif").why == L"Drive E: isn't connected.");
-    CHECK(save(SaveFailure::DriveGone, L"").why.empty());
+    CHECK(save(SaveFailure::DriveGone, L"").why == L"Try again.");  // nobody knows which drive
     CHECK(save(SaveFailure::FileInUse, L"E:\\a.gif").why.empty());
-    CHECK(problemWords({.task = Task::Copy, .why = {}}, L"").what == L"Couldn't copy the GIF. Try again.");
+    CHECK(problemWords({.task = Task::Copy, .why = {}}, L"").what == L"Couldn't copy the GIF.");
 }
 
 }  // namespace
@@ -111,7 +100,6 @@ int main() {
     showsThePictureAtItsRealSize();
     fitsAPictureThatIsTooLarge();
     findsRecordedPlaces();
-    findsTheGrip();
     findsFramesInTheStrip();
     readsAndWritesTimes();
     findsTheRightWords();

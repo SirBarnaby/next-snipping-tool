@@ -19,8 +19,8 @@ using winrt::Windows::UI::Core::CoreWindow;
 
 constexpr std::size_t PicturesKept = 2;
 constexpr double GripSize = 12;
-constexpr double MouseReach = 10;
-constexpr double TouchReach = 22;
+constexpr int MouseReach = 10;
+constexpr int TouchReach = 22;
 
 void placeAt(const xaml::FrameworkElement& element, const Box& box) {
     xaml::Controls::Canvas::SetLeft(element, box.left);
@@ -35,7 +35,7 @@ Rect rectOf(const Box& box) {
 }
 
 // Closer to an edge with a mouse, further with a finger.
-double reachOf(const xaml::Input::PointerRoutedEventArgs& pointer) {
+int reachOf(const xaml::Input::PointerRoutedEventArgs& pointer) {
     return pointer.Pointer().PointerDeviceType() == winrt::Windows::Devices::Input::PointerDeviceType::Touch ? TouchReach
                                                                                                             : MouseReach;
 }
@@ -242,6 +242,14 @@ void PictureView::setPointer(std::optional<CropGrip> grip) const {
     }
 }
 
+std::optional<CropGrip> PictureView::gripUnder(const xaml::Input::PointerRoutedEventArgs& pointer) const {
+    const Box frame = place_->ofRecorded(model_.cropFrame());
+    const Point at = placeOf(pointer);
+    const auto whole = [](double place) { return static_cast<int>(std::lround(place)); };
+    return gripAt({whole(frame.left), whole(frame.top), whole(frame.left + frame.width), whole(frame.top + frame.height)},
+                  {whole(at.X), whole(at.Y)}, reachOf(pointer));
+}
+
 Point PictureView::placeOf(const xaml::Input::PointerRoutedEventArgs& pointer) const {
     return pointer.GetCurrentPoint(room_).Position();
 }
@@ -254,7 +262,7 @@ void PictureView::press(const xaml::Input::PointerRoutedEventArgs& pointer) {
     }
     const Point at = point.Position();
     if (model_.mode() == Mode::Cropping) {
-        if (const auto grip = gripAt(place_->ofRecorded(model_.cropFrame()), at.X, at.Y, reachOf(pointer))) {
+        if (const auto grip = gripUnder(pointer)) {
             cropDrag_ = {.from = model_.cropFrame(), .grip = *grip, .start = place_->toRecorded(at.X, at.Y)};
             ground_.CapturePointer(pointer.Pointer());
         }
@@ -288,7 +296,7 @@ void PictureView::move(const xaml::Input::PointerRoutedEventArgs& pointer) {
                             static_cast<int>(std::lround(now.y - cropDrag_->start.y)));
         });
     } else if (model_.mode() == Mode::Cropping) {
-        setPointer(gripAt(place_->ofRecorded(model_.cropFrame()), at.X, at.Y, reachOf(pointer)));
+        setPointer(gripUnder(pointer));
     }
     showBrush(pointer);
 }

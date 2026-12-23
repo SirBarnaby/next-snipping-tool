@@ -3,10 +3,8 @@
 #include "recorder/Area.h"
 #include "recorder/Clip.h"
 #include "recorder/Mask.h"
-#include "recorder/editor/CropFrame.h"
 
 #include <cstddef>
-#include <optional>
 
 // Where things are in the editor's window, and what is where the pointer is. In no unit of their
 // own: whatever the window measures in.
@@ -38,10 +36,6 @@ private:
     Extent pixels_;
     Box box_;
 };
-
-// What a pointer at that place takes hold of. It may miss an edge by `reach`. Nothing if it is
-// outside.
-[[nodiscard]] std::optional<CropGrip> gripAt(const Box& frame, double x, double y, double reach) noexcept;
 
 // The frames in the strip, from the left edge of what is in view.
 struct StripPlace {

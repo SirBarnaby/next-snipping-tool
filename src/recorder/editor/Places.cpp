@@ -37,28 +37,6 @@ Box PicturePlace::ofRecorded(const Area& area) const noexcept {
             .height = area.height() * along};
 }
 
-std::optional<CropGrip> gripAt(const Box& frame, double x, double y, double reach) noexcept {
-    const double right = frame.left + frame.width;
-    const double bottom = frame.top + frame.height;
-    if (x < frame.left - reach || x > right + reach || y < frame.top - reach || y > bottom + reach) {
-        return std::nullopt;
-    }
-    // The closer of two edges, as they can be closer together than the reach. Between them there
-    // is always something left to move the frame by.
-    const auto near = [reach](double place, double start, double end) {
-        const double inside = std::min(reach, (end - start) / 4);
-        if (place < start + inside) {
-            return -1;
-        }
-        return place > end - inside ? 1 : 0;
-    };
-    const int across = near(x, frame.left, right);
-    const int along = near(y, frame.top, bottom);
-    using enum CropGrip;
-    constexpr CropGrip Grips[3][3] = {{TopLeft, Top, TopRight}, {Left, Whole, Right}, {BottomLeft, Bottom, BottomRight}};
-    return Grips[along + 1][across + 1];
-}
-
 double StripPlace::leftOf(std::size_t frame) const noexcept {
     return before + static_cast<double>(frame) * frameWidth - scrolled;
 }

@@ -81,13 +81,14 @@ GifWords gifWords(Extent pixels, Hundredths length, std::uint64_t bytes, wchar_t
 }
 
 ProblemWords problemWords(const EditorLife::Problem& problem, const std::wstring& place) {
+    const std::wstring again(text(Text::TryAgain));
     if (problem.task == SaveDesk::Task::Copy) {
-        return {.what = std::wstring(text(Text::CouldNotCopyGif)), .why = {}};
+        return {.what = std::wstring(text(Text::CouldNotCopyGif)), .why = again};
     }
     if (problem.why == SaveFailure::FileInUse) {
         return {.what = std::wstring(text(Text::GifInUse)), .why = {}};
     }
-    ProblemWords words{.what = std::wstring(text(Text::ChangesNotSaved)), .why = {}};
+    ProblemWords words{.what = std::wstring(text(Text::ChangesNotSaved)), .why = again};
     if (problem.why && !(place.empty() && problem.why == SaveFailure::DriveGone)) {
         words.why = reasonOf(*problem.why, {.path = place, .name = {}});
     }

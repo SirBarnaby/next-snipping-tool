@@ -13,7 +13,7 @@ namespace snip::recorder::editor {
 class EditorLife {
 public:
     using Time = SaveDesk::Time;
-    enum class Answer { Save, DontSave, Cancel };
+    using Answer = SaveAnswer;
 
     class Window {
     public:

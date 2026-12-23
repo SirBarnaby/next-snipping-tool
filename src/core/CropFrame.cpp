@@ -49,8 +49,9 @@ std::optional<CropGrip> gripAt(const Rect& frame, Point at, int reach) noexcept 
     // On a small frame both sides are in reach, and then the nearer one counts.
     const bool leftIsNearer = std::abs(at.x - frame.left) < std::abs(at.x - frame.right);
     const bool topIsNearer = std::abs(at.y - frame.top) < std::abs(at.y - frame.bottom);
-    const bool atSide = std::abs(at.x - (leftIsNearer ? frame.left : frame.right)) <= reach;
-    const bool atEnd = std::abs(at.y - (topIsNearer ? frame.top : frame.bottom)) <= reach;
+    const auto isAt = [reach](int inwards, int length) { return inwards <= std::min(reach, length / 4); };
+    const bool atSide = isAt(leftIsNearer ? at.x - frame.left : frame.right - at.x, frame.width());
+    const bool atEnd = isAt(topIsNearer ? at.y - frame.top : frame.bottom - at.y, frame.height());
     if (atSide && atEnd) {
         return leftIsNearer ? (topIsNearer ? CropGrip::TopLeft : CropGrip::BottomLeft)
                             : (topIsNearer ? CropGrip::TopRight : CropGrip::BottomRight);

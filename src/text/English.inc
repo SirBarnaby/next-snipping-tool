@@ -115,7 +115,6 @@ SNIP_TEXT(EditorTitle, L"Edit GIF")
 // Frame editor: buttons and menu, also as tooltips. Pause is the same word as for a recording
 SNIP_TEXT(DeleteFrameOne, L"Delete frame")
 SNIP_TEXT(DeleteFrameOther, L"Delete {0} frames")
-SNIP_TEXT(Crop, L"Crop")
 SNIP_TEXT(Resize, L"Resize")
 SNIP_TEXT(ResizeOption, L"{0}% ({1} x {2})")
 SNIP_TEXT(Freeze, L"Freeze")
@@ -125,7 +124,6 @@ SNIP_TEXT(DeleteEveryOther, L"Delete every other frame")
 SNIP_TEXT(BackAndForth, L"Play back and forth")
 SNIP_TEXT(PreviousFrame, L"Previous frame")
 SNIP_TEXT(NextFrame, L"Next frame")
-SNIP_TEXT(Done, L"Done")
 
 // Frame editor: around the picture
 SNIP_TEXT(FramePosition, L"Frame {0} of {1}")
@@ -146,27 +144,20 @@ SNIP_TEXT(FrameStrip, L"Frames")
 SNIP_TEXT(FrameName, L"Frame {0} of {1}, {2} seconds")
 SNIP_TEXT(TrimStart, L"Start of GIF")
 SNIP_TEXT(TrimEnd, L"End of GIF")
-SNIP_TEXT(CropArea, L"Crop area, {0} by {1} pixels")
 SNIP_TEXT(FinishedGifName, L"Finished GIF, {0} by {1} pixels, {2}, {3}")
 
 // Frame editor: keys, for the tooltips
-SNIP_TEXT(CtrlKey, L"Ctrl+{0}")
-SNIP_TEXT(DeleteKey, L"Delete")
 SNIP_TEXT(SpaceKey, L"Space")
 SNIP_TEXT(LeftKey, L"Left arrow")
 SNIP_TEXT(RightKey, L"Right arrow")
-SNIP_TEXT(EnterKey, L"Enter")
-SNIP_TEXT(EscKey, L"Esc")
 
 // Frame editor: closing and saving
 SNIP_TEXT(SaveChangesQuestion, L"Do you want to save changes to this GIF?")
-SNIP_TEXT(DontSave, L"Don't save")
-SNIP_TEXT(CouldNotCopyGif, L"Couldn't copy the GIF. Try again.")
+SNIP_TEXT(CouldNotCopyGif, L"Couldn't copy the GIF.")
 SNIP_TEXT(GifInUse, L"Couldn't save. Another app is using this file. Close it there and save again.")
 
 // Everywhere
 SNIP_TEXT(Copy, L"Copy")
-SNIP_TEXT(Redo, L"Redo")
 SNIP_TEXT(Delete, L"Delete")
 SNIP_TEXT(Save, L"Save")
 SNIP_TEXT(Cancel, L"Cancel")

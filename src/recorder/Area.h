@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Rect.h"
+
 #include <algorithm>
 #include <cstdint>
 
@@ -19,6 +21,24 @@ struct Area {
 
     friend bool operator==(const Area&, const Area&) = default;
 };
+
+struct Extent {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+
+    friend bool operator==(const Extent&, const Extent&) = default;
+};
+
+// For what is shared with the rest of the app.
+[[nodiscard]] constexpr Rect asRect(const Area& area) noexcept {
+    return {static_cast<std::int32_t>(area.left), static_cast<std::int32_t>(area.top),
+            static_cast<std::int32_t>(area.right), static_cast<std::int32_t>(area.bottom)};
+}
+// The rect must not begin outside the picture.
+[[nodiscard]] constexpr Area asArea(const Rect& rect) noexcept {
+    return {static_cast<std::uint32_t>(rect.left), static_cast<std::uint32_t>(rect.top),
+            static_cast<std::uint32_t>(rect.right), static_cast<std::uint32_t>(rect.bottom)};
+}
 
 // The part that both have, which can be empty.
 [[nodiscard]] constexpr Area overlap(const Area& a, const Area& b) noexcept {

@@ -3,7 +3,6 @@
 #include "core/Image.h"
 #include "recorder/Clip.h"
 #include "recorder/FrameRenderer.h"
-#include "recorder/editor/CropFrame.h"
 
 #include <condition_variable>
 #include <cstddef>

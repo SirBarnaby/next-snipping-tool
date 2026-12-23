@@ -55,6 +55,13 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
                  },
              .tell = {}},
             gif_, app, *this),
+      question_(window_, std::wstring(text(Text::SaveChangesQuestion)),
+                [this](EditorLife::Answer answer) {
+                    inbox_.add([this, answer] {
+                        life_.answered(answer, now());
+                        goOn();
+                    });
+                }),
       picture_(content_, model_, edit(), later()),
       strip_(content_, model_, edit(), later()) {
     bind();
@@ -106,7 +113,7 @@ void EditorWindow::bind() {
         {L"Redo", {Command::Redo, ctrl(L"Y")}},
         {L"ModeUndo", {Command::Undo, ctrl(L"Z")}},
         {L"ModeRedo", {Command::Redo, ctrl(L"Y")}},
-        {L"Delete", {Command::Delete, std::wstring(text(Text::DeleteKey))}},
+        {L"Delete", {Command::Delete, std::wstring(text(Text::Delete))}},
         {L"Crop", {Command::Crop, none}},
         {L"Resize", {Command::Resize, none}},
         {L"Freeze", {Command::Freeze, none}},
@@ -508,41 +515,7 @@ void EditorWindow::goOn() {
     }
 }
 
-void EditorWindow::askToSave() {
-    const auto answer = [this](EditorLife::Answer given) {
-        inbox_.add([this, given] {
-            life_.answered(given, now());
-            goOn();
-        });
-    };
-    if (question_) {  // the last one is still fading out
-        answer(EditorLife::Answer::Cancel);
-        return;
-    }
-    question_ = xaml::Controls::ContentDialog();
-    question_.XamlRoot(window_.root().XamlRoot());
-    question_.RequestedTheme(window_.root().RequestedTheme());
-    question_.Content(box_value(text(Text::SaveChangesQuestion)));
-    question_.PrimaryButtonText(text(Text::Save));
-    question_.SecondaryButtonText(text(Text::DontSave));
-    question_.CloseButtonText(text(Text::Cancel));
-    question_.DefaultButton(xaml::Controls::ContentDialogButton::Primary);
-    // Not when it has closed, because it takes its time for that. The first answer counts.
-    question_.PrimaryButtonClick([answer](const auto&, const auto&) { answer(EditorLife::Answer::Save); });
-    question_.SecondaryButtonClick([answer](const auto&, const auto&) { answer(EditorLife::Answer::DontSave); });
-    question_.CloseButtonClick([answer](const auto&, const auto&) { answer(EditorLife::Answer::Cancel); });
-    question_.Closing([answer](const auto&, const auto&) { answer(EditorLife::Answer::Cancel); });  // with Esc
-    // One that is answered before it is quite open would stay open.
-    question_.Opened([this](const auto&, const auto&) {
-        inbox_.add([this] {
-            if (question_ && !life_.isAsking()) {
-                question_.Hide();
-            }
-        });
-    });
-    question_.Closed([this](const auto&, const auto&) { inbox_.add([this] { question_ = nullptr; }); });
-    question_.ShowAsync();
-}
+void EditorWindow::askToSave() { question_.ask(); }
 
 void EditorWindow::hide() {
     if (model_.isPlaying()) {

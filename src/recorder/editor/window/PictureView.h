@@ -40,6 +40,7 @@ private:
     void press(const xaml::Input::PointerRoutedEventArgs& pointer);
     void move(const xaml::Input::PointerRoutedEventArgs& pointer);
     void release(bool counts);
+    [[nodiscard]] std::optional<CropGrip> gripUnder(const xaml::Input::PointerRoutedEventArgs& pointer) const;
     [[nodiscard]] winrt::Windows::Foundation::Point placeOf(const xaml::Input::PointerRoutedEventArgs& pointer) const;
 
     EditorModel& model_;
