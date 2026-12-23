@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -93,7 +94,6 @@ struct Tested {
                                .useShortcuts = [this](const Settings& settings) { used = settings; },
                                .openSettings = [this] { opened.emplace_back(L"settings"); },
                                .startSnip = [this] { opened.emplace_back(L"snip"); },
-                               .openEditor = [this](std::uint64_t recording) { opened.push_back(L"editor " + std::to_wstring(recording)); },
                                .draw =
                                    [this](const StartOrder::Snip& snip) {
                                        opened.push_back(L"draw");
@@ -104,7 +104,18 @@ struct Tested {
                                    auto made = std::make_unique<clipboard::MemoryBoard>(std::move(copied));
                                    board = made.get();
                                    return made;
-                               }}) {}
+                               },
+                               .recorder = {.canEdit = [this](std::uint64_t recording) { return !gone.contains(recording); },
+                                            .openEditor =
+                                                [this](std::uint64_t recording, const SavedFile&) {
+                                                    opened.push_back(L"editor " + std::to_wstring(recording));
+                                                },
+                                            .release = [this](std::uint64_t recording) { released.push_back(recording); },
+                                            .keep = [this](std::uint64_t recording) { return std::erase(released, recording) > 0; },
+                                            .undoCancel = [this](std::uint64_t recording) { undone.push_back(recording); },
+                                            .forgetCanceled = [this](std::uint64_t recording) { forgotten.push_back(recording); },
+                                            .trayLines = [this] { return trayLines; },
+                                            .trayChosen = [this](int line) { chosenLine = line; }}}) {}
 
     template <typename Holds>
     bool waitFor(Holds holds) {
@@ -147,6 +158,12 @@ struct Tested {
     std::vector<bool> inExplorer;
     std::optional<Settings> used;  // those with the shortcuts in use
     clipboard::MemoryBoard* board = nullptr;
+    std::set<std::uint64_t> gone;  // recordings that can't be edited
+    std::vector<std::uint64_t> released;
+    std::vector<std::uint64_t> undone;
+    std::vector<std::uint64_t> forgotten;
+    std::vector<TrayItem> trayLines;
+    std::optional<int> chosenLine;
     App app;
 };
 

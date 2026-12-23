@@ -39,6 +39,9 @@ std::vector<TrayItem> trayMenu(const TrayState& state) {
 
 std::wstring trayTip(const TrayState& state) {
     std::wstring tip(text(Text::AppName));
+    if (!state.recorder.empty()) {
+        tip += L"\n" + std::wstring(text(Text::RecordingGif));
+    }
     if (state.chosen) {
         tip += L"\n" + text(Text::SavingTo, {*state.chosen});
     }

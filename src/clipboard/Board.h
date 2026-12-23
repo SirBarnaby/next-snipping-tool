@@ -3,6 +3,7 @@
 #include "core/Image.h"
 #include "core/Saving.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,6 +33,8 @@ public:
     [[nodiscard]] virtual std::optional<SnipNumber> holds() const = 0;
     // The file that is named there, or nothing.
     [[nodiscard]] virtual std::wstring file() const = 0;
+    // Another number whenever anyone has copied something.
+    [[nodiscard]] virtual std::uint32_t changes() const = 0;
 };
 
 }  // namespace snip::clipboard

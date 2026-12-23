@@ -164,10 +164,6 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .useShortcuts = [&shortcuts](const Settings& settings) { shortcuts.use(settings); },
                    .openSettings = [&setup] { openSettings(setup); },
                    .startSnip = [] {},
-                   .openEditor =
-                       [&setup, &editors](std::uint64_t recording) {
-                           editors.add(recording, false, setup.startSelf(EditorWord + (L" " + std::to_wstring(recording))));
-                       },
                    .draw =
                        [&setup, &editors](const StartOrder::Snip& snip) {
                            if (!bringForward(Role::Editor, drawingName(setup, snip.taken), 0)) {
@@ -181,7 +177,16 @@ int runApp(const StartOrder& order, const Setup& setup) {
                            return std::make_unique<clipboard::MemoryBoard>(std::move(copied));
                        }
                        return std::make_unique<clipboard::Clipboard>(std::move(copied));
-                   }});
+                   },
+                   // Nothing starts a recording yet.
+                   .recorder = {.canEdit = [](std::uint64_t) { return false; },
+                                .openEditor = [](std::uint64_t, const SavedFile&) {},
+                                .release = [](std::uint64_t) {},
+                                .keep = [](std::uint64_t) { return false; },
+                                .undoCancel = [](std::uint64_t) {},
+                                .forgetCanceled = [](std::uint64_t) {},
+                                .trayLines = [] { return std::vector<TrayItem>{}; },
+                                .trayChosen = [](int) {}}});
     session = std::make_unique<Session>(
         Session::Events{.away = [&app](bool away) { app->setAway(away); }, .ending = [&app] { app->finish(); }},
         setup.places.apart);

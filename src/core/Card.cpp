@@ -2,15 +2,19 @@
 
 #include "core/Settings.h"
 
+#include <algorithm>
+
 namespace snip {
 
 void keepWantedButtons(Card& card, const Settings& settings) {
+    const bool hasCopy = std::ranges::find(card.offers, Card::Button::Copy, &Card::Offer::button) != card.offers.end();
     std::erase_if(card.offers, [&](const Card::Offer& offer) {
         switch (offer.button) {
             case Card::Button::Pin: return !settings.previewPin;
             case Card::Button::Draw: return !settings.previewDraw;
             case Card::Button::Move: return !settings.previewMove;
-            case Card::Button::SaveTo: return lookOf(settings) == Look::LikeWindows;
+            // Those of a GIF that came late stay. There is no other way to get at it.
+            case Card::Button::SaveTo: return lookOf(settings) == Look::LikeWindows && !hasCopy;
             default: return false;
         }
     });
