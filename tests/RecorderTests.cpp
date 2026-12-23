@@ -4,6 +4,7 @@
 #include "recorder/FrameRenderer.h"
 #include "recorder/PointerTracker.h"
 #include "recorder/Recorder.h"
+#include "recorder/gif/GifRepair.h"
 
 #include <atomic>
 #include <chrono>
@@ -11,8 +12,10 @@
 #include <cstdint>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -339,6 +342,153 @@ void canBeThrownAwayAnyTime() {
     }
 }
 
+// ---- Rescue ----
+
+// The thread that made the recording is stuck and hears nothing, so all of this happens on
+// another one.
+Recorder::Rescue rescueElsewhere(Recorder& recorder, std::chrono::milliseconds longest) {
+    return std::async(std::launch::async, [&] { return recorder.rescue(longest); }).get();
+}
+
+void rescuesTheRecordingOfAStuckApp() {
+    MemorySink sink;
+    Desk desk(sink);
+    desk.show(0ms, 0x102030);
+    desk.look(100ms, 0x405060);  // nobody may have read it yet
+    desk.time = Start + 300ms;
+    CHECK(rescueElsewhere(desk.recorder, 20s) == Recorder::Rescue::Complete);
+    const Gif gif = readGif(sink.file);
+    CHECK(gif.frames.size() == 2 && gif.frames[1].delay == 20);
+    CHECK(rescueElsewhere(desk.recorder, 20s) == Recorder::Rescue::Complete);  // once more
+    CHECK(desk.finished().ended == RecordingEnd::Restarted);
+}
+
+void rescuesWhatWasStoppedBefore() {
+    MemorySink sink;
+    Desk desk(sink);
+    desk.show(0ms, 0x102030);
+    desk.recorder.stop(Start + 100ms);
+    desk.time = Start + 9s;
+    CHECK(rescueElsewhere(desk.recorder, 20s) == Recorder::Rescue::Complete);
+    CHECK(readGif(sink.file).frames.at(0).delay == 10);
+    CHECK(!desk.finished().ended);
+}
+
+void rescuesNothingAfterACancel() {
+    MemorySink sink;
+    Desk desk(sink);
+    desk.show(0ms, 0x102030);
+    desk.recorder.cancel(Start + 100ms);
+    CHECK(rescueElsewhere(desk.recorder, 20s) == Recorder::Rescue::Nothing);
+    CHECK(sink.file.empty() || sink.file.back() != std::byte{0x3B});
+    CHECK(desk.result.order.empty());
+
+    MemorySink empty;
+    Desk withoutFrame(empty);
+    CHECK(rescueElsewhere(withoutFrame.recorder, 20s) == Recorder::Rescue::Nothing);
+}
+
+// A disk that takes a while for everything after the start of the file.
+class SlowDisk final : public GifSink {
+public:
+    void append(std::span<const std::byte> bytes) override {
+        const std::scoped_lock lock(mutex_);
+        if (pieces_++ > 1) {
+            std::this_thread::sleep_for(150ms);
+        }
+        inner_.append(bytes);
+    }
+    void replaceStart(std::span<const std::byte> bytes) override {
+        const std::scoped_lock lock(mutex_);
+        inner_.replaceStart(bytes);
+    }
+    [[nodiscard]] std::vector<std::byte> file() {
+        const std::scoped_lock lock(mutex_);
+        return inner_.file;
+    }
+
+private:
+    std::mutex mutex_;
+    int pieces_ = 0;
+    MemorySink inner_;
+};
+
+void givesUpWhenTheTimeIsOver() {
+    SlowDisk disk;
+    Desk desk(disk);
+    for (int i = 0; i < 6; ++i) {
+        desk.show(i * 100ms, static_cast<Rgb>(i + 1));
+    }
+    CHECK(rescueElsewhere(desk.recorder, 50ms) == Recorder::Rescue::Unfinished);
+    std::vector<std::byte> file = disk.file();  // as the next start finds it
+    std::istringstream in(std::string(reinterpret_cast<const char*>(file.data()), file.size()));
+    const auto length = static_cast<std::ptrdiff_t>(snip::recorder::gif::wholeFramesLength(in));
+    CHECK(length > 0);
+    file.erase(file.begin() + length, file.end());
+    file.push_back(std::byte{0x3B});
+    const Gif gif = readGif(file);
+    CHECK(!gif.frames.empty() && gif.frames.size() < 6);
+    CHECK(sameColors(gif.frames[0].picture, plain(Width, Height, 1)));
+
+    FullPartition full;
+    Desk failing(full);
+    Rgb color = 1;
+    failing.show(0ms, color);
+    for (Time at = 100ms; !failing.isOver; at += 100ms) {
+        failing.look(at, ++color);
+        std::this_thread::sleep_for(1ms);
+    }
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(rescueElsewhere(failing.recorder, 20s) == Recorder::Rescue::Unfinished);
+    CHECK(std::chrono::steady_clock::now() - start < 10s);  // it knows at once
+}
+
+// Whatever happens in the same moment, there is one end, and one answer that is true.
+void standsAnythingAtTheSameTime() {
+    for (int round = 0; round < 60; ++round) {
+        MemorySink sink;
+        Desk desk(sink);
+        desk.show(0ms, 0x102030);
+        desk.look(100ms, 0x405060);
+        desk.time = Start + 200ms;
+        auto rescue = std::async(std::launch::async, [&] { return desk.recorder.rescue(20s); });
+        switch (round % 4) {
+            case 0: desk.recorder.stop(Start + 200ms); break;
+            case 1: desk.recorder.cancel(Start + 200ms); break;
+            case 2: desk.recorder.fail(std::make_exception_ptr(std::runtime_error("no"))); break;
+            default: desk.recorder.endUnseen(RecordingEnd::Locked); break;
+        }
+        const Recorder::Rescue answer = rescue.get();
+        if (desk.recorder.isCanceled()) {
+            CHECK(answer == Recorder::Rescue::Nothing);
+        } else {
+            CHECK(answer == Recorder::Rescue::Complete);
+            CHECK(readGif(sink.file).frames.size() == 2);
+        }
+    }
+}
+
+// The app wakes up after all and throws the recording away while the watchdog waits.
+void letsGoOfTheWatchdog() {
+    SlowDisk disk;
+    std::future<Recorder::Rescue> rescue;
+    {
+        Desk desk(disk);
+        for (int i = 0; i < 8; ++i) {
+            desk.show(i * 100ms, static_cast<Rgb>(i + 1));
+        }
+        std::promise<void> started;
+        rescue = std::async(std::launch::async, [&] {
+            started.set_value();
+            return desk.recorder.rescue(20s);
+        });
+        started.get_future().wait();
+        std::this_thread::sleep_for(20ms);
+    }
+    CHECK(rescue.wait_for(0s) == std::future_status::ready || rescue.wait_for(1s) == std::future_status::ready);
+    CHECK(rescue.get() == Recorder::Rescue::Unfinished);
+}
+
 // ---- The pointer ----
 
 snip::capture::PointerShape square(std::uint32_t side, unsigned char value) {
@@ -413,6 +563,12 @@ int main() {
     endsWhenReadingFails();
     endsWithoutAFrame();
     canBeThrownAwayAnyTime();
+    rescuesTheRecordingOfAStuckApp();
+    rescuesWhatWasStoppedBefore();
+    rescuesNothingAfterACancel();
+    givesUpWhenTheTimeIsOver();
+    standsAnythingAtTheSameTime();
+    letsGoOfTheWatchdog();
     placesThePointer();
     readsEveryKindOfPointer();
     return checkResult();

@@ -11,10 +11,25 @@ Recorder::Recorder(Setup setup, gif::GifSink& sink, gif::EncodingThreads& thread
       control_(setup.step, setup.redraw, now_().time),
       pipeline_(std::move(setup.store), setup.showsPointer, sink, threads,
                 {.kept = events_.kept,
-                 .written = events_.written,
+                 .written =
+                     [this](const std::exception_ptr& failure) {
+                         {
+                             const std::scoped_lock lock(mutex_);
+                             isWhole_ = failure == nullptr;
+                         }
+                         changed_.notify_all();
+                         events_.written(failure);
+                     },
                  .failed = [this](const std::exception_ptr& failure) { fail(failure); }},
                 setup.prepareWriting) {
     reader_ = std::jthread([this](const std::stop_token& stop) { readPictures(stop); });
+}
+
+Recorder::~Recorder() {
+    std::unique_lock lock(mutex_);
+    goes_ = true;
+    changed_.notify_all();
+    changed_.wait(lock, [this] { return rescuers_ == 0; });
 }
 
 // Lets the control decide, and does what follows if that was the end. Whoever hears that it
@@ -110,6 +125,28 @@ void Recorder::endUnseen(RecordingEnd reason) {
 
 void Recorder::fail(const std::exception_ptr& failure) {
     decide([&](RecordingControl& control) { control.fail(now_(), failure); });
+}
+
+Recorder::Rescue Recorder::rescue(std::chrono::milliseconds longest) {
+    const auto until = std::chrono::steady_clock::now() + longest;
+    {
+        const std::scoped_lock lock(mutex_);
+        ++rescuers_;
+    }
+    decide([&](RecordingControl& control) { control.stop(now_(), RecordingEnd::Restarted); });
+
+    std::unique_lock lock(mutex_);
+    Rescue result = Rescue::Nothing;
+    if (!control_.isCanceled()) {
+        changed_.wait_until(lock, until, [this] { return isWhole_ || goes_; });
+        result = isWhole_.value_or(false) ? Rescue::Complete : Rescue::Unfinished;
+        if (isWhole_ && effort_.frames == 0) {
+            result = Rescue::Nothing;
+        }
+    }
+    --rescuers_;
+    changed_.notify_all();
+    return result;
 }
 
 bool Recorder::isCanceled() {

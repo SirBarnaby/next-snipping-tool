@@ -10,6 +10,7 @@
 #include "recorder/gif/EncodingThreads.h"
 #include "recorder/gif/GifEncoder.h"
 
+#include <chrono>
 #include <condition_variable>
 #include <exception>
 #include <functional>
@@ -58,8 +59,19 @@ public:
         Time longestRead{0};
     };
 
+    // What came of rescue().
+    enum class Rescue {
+        Complete,    // the GIF is whole
+        Unfinished,  // it took too long or failed. finishGif() can still make a GIF of the file
+        Nothing,     // there is nothing to rescue: canceled, or no frame came
+    };
+
     // Keeps using the sink and threads until it is destroyed. After that nothing is reported.
     Recorder(Setup setup, gif::GifSink& sink, gif::EncodingThreads& threads, Events events);
+    // Waits for a rescue() that is still going on, and cuts it short.
+    ~Recorder();
+    Recorder(const Recorder&) = delete;
+    Recorder& operator=(const Recorder&) = delete;
 
     // One look at the screen. `appeared` is when the recorded area began to look like this, or
     // nothing if only something else changed. Quick, whatever `read` takes.
@@ -75,6 +87,11 @@ public:
     void takeBackCancel();
     void endUnseen(RecordingEnd reason);
     void fail(const std::exception_ptr& failure);
+
+    // For the app's watchdog, on a thread of its own, while the thread that made the recording
+    // is stuck. Ends it as stop() would at this moment, and waits at most that long for the GIF
+    // to be whole. Whoever gets the reports needn't answer.
+    [[nodiscard]] Rescue rescue(std::chrono::milliseconds longest);
 
     [[nodiscard]] bool isCanceled();
     [[nodiscard]] Effort effort();
@@ -100,6 +117,9 @@ private:
     RecordingControl control_;
     std::optional<Waiting> waiting_;
     bool finishes_ = false;  // nothing comes after what is waiting
+    std::optional<bool> isWhole_;  // the GIF, once the pipeline is done with it
+    int rescuers_ = 0;
+    bool goes_ = false;  // the recorder is being destroyed
     Effort effort_;
 
     RecordingPipeline pipeline_;

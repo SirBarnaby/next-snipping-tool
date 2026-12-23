@@ -64,9 +64,9 @@ void RecordingControl::resume(const Moment& now) {
     }
 }
 
-void RecordingControl::stop(const Moment& pressed) {
+void RecordingControl::stop(const Moment& pressed, RecordingEnd reason) {
     if (goesOn(pressed)) {
-        end(RecordingEnd::Asked, pressed.time);
+        end(reason, pressed.time);
     }
 }
 

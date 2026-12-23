@@ -16,6 +16,7 @@ enum class RecordingEnd {
     Slept,
     ScreenChanged,
     DiskFull,
+    Restarted,  // the app got stuck and starts itself again
     Failed,
 };
 
@@ -60,7 +61,7 @@ public:
     void resume(const Moment& now);
 
     // The end of a recording. Only the first one counts.
-    void stop(const Moment& pressed);
+    void stop(const Moment& pressed, RecordingEnd reason = RecordingEnd::Asked);
     // The PC was locked, is about to sleep, or changed its screen.
     void endUnseen(RecordingEnd reason, const Moment& now);
     void fail(const Moment& now, const std::exception_ptr& failure);
