@@ -36,6 +36,16 @@ jobs:
           build\probes\Release\ShortcutTest.exe shortcuts.txt
           exit $LASTEXITCODE
 
+      # Hangs a small window on purpose and tries to take it off the screen. Says what works, and is
+      # no reason to fail.
+      - name: Try to take a hanging window away
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          build\probes\Release\StuckWindow.exe anyway
+          build\probes\Release\StuckWindow.exe anyway noghosts
+
       # Installs the app, updates it and removes it again.
       - name: Test the setup file
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
