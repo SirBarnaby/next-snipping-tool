@@ -1,0 +1,159 @@
+#pragma once
+
+#include "core/Image.h"
+#include "core/Settings.h"
+#include "core/SnipKeys.h"
+#include "ui/Canvas.h"
+#include "ui/Paint.h"
+#include "view/ScreenLayers.h"
+#include "view/Shot.h"
+#include "view/SnipScene.h"
+#include "win/Clock.h"
+#include "win/Inbox.h"
+#include "win/WindowsLook.h"
+#include "win/Worker.h"
+
+#include <windows.h>
+
+#include <chrono>
+#include <functional>
+#include <future>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace snip::view {
+
+// The dimmed screen on which an area is chosen. It has a thread of its own, so nothing that the app
+// does can hold it up. Its windows are made at the start and stay there, cloaked, so showing them
+// takes no more than a moment.
+class SnipView {
+public:
+    enum class Purpose { Snip, Recording };
+    struct Snip {
+        std::shared_ptr<const Image> picture;
+        Rect where;  // on the desktop
+    };
+
+    // All of these are called on the view's thread. But for `ask` they may only pass it on.
+    struct Doors {
+        // Whether a snip could start at once. If not, the shortcut belongs to Windows' own tool.
+        std::function<void(bool isReady)> ready;
+        std::function<void(bool isOpen)> open;
+        // Whether the keys are for the view. Not while a menu of it is open.
+        std::function<void(bool isHearing)> hears;
+        std::function<void(Snip snip)> taken;
+        std::function<void(const Rect& area)> record;  // lies on one screen
+        std::function<void(const SnipScene::Wish& wish)> wished;
+        // Shows a menu, and comes back once it is closed. `owner` may come to the front for it.
+        std::function<void(const SnipScene::Wish& wish, HWND owner)> ask;
+        std::function<void(Point to)> movePointer;  // after an arrow key
+    };
+    // What the app knows and the view shows.
+    struct Known {
+        Settings settings;
+        std::optional<std::wstring> folder;  // the name of the one in use
+        WindowsLook look;
+
+        friend bool operator==(const Known&, const Known&) = default;
+    };
+    using FindSights = std::function<std::vector<Sight>()>;
+
+    // `isUnseen` keeps everything off the screen, for a test.
+    SnipView(FindSights findSights, Doors doors, Known known, bool isUnseen = false);
+    ~SnipView();
+    SnipView(const SnipView&) = delete;
+    SnipView& operator=(const SnipView&) = delete;
+
+    // ---- from any thread
+    // A key that belongs to it. `done` is called once it has been dealt with.
+    void hear(const KeyAction& action, std::function<void()> done = {});
+    void open(Purpose purpose);
+    void openLater(std::chrono::milliseconds wait);  // for a menu that has to be open in the snip
+    void close();                                    // as when the PC is locked
+    void know(Known known);
+
+    // For tests: its windows, in the order of the screens, and what they show.
+    [[nodiscard]] const std::vector<HWND>& windows() const noexcept { return handles_; }
+
+private:
+    class Pane;
+    struct Open {
+        SnipScene scene;
+        std::shared_ptr<Shot> shot;
+        std::vector<bool> isFrozen;     // for each screen, whether its picture shows
+        std::size_t lineDrawn = 0;      // points of a freeform line that are drawn already
+    };
+    // One whose area is chosen, but not all of its pictures are there yet.
+    struct Pending {
+        std::shared_ptr<Shot> shot;
+        Rect area;
+        std::vector<Point> line;
+        Time until;
+    };
+
+    void run(std::promise<void> started) noexcept;
+    void loop();
+    void setUp();
+    void takeDown();
+
+    void act(const KeyAction& action);
+    void answer();
+    void prepare();
+    void release();
+    void start(Purpose purpose);
+    void hide();
+    void finish();
+    void deliver();
+    void heardNews();
+    [[nodiscard]] std::shared_ptr<Shot> makeShot();
+
+    void mouse(UINT message, Point at);
+    void handleWish(const std::optional<SnipScene::Wish>& wish);
+    void goOnAfter();  // whatever has just happened to the scene
+
+    void update();
+    void showToolbar();
+    void showPanel();
+    void showLine();
+    [[nodiscard]] ScreenLayers::Lines linesFor(unsigned dpi) const;
+    [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.windows, .accent = known_.look.accent}; }
+
+    FindSights findSights_;
+    Doors doors_;
+    Known known_;
+    bool isUnseen_;
+    std::vector<HWND> handles_;
+
+    // From here on only the view's own thread
+    std::optional<Inbox> inbox_;
+    std::optional<ui::Fonts> fonts_;
+    std::optional<Worker> reader_;
+    std::vector<Sight> sights_;
+    std::vector<std::unique_ptr<Pane>> panes_;
+    std::shared_ptr<Shot> next_;  // begun with Win+Shift
+    std::vector<SnipWindow> windowsThere_;
+    bool isPrepared_ = false;  // the keys for it are held
+    std::optional<Open> open_;
+    std::vector<Pending> pending_;
+    std::optional<Time> opensAt_;
+    std::optional<Time> looksAgainAt_;  // after a fault of the graphics chip
+    bool isDirty_ = false;
+    bool isInMenu_ = false;
+    std::function<void()> answer_;  // whoever sent the key waits for it
+    bool isEnding_ = false;
+
+    // What is drawn already
+    ui::ToolbarLayout toolbar_;
+    ui::Pointed pointed_;
+    std::optional<ui::Colors> toolbarColors_;
+    ui::PanelLayout panel_;
+    Time panelDrawn_{};
+    std::optional<Time> panelDue_;
+
+    std::thread thread_;
+};
+
+}  // namespace snip::view

@@ -27,6 +27,8 @@ public:
 
     void take(const capture::Frame& frame) noexcept override;
     void lost(capture::Loss loss) noexcept override;
+    // Once it is ready, nothing more is of use to it.
+    [[nodiscard]] Time nextLook(Time now) noexcept override;
 
 private:
     [[nodiscard]] bool settle();  // with the lock held. True if it is ready just now

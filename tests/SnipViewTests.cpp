@@ -1,0 +1,385 @@
+// The whole view with its thread and windows, on two screens that don't exist. Nothing reaches the
+// real screen, and the mouse and the keys are messages to it alone.
+
+#include "Check.h"
+#include "OnWindows.h"
+#include "capture/Screen.h"
+#include "view/SnipView.h"
+
+#include <dwmapi.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+using namespace snip;
+using namespace snip::view;
+using Kind = KeyAction::Kind;
+using Purpose = SnipView::Purpose;
+using Do = SnipScene::Wish::Do;
+
+namespace {
+
+constexpr Rect Left{6000, 100, 7920, 1180};
+constexpr Rect Right{7920, 100, 9200, 900};  // smaller, so there is a place that neither shows
+
+std::uint32_t pixel(const Image& image, int x, int y) {
+    std::uint32_t value = 0;
+    std::memcpy(&value, image.row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * Image::BytesPerPixel, sizeof value);
+    return value;
+}
+
+// Each pixel says where it is, so that every shift would show.
+std::uint32_t colorAt(int x, int y) {
+    return 0xFF000000u | static_cast<std::uint32_t>(x & 0xFFF) << 12 | static_cast<std::uint32_t>(y & 0xFFF);
+}
+
+struct Tested {
+    explicit Tested(const graphics::Device& chip, Settings settings = {}) : device(chip) {
+        view.emplace([this] { return std::vector<Sight>{sight(0, Left, 96), sight(1, Right, 144)}; },
+                     SnipView::Doors{.ready = [this](bool is) { note([&] { isReady = is; }); },
+                                     .open = [this](bool is) { note([&] { isOpen = is; }); },
+                                     .hears = [this](bool is) { note([&] { isHearing = is; }); },
+                                     .taken =
+                                         [this](SnipView::Snip snip) {
+                                             note([&] {
+                                                 taken.push_back(std::move(snip));
+                                                 takenAt = std::chrono::steady_clock::now();
+                                             });
+                                         },
+                                     .record = [this](const Rect& area) { note([&] { recorded.push_back(area); }); },
+                                     .wished = [this](const SnipScene::Wish& wish) { note([&] { wishes.push_back(wish); }); },
+                                     .ask =
+                                         [this](const SnipScene::Wish& wish, HWND) {
+                                             note([&] { wishes.push_back(wish); });
+                                             if (inMenu) {
+                                                 inMenu();
+                                             }
+                                         },
+                                     .movePointer = [this](Point to) { note([&] { moved.push_back(to); }); }},
+                     SnipView::Known{.settings = settings, .folder = {}, .look = {}}, true);
+    }
+
+    // What Windows would bring from that screen.
+    void show(std::size_t screen) {
+        const Rect area = screen == 0 ? Left : Right;
+        Image image(static_cast<std::uint32_t>(area.width()), static_cast<std::uint32_t>(area.height()));
+        auto* pixels = reinterpret_cast<std::uint32_t*>(image.pixels().data());
+        for (int y = 0; y < area.height(); ++y) {
+            for (int x = 0; x < area.width(); ++x) {
+                *pixels++ = colorAt(area.left + x, area.top + y);
+            }
+        }
+        auto picture = std::make_shared<capture::ScreenPicture>();
+        picture->texture = graphics::makeTexture(device, image.width(), image.height(), false);
+        picture->screen = area;
+        device.context->UpdateSubresource(picture->texture.Get(), 0, nullptr, image.pixels().data(), static_cast<UINT>(image.stride()), 0);
+        const std::scoped_lock lock(mutex);
+        if (followers[screen]) {
+            const capture::Pointer none{};
+            followers[screen]->take({.picture = std::move(picture), .pictureChanged = true, .changed = {}, .pointer = none});
+        }
+    }
+    void showBoth() {
+        show(0);
+        show(1);
+    }
+
+    void key(Kind kind, int folder = 0) {
+        bool isDone = false;
+        view->hear({.kind = kind, .folder = folder}, [&] { note([&] { isDone = true; }); });
+        CHECK(until([&] { return isDone; }));
+    }
+    void mouse(UINT message, Point at) const {
+        const Rect& first = Left;  // while the button is held, all of it goes to the first window
+        SendMessageW(view->windows().front(), message, 0, MAKELPARAM(at.x - first.left, at.y - first.top));
+    }
+    void drag(Point from, Point to) const {
+        mouse(WM_MOUSEMOVE, from);
+        mouse(WM_LBUTTONDOWN, from);
+        mouse(WM_MOUSEMOVE, {(from.x + to.x) / 2, (from.y + to.y) / 2});
+        mouse(WM_MOUSEMOVE, to);
+        mouse(WM_LBUTTONUP, to);
+    }
+    template <typename Holds>
+    bool until(Holds holds, DWORD longestMs = 5000) {
+        return test::waitFor(
+            [&] {
+                const std::scoped_lock lock(mutex_);
+                return holds();
+            },
+            test::sleepBriefly, longestMs);
+    }
+    template <typename What>
+    void note(What what) {
+        const std::scoped_lock lock(mutex_);
+        what();
+    }
+    [[nodiscard]] int following() {
+        const std::scoped_lock lock(mutex);
+        return static_cast<int>(std::ranges::count_if(followers, [](const auto* each) { return each != nullptr; }));
+    }
+    // One of its windows, as Windows puts it together.
+    [[nodiscard]] Image print(std::size_t screen) const {
+        const Rect area = screen == 0 ? Left : Right;
+        DwmFlush();
+        DwmFlush();
+        BITMAPINFO info{};
+        info.bmiHeader = {sizeof(BITMAPINFOHEADER), area.width(), -area.height(), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+        void* bits = nullptr;
+        HDC const memory = CreateCompatibleDC(nullptr);
+        HBITMAP const bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        HGDIOBJ const before = SelectObject(memory, bitmap);
+        CHECK(PrintWindow(view->windows()[screen], memory, PW_RENDERFULLCONTENT));
+        GdiFlush();
+        Image image(static_cast<std::uint32_t>(area.width()), static_cast<std::uint32_t>(area.height()));
+        std::memcpy(image.pixels().data(), bits, image.pixels().size());
+        SelectObject(memory, before);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+        return image;
+    }
+
+    graphics::Device device;
+    std::mutex mutex;  // for the followers
+    capture::Follower* followers[2]{};
+    bool isReady = false;
+    bool isOpen = false;
+    bool isHearing = false;
+    std::vector<SnipView::Snip> taken;
+    std::chrono::steady_clock::time_point takenAt;
+    std::vector<Rect> recorded;
+    std::vector<SnipScene::Wish> wishes;
+    std::vector<Point> moved;
+    std::function<void()> inMenu;
+    std::optional<SnipView> view;
+
+private:
+    [[nodiscard]] Sight sight(std::size_t number, const Rect& area, unsigned dpi) {
+        return {.area = area, .dpi = dpi, .device = device, .follow = [this, number](capture::Follower& follower) -> std::shared_ptr<void> {
+                    const std::scoped_lock lock(mutex);
+                    followers[number] = &follower;
+                    return {&follower, [this, number](void*) {
+                                const std::scoped_lock leaving(mutex);
+                                followers[number] = nullptr;
+                            }};
+                }};
+    }
+    std::mutex mutex_;  // for what was heard
+};
+
+bool isCutFrom(const SnipView::Snip& snip) {
+    if (static_cast<int>(snip.picture->width()) != snip.where.width() || static_cast<int>(snip.picture->height()) != snip.where.height()) {
+        return false;
+    }
+    for (int y = 0; y < snip.where.height(); ++y) {
+        for (int x = 0; x < snip.where.width(); ++x) {
+            const Point at{snip.where.left + x, snip.where.top + y};
+            const bool isSeen = Left.contains(at) || Right.contains(at);
+            if (pixel(*snip.picture, x, y) != (isSeen ? colorAt(at.x, at.y) : 0xFF000000u)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void takesWhatIsDragged(const graphics::Device& device) {
+    Tested tested(device);
+    CHECK(tested.isReady && !tested.isOpen && tested.following() == 0);
+    tested.key(Kind::Prepare);
+    CHECK(tested.following() == 2);
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    CHECK(tested.isOpen && tested.isHearing);
+    CHECK(tested.until([&] { return tested.following() == 0; }));  // each has its picture
+    tested.drag({6100, 200}, {6400, 350});
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }) && !tested.isOpen && !tested.isHearing);
+    CHECK((tested.taken[0].where == Rect{6100, 200, 6400, 350}) && isCutFrom(tested.taken[0]));
+
+    // The keys are still held, so the next one is prepared already.
+    CHECK(tested.following() == 2);
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    tested.drag({7800, 150}, {8100, 1000});  // over both screens and a place that no screen shows
+    CHECK(tested.until([&] { return tested.taken.size() == 2; }) && isCutFrom(tested.taken[1]));
+    tested.key(Kind::Release);
+    CHECK(tested.following() == 0);
+    tested.mouse(WM_MOUSEMOVE, {6200, 300});  // it means nothing any more
+    tested.mouse(WM_LBUTTONUP, {6200, 300});
+    CHECK(tested.taken.size() == 2);
+}
+
+void waitsForItsPictures(const graphics::Device& device) {
+    // S comes before any picture, and the mouse is let go before too.
+    Tested tested(device);
+    tested.key(Kind::Snip);
+    CHECK(tested.isOpen && tested.following() == 2);
+    const Image live = tested.print(0);
+    CHECK(pixel(live, 900, 700) == 0x99000000 || (pixel(live, 900, 700) & 0xFFFFFF) == 0);  // only dimmed, with nothing frozen
+    tested.drag({7850, 200}, {8000, 300});
+    CHECK(!tested.isOpen && tested.taken.empty());
+    tested.show(1);
+    CHECK(!tested.until([&] { return !tested.taken.empty(); }, 200));  // one of two
+    tested.show(0);
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }) && isCutFrom(tested.taken[0]));
+    CHECK(tested.until([&] { return tested.following() == 0; }));
+
+    // Pictures that never come are given up, and nothing is taken.
+    tested.key(Kind::Snip);
+    tested.drag({6100, 200}, {6200, 300});
+    CHECK(tested.until([&] { return tested.following() == 0; }) && tested.taken.size() == 1);
+}
+
+void showsWhatIsChosen(const graphics::Device& device) {
+    Settings settings;
+    settings.guideLines = false;
+    settings.showPanel = false;
+    Tested tested(device, settings);
+    tested.key(Kind::Prepare);
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    tested.mouse(WM_MOUSEMOVE, {6100, 400});
+    tested.mouse(WM_LBUTTONDOWN, {6100, 400});
+    tested.mouse(WM_MOUSEMOVE, {6300, 500});
+    CHECK(tested.until([&] { return pixel(tested.print(0), 100, 300) << 8 == colorAt(6100, 400) << 8; }));
+    const Image seen = tested.print(0);
+    CHECK(pixel(seen, 299, 399) << 8 == colorAt(6299, 499) << 8);  // the last pixel of it
+    const auto dimmed = [](std::uint32_t color) {
+        const auto part = [&](int shift) { return ((color >> shift & 0xFF) * 102 + 127) / 255; };
+        return std::array{part(16), part(8), part(0)};
+    };
+    const auto parts = [](std::uint32_t color) { return std::array{color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF}; };
+    const auto isNear = [](const auto& a, const auto& b) {
+        return std::ranges::equal(a, b, [](std::uint32_t x, std::uint32_t y) { return x <= y + 1 && y <= x + 1; });
+    };
+    CHECK(isNear(parts(pixel(seen, 600, 700)), dimmed(colorAt(6600, 800))));
+    CHECK((pixel(seen, 99, 350) & 0xFFFFFF) == 0x0078D7);  // the line around it
+    const Image right = tested.print(1);
+    CHECK(isNear(parts(pixel(right, 10, 10)), dimmed(colorAt(7930, 110))));
+    tested.view->close();
+    CHECK(tested.until([&] { return !tested.isOpen; }) && tested.taken.empty());
+    CHECK((pixel(tested.print(0), 100, 300) & 0xFFFFFF) == 0);  // nothing of it is left
+}
+
+void drawsByHand(const graphics::Device& device) {
+    Settings settings;
+    settings.showPanel = false;
+    Tested tested(device, settings);
+    tested.key(Kind::Prepare);
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    tested.key(Kind::Toolbar);
+    tested.key(Kind::Right);
+    tested.key(Kind::Choose);  // freeform
+    tested.mouse(WM_MOUSEMOVE, {6100, 400});
+    tested.mouse(WM_LBUTTONDOWN, {6100, 400});
+    for (const Point at : {Point{6300, 400}, Point{6300, 600}, Point{6100, 600}}) {
+        tested.mouse(WM_MOUSEMOVE, at);
+    }
+    CHECK(tested.until([&] { return (pixel(tested.print(0), 200, 300) & 0xFFFFFF) == 0x0078D7; }));
+    CHECK((pixel(tested.print(0), 300, 400) & 0xFFFFFF) == 0x0078D7);
+    tested.mouse(WM_LBUTTONUP, {6100, 600});
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }));
+    const Image& cut = *tested.taken[0].picture;
+    CHECK(cut.width() == 201 && cut.height() == 201 && pixel(cut, 100, 100) == colorAt(6200, 500));
+}
+
+void asksWithAMenu(const graphics::Device& device) {
+    Tested tested(device);
+    tested.key(Kind::Snip);
+    tested.key(Kind::Folder, 3);
+    CHECK((tested.wishes == std::vector<SnipScene::Wish>{{.what = Do::ChooseNumber, .number = 3}}));
+    // While its menu is open the keys are not for the view, and a folder that is chosen there shows.
+    tested.inMenu = [&] {
+        tested.note([&] { CHECK(!tested.isHearing && tested.isOpen); });
+        tested.view->know({.settings = {}, .folder = L"Client work", .look = {}});
+    };
+    tested.key(Kind::Toolbar);
+    tested.key(Kind::Left);
+    tested.key(Kind::Left);
+    tested.key(Kind::Left);
+    tested.key(Kind::Left);  // Close, Delay, Panel, Folder
+    tested.key(Kind::Choose);
+    CHECK(tested.wishes.back().what == Do::FolderMenu && tested.wishes.back().below.width() > 0);
+    CHECK(tested.until([&] { return tested.isHearing; }));
+    tested.key(Kind::Close);
+    tested.key(Kind::Close);
+    CHECK(!tested.isOpen && !tested.isHearing);
+
+    // Snip in a moment: it goes, and comes back by itself.
+    tested.view->openLater(std::chrono::milliseconds(150));
+    CHECK(tested.until([&] { return tested.isOpen; }));
+    tested.key(Kind::Right);
+    CHECK(tested.moved.size() == 1);
+    tested.mouse(WM_RBUTTONUP, {6500, 900});
+    CHECK(!tested.isOpen && tested.taken.empty());
+}
+
+void choosesForARecording(const graphics::Device& device) {
+    Tested tested(device);
+    tested.view->open(Purpose::Recording);
+    CHECK(tested.until([&] { return tested.isOpen; }));
+    tested.drag({7700, 200}, {8000, 300});  // more of it on the left one
+    CHECK((tested.recorded == std::vector<Rect>{{7700, 200, 7920, 300}}) && tested.taken.empty() && !tested.isOpen);
+}
+
+void saysHowQuickItIs(const graphics::Device& device) {
+    using Clock = std::chrono::steady_clock;
+    const auto ms = [](Clock::duration time) { return std::chrono::duration<double, std::milli>(time).count(); };
+    const auto middle = [](std::vector<double>& times) {
+        std::ranges::sort(times);
+        return std::pair(times[times.size() / 2], times.back());
+    };
+    Tested tested(device);
+    std::vector<double> opening;
+    std::vector<double> taking;
+    std::vector<double> moving;
+    tested.key(Kind::Prepare);
+    for (std::size_t i = 0; i < 20; ++i) {
+        tested.showBoth();
+        auto start = Clock::now();
+        tested.key(Kind::Snip);
+        opening.push_back(ms(Clock::now() - start));
+        Sleep(60);
+        tested.mouse(WM_MOUSEMOVE, {6100, 200});
+        tested.mouse(WM_LBUTTONDOWN, {6100, 200});
+        start = Clock::now();
+        for (int step = 1; step <= 50; ++step) {
+            tested.mouse(WM_MOUSEMOVE, {6100 + 10 * step, 200 + 8 * step});
+        }
+        moving.push_back(ms(Clock::now() - start) / 50);
+        start = Clock::now();
+        tested.mouse(WM_LBUTTONUP, {6900, 700});
+        CHECK(tested.until([&] { return tested.taken.size() == i + 1; }));
+        taking.push_back(ms(tested.takenAt - start));
+    }
+    const auto [open, slowestOpen] = middle(opening);
+    const auto [move, slowestMove] = middle(moving);
+    const auto [take, slowestTake] = middle(taking);
+    std::printf("two screens, S to dimmed: %.1f ms, slowest of 20 %.1f ms\n", open, slowestOpen);
+    std::printf("one move of the mouse with the panel: %.2f ms, slowest %.2f ms\n", move, slowestMove);
+    std::printf("mouse released to the snip: %.1f ms, slowest %.1f ms\n", take, slowestTake);
+}
+
+}  // namespace
+
+int main() {
+    const auto screens = capture::findScreens();
+    CHECK(!screens.empty());
+    if (!screens.empty()) {
+        const auto device = graphics::createDevice(screens.front().adapter.Get());
+        takesWhatIsDragged(device);
+        waitsForItsPictures(device);
+        showsWhatIsChosen(device);
+        drawsByHand(device);
+        asksWithAMenu(device);
+        choosesForARecording(device);
+        saysHowQuickItIs(device);
+    }
+    return test::checkResult();
+}

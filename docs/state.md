@@ -1,10 +1,10 @@
 # State on 23 December 2026
 
-Everything runs on the test PC. `.\Build.ps1` builds it and runs 71 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+Everything runs on the test PC. `.\Build.ps1` builds it and runs 72 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
-The whole way of a snip after it is taken, the preview's menu, the settings window, the program with start at sign-in, "Save snips here" in File Explorer, the shortcuts and the page to change them, drawing on a snip, pins, and the behaviour of the snip view. The GIF recorder and its editor are in the program since 23 December, but nothing starts a recording yet. All of it was tested without anything on the screen. `Snipping.exe` starts, but takes no snip yet and leaves Win+Shift+S to Windows.
+A snip from Win+Shift+S to the file, with its preview, clipboard, folders, drawing and pins, and a GIF from Win+Shift+G to its editor. The settings window, start at sign-in and "Save snips here" in File Explorer. All of it was tested without anything on the screen. `Snipping.exe` does all of this, but nobody has used it by hand yet.
 
 ## Waits for the real screen
 
@@ -20,10 +20,10 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 
 ## Still to build
 
-- The window of the snip view, and tying it to the shortcut.
+- Tooltips for the toolbar of the snip view, and its names for Narrator.
+- Starting again when the snip view hangs, once `StuckWindow` has shown that its window can be taken off the screen.
 - The preview's names for Narrator. Dragging the file out of it is written, but needs a real mouse to try.
 - Setup and removal.
-- Starting a recording from Win+Shift+G and the toolbar, which needs the snip view. Everything after that is connected: cards, tray menu, editor, and what a crash or signing out leaves.
 - A pinned GIF that plays, with the recorder's own player.
 
 ## Open

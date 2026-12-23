@@ -2,6 +2,8 @@
 
 #include "theme/AccentLine.h"
 
+#include <algorithm>
+
 namespace snip::ui {
 
 namespace {
@@ -54,6 +56,16 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
             canvas.icon(button.arrow, look::icon::Down, layout.arrowSize, palette.quietText);
         }
         canvas.fill(button.underline, colors.accent);
+        if (pointed.focused == i) {
+            const Rect& place = button.place;
+            const int width = std::max(1, layout.iconSize / 8);
+            for (const Rect& side : {Rect{place.left, place.top, place.right, place.top + width},
+                                     Rect{place.left, place.bottom - width, place.right, place.bottom},
+                                     Rect{place.left, place.top, place.left + width, place.bottom},
+                                     Rect{place.right - width, place.top, place.right, place.bottom}}) {
+                canvas.fill(side, palette.text);
+            }
+        }
     }
 }
 
