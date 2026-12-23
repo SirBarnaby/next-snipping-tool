@@ -31,8 +31,11 @@ endif()
 
 add_library(snip_core STATIC
   src/core/Card.cpp
+  src/core/Choosing.cpp
   src/core/FileNames.cpp
+  src/core/Freeform.cpp
   src/core/Image.cpp
+  src/core/Panel.cpp
   src/core/PreviewStay.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp
@@ -58,8 +61,9 @@ if(MSVC)
     src/capture/ScreenCapture.cpp
     src/capture/ScreenPicture.cpp
     src/graphics/Device.cpp
-    src/win/OutOfPictures.cpp)
-  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
+    src/win/OutOfPictures.cpp
+    src/win/SnipWindows.cpp)
+  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dwmapi dxgi gdi32 user32 winmm)
 
   # What the user has chosen, in the app and in Windows.
   add_library(snip_settings STATIC
