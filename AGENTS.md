@@ -46,7 +46,8 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 `link::Link` (`src/link/Link.h`) carries a `Message` from one process to another. Settings don't go this way: they are in the registry, where everyone hears of a change.
 
 - `send()` says whether the other side has taken the message. Whoever hears one only notes what to do and answers later.
-- The app alone decides where a finished GIF goes. The editor writes it into the app's own folder, closes it and sends `SaveGif` or `CopyGif`. Once that is taken, the file is the app's. The answer says where the GIF is now.
+- The app alone decides where a finished GIF goes. The editor writes it into the app's own folder, closes it and sends `SaveGif` or `CopyGif`. Once that is taken, the file is the app's. The answer says where the GIF is now, in `saved`.
+- The editor sends the last `saved` back with every save, so an app that was started again knows the place too. The app writes over that file only if its stamp is still the same. Otherwise it is someone else's, and the GIF gets a name of its own beside it.
 - If the app is gone, the editor keeps the file, starts the app and sends again.
 ## Style
 

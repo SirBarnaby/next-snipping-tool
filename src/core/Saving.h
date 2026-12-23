@@ -28,7 +28,7 @@ struct SaveJob {
     friend bool operator==(const SaveJob&, const SaveJob&) = default;
 };
 
-enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkGone };
+enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkGone, FileInUse };
 
 // Where snips go, and what the preview says about it. There is one choice: a folder, or the
 // clipboard only. The clipboard gets every snip in both cases, which is not decided here.

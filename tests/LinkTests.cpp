@@ -30,6 +30,8 @@ bool waitFor(Holds holds) {
     return true;
 }
 
+const Message::Saved WhereItIs{.place = L"D:\\Client work\\finished.gif", .stamp = 7};
+
 // Its exit code says what went wrong.
 int editor(const std::wstring& apart) {
     std::optional<Message> answer;
@@ -50,7 +52,7 @@ int editor(const std::wstring& apart) {
     if (!waitFor([&] { return answer.has_value(); })) {
         return 12;
     }
-    return *answer == Message{.what = What::GifSaved, .recording = 42, .file = L"D:\\Client work\\finished.gif"} ? 0 : 13;
+    return *answer == Message{.what = What::GifSaved, .recording = 42, .saved = WhereItIs} ? 0 : 13;
 }
 
 void saysWhereTheGifWent(const wchar_t* program, const std::wstring& apart) {
@@ -76,7 +78,7 @@ void saysWhereTheGifWent(const wchar_t* program, const std::wstring& apart) {
     CHECK(waitFor([&] { return asked.has_value(); }));
     if (asked) {
         CHECK((*asked == Message{.what = What::SaveGif, .recording = 42, .file = L"C:\\Own\\finished.gif"}));
-        CHECK(app.send(from, {.what = What::GifSaved, .recording = 42, .file = L"D:\\Client work\\finished.gif"}));
+        CHECK(app.send(from, {.what = What::GifSaved, .recording = 42, .saved = WhereItIs}));
     }
     CHECK(waitFor([&] { return WaitForSingleObject(running.get(), 0) == WAIT_OBJECT_0; }));
     DWORD code = 1;
