@@ -150,7 +150,7 @@ void losesNothingWhenSavingFails() {
         saving.failed(number, SaveFailure::DriveGone);
     }
     CHECK(saving.waiting() == 5);
-    CHECK(shown(saving) == L"Couldn't save to Client work. / Drive D: isn't connected. / 5 snips not saved yet | Choose a folder");
+    CHECK(shown(saving) == L"Couldn't save to Client work. / Drive D: isn't connected. / 5 not saved yet | Choose a folder");
     CHECK(shown(saving, true) == shown(saving));
     CHECK(saving.card()->staysOpen && !saving.card()->hasMark);  // the mark means that saving works
 

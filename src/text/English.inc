@@ -34,8 +34,9 @@ SNIP_TEXT(SavingStopped, L"Saving stopped")
 SNIP_TEXT(CopiedSavingOff, L"Copied. Saving is off.")
 SNIP_TEXT(CouldNotSave, L"Couldn't save to {0}.")
 SNIP_TEXT(CouldNotCopy, L"Couldn't copy. Another app is using the clipboard.")
-SNIP_TEXT(WaitingOne, L"1 snip not saved yet")
-SNIP_TEXT(WaitingOther, L"{0} snips not saved yet")
+// Snips and GIFs together, on the card and in the tray menu
+SNIP_TEXT(WaitingOne, L"1 not saved yet")
+SNIP_TEXT(WaitingOther, L"{0} not saved yet")
 
 // Preview, second line when saving failed
 SNIP_TEXT(FolderGone, L"The folder was moved or deleted.")
