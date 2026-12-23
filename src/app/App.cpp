@@ -373,7 +373,7 @@ void App::copied(SnipNumber snip, bool worked) {
 }
 
 void App::copyAgain(SnipNumber snip, CopyFor whom) {
-    const Known& known = known_[snip];
+    Known& known = known_[snip];
     const auto picture = known.recording == 0 ? pictureOf(snip) : nullptr;
     if (picture) {
         copy(snip, picture, whom);
@@ -382,6 +382,8 @@ void App::copyAgain(SnipNumber snip, CopyFor whom) {
         }
     } else if (!known.ownFile.empty()) {
         copyFile(snip, known.ownFile, whom);
+    } else {
+        known.mustCopy = true;  // its file comes in a moment
     }
 }
 

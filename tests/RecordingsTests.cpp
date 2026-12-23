@@ -9,6 +9,7 @@
 #include "win/Clock.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -57,6 +58,7 @@ public:
                             }};
                 },
                 .read = [this](const capture::ScreenPicture& picture, const Rect&, Image) {
+                    ++asked_;
                     const std::lock_guard waitsWhileHeld(reading_);
                     const std::lock_guard lock(mutex_);
                     return plain(40, 30, colors_.at(picture.appeared));
@@ -65,8 +67,12 @@ public:
                 .isThere = [this] { return isThere; }};
     }
 
+    // Each stays until the recorder has asked for it, because on a busy PC the next one would take
+    // its place.
     void show(std::initializer_list<Rgb> colors) {
         for (const Rgb color : colors) {
+            const int before = asked_;
+            const bool isWatched = isFollowed();
             {
                 const std::lock_guard lock(mutex_);
                 const Time time = now();
@@ -79,6 +85,7 @@ public:
                 }
             }
             Sleep(OneFrame);
+            (void)waitFor([&] { return !isWatched || asked_ > before; }, sleepBriefly, 2000);
         }
     }
     // Nobody can read a picture as long as this exists, so no GIF gets finished.
@@ -91,6 +98,7 @@ public:
     bool isThere = true;
 
 private:
+    std::atomic<int> asked_ = 0;
     std::mutex reading_;
     std::mutex mutex_;
     capture::Follower* follower_ = nullptr;
@@ -433,7 +441,7 @@ void keepsWhatCouldBeWritten(const std::filesystem::path& folder) {
     CHECK(blocker && GetFileSizeEx(blocker.get(), &size) && size.QuadPart > 0);
     from.Offset = size.LowPart + 4;
     CHECK(LockFileEx(blocker.get(), LOCKFILE_EXCLUSIVE_LOCK, 0, 1 << 20, 0, &from));
-    screen.show({Red, Green, Red});  // the recorder has noticed by now, and this thread not yet
+    screen.show({Red, Green});  // the recorder has noticed by now, and this thread not yet
     blocker.reset();  // a locked part can't be read either, unlike a full disk
     CHECK(app.hears("finished"));
     CHECK(app.story() == "stopped finished" && app.last("stopped").reason == RecordingEnd::Failed);

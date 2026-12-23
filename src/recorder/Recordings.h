@@ -60,14 +60,14 @@ public:
     };
 
     struct Wanted {
-        Rect area;  // on the desktop that spans all screens
+        Rect area;  // on the desktop that spans all screens, and all of it on the one screen
         bool showsPointer = true;
         int framesPerSecond = 20;
         std::wstring stopShortcut = {};  // for the bar's tooltip
     };
 
     Recordings(Setup setup, Events events);
-    // Doesn't wait. What isn't finished yet is left for findLeftBehind().
+    // Doesn't wait for GIFs that aren't finished yet. They are left for findLeftBehind().
     ~Recordings();
     Recordings(const Recordings&) = delete;
     Recordings& operator=(const Recordings&) = delete;
