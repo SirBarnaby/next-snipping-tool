@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <vector>
 
 namespace snip::recorder::gif {
@@ -21,6 +22,8 @@ public:
     // Throws std::system_error if Windows can't read it as a GIF, and std::runtime_error if it is
     // one that nobody can show, such as one that is much too large.
     explicit GifFrames(const std::filesystem::path& file);
+    // The same from memory, which has to stay.
+    explicit GifFrames(std::span<const std::byte> file);
 
     // How long each frame shows. Never empty. As in browsers, too short a time is a tenth of a second.
     [[nodiscard]] const std::vector<Hundredths>& delays() const noexcept { return delays_; }
@@ -39,6 +42,7 @@ private:
     };
     enum class Afterwards { Stays, IsCleared, GoesBack };
 
+    void open(IStream& stream);
     void draw(std::size_t frame);
     void leave();
     [[nodiscard]] bool readPixels(IWICBitmapFrameDecode& frame, const Place& place);

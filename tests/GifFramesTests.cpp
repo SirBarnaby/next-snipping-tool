@@ -59,12 +59,13 @@ bool readsAlike(const std::filesystem::path& path, const Bytes& file) {
     write(path, file);
     const Gif expected = readGif(file);
     GifFrames frames(path);
-    if (frames.delays().size() != expected.frames.size()) {
+    GifFrames fromMemory(file);
+    if (frames.delays().size() != expected.frames.size() || fromMemory.delays() != frames.delays()) {
         return false;
     }
     for (std::size_t i = 0; i < expected.frames.size(); ++i) {
         const std::uint32_t delay = expected.frames[i].delay;
-        if (!same(frames.picture(i), expected.frames[i].picture) ||
+        if (!same(frames.picture(i), expected.frames[i].picture) || !same(fromMemory.picture(i), expected.frames[i].picture) ||
             frames.delays()[i] != Hundredths(static_cast<int>(delay < 2 ? 10 : delay))) {
             return false;
         }
