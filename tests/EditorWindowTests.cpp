@@ -13,8 +13,11 @@
 
 #include <winrt/Windows.UI.Xaml.Automation.Provider.h>
 
+#include <dbghelp.h>
+
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <map>
@@ -522,12 +525,23 @@ const std::map<std::string, void (*)()> Tests{
     {"savesAndSaysWhatWentWrong", savesAndSaysWhatWentWrong},
 };
 
+// Where every thread of a process is, for a debugger. It goes into the folder for temporary files.
+void keepDump(HANDLE process, const std::string& name) {
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / ("EditorWindowTests " + name + ".dmp");
+    const snip::Handle dump(CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    const bool isKept = MiniDumpWriteDump(process, GetProcessId(process), dump.get(),
+                                          static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory),
+                                          nullptr, nullptr, nullptr) != FALSE;
+    std::fprintf(stderr, isKept ? "a dump of it is in \"%s\"\n" : "\"%s\" couldn't be written\n", file.filename().string().c_str());
+}
+
 // Each in a process of its own, as in the app: Windows' controls don't take a second window well
 // once the first one was closed.
 bool passesApart(const std::string& name) {
     const snip::Handle process = startAgain(thisProgram(), std::wstring(name.begin(), name.end()), 0);
     if (WaitForSingleObject(process.get(), 200'000) != WAIT_OBJECT_0) {
         std::fprintf(stderr, "%s took too long\n", name.c_str());
+        keepDump(process.get(), name);
         TerminateProcess(process.get(), 1);
         WaitForSingleObject(process.get(), INFINITE);
     }
