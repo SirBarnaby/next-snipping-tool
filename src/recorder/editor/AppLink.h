@@ -58,9 +58,9 @@ private:
 // Each editor has a name of its own, by which the others find it.
 [[nodiscard]] std::wstring editorName(std::uint64_t recording, const std::wstring& apart);
 
-// Shows the editor of that recording and brings it to the front. False if there is none, also not
-// within that time.
-[[nodiscard]] bool showEditor(std::uint64_t recording, const std::wstring& apart = {}, DWORD longestMs = 0);
+// Shows the editor of that recording and brings it to the front. False if none can be found, as while
+// it is only just starting.
+[[nodiscard]] bool showEditor(std::uint64_t recording, const std::wstring& apart = {});
 
 // For the app: starts `program` with these words as the editor of the recording, and hands that
 // over, with what an editor before it has made of it. Null if there is an editor for it already,
