@@ -11,6 +11,11 @@ endfunction()
 
 snip_add_test(ImageTests)
 snip_add_test(RectTests)
+snip_add_test(ChangedAreasTests)
+if(WIN32)
+  snip_add_test(OutOfPicturesTests snip_screen)
+  snip_add_test(ScreenCaptureTests snip_screen)
+endif()
 
 # Reads GIFs without sharing any code with the recorder, so it can judge what that writes.
 add_library(gif_reader STATIC GifReader.cpp)

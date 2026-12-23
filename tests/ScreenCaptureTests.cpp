@@ -1,0 +1,136 @@
+// Runs on whatever screen there is and shows nothing. While the PC is locked Windows gives no
+// pictures; then only the coming and going of followers is tested, and it says so.
+
+#include "Check.h"
+#include "capture/ScreenCapture.h"
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <mutex>
+#include <thread>
+
+using namespace std::chrono_literals;
+using snip::Image;
+using snip::Rect;
+using snip::Time;
+using snip::capture::findScreens;
+using snip::capture::Follower;
+using snip::capture::Frame;
+using snip::capture::Loss;
+using snip::capture::PictureReader;
+using snip::capture::Screen;
+using snip::capture::ScreenCapture;
+using snip::capture::ScreenPicture;
+
+namespace {
+
+class Listener : public Follower {
+public:
+    void take(const Frame& frame) noexcept override {
+        const std::scoped_lock lock(mutex_);
+        if (!first_) {
+            first_ = frame.picture;
+            firstIsWhole_ = frame.pictureChanged && std::ranges::any_of(frame.changed, [&](const Rect& area) {
+                return area == Rect{0, 0, frame.picture->screen.width(), frame.picture->screen.height()};
+            });
+        }
+        ++frames_;
+        changed_.notify_all();
+    }
+    void lost(Loss) noexcept override {
+        const std::scoped_lock lock(mutex_);
+        ++losses_;
+        changed_.notify_all();
+    }
+
+    // Whether anything was heard in time.
+    [[nodiscard]] bool waitForNews() {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, 5s, [this] { return frames_ + losses_ > 0; });
+    }
+    [[nodiscard]] std::shared_ptr<const ScreenPicture> first() {
+        const std::scoped_lock lock(mutex_);
+        return first_;
+    }
+    [[nodiscard]] bool firstIsWhole() {
+        const std::scoped_lock lock(mutex_);
+        return firstIsWhole_;
+    }
+    [[nodiscard]] int losses() {
+        const std::scoped_lock lock(mutex_);
+        return losses_;
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::shared_ptr<const ScreenPicture> first_;
+    bool firstIsWhole_ = false;
+    int frames_ = 0;
+    int losses_ = 0;
+};
+
+void sharesOneScreen(ScreenCapture& capture, const snip::graphics::Device& device) {
+    Listener recording;
+    const auto recordingFollows = capture.follow(recording);
+    CHECK(recording.waitForNews());
+    if (!recording.first()) {
+        std::puts("Windows gives no pictures now (is the PC locked?), so pictures were not tested");
+        std::this_thread::sleep_for(600ms);  // long enough to try again more than once
+        CHECK(recording.losses() == 1);
+        return;
+    }
+    CHECK(recording.firstIsWhole());
+
+    Listener snip;
+    const auto snipFollows = capture.follow(snip);
+    CHECK(snip.waitForNews());
+    CHECK(snip.first() != nullptr);
+    CHECK(snip.firstIsWhole());
+
+    PictureReader reader(device);
+    const Image image = reader.read(*snip.first(), {10, 20, 74, 52});
+    CHECK(image.width() == 64 && image.height() == 32);
+    bool opaque = true;
+    for (std::size_t i = 3; i < image.pixels().size(); i += Image::BytesPerPixel) {
+        opaque = opaque && image.pixels()[i] == std::byte{0xFF};
+    }
+    CHECK(opaque);
+    const Rect outside{0, 0, capture.screen().area.width() + 1, 10};
+    CHECK(snip::test::throws<std::invalid_argument>([&] { (void)reader.read(*snip.first(), outside); }));
+}
+
+void followersComeAndGo(ScreenCapture& capture) {
+    Listener staying;
+    const auto stays = capture.follow(staying);
+    for (int i = 0; i < 30; ++i) {
+        Listener passing;
+        const auto passes = capture.follow(passing);
+        std::this_thread::sleep_for(Time(i % 5 * 1ms));
+    }
+    CHECK(staying.waitForNews());
+}
+
+}  // namespace
+
+int main() {
+    const auto screens = findScreens();
+    if (screens.empty()) {
+        std::puts("no screen, nothing tested");
+        return 0;
+    }
+    const Screen& screen = screens.front();
+    CHECK(!screen.area.empty());
+    CHECK(screen.redraw > 0ms && screen.redraw < 100ms);
+    if (screen.turned) {
+        std::puts("the screen is turned, which is not captured yet");
+        return snip::test::checkResult();
+    }
+    const auto device = snip::graphics::createDevice(screen.adapter.Get());
+    ScreenCapture capture(device, screen);
+    sharesOneScreen(capture, device);
+    followersComeAndGo(capture);
+    return snip::test::checkResult();
+}

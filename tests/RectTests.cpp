@@ -31,6 +31,13 @@ void intersects() {
     CHECK((Rect{2000, 0, 2100, 50}.intersected(screen) == Rect{}));
 }
 
+void unites() {
+    const Rect area{10, 10, 20, 20};
+    CHECK((area.united({-5, 15, 12, 40}) == Rect{-5, 10, 20, 40}));
+    CHECK(area.united({}) == area);
+    CHECK(Rect{}.united(area) == area);
+}
+
 void knowsWhenEmpty() {
     CHECK(Rect{}.empty());
     CHECK((Rect{10, 10, 10, 20}.empty()));
@@ -44,6 +51,7 @@ int main() {
     takesCornersInAnyOrder();
     edgesBelongToOneArea();
     intersects();
+    unites();
     knowsWhenEmpty();
     return snip::test::checkResult();
 }

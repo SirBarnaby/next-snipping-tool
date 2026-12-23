@@ -63,6 +63,19 @@ if(WIN32)
   target_sources(snip_recorder PRIVATE src/recorder/RecordingFiles.cpp)
 endif()
 
+# What needs Windows but no window of its own: handles, the graphics chip and the screen.
+if(WIN32)
+  add_library(snip_screen STATIC
+    src/capture/Duplication.cpp
+    src/capture/GdiPicture.cpp
+    src/capture/Screen.cpp
+    src/capture/ScreenCapture.cpp
+    src/capture/ScreenPicture.cpp
+    src/graphics/Device.cpp
+    src/win/OutOfPictures.cpp)
+  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
+endif()
+
 enable_testing()
 add_subdirectory(tests)
 if(MSVC)
