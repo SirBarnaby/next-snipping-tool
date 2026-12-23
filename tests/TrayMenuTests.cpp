@@ -1,6 +1,7 @@
 #include "Check.h"
 #include "core/Settings.h"
 #include "core/StartOrder.h"
+#include "core/PreviewMenu.h"
 #include "core/TrayMenu.h"
 
 #include <string>
@@ -80,11 +81,30 @@ void understandsHowItIsStarted() {
         CHECK(read(wrong) == StartOrder{});
     }
     CHECK((read({L"--edit", L"999999999999999999"}).recording == 999'999'999'999'999'999ull));
+    CHECK((read({L"--save-here", L"D:\\Client work"}) == StartOrder{.isQuiet = true, .folder = L"D:\\Client work"}));
+    CHECK(read({L"--save-here", L"D:\""}).folder == L"D:\\");  // what becomes of "D:\" on a command line
+    CHECK(read({L"--save-here"}) == StartOrder{} && read({L"--save-here", L""}) == StartOrder{});
+}
+
+void offersWhatCanBeDone() {
+    using What = PreviewItem::Do;
+    const auto kinds = [](const std::vector<PreviewItem>& items) {
+        std::vector<What> result;
+        for (const auto& item : items) {
+            result.push_back(item.what);
+        }
+        return result;
+    };
+    CHECK((kinds(previewMenu(true, true)) == std::vector{What::OpenFolder, What::Copy, What::Delete, What::Settings}));
+    CHECK((kinds(previewMenu(true, false)) == std::vector{What::Copy, What::Settings}));
+    CHECK(kinds(previewMenu(false, false)) == std::vector{What::Settings});
+    CHECK(previewMenu(true, false).back().startsGroup && !previewMenu(false, false).back().startsGroup);
 }
 
 }  // namespace
 
 int main() {
+    offersWhatCanBeDone();
     saysWhereSnipsGo();
     looksAfterWhatGoesOn();
     showsItselfWhenNeeded();

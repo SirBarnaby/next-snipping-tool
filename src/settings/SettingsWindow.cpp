@@ -190,6 +190,7 @@ void SettingsWindow::add(const Panel& page, const PageRow& row) {
         case Kind::TwoChoices: addTwoChoices(page, row); break;
         case Kind::Look: addLooks(page); break;
         case Kind::GifRate: addGifRate(page, row); break;
+        case Kind::Shortcut: addShortcut(page, row); break;
         case Kind::StartAtSignIn: {
             const ToggleSwitch toggle = makeSwitch(row.label, doors_.startsAtSignIn());
             toggle.Toggled([this](const auto& sender, const auto&) {
@@ -316,6 +317,19 @@ void SettingsWindow::addGifRate(const Panel& page, const PageRow& row) {
     });
     page.Children().Append(list);
     lists_.push_back(list);
+}
+
+void SettingsWindow::addShortcut(const Panel& page, const PageRow& row) {
+    StackPanel both;
+    both.Spacing(4);
+    both.Children().Append(write(words(row.label), 14));
+    both.Children().Append(write(words(row.other), 14, true));
+    const TextBlock taken = write(words(*row.help), 12, true);
+    both.Children().Append(taken);
+    page.Children().Append(both);
+    refreshers_.push_back([this, taken] {
+        taken.Visibility(store_.isSaveShortcutTaken() ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
+    });
 }
 
 Button SettingsWindow::addButton(const Panel& page, const std::wstring& label, std::function<void()> pressed) {

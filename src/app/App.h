@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/Inbox.h"
+#include "app/Menu.h"
 #include "app/TrayIcon.h"
 #include "clipboard/Clipboard.h"
 #include "core/FileNames.h"
@@ -29,6 +30,10 @@ public:
     struct Doors {
         std::function<std::optional<Folder>()> pickFolder;
         std::function<void(const std::wstring& path)> openFolder;
+        std::function<bool(const std::wstring& path)> recycle;  // false if the file is still there
+        std::function<void(const std::wstring& path)> dragOut;
+        std::function<std::optional<std::size_t>(POINT at, const std::vector<MenuLine>& lines)> showMenu;
+        std::function<void(bool shown)> showInExplorer;
         std::function<void()> openSettings;
         std::function<void()> startSnip;
         std::function<void(std::uint64_t recording)> openEditor;
@@ -81,6 +86,7 @@ public:
     void trayChosen(const TrayItem& item);
     void pressed(Card::Button button);
     void cardClosed();
+    void openMenu(POINT at);  // on the preview
 
 private:
     // What the clipboard, the files and the editor know a snip by.
@@ -104,6 +110,9 @@ private:
     void saved(SnipNumber snip, const link::Message::Saved& where);
     void failed(SnipNumber snip, SaveFailure why);
     void copied(SnipNumber snip, bool worked);
+    void copyAgain(SnipNumber snip);
+    void remove(SnipNumber snip);
+    void forgetCard();
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     void saveFromEditor(const link::Message& message, HWND from);

@@ -78,6 +78,27 @@ void openFolder(const std::wstring& path) {
     ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+bool recycle(const std::wstring& path) {
+    const std::wstring list = path + L'\0';  // ends with two zeros, since it could be many files
+    SHFILEOPSTRUCTW what{};
+    what.wFunc = FO_DELETE;
+    what.pFrom = list.c_str();
+    what.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT;
+    (void)SHFileOperationW(&what);
+    // Someone may have said no, or have deleted it before. Only the file itself tells.
+    return GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES;
+}
+
+void dragOut(const std::wstring& path) {
+    ComPtr<IShellItem> file;
+    ComPtr<IDataObject> data;
+    require(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&file)), "the file to drag");
+    require(file->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data)), "the file to drag");
+    DWORD effect = 0;
+    // Only ever a copy, because the clipboard still names this file.
+    (void)SHDoDragDrop(nullptr, data.Get(), nullptr, DROPEFFECT_COPY, &effect);
+}
+
 std::wstring ownFolder() {
     return knownFolder(FOLDERID_LocalAppData) + L"\\Snipping";
 }
@@ -127,6 +148,26 @@ void SignIn::set(bool on) const {
                                    static_cast<DWORD>((line.size() + 1) * sizeof(wchar_t))),
                    "starting at sign-in");
     RegDeleteKeyValueW(HKEY_CURRENT_USER, approved_.c_str(), ValueName);
+}
+
+void ExplorerMenu::show(bool shown) const {
+    // A folder, the empty part of an open one, and a drive
+    for (const wchar_t* const kind : {L"Directory", L"Directory\\Background", L"Drive"}) {
+        const std::wstring key = place_ + L"\\" + kind + L"\\shell\\SnippingSaveHere";
+        if (!shown) {
+            RegDeleteTreeW(HKEY_CURRENT_USER, key.c_str());
+            continue;
+        }
+        const auto set = [](const std::wstring& where, const wchar_t* name, const std::wstring& value) {
+            requireSuccess(RegSetKeyValueW(HKEY_CURRENT_USER, where.c_str(), name, REG_SZ, value.c_str(),
+                                           static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t))),
+                           "the menu of File Explorer");
+        };
+        set(key, L"MUIVerb", std::wstring(text(Text::SaveSnipsHere)));
+        set(key, L"Icon", L"\"" + ownPath() + L"\",0");
+        set(key, L"MultiSelectModel", L"Single");  // snips go into one folder
+        set(key + L"\\command", nullptr, commandLine(FolderWord + std::wstring(L" \"%V\"")));
+    }
 }
 
 OnlyOne::OnlyOne(const std::wstring& name) : mutex_(CreateMutexW(nullptr, FALSE, (L"Local\\" + name).c_str())) {

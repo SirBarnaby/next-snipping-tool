@@ -1,5 +1,6 @@
 #include "app/TrayIcon.h"
 
+#include "app/Menu.h"
 #include "ui/Sample.h"
 #include "win/HiddenWindow.h"
 
@@ -30,11 +31,6 @@ struct BitmapDeleter {
 };
 using Bitmap = std::unique_ptr<HBITMAP, BitmapDeleter>;
 
-struct MenuDeleter {
-    using pointer = HMENU;
-    void operator()(HMENU menu) const noexcept { DestroyMenu(menu); }
-};
-
 }  // namespace
 
 Icon drawTrayIcon(int size, const WindowsLook& look, bool hasMark) {
@@ -58,17 +54,6 @@ Icon drawTrayIcon(int size, const WindowsLook& look, bool hasMark) {
         throwLastError("CreateIconIndirect");
     }
     return icon;
-}
-
-std::wstring menuWords(const std::wstring& words) {
-    std::wstring result;
-    for (const wchar_t letter : words) {
-        result += letter;
-        if (letter == L'&') {
-            result += letter;
-        }
-    }
-    return result;
 }
 
 TrayIcon::TrayIcon(std::function<std::vector<TrayItem>()> ask, std::function<void(const TrayItem&)> chosen)
@@ -114,24 +99,8 @@ void TrayIcon::tellWindows(DWORD what) noexcept {
 
 void TrayIcon::openMenu(POINT at) {
     const std::vector<TrayItem> items = ask_();
-    const std::unique_ptr<HMENU, MenuDeleter> menu(CreatePopupMenu());
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        if (items[i].startsGroup) {
-            AppendMenuW(menu.get(), MF_SEPARATOR, 0, nullptr);
-        }
-        // Numbers from 1, because 0 means that nothing was chosen.
-        AppendMenuW(menu.get(), MF_STRING | (items[i].isChosen ? MF_CHECKED : 0), i + 1,
-                    menuWords(items[i].words).c_str());
-    }
-    // Windows closes the menu on a click elsewhere only if we are in front. The empty message
-    // afterwards is part of the same old rule.
-    SetForegroundWindow(window_);
-    const UINT side = GetSystemMetrics(SM_MENUDROPALIGNMENT) != 0 ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
-    const auto chosen = static_cast<std::size_t>(TrackPopupMenuEx(
-        menu.get(), side | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, window_, nullptr));
-    PostMessageW(window_, WM_NULL, 0, 0);
-    if (chosen > 0 && chosen <= items.size()) {
-        chosen_(items[chosen - 1]);
+    if (const auto chosen = showMenu(window_, at, linesOf(items))) {
+        chosen_(items[*chosen]);
     }
 }
 

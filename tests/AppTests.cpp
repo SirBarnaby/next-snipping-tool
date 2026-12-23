@@ -80,6 +80,10 @@ struct Tested {
                                       return std::exchange(picked, std::nullopt);
                                   },
                                .openFolder = [this](const std::wstring& path) { opened.push_back(path); },
+                               .recycle = [](const std::wstring& path) { return DeleteFileW(path.c_str()) != FALSE; },
+                               .dragOut = [this](const std::wstring& path) { opened.push_back(path); },
+                               .showMenu = [this](POINT, const std::vector<MenuLine>& lines) { return choose(lines); },
+                               .showInExplorer = [this](bool shown) { inExplorer.push_back(shown); },
                                .openSettings = [this] { opened.emplace_back(L"settings"); },
                                .startSnip = [this] { opened.emplace_back(L"snip"); },
                                .openEditor = [this](std::uint64_t recording) { opened.push_back(L"editor " + std::to_wstring(recording)); },
@@ -123,7 +127,14 @@ struct Tested {
 
     std::optional<Folder> picked;
     std::vector<std::wstring> opened;
+    // Chooses `wanted` in the next menu, if it is there.
+    std::optional<std::size_t> choose(const std::vector<MenuLine>& lines) {
+        const auto found = std::ranges::find(lines, wanted, &MenuLine::words);
+        return found == lines.end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - lines.begin()));
+    }
     std::function<void()> whilePicking;
+    std::wstring wanted;
+    std::vector<bool> inExplorer;
     App app;
 };
 
@@ -361,6 +372,47 @@ void worksWhileAFolderIsChosen() {
     CHECK(tested.shown().starts_with(L"Copied "));  // still about the newer one
 }
 
+void looksAfterASavedSnip() {
+    const Place place(L"menu");
+    Tested tested(place);
+    const auto choose = [&](const wchar_t* words) {
+        tested.wanted = words;
+        tested.app.openMenu({});
+    };
+    choose(L"Open folder");  // there is nothing yet
+    choose(L"Settings");
+    CHECK(tested.opened == std::vector<std::wstring>{L"settings"});
+
+    tested.snip();
+    choose(L"Delete");  // it is only copied, so there is nothing to delete
+    CHECK(tested.shown().starts_with(L"Copied "));
+    tested.app.saveLast();
+    CHECK(tested.waitForCard(L"Saved to Screenshots [Pin] [Draw] [Move]") && place.count(L"Screenshots") == 1);
+    choose(L"Open folder");
+    CHECK(tested.opened.back() == place.at(L"Screenshots").path + L"\\");
+    choose(L"Delete");
+    CHECK(place.count(L"Screenshots") == 0 && tested.shown() == L"nothing");
+    choose(L"Delete");
+    tested.snip();
+    CHECK(tested.shown().starts_with(L"Copied "));
+}
+
+void followsFileExplorer() {
+    const Place place(L"explorer");
+    Tested tested(place);
+    CHECK(tested.inExplorer == std::vector{true});
+    HWND const app = Link::find(link::Role::App, place.name());
+    CHECK(!Link::tell(app, {.what = What::UseFolder}));
+    CHECK(Link::tell(app, {.what = What::UseFolder, .file = place.at(L"Client work").path}));
+    CHECK(tested.waitFor([&] { return tested.app.saving().chosen() == place.at(L"Client work"); }));
+
+    const SettingsStore other(place.places().registry);
+    Settings off;
+    off.explorerMenu = false;
+    other.save(off, {});
+    CHECK(tested.waitFor([&] { return tested.inExplorer == std::vector{true, false}; }));
+}
+
 void namesFolders() {
     CHECK(folderName(L"D:\\Client work") == L"Client work" && folderName(L"D:\\Client work\\") == L"Client work");
     CHECK(folderName(L"D:\\") == L"D:\\" && folderName(L"\\\\server\\share") == L"share" && folderName(L"").empty());
@@ -381,5 +433,7 @@ int main() {
     savesWhatTheEditorHandsOver();
     saysWhatWentWrongWithAnEditedGif();
     worksWhileAFolderIsChosen();
+    looksAfterASavedSnip();
+    followsFileExplorer();
     return test::checkResult();
 }

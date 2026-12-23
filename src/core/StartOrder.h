@@ -19,6 +19,8 @@ struct StartOrder {
     // Signing in and starting again after a fault are nobody's wish to see something. Anyone who
     // starts the app by hand, as from Start, wants its settings.
     bool isQuiet = false;
+    // "Save snips here" in File Explorer. Snips go there from now on.
+    std::wstring folder;
 
     friend bool operator==(const StartOrder&, const StartOrder&) = default;
 };
@@ -26,6 +28,7 @@ struct StartOrder {
 inline constexpr wchar_t QuietWord[] = L"--quiet";
 inline constexpr wchar_t SettingsWord[] = L"--settings";
 inline constexpr wchar_t EditorWord[] = L"--edit";
+inline constexpr wchar_t FolderWord[] = L"--save-here";
 
 // `words` are those after the program's name. What isn't understood is left out, since a wrong
 // word must never keep the app from starting.

@@ -57,6 +57,7 @@ private:
     void addTwoChoices(const Panel& page, const PageRow& row);
     void addLooks(const Panel& page);
     void addGifRate(const Panel& page, const PageRow& row);
+    void addShortcut(const Panel& page, const PageRow& row);
     void addFolders(const Panel& page);
     void addLive(const Panel& page, bool preview);
     [[nodiscard]] static Card sampleCard();

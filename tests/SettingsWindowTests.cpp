@@ -181,6 +181,13 @@ void theRest(Tested& tested) {
     tested.reset();
     CHECK(tested.other.load().gifFramesPerSecond == 20 && tested.window.lists()[0].SelectedIndex() == 1);
 
+    // The app says that it didn't get its shortcut.
+    tested.window.showPage(SettingsPage::Shortcuts);
+    tested.other.noteSaveShortcut(false);
+    CHECK(tested.other.isSaveShortcutTaken());
+    tested.other.noteSaveShortcut(true);
+    CHECK(!tested.other.isSaveShortcutTaken());
+
     tested.window.showPage(SettingsPage::About);
     CHECK(tested.buttons(Text::ResetPage).empty());
     tested.press(Text::CopyDetails);

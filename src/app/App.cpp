@@ -1,5 +1,6 @@
 #include "app/App.h"
 
+#include "core/PreviewMenu.h"
 #include "text/Text.h"
 
 #include <algorithm>
@@ -27,8 +28,13 @@ App::App(Places places, Doors doors)
                             doors_.draw(next_ - 1);
                         }
                     },
-                .draggedOut = [] {},
-                .menuWanted = [](POINT) {},
+                .draggedOut =
+                    [this] {
+                        if (const std::wstring& file = known_[next_ - 1].ownFile; !file.empty()) {
+                            doors_.dragOut(file);
+                        }
+                    },
+                .menuWanted = [this](POINT at) { openMenu(at); },
                 .closed = [this] { cardClosed(); }},
                {.unseen = places_.isTest}) {
     if (!places_.isTest) {
@@ -53,6 +59,7 @@ App::App(Places places, Doors doors)
     link_ = std::make_unique<link::Link>(
         link::Role::App, [this](const link::Message& message, HWND from) { return heard(message, from); }, places_.apart);
     refreshTray();
+    doors_.showInExplorer(settings_.explorerMenu);
 }
 
 App::~App() {
@@ -196,12 +203,34 @@ void App::copied(SnipNumber snip, bool worked) {
     }
 }
 
+void App::copyAgain(SnipNumber snip) {
+    if (!clipboard_) {
+        return;
+    }
+    const Known& known = known_[snip];
+    // The picture itself is only kept of the newest one. Of any other there is the file.
+    if (known.recording == 0 && snip == next_ - 1 && latestPicture_) {
+        clipboard_->copy(snip, latestPicture_);
+        if (!known.ownFile.empty()) {
+            clipboard_->fileReady(snip, known.ownFile);  // or it comes with kept()
+        }
+    } else if (!known.ownFile.empty()) {
+        clipboard_->copyFile(snip, known.ownFile);
+    }
+}
+
 // ---- the GIF editor
 
 bool App::heard(const link::Message& message, HWND from) {
     // The sender waits for the answer, so the work is done afterwards.
     switch (message.what) {
         case What::ComeForward: inbox_.add([this] { doors_.openSettings(); }); return true;
+        case What::UseFolder:
+            if (message.file.empty()) {
+                return false;
+            }
+            inbox_.add([this, folder = folderAt(message.file)] { chooseFolder(folder); });
+            return true;
         case What::SaveGif:
             if (message.recording == 0 || message.file.empty()) {
                 return false;
@@ -389,9 +418,47 @@ void App::cardClosed() {
         saving_.cardClosed();
         notCopied_.reset();
     }
+    forgetCard();
+}
+
+void App::forgetCard() {
     shownLines_.clear();
     refreshCard();  // something may have been hidden behind it
     refreshTray();
+}
+
+void App::openMenu(POINT at) {
+    using Do = PreviewItem::Do;
+    const SnipNumber snip = next_ - 1;  // another may be taken while the menu is open
+    const auto known = known_.find(snip);
+    const bool hasSnip = !trouble_ && known != known_.end();
+    const auto items = previewMenu(hasSnip, hasSnip && !known->second.saved.place.empty());
+    const auto chosen = doors_.showMenu(at, linesOf(items));
+    if (!chosen) {
+        return;
+    }
+    switch (items[*chosen].what) {
+        case Do::OpenFolder: {
+            const std::wstring& place = known_[snip].saved.place;
+            doors_.openFolder(place.substr(0, place.rfind(L'\\') + 1));
+            return;
+        }
+        case Do::Copy: copyAgain(snip); return;
+        case Do::Delete: remove(snip); return;
+        default: doors_.openSettings(); return;
+    }
+}
+
+void App::remove(SnipNumber snip) {
+    const std::wstring place = known_[snip].saved.place;
+    if (doors_.recycle(place) && known_[snip].saved.place == place) {
+        known_[snip].saved = {};
+        if (snip == next_ - 1) {
+            // There is nothing left that the card could say or do.
+            saving_.cardClosed();
+            forgetCard();
+        }
+    }
 }
 
 // ---- folders
@@ -463,7 +530,11 @@ void App::keepFolders() {
 
 void App::readSettingsAgain() {
     store_.watch().listenAgain();
+    const bool wasInExplorer = settings_.explorerMenu;
     settings_ = store_.load();
+    if (settings_.explorerMenu != wasInExplorer) {
+        doors_.showInExplorer(settings_.explorerMenu);
+    }
     const FolderSettings now = store_.loadFolders();
     const bool isOther = now.chosen != folders_.chosen;
     folders_ = now;
@@ -494,15 +565,8 @@ void App::setAway(bool away) {
     for (const Folder& folder : saving_.waitedFor()) {
         save(saving_.tryAgain(folder));
     }
-    if (clipboard_ && notCopied_) {
-        const SnipNumber snip = *notCopied_;
-        if (known_[snip].recording != 0) {
-            clipboard_->copyFile(snip, known_[snip].ownFile);
-        } else if (latestPicture_) {
-            clipboard_->copy(snip, latestPicture_);
-            clipboard_->fileReady(snip, known_[snip].ownFile);
-        }
-        notCopied_.reset();
+    if (const auto snip = std::exchange(notCopied_, std::nullopt)) {
+        copyAgain(*snip);
         refreshCard();
     }
 }

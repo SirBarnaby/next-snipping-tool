@@ -17,7 +17,7 @@ void comesOutAsItWentIn() {
                                 .stamp = 0x01DC730000000001ull}};
     CHECK(unpack(pack(all)) == all);
     CHECK(unpack(pack({})) == Message{});
-    for (const What what : {What::ShowEditor, What::EndEditor}) {
+    for (const What what : {What::UseFolder, What::ShowEditor, What::EndEditor}) {
         const Message toEditor{.what = what, .recording = 42};
         CHECK(unpack(pack(toEditor)) == toEditor);
     }

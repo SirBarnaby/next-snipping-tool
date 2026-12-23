@@ -16,6 +16,7 @@ namespace snip::link {
 struct Message {
     enum class What : std::uint32_t {
         ComeForward,  // to a window that is open already
+        UseFolder,    // to the app: snips go into `file` from now on
 
         // From the editor. `file` is finished and closed, and lies in the app's own folder. Once
         // the app has taken the message, that file is the app's. `saved` is what the app last

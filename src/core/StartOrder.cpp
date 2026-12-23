@@ -35,6 +35,14 @@ StartOrder readStartOrder(std::span<const std::wstring> words) {
                 order.recording = recording;
                 ++i;
             }
+        } else if (words[i] == FolderWord && i + 1 < words.size() && !words[i + 1].empty()) {
+            order.folder = words[++i];
+            // File Explorer puts quotation marks around "C:\\", and the rules for command lines make
+            // C:" of that.
+            if (order.folder.back() == L'"') {
+                order.folder.back() = L'\\';
+            }
+            order.isQuiet = true;
         }
     }
     return order;

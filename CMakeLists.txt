@@ -40,6 +40,7 @@ add_library(snip_core STATIC
   src/core/Freeform.cpp
   src/core/Image.cpp
   src/core/Panel.cpp
+  src/core/PreviewMenu.cpp
   src/core/PreviewStay.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp
@@ -112,13 +113,14 @@ if(MSVC)
   target_compile_definitions(snip_settings_window PUBLIC SNIP_VERSION="${PROJECT_VERSION}")
 
   # The shortcut and the keys while an area is chosen.
-  add_library(snip_keys STATIC src/keys/KeyListener.cpp)
+  add_library(snip_keys STATIC src/keys/HotKey.cpp src/keys/KeyListener.cpp)
   target_link_libraries(snip_keys PUBLIC snip_core user32)
 
   # What the main program is made of, apart from its main().
   add_library(snip_app STATIC
     src/app/App.cpp
     src/app/Inbox.cpp
+    src/app/Menu.cpp
     src/app/Program.cpp
     src/app/Session.cpp
     src/app/Shell.cpp

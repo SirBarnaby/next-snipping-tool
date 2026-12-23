@@ -19,10 +19,16 @@ public:
     [[nodiscard]] FolderSettings loadFolders() const;
     void saveFolders(const FolderSettings& folders, const FolderSettings& before) const;
 
+    // The app tells the settings window whether it got the shortcut for saving the last snip.
+    void noteSaveShortcut(bool isOurs) const;
+    [[nodiscard]] bool isSaveShortcutTaken() const;
+
     // Tells when anything here changes, also from another process.
     [[nodiscard]] RegistryWatch& watch() noexcept { return watch_; }
 
 private:
+    [[nodiscard]] std::optional<std::uint32_t> readNumber(const wchar_t* name) const;
+    void writeNumber(const wchar_t* name, std::uint32_t value) const;
     [[nodiscard]] std::wstring readPath(const wchar_t* name) const;
 
     RegistryKey settings_;

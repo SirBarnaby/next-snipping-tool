@@ -56,6 +56,7 @@ constexpr PageRow Gif[] = {
 };
 constexpr PageRow Shortcuts[] = {
     {Kind::Switch, Text::TakeShortcut, &Settings::takeShortcut, Text::TakeShortcutHelp},
+    {Kind::Shortcut, Text::SaveLastSnip, nullptr, Text::ShortcutTaken, Text::SaveLastKeys},
 };
 constexpr PageRow About[] = {{Kind::About}};
 

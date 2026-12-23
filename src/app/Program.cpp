@@ -3,6 +3,8 @@
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "clipboard/Clipboard.h"
+#include "core/FileNames.h"
+#include "keys/HotKey.h"
 #include "settings/SettingsWindow.h"
 
 #include <ole2.h>
@@ -27,13 +29,13 @@ struct Ole {
     Ole& operator=(const Ole&) = delete;
 };
 
-// Brings the window of another of our processes to the front. It may have been started only just
-// now, so this waits a little for it.
-bool bringForward(Role role, const std::wstring& apart, DWORD longestMs) {
+// Tells another of our processes, whose window may then come to the front. It may have been
+// started only just now, so this waits a little for it.
+bool tell(Role role, const std::wstring& apart, DWORD longestMs, const Message& message) {
     for (const ULONGLONG end = GetTickCount64() + longestMs;; Sleep(20)) {
         if (HWND const there = Link::find(role, apart)) {
             Link::letComeForward(there);
-            if (Link::tell(there, {.what = Message::What::ComeForward})) {
+            if (Link::tell(there, message)) {
                 return true;
             }
         }
@@ -41,6 +43,10 @@ bool bringForward(Role role, const std::wstring& apart, DWORD longestMs) {
             return false;
         }
     }
+}
+
+bool bringForward(Role role, const std::wstring& apart, DWORD longestMs) {
+    return tell(role, apart, longestMs, {.what = Message::What::ComeForward});
 }
 
 void openSettings(const Setup& setup) {
@@ -104,7 +110,9 @@ int runApp(const StartOrder& order, const Setup& setup) {
     const OnlyOne only(L"SnippingApp" + setup.places.apart);
     if (!only.isFirst()) {
         // It runs already. Someone who starts it by hand wants to see its settings.
-        if (!order.isQuiet) {
+        if (!order.folder.empty()) {
+            (void)tell(Role::App, setup.places.apart, LongestStartMs, {.what = Message::What::UseFolder, .file = order.folder});
+        } else if (!order.isQuiet) {
             (void)bringForward(Role::App, setup.places.apart, LongestStartMs);
         }
         return 0;
@@ -117,6 +125,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
 
     const Ole ole;
     std::unique_ptr<App> app;
+    std::unique_ptr<Session> session;
+    const ExplorerMenu explorerMenu(setup.classes);
     Editors editors([&app](std::uint64_t recording, bool crashed) {
         app->later([&app, recording, crashed] { app->editorEnded(recording, crashed); });
     });
@@ -127,6 +137,10 @@ int runApp(const StartOrder& order, const Setup& setup) {
                        return path ? std::optional(Folder{.path = *path, .name = folderName(*path)}) : std::nullopt;
                    },
                    .openFolder = openFolder,
+                   .recycle = recycle,
+                   .dragOut = dragOut,
+                   .showMenu = [&session](POINT at, const auto& lines) { return showMenu(session->window(), at, lines); },
+                   .showInExplorer = [&explorerMenu](bool shown) { explorerMenu.show(shown); },
                    .openSettings = [&setup] { openSettings(setup); },
                    .startSnip = [] {},
                    .openEditor =
@@ -138,8 +152,17 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .draw = [](SnipNumber) {},
                    .pin = [](SnipNumber) {},
                    .end = [&app] { app->close(); }});
-    const Session session({.away = [&app](bool away) { app->setAway(away); }, .ending = [&app] { app->finish(); }},
-                          setup.places.apart);
+    session = std::make_unique<Session>(
+        Session::Events{.away = [&app](bool away) { app->setAway(away); }, .ending = [&app] { app->finish(); }},
+        setup.places.apart);
+    std::unique_ptr<keys::HotKey> saveLast;
+    if (!setup.places.isTest) {
+        saveLast = std::make_unique<keys::HotKey>(MOD_WIN | MOD_SHIFT, 'F', [&app] { app->saveLast(); });
+        SettingsStore(setup.places.registry).noteSaveShortcut(saveLast->isOurs());
+    }
+    if (!order.folder.empty()) {
+        app->chooseFolder(Folder{.path = order.folder, .name = folderName(order.folder)});
+    }
     if (!order.isQuiet) {
         openSettings(setup);
     }
@@ -190,6 +213,7 @@ int runSettings(const Setup& setup) {
 Setup usualSetup() {
     return {.places = {.ownFolder = ownFolder(), .usualFolder = screenshotsFolder()},
             .signIn = L"Software\\Microsoft\\Windows\\CurrentVersion",
+            .classes = L"Software\\Classes",
             .startSelf = startSelf};
 }
 

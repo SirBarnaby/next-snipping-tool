@@ -19,6 +19,7 @@ struct PageRow {
         Look,
         GifRate,
         StartAtSignIn,
+        Shortcut,  // `label`, and its keys in `other`
         Folders,
         LivePanel,    // drawn as it will look
         LivePreview,

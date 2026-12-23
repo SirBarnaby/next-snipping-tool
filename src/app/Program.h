@@ -13,7 +13,8 @@ namespace snip::app {
 // it never meets an app that is in use.
 struct Setup {
     App::Places places;
-    std::wstring signIn;  // see SignIn
+    std::wstring signIn;   // see SignIn
+    std::wstring classes;  // see ExplorerMenu
     std::function<Handle(const std::wstring& words)> startSelf;
 };
 [[nodiscard]] Setup usualSetup();

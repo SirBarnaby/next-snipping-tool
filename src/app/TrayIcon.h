@@ -48,7 +48,4 @@ private:
     bool isShown_ = false;
 };
 
-// Windows takes one & in a menu for the letter to press, so a folder "R&D" needs two.
-[[nodiscard]] std::wstring menuWords(const std::wstring& words);
-
 }  // namespace snip::app

@@ -33,6 +33,7 @@ Setup setupFor(const std::wstring& name) {
                        .apart = name,
                        .isTest = true},
             .signIn = L"Software\\" + name + L"\\SignIn",
+            .classes = L"Software\\" + name + L"\\Classes",
             .startSelf = [name](const std::wstring& words) { return startSelf(name + L" " + words); }};
 }
 
@@ -150,6 +151,37 @@ void startsAtSignIn(const Setup& setup) {
     CHECK(!signIn.isOn());
 }
 
+std::wstring readWords(const std::wstring& place, const wchar_t* name) {
+    wchar_t words[1024]{};
+    DWORD size = sizeof words;
+    const LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, place.c_str(), name, RRF_RT_REG_SZ, nullptr, words, &size);
+    return status == ERROR_SUCCESS ? words : L"";
+}
+
+void savesWhereFileExplorerSays(const Setup& setup) {
+    const std::wstring& name = setup.places.apart;
+    const SettingsStore store(setup.places.registry);
+    // The app isn't running, so this starts it.
+    const Handle app = setup.startSelf(L"--save-here \"C:\\\"");
+    CHECK(waitFor([&] { return store.loadFolders().chosen == L"C:\\"; }));
+    // It is running, so this only tells it.
+    CHECK(endsWell(setup.startSelf(L"--save-here \"C:\\Windows\"")));
+    CHECK(waitFor([&] { return store.loadFolders().chosen == L"C:\\Windows"; }));
+    CHECK(!Link::find(Role::Settings, name));
+
+    for (const wchar_t* const kind : {L"Directory", L"Directory\\Background", L"Drive"}) {
+        const std::wstring entry = setup.classes + L"\\" + kind + L"\\shell\\SnippingSaveHere";
+        CHECK(readWords(entry, L"MUIVerb") == L"Save snips here");
+        CHECK(readWords(entry + L"\\command", nullptr).ends_with(L"ProgramTests.exe\" --save-here \"%V\""));
+    }
+    Settings off;
+    off.explorerMenu = false;
+    store.save(off, {});
+    CHECK(waitFor([&] { return readWords(setup.classes + L"\\Drive\\shell\\SnippingSaveHere", L"MUIVerb").empty(); }));
+    store.save({}, off);
+    CHECK(Session::end(name) && endsWell(app));
+}
+
 void tellsWhenThePersonIsAway(const std::wstring& name) {
     std::vector<bool> heard;
     int endings = 0;
@@ -189,6 +221,7 @@ int wmain(int argc, wchar_t** argv) {
     tellsWhenThePersonIsAway(name);
     runsOnce(setup);
     opensItsSettingsAtTheFirstStart(setup);
+    savesWhereFileExplorerSays(setup);
     std::error_code ignored;
     fs::remove_all(fs::temp_directory_path() / name, ignored);
     RegDeleteTreeW(HKEY_CURRENT_USER, setup.places.registry.c_str());

@@ -2,7 +2,10 @@
 
 #include "Check.h"
 #include "app/Inbox.h"
+#include "app/Menu.h"
 #include "app/TrayIcon.h"
+#include "keys/HotKey.h"
+#include "win/Handle.h"
 
 #include <objbase.h>
 
@@ -96,9 +99,30 @@ void keepsTheAmpersand() {
     CHECK(menuWords(L"Client work") == L"Client work");
 }
 
+void hearsAShortcut() {
+    // Only one program on the PC can have it, so tests that run at the same time take turns.
+    const Handle turn(CreateMutexW(nullptr, FALSE, L"Local\\SnippingTestHotKey"));
+    WaitForSingleObject(turn.get(), 20000);
+    // A key that no keyboard has, so nobody misses it while this runs.
+    constexpr UINT All = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
+    int pressed = 0;
+    {
+        const keys::HotKey first(All, VK_F24, [&] { ++pressed; });
+        CHECK(first.isOurs());
+        SendMessageW(first.window(), WM_HOTKEY, 1, 0);
+        CHECK(pressed == 1);
+        const keys::HotKey second(All, VK_F24, [&] { pressed += 100; });
+        CHECK(!second.isOurs());  // as if another app had it
+    }
+    CHECK(keys::HotKey(All, VK_F24, [] {}).isOurs());  // given back
+    CHECK(pressed == 1);
+    ReleaseMutex(turn.get());
+}
+
 }  // namespace
 
 int main() {
+    hearsAShortcut();
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
         return 1;
     }

@@ -61,6 +61,9 @@ SNIP_TEXT(Move, L"Move")
 SNIP_TEXT(Undo, L"Undo")
 SNIP_TEXT(EditGif, L"Edit")
 
+// File Explorer
+SNIP_TEXT(SaveSnipsHere, L"Save snips here")
+
 // Everywhere
 SNIP_TEXT(Copy, L"Copy")
 SNIP_TEXT(Delete, L"Delete")
@@ -127,6 +130,9 @@ SNIP_TEXT(GifPointer, L"Show pointer")
 SNIP_TEXT(GifRate, L"Frames per second")
 SNIP_TEXT(TakeShortcut, L"Use for Win+Shift+S")
 SNIP_TEXT(TakeShortcutHelp, L"Off gives the shortcut back to Windows.")
+SNIP_TEXT(SaveLastSnip, L"Save last snip")
+SNIP_TEXT(SaveLastKeys, L"Win+Shift+F")
+SNIP_TEXT(ShortcutTaken, L"Another app uses this shortcut.")
 SNIP_TEXT(Version, L"Version {0}")
 SNIP_TEXT(CopyDetails, L"Copy details for support")
 SNIP_TEXT(DetailsCopied, L"Details copied")

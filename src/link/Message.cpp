@@ -7,7 +7,7 @@ namespace snip::link {
 namespace {
 
 // Changes whenever the meaning of a message does.
-constexpr std::uint32_t Version = 0x534E0003;
+constexpr std::uint32_t Version = 0x534E0004;
 constexpr std::size_t LongestFile = 32768;  // as long as a path can be in Windows
 
 struct Header {

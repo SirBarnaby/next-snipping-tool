@@ -6,6 +6,7 @@ namespace {
 
 constexpr wchar_t Chosen[] = L"Chosen";
 constexpr wchar_t LastUsed[] = L"LastUsed";
+constexpr wchar_t ShortcutTaken[] = L"SaveShortcutTaken";
 
 RegistryKey open(HKEY parent, const std::wstring& place) {
     HKEY key = nullptr;
@@ -24,21 +25,34 @@ std::wstring numberName(std::size_t place) {
 SettingsStore::SettingsStore(const std::wstring& place)
     : settings_(open(HKEY_CURRENT_USER, place)), folders_(open(settings_.get(), L"Folders")), watch_({place}) {}
 
+std::optional<std::uint32_t> SettingsStore::readNumber(const wchar_t* name) const {
+    DWORD value = 0;
+    DWORD size = sizeof value;
+    const LSTATUS status = RegGetValueW(settings_.get(), nullptr, name, RRF_RT_REG_DWORD, nullptr, &value, &size);
+    return status == ERROR_SUCCESS ? std::optional<std::uint32_t>(value) : std::nullopt;
+}
+
+void SettingsStore::writeNumber(const wchar_t* name, std::uint32_t value) const {
+    requireSuccess(RegSetValueExW(settings_.get(), name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof value),
+                   "saving a setting");
+}
+
 Settings SettingsStore::load() const {
-    return loadSettings([this](const wchar_t* name) -> std::optional<std::uint32_t> {
-        DWORD value = 0;
-        DWORD size = sizeof value;
-        const LSTATUS status = RegGetValueW(settings_.get(), nullptr, name, RRF_RT_REG_DWORD, nullptr, &value, &size);
-        return status == ERROR_SUCCESS ? std::optional<std::uint32_t>(value) : std::nullopt;
-    });
+    return loadSettings([this](const wchar_t* name) { return readNumber(name); });
 }
 
 void SettingsStore::save(const Settings& settings, const Settings& before) const {
-    saveSettings(settings, before, [this](const wchar_t* name, std::uint32_t value) {
-        requireSuccess(RegSetValueExW(settings_.get(), name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value),
-                                      sizeof value),
-                       "saving a setting");
-    });
+    saveSettings(settings, before, [this](const wchar_t* name, std::uint32_t value) { writeNumber(name, value); });
+}
+
+void SettingsStore::noteSaveShortcut(bool isOurs) const {
+    if (isSaveShortcutTaken() == isOurs) {
+        writeNumber(ShortcutTaken, isOurs ? 0 : 1);
+    }
+}
+
+bool SettingsStore::isSaveShortcutTaken() const {
+    return readNumber(ShortcutTaken).value_or(0) != 0;
 }
 
 std::wstring SettingsStore::readPath(const wchar_t* name) const {
