@@ -28,6 +28,11 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
 
+      # Also what those said that passed, such as how long something took on this machine.
+      - name: What the tests said
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: Get-Content build\Testing\Temporary\LastTest.log
+
       # Presses real keys. It comes last and alone, so no other test gets them.
       - name: Test the shortcuts
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -35,6 +40,16 @@ jobs:
         run: |
           build\probes\Release\ShortcutTest.exe shortcuts.txt
           exit $LASTEXITCODE
+
+      # Hangs a small window on purpose and tries to take it off the screen. Says what works, and is
+      # no reason to fail.
+      - name: Try to take a hanging window away
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          build\probes\Release\StuckWindow.exe anyway
+          build\probes\Release\StuckWindow.exe anyway noghosts
 
       # Installs the app, updates it and removes it again.
       - name: Test the setup file

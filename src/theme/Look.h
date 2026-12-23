@@ -91,6 +91,11 @@ inline constexpr int BesideWords = 10;
 inline constexpr int MostWords = 180;  // longer names end in dots
 inline constexpr int FromTop = 8;      // of the screen
 inline constexpr int WindowsFromTop = 1;
+// What lies behind Windows' own toolbar shines through it, blurred.
+inline constexpr int Blur = 30;
+inline constexpr double TintShare = 0.66;   // of how bright it is
+inline constexpr double ColorShare = 0.4;  // of the colors behind it, how much is left
+inline constexpr double Noise = 2;
 }  // namespace toolbar
 
 namespace panel {

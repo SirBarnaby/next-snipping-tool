@@ -280,6 +280,8 @@ SNIP_TEXT(DetailsCopied, L"Details copied")
 SNIP_TEXT(AppName, L"Snipping")
 SNIP_TEXT(StartDescription, L"Take snips, draw on them and record GIFs")
 SNIP_TEXT(NewerIsInstalled, L"A newer version is already installed.")
+// After the app was removed
+SNIP_TEXT(LeftUnsaved, L"Some snips or GIFs couldn't be saved. They are still in {0}.")
 
 // File Explorer
 SNIP_TEXT(SaveSnipsHere, L"Save snips here")

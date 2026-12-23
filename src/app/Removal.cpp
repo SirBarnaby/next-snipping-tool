@@ -145,20 +145,22 @@ void saveTheRest(const Setup& setup) {
     (void)(saveWhatWaits(setup, std::nullopt) || saveWhatWaits(setup, setup.places.usualFolder));
 }
 
-void leaveNothingBehind(const Setup& setup, const std::function<bool(DWORD process)>& isOurs) {
+std::wstring leaveNothingBehind(const Setup& setup, const std::function<bool(DWORD process)>& isOurs) {
     if (!windowsOf(isOurs).empty()) {
-        return;
+        return {};
     }
     SignIn(setup.signIn).forget();
     ExplorerMenu(setup.classes).show(false);
     RegDeleteTreeW(HKEY_CURRENT_USER, setup.places.registry.c_str());
-    // On a full disk, for one, a snip can't be saved anywhere. It is worth more than a tidy folder.
-    const bool isAllSaved =
-        files::filesIn(setup.places.ownFolder, L"*.waiting").empty() && recorder::leftBehindIn(recordingsIn(setup)).empty();
-    if (isAllSaved) {
-        std::error_code ignored;
-        std::filesystem::remove_all(setup.places.ownFolder, ignored);
+    // On a full disk, for one, a snip can't be saved anywhere. It is worth more than a tidy folder. So
+    // is every GIF that is still there, whatever the reason. leftBehindIn() leaves out some of them.
+    const std::wstring& own = setup.places.ownFolder;
+    if (!files::filesIn(own, L"*.waiting").empty() || !files::filesIn(recordingsIn(setup), L"*.gif").empty()) {
+        return own;
     }
+    std::error_code ignored;
+    std::filesystem::remove_all(own, ignored);
+    return {};
 }
 
 }  // namespace snip::app

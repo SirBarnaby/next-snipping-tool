@@ -18,12 +18,15 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -242,6 +245,33 @@ void opensADrawingOnce(const Setup& setup) {
     CHECK(endsWell(first));
 }
 
+void takesThePlaceOfOneThatHasEnded(const std::wstring& name) {
+    const std::wstring place = name + L"place";
+    auto before = std::make_unique<OnlyOne>(place);
+    CHECK(before->isFirst() && !OnlyOne(place).isFirst());
+    // Somebody is there and hears it.
+    int told = 0;
+    CHECK(!OnlyOne(place, [&] { return ++told == 3; }).isFirst() && told == 3);
+    // Nobody hears it any more, and after a moment the place is free.
+    std::jthread ending([&] {
+        Sleep(200);
+        before.reset();
+    });
+    CHECK(OnlyOne(place, [] { return false; }).isFirst());
+}
+
+void startsAgainAtOnce(const Setup& setup) {
+    for (int i = 0; i < 5; ++i) {
+        const Handle app = setup.startSelf(QuietWord);
+        CHECK(waitFor([&] { return Link::find(Role::App, setup.places.apart) != nullptr; }));
+        TerminateProcess(app.get(), 0);  // as after a hang, with nothing in between
+    }
+    const Handle last = setup.startSelf(QuietWord);
+    CHECK(waitFor([&] { return Link::find(Role::App, setup.places.apart) != nullptr; }));
+    CHECK(WaitForSingleObject(last.get(), 300) == WAIT_TIMEOUT);
+    CHECK(Session::end(setup.places.apart) && endsWell(last));
+}
+
 void endsEverythingForSetup(const Setup& setup) {
     const std::wstring& name = setup.places.apart;
     const fs::path file = fs::temp_directory_path() / name / L"b.png";
@@ -253,9 +283,21 @@ void endsEverythingForSetup(const Setup& setup) {
     const auto isOurs = [&](DWORD process) {
         return process == GetProcessId(app.get()) || process == GetProcessId(settings.get()) || process == GetProcessId(drawing.get());
     };
-    CHECK(waitFor([&] {
-        return Link::find(Role::App, name) && controlsWindowOf(GetProcessId(settings.get())) && controlsWindowOf(GetProcessId(drawing.get()));
-    }));
+    const auto isThere = [&] {
+        return std::array{Link::find(Role::App, name) != nullptr, controlsWindowOf(GetProcessId(settings.get())) != nullptr,
+                          controlsWindowOf(GetProcessId(drawing.get())) != nullptr};
+    };
+    if (!waitFor([&] { return isThere() == std::array{true, true, true}; })) {
+        const auto there = isThere();
+        const Handle* const processes[]{&app, &settings, &drawing};
+        for (std::size_t i = 0; i < there.size(); ++i) {
+            std::fprintf(stderr, "%s: %s, %s\n", std::array{"app", "settings", "drawing"}[i], there[i] ? "is there" : "didn't come",
+                         WaitForSingleObject(processes[i]->get(), 0) == WAIT_TIMEOUT
+                             ? "still runs"
+                             : ("ended with " + std::to_string(test::exitCodeOf(*processes[i]))).c_str());
+        }
+        CHECK(!"all three are there");
+    }
     CHECK(endRunning(isOurs, 20s));
     CHECK(endsWell(app) && endsWell(settings) && endsWell(drawing));
     CHECK(endRunning(isOurs, 0s));  // there is nothing left to end
@@ -287,28 +329,38 @@ void leavesNothingBehindWhenRemoved(const Setup& setup) {
     gif.pop_back();
     std::ofstream(recorder::unfinishedGifIn(own / L"Recordings"), std::ios::binary)
         .write(reinterpret_cast<const char*>(gif.data()), static_cast<std::streamsize>(gif.size()));
-    SettingsStore(setup.places.registry).save({.showPanel = false}, {});
+    // It goes into the folder that is chosen. A test before this one has chosen one of Windows' own,
+    // where an administrator can save.
+    const SettingsStore store(setup.places.registry);
+    FolderSettings chosen = store.loadFolders();
+    chosen.chosen = (folder / L"gone").wstring();
+    store.saveFolders(chosen, store.loadFolders());
 
     const auto nobody = [](DWORD) { return false; };
     saveTheRest(setup);
     const auto saved = fs::directory_iterator(setup.places.usualFolder.path);
     CHECK(std::any_of(begin(saved), end(saved), [](const auto& file) { return file.path().extension() == L".gif"; }));
     CHECK(fs::exists(own) && SignIn(setup.signIn).isOn());  // until it is certain that the program goes
-    leaveNothingBehind(setup, nobody);
+    // One that nobody can save now, because another program has it open
+    const fs::path kept = recorder::unfinishedGifIn(own / L"Recordings");
+    std::ofstream(kept, std::ios::binary) << "GIF89a";
+    CHECK(leaveNothingBehind(setup, nobody) == own.wstring() && fs::exists(kept));
+    fs::remove(kept);
+    CHECK(leaveNothingBehind(setup, nobody).empty());
     CHECK(fs::exists(folder / L"Receipts" / L"one.png") && fs::exists(fs::path(setup.places.usualFolder.path) / L"two.png"));
     CHECK(!fs::exists(own));
     CHECK(!SignIn(setup.signIn).isOn() && wordsAt(setup.classes + L"\\Drive\\shell\\SnippingSaveHere", L"MUIVerb").empty());
     HKEY settings = nullptr;
     CHECK(RegOpenKeyExW(HKEY_CURRENT_USER, setup.places.registry.c_str(), 0, KEY_READ, &settings) == ERROR_FILE_NOT_FOUND);
     saveTheRest(setup);
-    leaveNothingBehind(setup, nobody);  // twice does no harm
+    CHECK(leaveNothingBehind(setup, nobody).empty());  // twice does no harm
 
     // Somebody still works on a drawing, and saves it through this folder.
     fs::create_directories(own);
     const Handle settingsWindow = setup.startSelf(SettingsWord);
     const auto isOurs = [&](DWORD process) { return process == GetProcessId(settingsWindow.get()); };
     CHECK(waitFor([&] { return controlsWindowOf(GetProcessId(settingsWindow.get())) != nullptr; }));
-    leaveNothingBehind(setup, isOurs);
+    CHECK(leaveNothingBehind(setup, isOurs).empty());
     CHECK(fs::exists(own));
     CHECK(endRunning(isOurs, 20s) && endsWell(settingsWindow));
 }
@@ -356,6 +408,8 @@ int wmain(int argc, wchar_t** argv) {
     savesWhereFileExplorerSays(setup);
     findsWhatACrashLeft(setup);
     opensADrawingOnce(setup);
+    takesThePlaceOfOneThatHasEnded(name);
+    startsAgainAtOnce(setup);
     endsEverythingForSetup(setup);
     leavesNothingBehindWhenRemoved(setup);
     return snip::test::checkResult();

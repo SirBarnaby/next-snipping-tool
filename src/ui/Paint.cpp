@@ -35,9 +35,10 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
     }
 }
 
-void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colors, const Pointed& pointed) {
+void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colors, const Pointed& pointed, ID2D1Bitmap* behind) {
     const look::Palette& palette = colors.palette;
     canvas.clear(palette.surface);
+    canvas.picture({0, 0, layout.size.width, layout.size.height}, behind);
     for (const Rect& separator : layout.separators) {
         canvas.fill(separator, palette.separator);
     }

@@ -15,6 +15,8 @@
 #include "keys/HotKey.h"
 #include "keys/KeyChooser.h"
 #include "settings/SettingsWindow.h"
+#include "text/Text.h"
+#include "win/Clock.h"
 
 #include <ole2.h>
 
@@ -67,11 +69,29 @@ std::wstring drawingName(const Setup& setup, std::uint64_t taken) {
     return setup.places.apart + L"-snip-" + std::to_wstring(taken);
 }
 
-void openSettings(const Setup& setup) {
-    if (!bringForward(Role::Settings, setup.places.apart, 0)) {
-        (void)setup.startSelf(SettingsWord);
+class SettingsDoor {
+public:
+    explicit SettingsDoor(const Setup& setup) : setup_(setup) {}
+
+    void open() {
+        if (bringForward(Role::Settings, setup_.places.apart, 0)) {
+            return;
+        }
+        // Asked for twice in a row, as with an impatient second double click, the first one is only just
+        // starting. A second one would wait for that and open again after it was closed.
+        const bool isStarting = started_ && now() - startedAt_ < std::chrono::milliseconds(LongestStartMs) &&
+                                WaitForSingleObject(started_.get(), 0) == WAIT_TIMEOUT;
+        if (!isStarting) {
+            started_ = setup_.startSelf(SettingsWord);
+            startedAt_ = now();
+        }
     }
-}
+
+private:
+    const Setup& setup_;
+    Handle started_;
+    Time startedAt_{};
+};
 
 // The editors that are open. Each is a process, and one that ends by a fault can't say so.
 class Editors {
@@ -158,14 +178,14 @@ int runApp(const StartOrder& order, const Setup& setup) {
             return 0;
         }
     }
-    const OnlyOne only(L"SnippingApp" + setup.places.apart);
-    if (!only.isFirst()) {
+    const OnlyOne only(L"SnippingApp" + setup.places.apart, [&] {
         // It runs already. Someone who starts it by hand wants to see its settings.
-        if (!order.folder.empty()) {
-            (void)tell(Role::App, setup.places.apart, LongestStartMs, {.what = Message::What::UseFolder, .file = order.folder});
-        } else if (!order.isQuiet) {
-            (void)bringForward(Role::App, setup.places.apart, LongestStartMs);
-        }
+        const std::wstring& apart = setup.places.apart;
+        return !order.folder.empty() ? tell(Role::App, apart, 0, {.what = Message::What::UseFolder, .file = order.folder})
+               : order.isQuiet       ? Link::find(Role::App, apart) != nullptr
+                                     : bringForward(Role::App, apart, 0);
+    });
+    if (!only.isFirst()) {
         return 0;
     }
     if (!setup.places.isTest) {
@@ -181,6 +201,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
     capture::Screens screens;
     std::unique_ptr<SnipSide> snips;  // the first to go, since it talks to all the others
     const ExplorerMenu explorerMenu(setup.classes);
+    SettingsDoor settings(setup);
     Editors editors([&app](std::uint64_t recording, bool wasSnip, bool crashed) {
         app->later([&app, recording, wasSnip, crashed] { app->editorEnded(recording, crashed, wasSnip); });
     });
@@ -216,7 +237,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                snips->appChanged();
                            }
                        },
-                   .openSettings = [&setup] { openSettings(setup); },
+                   .openSettings = [&settings] { settings.open(); },
                    .startSnip =
                        [&snips] {
                            if (snips) {
@@ -280,7 +301,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
         };
         snips = std::make_unique<SnipSide>(
             *app, stage ? stage->findSights : [&screens] { return view::sightsOf(screens.look()); },
-            SnipSide::Doors{.record = record, .openSettings = [&setup] { openSettings(setup); }}, setup.places.isTest);
+            SnipSide::Doors{.record = record, .openSettings = [&settings] { settings.open(); }}, setup.places.isTest);
     }
     if (stage) {
         stage->ready({.app = *app, .snips = *snips, .recordings = *recordings, .board = *board, .pressGifKeys = pressGifKeys});
@@ -292,7 +313,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
         SignIn(setup.signIn).set(true);
     }
     if (!order.isQuiet) {
-        openSettings(setup);
+        settings.open();
     }
     app->run();
     snips.reset();
@@ -301,9 +322,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
 
 int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
     const std::wstring name = drawingName(setup, snip.taken);
-    const OnlyOne only(L"SnippingDrawing" + name);
+    const OnlyOne only(L"SnippingDrawing" + name, [&] { return bringForward(Role::Editor, name, 0); });
     if (!only.isFirst()) {
-        (void)bringForward(Role::Editor, name, LongestStartMs);
         return 0;
     }
     const controls::Controls controls;
@@ -360,9 +380,8 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
 }
 
 int runSettings(const Setup& setup) {
-    const OnlyOne only(L"SnippingSettings" + setup.places.apart);
+    const OnlyOne only(L"SnippingSettings" + setup.places.apart, [&] { return bringForward(Role::Settings, setup.places.apart, 0); });
     if (!only.isFirst()) {
-        (void)bringForward(Role::Settings, setup.places.apart, LongestStartMs);
         return 0;
     }
     const controls::Controls controls;
@@ -434,7 +453,12 @@ int run(const StartOrder& order, const Setup& setup) {
         case StartOrder::As::Drawing: return runDrawing(order.snip, setup);
         case StartOrder::As::End: return endRunning(isThisProgram, LongestQuestion) ? 0 : 1;
         case StartOrder::As::SaveRest: saveTheRest(setup); return 0;
-        case StartOrder::As::CleanUp: leaveNothingBehind(setup, isThisProgram); return 0;
+        case StartOrder::As::CleanUp:
+            if (const std::wstring left = leaveNothingBehind(setup, isThisProgram); !left.empty() && !order.isQuiet) {
+                MessageBoxW(nullptr, text(Text::LeftUnsaved, {left}).c_str(), std::wstring(text(Text::AppName)).c_str(),
+                            MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+            }
+            return 0;
         default: return setup.edit ? setup.edit(order, setup) : 0;
     }
 }

@@ -307,7 +307,10 @@ void sayInWhatOrder(Package& package) {
     step(L"RemoveRegistryValues", 2600);
     step(L"RemoveShortcuts", 3200);
     // Not before everything else has gone well, since nobody can take this back.
-    ownStep(L"CleanUp", 3490, IsRemoved, RunInstalled | Always | msidbCustomActionTypeInScript, Program, CleanUpWord);
+    constexpr int CleanUpType = RunInstalled | Always | msidbCustomActionTypeInScript;
+    ownStep(L"CleanUp", 3490, (std::wstring(IsRemoved) + L" AND UILevel > 2").c_str(), CleanUpType, Program, CleanUpWord);
+    ownStep(L"CleanUpSilently", 3491, (std::wstring(IsRemoved) + L" AND UILevel = 2").c_str(), CleanUpType, Program,
+            std::wstring(CleanUpWord) + L" " + QuietWord);
     step(L"RemoveFiles", 3500);
     step(L"RemoveFolders", 3600);
     step(L"CreateFolders", 3700);
