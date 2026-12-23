@@ -99,6 +99,9 @@ Open, to be decided when the editor is built: Windows' own controls left about 2
 - The line around the area is drawn outside it, 1 pixel wide at 100% scaling, 2 at 200%, 3 at 300%, in the accent color, with an edge of 1 pixel on both sides: white inside, black outside. Nothing is dimmed there, so one edge alone could vanish. It is the app's shared part (`doubleOutlineAround` in `src/theme/AccentLine.h`), not our own drawing.
 - The bar sits 8 pixels below the area, aligned to its right side, with buttons of 40 pixels, in the scaling of the screen it is on. It moves above or into the area when there is no room.
 - The bar and the line stay out of the recording through the app's shared helper. They are layered windows, or DirectComposition windows that stay shown and are only cloaked. They are never hidden with `SW_HIDE`: measured on the test PC, an ordinary window leaves a black area after that, also when it is marked with `WDA_EXCLUDEFROMCAPTURE` again each time it is shown. See [stage0.md](stage0.md).
+- Nothing in the bar moves while its numbers grow or when it is paused: "Paused" takes the place of the size. Only at 100 minutes it gets wider once, on the side away from the buttons.
+- The line is four thin windows. One window over the whole area would lie on what is recorded, and games and videos could run slower under it. Not measured yet.
+- In a full-screen recording the bar goes after 2 seconds, but not under the pointer. It comes back while paused, and for 5 seconds when a window doesn't allow recording.
 - The bar and line follow the color mode for Windows, the editor and settings page the one for apps.
 - High contrast: system colors only, no shadows.
 - Paused is said in words and by the Resume button, never by color alone.
@@ -113,6 +116,8 @@ Portable, no Windows headers, tested anywhere:
 | File in `src/recorder/` | Job |
 |---|---|
 | `FrameClock` | Turns "the screen changed at time t" into GIF frames and delays |
+| `BarLayout`, `LineLayout` | Where everything in the bar goes, where the bar goes on the screen, and the line around the area |
+| `BarControl` | When the bar shows and hides, and when it wakes next |
 | `RecordingControl` | Decides what belongs into a recording and when it ends, from nothing but times |
 | `Recorder` | Reads the pictures on a thread of its own and hands them to the pipeline |
 | `PointerTracker` | Where the pointer is in the recorded area, and what it looks like |
@@ -139,7 +144,9 @@ Windows only:
 | `RecordingSession` | One recording of the screen: follows the shared capture, keeps the PC awake, and tells the app how it goes |
 | `ScreenFollower` | Turns what the capture says about the screen into looks at the recorded area |
 | `NoticeWindow`, `SleepClock`, `KeepAwake` | Hears about locks, sleep and screen changes; knows how long the PC slept; keeps it awake |
-| `RecorderBar` | The line around the area and the small bar |
+| `RecorderBar` | The bar and the line around the area, as windows |
+| `BarPaint`, `BarAutomation` | Draws the bar with the app's canvas; tells Narrator what is in it |
+| `ForbiddenWindows` | Finds a window in the area that doesn't allow recording |
 | `FrameEditor` | The editor window |
 
 Capture, region picker, toolbar, preview, folders, clipboard, settings window, tray and all text come from the app. The recorder adds its lines to the shared text file and its page to the settings window.
