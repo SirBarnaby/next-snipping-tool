@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <random>
 #include <set>
@@ -46,6 +47,13 @@ private:
 struct Handed {
     Bytes file = Bytes(BlockSource::BlockSize / 8);
     Recording recording;
+    Bytes list;
+};
+
+// What an editor has made of it.
+struct HandedBack {
+    Bytes file = Bytes(BlockSource::BlockSize / 8);  // only its own pictures
+    Recording recording;                             // as it was in that editor
     Bytes list;
 };
 
@@ -86,6 +94,54 @@ Recording unpack(const Bytes& list, std::span<const std::byte> file) {
     return unpackRecording(list, file, std::make_unique<HeapBlocks>());
 }
 
+bool sameFrames(const Clip& one, const Clip& other) {
+    FrameRenderer first(one);
+    FrameRenderer second(other);
+    return std::ranges::equal(one.frames, other.frames, [&](const ClipFrame& a, const ClipFrame& b) {
+        return a.delay == b.delay && sameColors(first.render(a), second.render(b));
+    });
+}
+
+Bytes packBack(const Recording& recording, const Bytes& recorded, const Bytes& own) {
+    return packEdited(recording.clip, *recording.edited, recording.gifBytes, [&](const std::byte* tile) {
+        const bool isOwn = tile >= own.data() && tile < own.data() + own.size();
+        return static_cast<std::uint64_t>(tile - (isOwn ? own : recorded).data()) | (isOwn ? InEditedFile : 0);
+    });
+}
+
+// The next editor opens it, with what one before has left if there was one.
+HandedBack openAgain(const Handed& handed, const HandedBack* before) {
+    HandedBack editor;
+    editor.recording = unpackRecording(handed.list, handed.file, std::make_unique<OneBlock>(editor.file));
+    if (before) {
+        unpackEdited(editor.recording, before->list, handed.file, before->file);
+    }
+    return editor;
+}
+
+void freezeIn(HandedBack& editor, snip::recorder::Mask::Point from, snip::recorder::Mask::Point to) {
+    Clip clip = editor.recording.latest();
+    snip::recorder::Mask mask(100, 70);
+    mask.paint(from, to, 9);
+    clip.freeze({.first = 1, .count = clip.frames.size() - 1}, mask);
+    editor.recording.edited = std::move(clip);
+}
+
+// Two frames are gone, a part is frozen, and it is smaller and slower.
+HandedBack handBack(const Handed& handed) {
+    HandedBack editor = openAgain(handed, nullptr);
+    editor.recording.edited = editor.recording.clip;
+    editor.recording.edited->remove({.first = 1});
+    editor.recording.edited->remove({.first = 3});
+    freezeIn(editor, {10, 20}, {80, 60});
+    editor.recording.edited->setDelay({.first = 0}, Hundredths{33});
+    editor.recording.edited->view.percent = 50;
+    editor.recording.edited->playsBackAndForth = false;
+    editor.recording.gifBytes = 4321;
+    editor.list = packBack(editor.recording, handed.file, editor.file);
+    return editor;
+}
+
 void arrivesAsItWas() {
     const Handed handed = handOver();
     const Clip& sent = handed.recording.clip;
@@ -111,17 +167,80 @@ void arrivesAsItWas() {
     CHECK(handed.file == untouched);
 }
 
+void editingGoesOnWhereItWasLeft() {
+    const Handed handed = handOver();
+    const HandedBack first = handBack(handed);
+    const Clip& left = *first.recording.edited;
+    const HandedBack second = openAgain(handed, &first);
+    const Recording& got = second.recording;
+    CHECK(got.edited && got.gifBytes == 4321 && got.number == 42 && got.saved == handed.recording.saved);
+    CHECK(sameFrames(got.clip, handed.recording.clip) && sameFrames(*got.edited, left) && left.frames.size() == 4);
+    CHECK(got.edited->view == left.view && !got.edited->playsBackAndForth && &got.latest() == &*got.edited);
+    // What wasn't changed is the very same, so it takes no room, and undoing shows only what differs.
+    CHECK(got.edited->store == got.clip.store && got.edited->frames[0].picture == got.clip.frames[0].picture);
+    CHECK(got.edited->frames[0].pointer.shape == got.clip.frames[0].pointer.shape);
+
+    // The file of the first editor isn't needed any more once the second one has it open.
+    const auto usedBy = [](const HandedBack& editor) { return editor.recording.clip.store->bytesUsed(); };
+    CHECK(usedBy(first) > 0 && usedBy(second) == usedBy(first));
+}
+
+// Each editor has a file of its own, and what it hands back needs only that and the recording.
+void everyEditorLeavesOneFile() {
+    const Handed handed = handOver();
+    HandedBack before = handBack(handed);
+    for (int i = 0; i < 4; ++i) {
+        HandedBack next = openAgain(handed, &before);
+        std::ranges::fill(before.file, std::byte{0xEE});  // as if it were gone
+        const double x = 90 - i * 9;
+        freezeIn(next, {x, 5}, {x, 60});
+        next.list = packBack(next.recording, handed.file, next.file);
+        const HandedBack seen = openAgain(handed, &next);
+        CHECK(sameFrames(*seen.recording.edited, *next.recording.edited));
+        CHECK(sameFrames(seen.recording.clip, handed.recording.clip));
+        before = std::move(next);
+        CHECK(before.list == packBack(before.recording, handed.file, before.file));
+    }
+}
+
+// Everything was undone and saved. That is no edit, so there is nothing to undo.
+void undoneIsAsRecorded() {
+    const Handed handed = handOver();
+    HandedBack editor = openAgain(handed, nullptr);
+    editor.recording.edited = editor.recording.clip;
+    editor.list = packBack(editor.recording, handed.file, editor.file);
+    const HandedBack next = openAgain(handed, &editor);
+    CHECK(next.recording.edited && *next.recording.edited == next.recording.clip);
+    CHECK(editor.list.size() < 30 * 6 + 60 && next.recording.clip.store->bytesUsed() == 0);
+}
+
+void draw(const Clip& clip) {
+    FrameRenderer renderer(clip);
+    for (const ClipFrame& frame : clip.frames) {
+        (void)renderer.render(frame);
+    }
+    (void)clip.length();
+}
+
 // Whatever comes out, all of it can be drawn. Nothing else is asked of a damaged list.
 bool canBeUsed(const Bytes& list, std::span<const std::byte> file) {
     try {
-        const Recording got = unpack(list, file);
-        FrameRenderer renderer(got.clip);
-        for (const ClipFrame& frame : got.clip.frames) {
-            (void)renderer.render(frame);
-        }
-        (void)got.clip.length();
+        draw(unpack(list, file).clip);
         return true;
     } catch (const ListError&) {
+        return false;
+    }
+}
+
+// The same for what an editor handed back. If it is refused, the recording is as it was.
+bool canGoOn(const Handed& handed, const Bytes& list, std::span<const std::byte> file) {
+    Recording recording = unpack(handed.list, handed.file);
+    try {
+        unpackEdited(recording, list, handed.file, file);
+        draw(*recording.edited);
+        return true;
+    } catch (const ListError&) {
+        CHECK(!recording.edited && recording.gifBytes == handed.recording.gifBytes);
         return false;
     }
 }
@@ -135,30 +254,47 @@ void refusesACutOffList() {
     Bytes longer = handed.list;
     longer.push_back(std::byte{0});
     CHECK(!canBeUsed(longer, handed.file));
+
+    const HandedBack back = handBack(handed);
+    for (std::size_t length = 0; length < back.list.size(); ++length) {
+        const Bytes cut(back.list.begin(), back.list.begin() + static_cast<std::ptrdiff_t>(length));
+        CHECK(!canGoOn(handed, cut, back.file));
+    }
+    longer = back.list;
+    longer.push_back(std::byte{0});
+    CHECK(canGoOn(handed, back.list, back.file) && !canGoOn(handed, longer, back.file));
+    CHECK(!canGoOn(handed, handed.list, back.file) && !canBeUsed(back.list, handed.file));  // one for the other
 }
 
-void standsAnyDamage() {
-    const Handed handed = handOver();
+// Damages a list in many ways, and some of each have to be usable and refused.
+void damage(const Bytes& list, const std::function<bool(const Bytes&)>& isUsed) {
     std::mt19937 numbers(6);
     int used = 0;
     int refused = 0;
-    for (std::size_t at = 0; at < handed.list.size(); ++at) {
+    for (std::size_t at = 0; at < list.size(); ++at) {
         for (const unsigned value : {0U, 1U, 0xFFU}) {
-            Bytes damaged = handed.list;
+            Bytes damaged = list;
             damaged[at] = static_cast<std::byte>(value);
-            ++(canBeUsed(damaged, handed.file) ? used : refused);
+            ++(isUsed(damaged) ? used : refused);
         }
     }
     for (int round = 0; round < 1500; ++round) {
-        Bytes damaged = handed.list;
+        Bytes damaged = list;
         for (unsigned i = 0; i <= numbers() % 6; ++i) {
             const std::size_t at = numbers() % (damaged.size() - 4);
             const auto value = static_cast<std::uint32_t>(numbers() % 3 == 0 ? numbers() : numbers() % 300);
             std::memcpy(&damaged[at], &value, sizeof value);
         }
-        ++(canBeUsed(damaged, handed.file) ? used : refused);
+        ++(isUsed(damaged) ? used : refused);
     }
     CHECK(used > 100 && refused > 100);
+}
+
+void standsAnyDamage() {
+    const Handed handed = handOver();
+    damage(handed.list, [&](const Bytes& list) { return canBeUsed(list, handed.file); });
+    const HandedBack back = handBack(handed);
+    damage(back.list, [&](const Bytes& list) { return canGoOn(handed, list, back.file); });
 }
 
 // The places of the tiles are right in form, but there is something else, or nothing but noise.
@@ -176,6 +312,16 @@ void standsWrongPlacesInTheFile() {
         (void)canBeUsed(list, handed.file);
         (void)canBeUsed(list, noise);
     }
+
+    const HandedBack back = handBack(handed);
+    CHECK(canGoOn(handed, back.list, noise));
+    for (int round = 0; round < 200; ++round) {
+        const Bytes list = packEdited(back.recording.clip, *back.recording.edited, 1, [&](const std::byte*) {
+            return std::uint64_t{numbers()} % handed.file.size() | (numbers() % 2 == 0 ? InEditedFile : 0);
+        });
+        (void)canGoOn(handed, list, back.file);
+        (void)canGoOn(handed, list, noise);
+    }
 }
 
 // The file ends in the middle of its last tiles.
@@ -185,6 +331,10 @@ void neverReadsPastTheEndOfTheFile() {
     CHECK(canBeUsed(handed.list, std::span(handed.file).first(used)));
     CHECK(!canBeUsed(handed.list, std::span(handed.file).first(used - 1)));
     CHECK(!canBeUsed(handed.list, {}));
+    const HandedBack back = handBack(handed);
+    const auto own = static_cast<std::size_t>(back.recording.clip.store->bytesUsed());
+    CHECK(canGoOn(handed, back.list, std::span(back.file).first(own)));
+    CHECK(!canGoOn(handed, back.list, std::span(back.file).first(own - 1)) && !canGoOn(handed, back.list, {}));
 
     std::mt19937 numbers(5);
     for (int round = 0; round < 3000; ++round) {
@@ -194,8 +344,9 @@ void neverReadsPastTheEndOfTheFile() {
         const std::size_t pixels = 1 + numbers() % 40;
         Bytes roomy = packed;
         roomy.resize(packed.size() + pixels * MostBytesPerPixel, std::byte{0});
-        const bool holds = holdsPixels(packed, pixels);
-        if (holds) {
+        if (const auto size = packedSize(packed, pixels)) {
+            CHECK(*size <= packed.size() && packedSize(std::span(packed).first(*size), pixels) == size);
+            CHECK(*size == 0 || !packedSize(std::span(packed).first(*size - 1), pixels));
             Bytes first(pixels * Image::BytesPerPixel);
             Bytes second(pixels * Image::BytesPerPixel);
             unpackPixels(roomy.data(), first);
@@ -203,7 +354,7 @@ void neverReadsPastTheEndOfTheFile() {
             unpackPixels(roomy.data(), second);
             CHECK(first == second);
         } else {
-            CHECK(!holdsPixels(std::span(roomy).first(packed.size()), pixels));
+            CHECK(!packedSize(std::span(roomy).first(packed.size()), pixels));
         }
     }
 }
@@ -222,6 +373,9 @@ void numbersCanBeWrittenAndRead() {
 int main() {
     numbersCanBeWrittenAndRead();
     arrivesAsItWas();
+    editingGoesOnWhereItWasLeft();
+    everyEditorLeavesOneFile();
+    undoneIsAsRecorded();
     refusesACutOffList();
     standsAnyDamage();
     standsWrongPlacesInTheFile();

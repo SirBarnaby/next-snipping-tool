@@ -56,6 +56,8 @@ public:
 
     // A picture of tiles that were packed before, all of them, as when a recording is handed over.
     [[nodiscard]] StoredPicture list(std::span<const Tile> tiles);
+    // Copies a packed tile from somewhere else, unless there is an equal one.
+    [[nodiscard]] Tile storeTile(std::span<const std::byte> bytes);
 
     // Each of these pictures, but with what `source` has where the mask is painted. Tiles that
     // several of them share are worked out once, and all cores help with the rest.
@@ -87,7 +89,6 @@ private:
     [[nodiscard]] std::uint32_t down() const noexcept;
     [[nodiscard]] Area areaOf(std::size_t tile) const noexcept;
     static std::span<std::byte> pixelsOf(TilePixels& pixels, const Area& tile);
-    [[nodiscard]] Tile storeTile(std::span<const std::byte> bytes);
 
     // What something in the old pictures becomes in the new ones.
     using NewParts = std::unordered_map<const TileLists::Part*, const TileLists::Part*>;

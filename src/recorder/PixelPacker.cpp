@@ -85,11 +85,11 @@ void packPixels(std::span<const std::byte> pixels, std::vector<std::byte>& out) 
     putRun(out, run);
 }
 
-bool holdsPixels(std::span<const std::byte> packed, std::size_t pixels) noexcept {
+std::optional<std::size_t> packedSize(std::span<const std::byte> packed, std::size_t pixels) noexcept {
     std::size_t at = 0;
     while (pixels > 0) {
         if (at >= packed.size()) {
-            return false;
+            return std::nullopt;
         }
         const int code = std::to_integer<int>(packed[at]);
         std::size_t covers = 1;
@@ -103,7 +103,7 @@ bool holdsPixels(std::span<const std::byte> packed, std::size_t pixels) noexcept
         }
         pixels -= std::min(pixels, covers);
     }
-    return at <= packed.size();
+    return at <= packed.size() ? std::optional(at) : std::nullopt;
 }
 
 void unpackPixels(const std::byte* packed, std::span<std::byte> pixels) {
