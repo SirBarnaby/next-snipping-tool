@@ -21,7 +21,7 @@ The green is not a chroma key. It marks pixels that did not change since the fra
 
 gifski is the quality reference for photo-like clips. It is AGPL, so it is used only as a program to compare against. None of its code is read or copied.
 
-The words are in `src/text/English.inc`. Those for the editor and the settings page wait in [gif-recorder-text.md](gif-recorder-text.md).
+The words are in `src/text/English.inc`. Two lines of help for the settings page wait in [gif-recorder-text.md](gif-recorder-text.md).
 
 ## Recording, as the person sees it
 
@@ -67,12 +67,12 @@ The app starts itself again when the snip view hasn't answered for three seconds
 
 | Setting | Choices | Starts as | Stored as |
 |---|---|---|---|
-| Show pointer | on, off | on | `gif.showPointer` |
-| Frames per second | 10, 20, 33, 50 | 20 | `gif.frameStep`, hundredths of a second: 10, 5, 3, 2 |
+| Show pointer | on, off | on | `GifPointer` |
+| Frames per second | 10, 20, 33, 50 | 20 | `GifFramesPerSecond` |
 
 These rates are the ones a GIF can store evenly. An unknown stored value means the starting one, is left in the file, and is logged. Quality, colors, dithering and repeating are not settings: the best value is known.
 
-The page runs in the settings window, which is a second, short-lived process of the same program. A change reaches the running app at once and counts from the next recording.
+The page is the app's own, in the settings window, and the recorder needs none besides it. A change reaches the running app at once and counts from the next recording.
 
 ## Frame editor
 
