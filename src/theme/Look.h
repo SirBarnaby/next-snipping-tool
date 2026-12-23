@@ -27,6 +27,11 @@ constexpr int scaled(int size, unsigned dpi) noexcept {
     return static_cast<int>((static_cast<unsigned>(size) * dpi + 48) / 96);
 }
 
+// The same for words, which also follow Windows' own text size.
+constexpr int scaledText(int size, unsigned dpi, int textPercent) noexcept {
+    return scaled(size, dpi * static_cast<unsigned>(textPercent) / 100);
+}
+
 // Follows Windows' own choices of light and dark. High contrast uses the system's colors instead.
 struct Palette {
     Color surface;    // toolbar, panel and preview, where nothing shines through
@@ -112,11 +117,49 @@ inline constexpr int Button = 32;
 inline constexpr int BesideWords = 12;  // in a button, at least
 }  // namespace preview
 
+// The settings window. Windows' own controls bring everything else.
+namespace settings {
+inline constexpr int List = 280;  // the pages
+inline constexpr int Most = 720;  // a page gets no wider
+inline constexpr int Side = 24;
+inline constexpr int Top = 19;
+inline constexpr int Gap = 16;
+inline constexpr int AboveHeading = 12;
+inline constexpr int BetweenFolders = 12;
+inline constexpr int AboveHelp = 4;
+inline constexpr int FolderName = 380;
+inline constexpr int Choice = 120;
+inline constexpr double Quiet = 0.6;  // of second lines
+}  // namespace settings
+
 namespace font {
 inline constexpr wchar_t Words[] = L"Segoe UI";
 inline constexpr wchar_t Icons[] = L"Segoe MDL2 Assets";
+inline constexpr int Title = 28;
+inline constexpr int Heading = 20;
 inline constexpr int Body = 14;
 inline constexpr int Small = 12;
 }  // namespace font
+
+// In Windows' own icon font.
+namespace icon {
+inline constexpr wchar_t Rectangle = 0xF407;
+inline constexpr wchar_t Freeform = 0xF408;
+inline constexpr wchar_t Window = 0xF7ED;
+inline constexpr wchar_t FullScreen = 0xE9A6;
+inline constexpr wchar_t Gif = 0xF4A9;
+inline constexpr wchar_t Folder = 0xF12B;
+inline constexpr wchar_t Clipboard = 0xE77F;
+inline constexpr wchar_t Panel = 0xF272;
+inline constexpr wchar_t Delay = 0xE916;
+inline constexpr wchar_t Leave = 0xEDAE;  // the toolbar's own cross, a little larger
+inline constexpr wchar_t Close = 0xE711;
+inline constexpr wchar_t Down = 0xE70D;
+inline constexpr wchar_t Settings = 0xE713;
+inline constexpr wchar_t Preview = 0xE8A7;
+inline constexpr wchar_t Pin = 0xE718;
+inline constexpr wchar_t Keyboard = 0xE765;
+inline constexpr wchar_t About = 0xE946;
+}  // namespace icon
 
 }  // namespace snip::look

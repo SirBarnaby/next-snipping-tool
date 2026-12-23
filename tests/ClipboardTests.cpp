@@ -2,6 +2,7 @@
 // the user's temporary files, which is removed again.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "OwnClipboard.h"
 #include "clipboard/Clipboard.h"
 #include "win/Handle.h"
@@ -100,15 +101,6 @@ Pasted paste(bool alsoFile = true) {
 
 class Files {
 public:
-    Files() : folder_(fs::temp_directory_path() / (L"SnippingTestClip" + std::to_wstring(GetCurrentProcessId()))) {
-        fs::create_directories(folder_);
-    }
-    ~Files() {
-        std::error_code ignored;
-        fs::remove_all(folder_, ignored);
-    }
-    Files(const Files&) = delete;
-    Files& operator=(const Files&) = delete;
     [[nodiscard]] std::wstring make(const std::wstring& name) const {
         const fs::path path = folder_ / name;
         std::ofstream(path, std::ios::binary) << "bytes of " << path.filename().string();
@@ -116,7 +108,7 @@ public:
     }
 
 private:
-    fs::path folder_;
+    test::OwnFolder folder_{L"Clip"};
 };
 
 // The clipboard with a note of what it has told.
@@ -131,17 +123,11 @@ struct Tested {
     }};
 
     [[nodiscard]] bool waitFor(SnipNumber snip) const {
-        for (int i = 0; i < 600 && latest != snip; ++i) {
-            Sleep(5);
-        }
-        return latest == snip;
+        return test::waitFor([&] { return latest == snip; }, test::sleepBriefly);
     }
     // Until the file is there for real, which nobody is told.
     [[nodiscard]] static bool waitForPng() {
-        for (int i = 0; i < 400 && !IsClipboardFormatAvailable(named(L"PNG")); ++i) {
-            Sleep(5);
-        }
-        return IsClipboardFormatAvailable(named(L"PNG")) != FALSE;
+        return test::waitFor([] { return IsClipboardFormatAvailable(named(L"PNG")) != FALSE; }, test::sleepBriefly);
     }
 };
 
@@ -211,10 +197,7 @@ void leavesOthersAlone(const Files& files) {
     tested.clipboard.copy(1, picture(1));
     CHECK(tested.waitFor(1));
     CHECK(OpenClipboard(nullptr) && EmptyClipboard() && CloseClipboard());  // someone else copies
-    for (int i = 0; i < 200 && tested.clipboard.holds(); ++i) {
-        Sleep(5);
-    }
-    CHECK(!tested.clipboard.holds());
+    CHECK(test::waitFor([&] { return !tested.clipboard.holds(); }, test::sleepBriefly));
     tested.clipboard.fileReady(1, files.make(L"late.png"));
     Sleep(100);
     CHECK(paste().formats.empty());
@@ -261,10 +244,8 @@ void copiesGifsAndText(const Files& files) {
     CHECK(tested.clipboard.holds() == 5 && tested.clipboard.file() == gif);
 
     tested.clipboard.copyText(L"Version 1");
-    for (int i = 0; i < 200 && tested.clipboard.holds(); ++i) {
-        Sleep(5);
-    }
-    CHECK(paste().words == L"Version 1" && !tested.clipboard.holds());
+    CHECK(test::waitFor([&] { return !tested.clipboard.holds(); }, test::sleepBriefly));
+    CHECK(paste().words == L"Version 1");
 }
 
 void showsWhiteOutsideAFreeform() {
@@ -315,16 +296,8 @@ int copyAndWait() {
 void survivesACrash(const wchar_t* program) {
     CHECK(OpenClipboard(nullptr) && EmptyClipboard() && CloseClipboard());
     // It gets the station and the desktop of the one that starts it.
-    std::wstring command = L"\"" + std::wstring(program) + L"\" child";
-    STARTUPINFOW start{};
-    start.cb = sizeof start;
-    PROCESS_INFORMATION process{};
-    CHECK(CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process));
-    CloseHandle(process.hThread);
-    const Handle child(process.hProcess);
-    for (int i = 0; i < 1000 && !IsClipboardFormatAvailable(CF_DIB); ++i) {
-        Sleep(5);
-    }
+    const Handle child = test::startAgain(program, L"child");
+    CHECK(test::waitFor([] { return IsClipboardFormatAvailable(CF_DIB) != FALSE; }, test::sleepBriefly));
     TerminateProcess(child.get(), 1);
     WaitForSingleObject(child.get(), 5000);
     const auto begin = Clock::now();

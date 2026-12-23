@@ -42,7 +42,7 @@ public:
 
 private:
     [[nodiscard]] static bool send(HWND to, const Message& message, HWND from);
-    static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
+    [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
 
     Heard heard_;
     HWND window_ = nullptr;

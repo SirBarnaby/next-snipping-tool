@@ -14,15 +14,15 @@ namespace sizes = look::toolbar;
 
 wchar_t glyphOf(ToolbarButton button, bool folderChosen) {
     switch (button) {
-        case ToolbarButton::Rectangle: return 0xF407;
-        case ToolbarButton::Freeform: return 0xF408;
-        case ToolbarButton::Window: return 0xF7ED;
-        case ToolbarButton::FullScreen: return 0xE9A6;
-        case ToolbarButton::Gif: return 0xF4A9;
-        case ToolbarButton::Folder: return folderChosen ? 0xF12B : 0xE77F;
-        case ToolbarButton::Panel: return 0xF272;
-        case ToolbarButton::Delay: return 0xE916;
-        default: return 0xEDAE;
+        case ToolbarButton::Rectangle: return look::icon::Rectangle;
+        case ToolbarButton::Freeform: return look::icon::Freeform;
+        case ToolbarButton::Window: return look::icon::Window;
+        case ToolbarButton::FullScreen: return look::icon::FullScreen;
+        case ToolbarButton::Gif: return look::icon::Gif;
+        case ToolbarButton::Folder: return folderChosen ? look::icon::Folder : look::icon::Clipboard;
+        case ToolbarButton::Panel: return look::icon::Panel;
+        case ToolbarButton::Delay: return look::icon::Delay;
+        default: return look::icon::Leave;
     }
 }
 
@@ -73,7 +73,7 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
     ToolbarLayout layout;
     layout.iconSize = px(style.icon);
     layout.arrowSize = px(sizes::Arrow);
-    layout.fontSize = look::scaled(look::font::Body, dpi * static_cast<unsigned>(textPercent) / 100);
+    layout.fontSize = look::scaledText(look::font::Body, dpi, textPercent);
     layout.fillsChosen = style.fillsChosen;
 
     int x = 0;

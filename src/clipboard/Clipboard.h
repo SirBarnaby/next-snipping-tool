@@ -51,7 +51,7 @@ public:
     [[nodiscard]] std::wstring file() const;
 
 private:
-    static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
+    [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
     void run(std::promise<void> started) noexcept;
     void hand(std::function<void()> work);
     void work();
@@ -66,6 +66,7 @@ private:
     HWND window_ = nullptr;
     bool isWriting_ = false;  // only on the thread
     bool fileIsReal_ = false;
+    bool isPacked_ = false;  // the PNG itself is there too
 
     mutable std::mutex mutex_;
     std::condition_variable changed_;

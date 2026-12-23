@@ -1,18 +1,8 @@
 #include "app/Menu.h"
 
-#include <memory>
-#include <type_traits>
+#include "win/Handle.h"
 
 namespace snip::app {
-
-namespace {
-
-struct MenuDeleter {
-    using pointer = HMENU;
-    void operator()(HMENU menu) const noexcept { DestroyMenu(menu); }
-};
-
-}  // namespace
 
 std::wstring menuWords(const std::wstring& words) {
     std::wstring result;
@@ -26,7 +16,7 @@ std::wstring menuWords(const std::wstring& words) {
 }
 
 std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines) {
-    const std::unique_ptr<HMENU, MenuDeleter> menu(CreatePopupMenu());
+    const Owned<HMENU, DestroyMenu> menu(CreatePopupMenu());
     for (std::size_t i = 0; i < lines.size(); ++i) {
         if (lines[i].startsGroup) {
             AppendMenuW(menu.get(), MF_SEPARATOR, 0, nullptr);

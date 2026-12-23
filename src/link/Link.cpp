@@ -21,7 +21,7 @@ std::wstring className(Role role, const std::wstring& apart) {
 
 Link::Link(Role role, Heard heard, const std::wstring& apart)
     : heard_(std::move(heard)),
-      window_(makeHiddenWindow(className(role, apart), onMessage, this, Hears::Messages)) {}
+      window_(makeHiddenWindow(className(role, apart), windowProcOf<Link, &Link::handle>, this, Hears::Messages)) {}
 
 Link::~Link() {
     DestroyWindow(window_);
@@ -50,18 +50,14 @@ bool Link::send(HWND to, const Message& message, HWND from) {
            answer == TRUE;
 }
 
-LRESULT CALLBACK Link::onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
-    auto* const self = reinterpret_cast<Link*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (message != WM_COPYDATA || !self) {
-        return DefWindowProcW(window, message, wide, data);
+LRESULT Link::handle(UINT message, WPARAM wide, LPARAM data) {
+    if (message != WM_COPYDATA) {
+        return DefWindowProcW(window_, message, wide, data);
     }
-    try {
-        const auto& given = *reinterpret_cast<const COPYDATASTRUCT*>(data);
-        const auto heard = unpack({static_cast<const std::byte*>(given.lpData), given.cbData});
-        return heard && self->heard_(*heard, reinterpret_cast<HWND>(wide)) ? TRUE : FALSE;
-    } catch (...) {
-        return FALSE;  // the sender keeps what it has
-    }
+    // If anything here throws, the answer is no as well, and the sender keeps what it has.
+    const auto& given = *reinterpret_cast<const COPYDATASTRUCT*>(data);
+    const auto heard = unpack({static_cast<const std::byte*>(given.lpData), given.cbData});
+    return heard && heard_(*heard, reinterpret_cast<HWND>(wide)) ? TRUE : FALSE;
 }
 
 }  // namespace snip::link

@@ -34,7 +34,7 @@ Controls::~Controls() {
 }
 
 ControlsWindow::ControlsWindow(const Options& options)
-    : options_(options), look_(readWindowsLook()), watch_(watchWindowsLook()) {
+    : options_(options) {
     static const ATOM windowClass = [] {
         WNDCLASSW description{};
         description.lpfnWndProc = onMessage;
@@ -115,7 +115,7 @@ void ControlsWindow::run() {
 }
 
 bool ControlsWindow::step(DWORD longestWaitMs) {
-    const HANDLE events[] = {watch_.changed(), event_};
+    const HANDLE events[] = {look_.changed(), event_};
     const DWORD got = window_ ? MsgWaitForMultipleObjectsEx(event_ ? 2 : 1, events, longestWaitMs, QS_ALLINPUT,
                                                             MWMO_INPUTAVAILABLE)
                               : WAIT_FAILED;
@@ -183,7 +183,7 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             SetWindowPos(window, nullptr, place.left, place.top, place.right - place.left, place.bottom - place.top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
             if (lookChanged_) {
-                lookChanged_(look_);
+                lookChanged_(look());
             }
             return 0;
         }
@@ -210,21 +210,18 @@ void ControlsWindow::fitContent() const {
 }
 
 void ControlsWindow::lookAgain() {
-    watch_.listenAgain();
-    const WindowsLook now = readWindowsLook();
-    if (now != look_) {
-        look_ = now;
+    if (look_.readAgain()) {
         applyLook();
         if (lookChanged_) {
-            lookChanged_(look_);
+            lookChanged_(look());
         }
     }
 }
 
 void ControlsWindow::applyLook() const {
     // High contrast is the one thing that the controls follow by themselves.
-    const bool dark = look_.darkApps && !look_.highContrast;
-    root_.RequestedTheme(look_.highContrast ? xaml::ElementTheme::Default
+    const bool dark = look().darkApps && !look().highContrast;
+    root_.RequestedTheme(look().highContrast ? xaml::ElementTheme::Default
                          : dark             ? xaml::ElementTheme::Dark
                                             : xaml::ElementTheme::Light);
     // Named only since Windows 11, but it works from Windows 10 2004 on. If it doesn't, the title

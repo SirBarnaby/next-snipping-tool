@@ -166,9 +166,8 @@ void losesNothingWhenSavingFails() {
     saving.cardClosed();
     (void)take(saving, 8);
     CHECK(saving.waiting() == 5);
-    CHECK(saving.tryAgain(Receipts).empty());
 
-    const auto jobs = saving.tryAgain(ClientWork);
+    const auto jobs = saving.tryAgain();
     CHECK(jobs.size() == 5 && jobs.front() == (SaveJob{2, ClientWork}));
     saving.failed(2, SaveFailure::DriveGone);  // not back after all; it was said before
     CHECK(shown(saving) == L"Copied | Save to Receipts, Pin, Draw");
@@ -271,7 +270,7 @@ void goesOnAfterARestart() {
     CHECK(shown(saving) == L"2 saved to Client work | Pin, Draw, Move");
     saving.failed(3, SaveFailure::FolderGone);
     CHECK(shown(saving).starts_with(L"Couldn't save to Receipts."));
-    CHECK(saving.waitedFor() == std::vector{Receipts});
+    CHECK((saving.tryAgain() == std::vector<SaveJob>{{3, Receipts}}));
     saving.cardClosed();
     saving.cardClosed();
     CHECK(shown(saving) == L"nothing");
@@ -299,9 +298,35 @@ void aFastSeriesNeverWaits() {
     CHECK(shown(saving) == L"20 saved to Client work | Stop saving, Pin, Draw, Move");
 }
 
+void saysThatCopyingFailed() {
+    const std::wstring failed = L"Couldn't copy. Another app is using the clipboard.";
+    Saving saving(Screenshots);
+    (void)take(saving, 1);
+    saving.copied(false);
+    CHECK(shown(saving) == failed + L" | Save to Screenshots, Pin, Draw");
+    (void)saving.saveLast();
+    saving.saved(1);
+    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move");  // which is true, and safe
+    (void)take(saving, 2);
+    CHECK(shown(saving).starts_with(L"Copied |"));  // this one worked
+
+    saving.choose(ClientWork);
+    (void)saving.snipTaken(3);
+    saving.failed(3, SaveFailure::DiskFull);
+    saving.choose({});
+    (void)saving.snipTaken(4);
+    saving.copied(false);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Client work."));  // still says what it is about
+    saving.cardClosed();
+    CHECK(shown(saving) == failed + L" | Save this too, Pin, Draw");
+    saving.copied(true);  // after another try
+    CHECK(shown(saving) == L"Copied. Saving is off. | Save this too, Pin, Draw");
+}
+
 }  // namespace
 
 int main() {
+    saysThatCopyingFailed();
     copiesOnlyAtFirst();
     theSeriesAndThePrivateSnip();
     savesTheOnesTakenSince();

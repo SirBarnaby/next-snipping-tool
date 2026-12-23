@@ -2,6 +2,7 @@
 // reaches the screen or the clipboard. Files, registry and messages are in places of their own.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "app/App.h"
 
 #include <objbase.h>
@@ -24,24 +25,15 @@ namespace {
 
 class Place {
 public:
-    explicit Place(const wchar_t* name)
-        : name_(L"SnippingTest" + std::to_wstring(GetCurrentProcessId()) + name), folder_(fs::temp_directory_path() / name_) {
-        fs::create_directories(folder_ / L"Client work");
-        fs::create_directories(folder_ / L"Receipts");
-        fs::create_directories(folder_ / L"Screenshots");
+    explicit Place(const wchar_t* name) : folder_(name), key_(name), name_(test::ownName(name)) {
+        for (const wchar_t* const each : {L"Client work", L"Receipts", L"Screenshots"}) {
+            fs::create_directories(folder_ / each);
+        }
     }
-    ~Place() {
-        std::error_code ignored;
-        fs::remove_all(folder_, ignored);
-        RegDeleteTreeW(HKEY_CURRENT_USER, (L"Software\\" + name_).c_str());
-    }
-    Place(const Place&) = delete;
-    Place& operator=(const Place&) = delete;
-
     [[nodiscard]] Folder at(const wchar_t* name) const { return {.path = (folder_ / name).wstring(), .name = name}; }
     [[nodiscard]] App::Places places() const {
         return {.ownFolder = (folder_ / L"own").wstring(),
-                .registry = L"Software\\" + name_,
+                .registry = key_.name(),
                 .usualFolder = at(L"Screenshots"),
                 .apart = name_,
                 .isTest = true};
@@ -56,18 +48,19 @@ public:
         std::ofstream(path, std::ios::binary) << words;
         return path.wstring();
     }
-    [[nodiscard]] fs::path folder() const { return folder_; }
+    [[nodiscard]] fs::path folder() const { return folder_.path(); }
     [[nodiscard]] const std::wstring& name() const { return name_; }
 
 private:
-    std::wstring name_;
-    fs::path folder_;
+    test::OwnFolder folder_;
+    test::OwnKey key_;
+    std::wstring name_;  // keeps its messages apart too
     mutable int gifs_ = 0;
 };
 
 std::string wordsIn(const std::wstring& path) {
-    std::ifstream file(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    const auto bytes = files::readWhole(path).value_or(std::vector<std::byte>{});
+    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
 struct Tested {
@@ -93,13 +86,7 @@ struct Tested {
 
     template <typename Holds>
     bool waitFor(Holds holds) {
-        const ULONGLONG end = GetTickCount64() + 5000;
-        while (!holds()) {
-            if (GetTickCount64() > end || !app.step(10)) {
-                return holds();
-            }
-        }
-        return true;
+        return test::waitFor(holds, [&] { return app.step(10); });
     }
     [[nodiscard]] std::wstring shown() const {
         const auto card = app.card();
@@ -228,7 +215,7 @@ void waitingSnipsGoElsewhereWhenAsked() {
 void followsTheSettings() {
     const Place place(L"settings");
     Tested tested(place);
-    SettingsStore window(L"Software\\" + place.name());  // stands for the settings window
+    SettingsStore window(place.places().registry);  // stands for the settings window
     Settings after;
     applyLook(after, Look::LikeWindows);
     window.save(after, {});

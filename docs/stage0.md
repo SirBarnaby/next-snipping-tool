@@ -63,7 +63,7 @@ Three checkers tried to refute it. What changes the design:
 - `core/Settings` and `settings/SettingsStore`: every switch, the looks and the folders, kept in the registry. Reading them all takes 0.04 ms.
 - `text/English.inc`, `theme/Look.h` and `theme/AccentLine`. For any accent, a line with its edge has a contrast of at least 3.3 to 1 on the dimmed screen. Where nothing is dimmed, as around a recording, this PC's blue falls to 2.1 to 1 on middle gray.
 - `files/SnipFiles`: every snip is on our own disk first, then in the chosen folder. Ended at each of 20 moments before and after a write, it lost nothing. A full-screen PNG takes 30 to 45 ms.
-- `ui/PreviewWindow`: 5.4 ms at the median from the call to the drawn card, 12 ms at the slowest of 20, with the display off.
+- `ui/PreviewWindow`: 5.4 ms at the median from the call to the drawn card, 12 ms at the slowest of 20, with the display off. The very first one after the start took 14 to 42 ms, nearly all of it drawing. Drawing a hidden card beforehand didn't help. To be looked at again with the display on.
 - `app/App`: the whole way of a snip and a GIF, with 20 snips in a row, a folder that disappears, a restart in between, and the hand-over with the editor.
 - `app/Program`: `Snipping.exe` as real processes that start each other. The app answers 60 ms after its start.
 - `settings/SettingsWindow`: every switch was flipped through Windows' own controls and arrived in the registry. The first page is there after about 75 ms, not counting the start of the process and the controls.

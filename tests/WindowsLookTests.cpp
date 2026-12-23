@@ -2,6 +2,7 @@
 // own in the user's registry, which is removed again.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "win/WindowsLook.h"
 
 #include <cstdio>
@@ -32,7 +33,8 @@ void readsWhatIsSet() {
 }
 
 void hearsOfPlacesOldAndNew() {
-    const std::wstring root = L"Software\\SnippingTest" + std::to_wstring(GetCurrentProcessId());
+    const test::OwnKey own;
+    const std::wstring& root = own.name();
     const std::wstring there = root + L"\\There";
     const std::wstring later = root + L"\\Later\\Deeper";
     const auto write = [](const std::wstring& place, DWORD value) {
@@ -56,7 +58,6 @@ void hearsOfPlacesOldAndNew() {
         CHECK(readUserNumber(later.c_str(), L"Value") == 2u);
         CHECK(!readUserNumber(later.c_str(), L"Other"));
     }
-    RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
 }
 
 }  // namespace

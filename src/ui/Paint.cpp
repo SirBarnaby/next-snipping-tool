@@ -6,9 +6,6 @@ namespace snip::ui {
 
 namespace {
 
-constexpr wchar_t CloseIcon = 0xE711;
-constexpr wchar_t DownIcon = 0xE70D;
-
 void paintPointed(const Canvas& canvas, const Rect& place, std::size_t button, const Colors& colors,
                   const Pointed& pointed) {
     if (pointed.button == button) {
@@ -26,7 +23,7 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
     for (const PreviewLayout::Words& line : layout.lines) {
         canvas.words(line.place, line.words, layout.fontSize, line.quiet ? palette.quietText : palette.text);
     }
-    canvas.icon(layout.close, CloseIcon, layout.closeIconSize, palette.quietText);
+    canvas.icon(layout.close, look::icon::Close, layout.closeIconSize, palette.quietText);
     canvas.picture(layout.picture, snip);
     for (std::size_t i = 0; i < layout.buttons.size(); ++i) {
         const auto& button = layout.buttons[i];
@@ -54,7 +51,7 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
         canvas.icon(button.icon, button.glyph, layout.iconSize, ink);
         if (!button.words.empty()) {
             canvas.words(button.wordsPlace, button.words, layout.fontSize, ink, Align::Left, Lines::OneWithDots);
-            canvas.icon(button.arrow, DownIcon, layout.arrowSize, palette.quietText);
+            canvas.icon(button.arrow, look::icon::Down, layout.arrowSize, palette.quietText);
         }
         canvas.fill(button.underline, colors.accent);
     }

@@ -86,7 +86,7 @@ if(MSVC)
 
   # Snips and GIFs on the clipboard.
   add_library(snip_clipboard STATIC src/clipboard/Clipboard.cpp)
-  target_link_libraries(snip_clipboard PUBLIC snip_core shell32 user32)
+  target_link_libraries(snip_clipboard PUBLIC snip_core snip_files shell32 user32)
 
   # How the app, the settings window and the GIF editor talk to each other.
   add_library(snip_link STATIC src/link/Link.cpp)

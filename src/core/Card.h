@@ -14,12 +14,16 @@ struct Card {
         Button button{};
         std::wstring words;
         bool aboutSaving = false;  // these come first, in rows of their own
+
+        friend bool operator==(const Offer&, const Offer&) = default;
     };
 
     std::vector<std::wstring> lines;  // none while the first file is still being written
     std::vector<Offer> offers;
     bool hasMark = false;    // the square in the accent color, which means that snips are saved
     bool staysOpen = false;  // until the person closes it
+
+    friend bool operator==(const Card&, const Card&) = default;
 };
 
 // Takes away the buttons that are switched off. Those that keep a snip from getting lost, or

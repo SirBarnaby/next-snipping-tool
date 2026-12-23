@@ -1,11 +1,11 @@
 // The parts of the main program that need Windows but show nothing.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "app/Inbox.h"
 #include "app/Menu.h"
 #include "app/TrayIcon.h"
 #include "keys/HotKey.h"
-#include "win/Handle.h"
 
 #include <objbase.h>
 
@@ -22,18 +22,7 @@ namespace {
 
 template <typename Holds>
 bool waitFor(Holds holds) {
-    const ULONGLONG end = GetTickCount64() + 5000;
-    while (!holds()) {
-        if (GetTickCount64() > end) {
-            return false;
-        }
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
-        MSG message;
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            DispatchMessageW(&message);
-        }
-    }
-    return true;
+    return test::waitFor(holds, test::handleMessages);
 }
 
 void doesWorkInOrder() {

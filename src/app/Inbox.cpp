@@ -13,7 +13,7 @@ constexpr UINT WorkCame = WM_APP;
 
 }  // namespace
 
-Inbox::Inbox() : window_(makeHiddenWindow(WindowClass, onMessage, this, Hears::Messages)) {}
+Inbox::Inbox() : window_(makeHiddenWindow(WindowClass, windowProcOf<Inbox, &Inbox::handle>, this, Hears::Messages)) {}
 
 Inbox::~Inbox() {
     DestroyWindow(window_);
@@ -47,16 +47,11 @@ void Inbox::empty() {
     }
 }
 
-LRESULT CALLBACK Inbox::onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
-    auto* const self = reinterpret_cast<Inbox*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (message != WorkCame || !self) {
-        return DefWindowProcW(window, message, wide, data);
+LRESULT Inbox::handle(UINT message, WPARAM wide, LPARAM data) {
+    if (message != WorkCame) {
+        return DefWindowProcW(window_, message, wide, data);
     }
-    try {
-        self->empty();
-    } catch (...) {
-        // Only getting memory can fail here, and nothing may leave a window procedure.
-    }
+    empty();
     return 0;
 }
 

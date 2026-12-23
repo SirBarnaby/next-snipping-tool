@@ -22,7 +22,7 @@ public:
     [[nodiscard]] HWND window() const noexcept { return window_; }
 
 private:
-    static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
+    [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
 
     std::function<void()> pressed_;
     HWND window_ = nullptr;

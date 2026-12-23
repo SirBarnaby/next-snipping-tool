@@ -18,7 +18,19 @@ struct Folder {
     friend bool operator==(const Folder& a, const Folder& b) { return a.path == b.path; }
 };
 
+// Named as folderName() does.
+[[nodiscard]] Folder folderAt(const std::wstring& path);
+
 using SnipNumber = std::uint64_t;  // rises with each snip, from 1
+
+// A file as we wrote it.
+struct SavedFile {
+    std::wstring place;       // empty if there is none yet
+    std::uint64_t stamp = 0;  // when it was written, as Windows tells it. With another stamp it is
+                              // another file, which must not be written over
+
+    friend bool operator==(const SavedFile&, const SavedFile&) = default;
+};
 
 // Write this snip into that folder.
 struct SaveJob {
@@ -31,6 +43,9 @@ struct SaveJob {
 enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkGone, FileInUse };
 // In a sentence, for the second line of a card.
 [[nodiscard]] std::wstring reasonOf(SaveFailure why, const Folder& folder);
+// What was changed in an editor couldn't be written. Without a reason the editor itself is gone,
+// and the changes with it.
+[[nodiscard]] Card changesNotSavedCard(std::optional<SaveFailure> why);
 
 // Where snips go, and what the preview says about it. There is one choice: a folder, or the
 // clipboard only. The clipboard gets every snip in both cases, which is not decided here.
@@ -45,6 +60,8 @@ public:
 
     // The mouse was let go. What is chosen at this moment counts.
     [[nodiscard]] std::optional<SaveJob> snipTaken(SnipNumber snip);
+    // Whether the newest snip got onto the clipboard. Without word of it, it did.
+    void copied(bool worked) noexcept { isCopied_ = worked; }
 
     // The buttons.
     void undoStop();
@@ -61,11 +78,9 @@ public:
     void failed(SnipNumber snip, SaveFailure why);
     // One that was still waiting when the app ended. It is tried again like any other.
     void goOn(const SaveJob& left);
-    // The folder is there again, or it is time for another try.
-    [[nodiscard]] std::vector<SaveJob> tryAgain(const Folder& folder) const;
+    // Everything that waits, for another try.
+    [[nodiscard]] std::vector<SaveJob> tryAgain() const;
     [[nodiscard]] std::size_t waiting() const noexcept;
-    // The folders that something waits for, each once.
-    [[nodiscard]] std::vector<Folder> waitedFor() const;
     // Opens the card about what waits again, from the notification area.
     void showWaiting() noexcept { failureOpen_ = waiting() > 0; }
     [[nodiscard]] const Folder& lastUsed() const noexcept { return lastUsed_; }
@@ -98,6 +113,7 @@ private:
 
     Showing showing_ = Showing::Nothing;
     bool failureOpen_ = false;
+    bool isCopied_ = true;
     Folder countFolder_;
     std::size_t count_ = 0;
     Folder stopped_;  // what was chosen before saving was stopped

@@ -1,6 +1,7 @@
 // Uses a real window with Windows' own controls that never reaches the screen.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "controls/ControlsWindow.h"
 
 #include <chrono>
@@ -16,15 +17,9 @@ ControlsWindow::Options unseen() {
     return {.title = L"Test", .size = {900, 600}, .unseen = true};
 }
 
-// Handles messages until something holds. False if it doesn't in time.
-bool waitFor(ControlsWindow& window, const std::function<bool()>& holds) {
-    const auto end = std::chrono::steady_clock::now() + 10s;
-    while (!holds()) {
-        if (std::chrono::steady_clock::now() > end || !window.step(20)) {
-            return holds();
-        }
-    }
-    return true;
+template <typename Holds>
+bool waitFor(ControlsWindow& window, Holds holds) {
+    return test::waitFor(holds, [&] { return window.step(20); });
 }
 
 void holdsControls() {

@@ -31,6 +31,10 @@ using WriteNew = std::function<DWORD(const std::wstring& path, std::span<const s
 // Nothing if it can't be read.
 [[nodiscard]] std::optional<std::vector<std::byte>> readWhole(const std::wstring& path);
 
+// The names of the files in a folder that fit a pattern, such as "*.png", in order.
+[[nodiscard]] std::vector<std::wstring> filesIn(const std::wstring& folder, const std::wstring& pattern = L"*");
+[[nodiscard]] std::wstring pathIn(const std::wstring& folder, const std::wstring& name);
+
 struct Written {
     DWORD error = ERROR_SUCCESS;
     std::wstring path;  // the name it got, if it worked
@@ -45,7 +49,7 @@ struct Written {
                                 const WriteNew& write);
 
 // Removes what a crash has left of this file: the half-written one beside its place.
-void removeUnfinished(const std::wstring& path) noexcept;
+void removeUnfinished(const std::wstring& path);
 
 // When a file was last written, or 0 if there is none.
 [[nodiscard]] std::uint64_t stampOf(const std::wstring& path) noexcept;

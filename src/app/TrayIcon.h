@@ -1,22 +1,18 @@
 #pragma once
 
 #include "core/TrayMenu.h"
+#include "win/Handle.h"
 #include "win/WindowsLook.h"
 
 #include <windows.h>
 
 #include <functional>
-#include <memory>
 #include <string>
-#include <type_traits>
 #include <vector>
 
 namespace snip::app {
 
-struct IconDeleter {
-    void operator()(HICON icon) const noexcept { DestroyIcon(icon); }
-};
-using Icon = std::unique_ptr<std::remove_pointer_t<HICON>, IconDeleter>;
+using Icon = Owned<HICON, DestroyIcon>;
 
 // Drawn like Windows' own icons beside the clock: one color that suits the taskbar. The mark in
 // the accent color means that snips are being saved.
@@ -36,14 +32,24 @@ public:
     void hide() noexcept;
 
 private:
-    static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
+    [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
     void openMenu(POINT at);
     void tellWindows(DWORD what) noexcept;
 
     std::function<std::vector<TrayItem>()> ask_;
     std::function<void(const TrayItem&)> chosen_;
     HWND window_ = nullptr;
+    // What the icon depends on. It hardly ever changes, though the app asks for it after each snip.
+    struct Drawn {
+        int size = 0;
+        look::Color ink;
+        look::Color accent;
+        bool hasMark = false;
+
+        friend bool operator==(const Drawn&, const Drawn&) = default;
+    };
     Icon icon_;
+    Drawn drawn_;
     std::wstring tip_;
     bool isShown_ = false;
 };

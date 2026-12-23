@@ -57,7 +57,7 @@ public:
     explicit SnipScene(Facts facts);
 
     // ---- what happens
-    void moveTo(Point at);
+    void moveTo(Point at) { choosing_.moveTo(at); }
     void press();
     [[nodiscard]] std::optional<Wish> release();
     [[nodiscard]] std::optional<Wish> pressRight();
@@ -78,14 +78,14 @@ public:
     // The crossing of the guide lines.
     [[nodiscard]] std::optional<Point> guides() const noexcept;
     // Otherwise it is Windows' cross.
-    [[nodiscard]] bool hasArrowPointer() const noexcept { return isOnToolbar_; }
+    [[nodiscard]] bool hasArrowPointer() const noexcept { return isOnToolbar(); }
 
     // It is out of the way while an area is drawn.
     [[nodiscard]] bool showsToolbar() const noexcept { return !choosing_.isDrawing(); }
     [[nodiscard]] const ui::ToolbarLayout& toolbar() const noexcept { return toolbar_; }
     [[nodiscard]] Rect toolbarPlace() const noexcept;
-    [[nodiscard]] std::optional<std::size_t> hoveredButton() const noexcept { return hovered_; }
-    [[nodiscard]] bool isButtonPressed() const noexcept { return pressed_ && pressed_ == hovered_; }
+    [[nodiscard]] std::optional<std::size_t> hoveredButton() const noexcept;
+    [[nodiscard]] bool isButtonPressed() const noexcept { return pressed_ && pressed_ == hoveredButton(); }
     [[nodiscard]] std::optional<std::size_t> focusedButton() const noexcept { return focused_; }
 
     struct Panel {
@@ -100,7 +100,7 @@ public:
 private:
     [[nodiscard]] const Screen& screenAt(Point at) const noexcept;
     void layOutToolbar();
-    [[nodiscard]] std::optional<std::size_t> buttonAt(Point at) const noexcept;
+    [[nodiscard]] bool isOnToolbar() const noexcept;
     [[nodiscard]] std::optional<Wish> choose(std::size_t button);
     [[nodiscard]] std::optional<Wish> actInToolbar(KeyAction::Kind action);
     void moveFocus(int by) noexcept;
@@ -109,8 +109,6 @@ private:
     Choosing choosing_;
     Screen home_;  // where the toolbar is
     ui::ToolbarLayout toolbar_;
-    bool isOnToolbar_ = false;
-    std::optional<std::size_t> hovered_;
     std::optional<std::size_t> pressed_;
     std::optional<std::size_t> focused_;  // the keys are for the toolbar as long as there is one
 };

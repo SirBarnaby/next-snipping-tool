@@ -13,10 +13,6 @@ namespace {
 
 constexpr wchar_t WindowClass[] = L"SnippingSession";
 
-struct SessionFreer {
-    void operator()(void* memory) const noexcept { WTSFreeMemory(memory); }
-};
-
 }  // namespace
 
 bool isLocked() noexcept {
@@ -25,14 +21,14 @@ bool isLocked() noexcept {
     if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx, &memory, &size)) {
         return false;
     }
-    const std::unique_ptr<void, SessionFreer> owned(memory);
-    return reinterpret_cast<const WTSINFOEXW*>(memory)->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
+    const Owned<wchar_t*, WTSFreeMemory> owned(memory);
+    return reinterpret_cast<const WTSINFOEXW*>(owned.get())->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
 }
 
 Session::Session(Events events, const std::wstring& apart)
     : events_(std::move(events)),
       // A message-only window wouldn't hear that Windows shuts down.
-      window_(makeHiddenWindow(WindowClass + apart, onMessage, this, Hears::Broadcasts)) {
+      window_(makeHiddenWindow(WindowClass + apart, windowProcOf<Session, &Session::handle>, this, Hears::Broadcasts)) {
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);
     // It may have been started again after a fault while the PC is locked.
     set(Locked, isLocked());
@@ -46,15 +42,6 @@ Session::~Session() {
 bool Session::end(const std::wstring& apart) noexcept {
     HWND const window = FindWindowW((WindowClass + apart).c_str(), nullptr);
     return window && PostMessageW(window, WM_CLOSE, 0, 0);
-}
-
-LRESULT CALLBACK Session::onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
-    auto* const self = reinterpret_cast<Session*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    try {
-        return self ? self->handle(message, wide, data) : DefWindowProcW(window, message, wide, data);
-    } catch (...) {
-        return 0;  // nothing may leave a window procedure
-    }
 }
 
 LRESULT Session::handle(UINT message, WPARAM wide, LPARAM data) {

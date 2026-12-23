@@ -32,7 +32,7 @@ Turned screens are not captured yet.
 ### How things look
 
 - `src/theme/Look.h` has every color and size, `src/text/English.inc` every word.
-- `readWindowsLook()` (`src/win/WindowsLook.h`) reads what is set in Windows: light or dark for apps and for Windows, accent, text size, high contrast and animations. `watchWindowsLook()` gives an event that tells when it may have changed. Call `listenAgain()`, read again and compare.
+- `readWindowsLook()` (`src/win/WindowsLook.h`) reads what is set in Windows: light or dark for apps and for Windows, accent, text size, high contrast and animations. `WindowsLookWatch` follows it: wait for `changed()`, then ask `readAgain()`.
 - `src/ui/Canvas.h` draws fills, words, icons and pictures. Layouts are kept apart from drawing, so they can be tested.
 
 ### Windows with Windows' own controls
@@ -76,6 +76,8 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 ## Style
 
+- Whatever Windows wants back has an owner: `Handle`, or `Owned<HMENU, DestroyMenu>` for the rest (`src/win/Handle.h`). A hidden window is made with `makeHiddenWindow()` and gets its messages through `windowProcOf<>`, which lets nothing leave a window procedure.
+- Tests on Windows find patience, folders and registry places of their own in `tests/OnWindows.h`.
 - C++20. Namespace `snip`, the recorder in `snip::recorder`.
 - Types, constants and file names in PascalCase, functions and variables in camelCase, private members with a trailing underscore. Include paths start at `src/`.
 - Every handle and COM object has an owner that releases it. Exceptions are for failures the caller cannot continue from, and never leave a window procedure, a hook or a COM call.

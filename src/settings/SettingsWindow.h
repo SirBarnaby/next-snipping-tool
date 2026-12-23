@@ -1,7 +1,6 @@
 #pragma once
 
 #include "controls/ControlsWindow.h"
-#include "core/Card.h"
 #include "core/Settings.h"
 #include "settings/PageRows.h"
 #include "settings/SettingsStore.h"
@@ -60,15 +59,13 @@ private:
     void addShortcut(const Panel& page, const PageRow& row);
     void addFolders(const Panel& page);
     void addLive(const Panel& page, bool preview);
-    [[nodiscard]] static Card sampleCard();
     void addAbout(const Panel& page);
-    [[nodiscard]] controls::xaml::Controls::Button addButton(const Panel& page, const std::wstring& words,
+    [[nodiscard]] controls::xaml::Controls::Button addButton(const Panel& page, Text words,
                                                              std::function<void()> pressed);
     void listFolders(const Panel& list);
 
     Doors doors_;
     SettingsStore store_;
-    SettingsStore lastCustom_;  // what Custom was, before another look was chosen
     Settings settings_;
     FolderSettings folders_;
     controls::ControlsWindow window_;

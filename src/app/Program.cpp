@@ -3,7 +3,6 @@
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "clipboard/Clipboard.h"
-#include "core/FileNames.h"
 #include "keys/HotKey.h"
 #include "settings/SettingsWindow.h"
 
@@ -134,7 +133,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
         setup.places,
         App::Doors{.pickFolder = []() -> std::optional<Folder> {
                        const auto path = pickFolder(nullptr);
-                       return path ? std::optional(Folder{.path = *path, .name = folderName(*path)}) : std::nullopt;
+                       return path ? std::optional(folderAt(*path)) : std::nullopt;
                    },
                    .openFolder = openFolder,
                    .recycle = recycle,
@@ -161,7 +160,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
         SettingsStore(setup.places.registry).noteSaveShortcut(saveLast->isOurs());
     }
     if (!order.folder.empty()) {
-        app->chooseFolder(Folder{.path = order.folder, .name = folderName(order.folder)});
+        app->chooseFolder(folderAt(order.folder));
     }
     if (!order.isQuiet) {
         openSettings(setup);

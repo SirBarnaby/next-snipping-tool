@@ -1,5 +1,6 @@
 #include "clipboard/Clipboard.h"
 
+#include "files/Disk.h"
 #include "win/HiddenWindow.h"
 
 #include <shlobj.h>
@@ -8,8 +9,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -25,11 +24,7 @@ constexpr UINT End = WM_APP + 1;
 constexpr DWORD PatienceMs = 1000;  // with a program that keeps the clipboard open
 constexpr auto FilePatience = 2s;   // with our own file, while someone waits to paste it
 
-struct MemoryDeleter {
-    using pointer = HGLOBAL;
-    void operator()(HGLOBAL memory) const noexcept { GlobalFree(memory); }
-};
-using Memory = std::unique_ptr<HGLOBAL, MemoryDeleter>;
+using Memory = Owned<HGLOBAL, GlobalFree>;
 
 template <typename Fill>
 Memory makeMemory(std::size_t size, Fill fill) {
@@ -113,11 +108,6 @@ void sayCopyOnly() {
          }));
 }
 
-std::vector<char> readFile(const std::wstring& path) {
-    std::ifstream file(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-
 }  // namespace
 
 Clipboard::Clipboard(Copied copied) : copied_(std::move(copied)) {
@@ -171,12 +161,9 @@ void Clipboard::noFile(SnipNumber snip) {
 
 void Clipboard::copyText(std::wstring words) {
     hand([this, words = std::move(words)] {
-        const auto memory = [&] {
-            return makeMemory((words.size() + 1) * sizeof(wchar_t), [&](std::byte* place) {
-                std::memcpy(place, words.data(), words.size() * sizeof(wchar_t));
-            });
-        };
-        Memory made = memory();
+        Memory made = makeMemory((words.size() + 1) * sizeof(wchar_t), [&](std::byte* place) {
+            std::memcpy(place, words.data(), words.size() * sizeof(wchar_t));
+        });
         if (open(newest_)) {
             EmptyClipboard();
             give(CF_UNICODETEXT, std::move(made));
@@ -253,6 +240,7 @@ void Clipboard::put(SnipNumber snip, const Image* picture, const std::wstring& f
             worked = give(CF_HDROP, std::move(made));
         }
         fileIsReal_ = !picture;
+        isPacked_ = false;
         sayCopyOnly();
         {
             const std::scoped_lock lock(mutex_);
@@ -273,12 +261,12 @@ void Clipboard::keepPromise(SnipNumber snip) {
     {
         const std::scoped_lock lock(mutex_);
         const auto found = files_.find(snip);
-        if (current_ != snip || found == files_.end() || found->second.empty()) {
-            return;
+        if (isPacked_ || current_ != snip || found == files_.end() || found->second.empty()) {
+            return;  // also when put() has done it already
         }
         path = found->second;
     }
-    const std::vector<char> png = readFile(path);
+    const std::vector<std::byte> png = files::readWhole(path).value_or(std::vector<std::byte>{});
     Memory packed = makeMemory(std::max<std::size_t>(png.size(), 1),
                                [&](std::byte* place) { std::memcpy(place, png.data(), png.size()); });
     Memory list = makeFileList(path);
@@ -291,7 +279,7 @@ void Clipboard::keepPromise(SnipNumber snip) {
             fileIsReal_ = give(CF_HDROP, std::move(list));
         }
         if (!png.empty()) {
-            give(pngFormat(), std::move(packed));
+            isPacked_ = give(pngFormat(), std::move(packed));
         }
     }
     CloseClipboard();
@@ -313,48 +301,39 @@ void Clipboard::renderFile() {
     }
 }
 
-LRESULT CALLBACK Clipboard::onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
-    auto* const self = reinterpret_cast<Clipboard*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (!self) {
-        return DefWindowProcW(window, message, wide, data);
+LRESULT Clipboard::handle(UINT message, WPARAM wide, LPARAM data) {
+    switch (message) {
+        case WorkCame: work(); return 0;
+        case End: DestroyWindow(window_); return 0;
+        case WM_RENDERFORMAT:
+            if (wide == CF_HDROP) {
+                renderFile();
+            }
+            return 0;
+        case WM_RENDERALLFORMATS:
+            // We are ending. What is still promised would be gone.
+            if (OpenClipboard(window_)) {
+                if (GetClipboardOwner() == window_) {
+                    renderFile();
+                }
+                CloseClipboard();
+            }
+            return 0;
+        case WM_DESTROYCLIPBOARD:
+            // Someone copies something else. That can also be us.
+            if (!isWriting_) {
+                const std::scoped_lock lock(mutex_);
+                current_.reset();
+            }
+            return 0;
+        case WM_DESTROY: PostQuitMessage(0); return 0;
+        default: return DefWindowProcW(window_, message, wide, data);
     }
-    try {
-        switch (message) {
-            case WorkCame: self->work(); return 0;
-            case End: DestroyWindow(window); return 0;
-            case WM_RENDERFORMAT:
-                if (wide == CF_HDROP) {
-                    self->renderFile();
-                }
-                return 0;
-            case WM_RENDERALLFORMATS:
-                // We are ending. What is still promised would be gone.
-                if (OpenClipboard(window)) {
-                    if (GetClipboardOwner() == window) {
-                        self->renderFile();
-                    }
-                    CloseClipboard();
-                }
-                return 0;
-            case WM_DESTROYCLIPBOARD:
-                // Someone copies something else. That can also be us.
-                if (!self->isWriting_) {
-                    const std::scoped_lock lock(self->mutex_);
-                    self->current_.reset();
-                }
-                return 0;
-            case WM_DESTROY: PostQuitMessage(0); return 0;
-            default: break;
-        }
-    } catch (...) {
-        return 0;  // too little memory. Nothing may leave a window procedure
-    }
-    return DefWindowProcW(window, message, wide, data);
 }
 
 void Clipboard::run(std::promise<void> started) noexcept {
     try {
-        window_ = makeHiddenWindow(WindowClass, onMessage, this, Hears::Messages);
+        window_ = makeHiddenWindow(WindowClass, windowProcOf<Clipboard, &Clipboard::handle>, this, Hears::Messages);
         started.set_value();
     } catch (...) {
         started.set_exception(std::current_exception());

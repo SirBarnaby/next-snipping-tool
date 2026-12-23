@@ -50,7 +50,6 @@ public:
     };
 
     App(Places places, Doors doors);
-    ~App();
     App(const App&) = delete;
     App& operator=(const App&) = delete;
 
@@ -80,7 +79,7 @@ public:
 
     [[nodiscard]] const Saving& saving() const noexcept { return saving_; }
     [[nodiscard]] const Settings& settings() const noexcept { return settings_; }
-    [[nodiscard]] const WindowsLook& look() const noexcept { return look_; }
+    [[nodiscard]] const WindowsLook& look() const noexcept { return look_.look(); }
     [[nodiscard]] std::optional<Card> card() const;
     [[nodiscard]] TrayState trayState() const;
     void trayChosen(const TrayItem& item);
@@ -93,7 +92,7 @@ private:
     struct Known {
         std::uint64_t recording = 0;  // 0 for a snip
         std::wstring ownFile;
-        link::Message::Saved saved;
+        SavedFile saved;
         HWND editor = nullptr;     // waits to hear what became of it
         bool isCopyOnly = false;   // the editor asked for the clipboard, not for a file
         bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
@@ -107,12 +106,11 @@ private:
 
     [[nodiscard]] files::SnipFiles::Events fileEvents();
     void kept(SnipNumber snip, const std::wstring& ownFile);
-    void saved(SnipNumber snip, const link::Message::Saved& where);
+    void saved(SnipNumber snip, const SavedFile& where);
     void failed(SnipNumber snip, SaveFailure why);
     void copied(SnipNumber snip, bool worked);
     void copyAgain(SnipNumber snip);
     void remove(SnipNumber snip);
-    void forgetCard();
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     void saveFromEditor(const link::Message& message, HWND from);
@@ -121,14 +119,14 @@ private:
     [[nodiscard]] SnipNumber numberFor(std::uint64_t recording);
 
     void save(const std::vector<SaveJob>& jobs);
+    void update();
     void refreshCard(std::shared_ptr<const Image> picture = {}, const Rect& where = {});
+    void showLook();
     void refreshTray();
     void keepFolders();
     void readSettingsAgain();
     void readLookAgain();
-    [[nodiscard]] Folder folderAt(const std::wstring& path) const;
     [[nodiscard]] std::optional<Folder> pickFolder();
-    void makeUsualFolder(const Folder& folder) const noexcept;
 
     Places places_;
     Doors doors_;
@@ -139,17 +137,16 @@ private:
     SettingsStore store_;
     Settings settings_;
     FolderSettings folders_;
-    WindowsLook look_;
-    RegistryWatch lookWatch_;
+    WindowsLookWatch look_;
 
     Saving saving_;
     FileNames names_;
     std::map<SnipNumber, Known> known_;
     SnipNumber next_ = 1;
+    SnipNumber shown_ = 0;  // the one that the card is about
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
     std::shared_ptr<const Image> latestPicture_;
     std::optional<EditorTrouble> trouble_;
-    std::vector<std::wstring> shownLines_;
 
     ui::PreviewWindow preview_;
     std::unique_ptr<TrayIcon> tray_;

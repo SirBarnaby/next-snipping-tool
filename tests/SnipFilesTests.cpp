@@ -2,9 +2,9 @@
 // again. One test ends a process in the middle of its work.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "files/Png.h"
 #include "files/SnipFiles.h"
-#include "win/Handle.h"
 
 #include <aclapi.h>
 #include <objbase.h>
@@ -24,23 +24,6 @@ using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 
 namespace {
-
-class TestFolder {
-public:
-    TestFolder() : path_(fs::temp_directory_path() / (L"SnippingTest" + std::to_wstring(GetCurrentProcessId()))) {
-        fs::create_directories(path_);
-    }
-    ~TestFolder() {
-        std::error_code ignored;
-        fs::remove_all(path_, ignored);
-    }
-    TestFolder(const TestFolder&) = delete;
-    TestFolder& operator=(const TestFolder&) = delete;
-    [[nodiscard]] fs::path operator/(const wchar_t* name) const { return path_ / name; }
-
-private:
-    fs::path path_;
-};
 
 std::shared_ptr<const Image> picture(std::uint8_t shade, std::uint32_t width = 60, std::uint32_t height = 40) {
     Image image(width, height);
@@ -109,7 +92,7 @@ bool isWholePng(const fs::path& file) {
     return bytes && bytes->size() > 60 && std::equal(std::begin(End), std::end(End), bytes->end() - 8);
 }
 
-void savesAFastSeries(const TestFolder& test) {
+void savesAFastSeries(const test::OwnFolder& test) {
     const fs::path work = test / L"series";
     fs::create_directories(work);
     Report report;
@@ -137,7 +120,7 @@ void savesAFastSeries(const TestFolder& test) {
     CHECK(namesIn(test / L"own1").size() == 20);  // our own copies, and no note or half file
 }
 
-void waitsForAFolder(const TestFolder& test) {
+void waitsForAFolder(const test::OwnFolder& test) {
     const fs::path work = test / L"comes and goes";
     const Folder folder = folderAt(work);
     Report report;
@@ -169,7 +152,7 @@ void waitsForAFolder(const TestFolder& test) {
     CHECK(SnipFiles((test / L"own2").wstring(), later.events()).leftFromBefore().empty());
 }
 
-void neverTouchesOtherFiles(const TestFolder& test) {
+void neverTouchesOtherFiles(const test::OwnFolder& test) {
     const fs::path work = test / L"names";
     fs::create_directories(work);
     CHECK(writeNew((work / L"one.png").wstring(), std::as_bytes(std::span("theirs"))) == ERROR_SUCCESS);
@@ -210,7 +193,7 @@ private:
     PSECURITY_DESCRIPTOR descriptor_ = nullptr;
 };
 
-void saysWhatIsWrong(const TestFolder& test) {
+void saysWhatIsWrong(const test::OwnFolder& test) {
     const fs::path locked = test / L"locked";
     fs::create_directories(locked);
     Report report;
@@ -227,7 +210,7 @@ void saysWhatIsWrong(const TestFolder& test) {
     CHECK(reasonFor(ERROR_SHARING_VIOLATION, L"C:\\") == SaveFailure::FileInUse);
 }
 
-void survivesAFullDisk(const TestFolder& test) {
+void survivesAFullDisk(const test::OwnFolder& test) {
     const fs::path own = test / L"own5";
     const fs::path work = test / L"full";
     fs::create_directories(work);
@@ -243,16 +226,12 @@ void survivesAFullDisk(const TestFolder& test) {
         return writeNew(path, bytes);
     });
     const auto settle = [&](auto holds) {
-        for (int i = 0; i < 500; ++i) {
-            {
+        return test::waitFor(
+            [&] {
                 const std::scoped_lock lock(report.mutex);
-                if (holds()) {
-                    return true;
-                }
-            }
-            Sleep(10);
-        }
-        return false;
+                return holds();
+            },
+            test::sleepBriefly);
     };
     files.add(1, picture(1), L"one", Moment::now(), folderAt(work));
     CHECK(settle([&] { return report.failed.contains(1); }));
@@ -268,7 +247,7 @@ void survivesAFullDisk(const TestFolder& test) {
     CHECK(isWholePng(work / L"one.png"));
 }
 
-void writesOverOnlyTheSameFile(const TestFolder& test) {
+void writesOverOnlyTheSameFile(const test::OwnFolder& test) {
     const fs::path work = test / L"edited";
     fs::create_directories(work);
     const auto finished = [&](const char* words) {
@@ -333,7 +312,7 @@ void writesOverOnlyTheSameFile(const TestFolder& test) {
     CHECK(waiting == 1);
 }
 
-void movesAndCopies(const TestFolder& test) {
+void movesAndCopies(const test::OwnFolder& test) {
     const fs::path from = test / L"from";
     const fs::path to = test / L"to";
     fs::create_directories(from);
@@ -357,7 +336,7 @@ void movesAndCopies(const TestFolder& test) {
     CHECK(isWholePng(later.kept[5]) && namesIn(to).size() == 1);
 }
 
-void cleansUp(const TestFolder& test) {
+void cleansUp(const test::OwnFolder& test) {
     const fs::path own = test / L"own7";
     Report report;
     Moment old = Moment::now();
@@ -397,7 +376,7 @@ int writeUntil(const fs::path& own, const fs::path& work, int last, bool after) 
     return files.finish(10s) ? 0 : 1;
 }
 
-void losesNothingAtTheWorstMoment(const TestFolder& test, const wchar_t* program) {
+void losesNothingAtTheWorstMoment(const test::OwnFolder& test, const wchar_t* program) {
     int crashes = 0;
     for (int last = 1; last <= 10; ++last) {
         for (const wchar_t* moment : {L"before", L"after"}) {
@@ -405,18 +384,10 @@ void losesNothingAtTheWorstMoment(const TestFolder& test, const wchar_t* program
             const fs::path own = test / (L"worst own " + round).c_str();
             const fs::path work = test / (L"worst work " + round).c_str();
             fs::create_directories(work);
-            std::wstring command = L"\"" + std::wstring(program) + L"\" worst \"" + own.wstring() + L"\" \"" +
-                                   work.wstring() + L"\" " + round;
-            STARTUPINFOW start{};
-            start.cb = sizeof start;
-            PROCESS_INFORMATION process{};
-            CHECK(CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process));
-            CloseHandle(process.hThread);
-            const Handle child(process.hProcess);
+            const Handle child =
+                test::startAgain(program, L"worst \"" + own.wstring() + L"\" \"" + work.wstring() + L"\" " + round);
             CHECK(WaitForSingleObject(child.get(), 15000) == WAIT_OBJECT_0);
-            DWORD code = 0;
-            GetExitCodeProcess(child.get(), &code);
-            crashes += code == 7 ? 1 : 0;
+            crashes += test::exitCodeOf(child) == 7 ? 1 : 0;
 
             Report report;
             {
@@ -458,24 +429,15 @@ int writeUntilEnded(const fs::path& own, const fs::path& work) {
     return 0;
 }
 
-void losesNothingInACrash(const TestFolder& test, const wchar_t* program) {
+void losesNothingInACrash(const test::OwnFolder& test, const wchar_t* program) {
     std::size_t waited = 0;
     for (const DWORD after : {40, 97, 151, 253}) {
         const fs::path own = test / (L"crash own " + std::to_wstring(after)).c_str();
         const fs::path work = test / (L"crash work " + std::to_wstring(after)).c_str();
         fs::create_directories(work);
-        std::wstring command = L"\"" + std::wstring(program) + L"\" child \"" + own.wstring() + L"\" \"" + work.wstring() + L"\"";
-        STARTUPINFOW start{};
-        start.cb = sizeof start;
-        PROCESS_INFORMATION process{};
-        CHECK(CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process));
-        CloseHandle(process.hThread);
-        const Handle child(process.hProcess);
+        const Handle child = test::startAgain(program, L"child \"" + own.wstring() + L"\" \"" + work.wstring() + L"\"");
         // Counted from its first snip. On a busy PC a process can take longer than this to start.
-        const ULONGLONG longest = GetTickCount64() + 10000;
-        while (namesIn(own).empty() && GetTickCount64() < longest) {
-            Sleep(1);
-        }
+        CHECK(test::waitFor([&] { return !namesIn(own).empty(); }, test::sleepBriefly));
         Sleep(after);
         TerminateProcess(child.get(), 1);
         WaitForSingleObject(child.get(), 5000);
@@ -543,7 +505,7 @@ int wmain(int argc, wchar_t** argv) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
         return 1;
     }
-    const TestFolder test;
+    const test::OwnFolder test;
     savesAFastSeries(test);
     waitsForAFolder(test);
     neverTouchesOtherFiles(test);

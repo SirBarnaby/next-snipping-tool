@@ -32,7 +32,6 @@ public:
 private:
     enum Reason : unsigned { Locked = 1, Elsewhere = 2, Asleep = 4 };
 
-    static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
     void set(Reason reason, bool on);
 

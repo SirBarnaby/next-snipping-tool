@@ -17,7 +17,6 @@ namespace {
 constexpr wchar_t WindowClass[] = L"SnippingTray";
 constexpr UINT IconMessage = WM_APP;
 constexpr UINT IconNumber = 1;
-constexpr wchar_t Glyph = 0xF407;  // the rectangle with a plus, as on the toolbar
 
 // Sent to all windows when the taskbar was made again. All icons are gone then.
 UINT taskbarMade() noexcept {
@@ -25,11 +24,7 @@ UINT taskbarMade() noexcept {
     return message;
 }
 
-struct BitmapDeleter {
-    using pointer = HBITMAP;
-    void operator()(HBITMAP bitmap) const noexcept { DeleteObject(bitmap); }
-};
-using Bitmap = std::unique_ptr<HBITMAP, BitmapDeleter>;
+using Bitmap = Owned<HBITMAP, DeleteObject>;
 
 }  // namespace
 
@@ -37,7 +32,7 @@ Icon drawTrayIcon(int size, const WindowsLook& look, bool hasMark) {
     ui::Fonts fonts;
     const Image drawn = ui::drawImage({size, size}, fonts, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
         canvas.clear({0, 0, 0, 0});
-        canvas.icon({0, 0, size, size}, Glyph, size, look.windows.text);
+        canvas.icon({0, 0, size, size}, look::icon::Rectangle, size, look.windows.text);
         if (hasMark) {
             const int mark = std::max(4, size * 3 / 8);
             canvas.fill({size - mark, size - mark, size, size}, look.accent);
@@ -60,7 +55,7 @@ TrayIcon::TrayIcon(std::function<std::vector<TrayItem>()> ask, std::function<voi
     : ask_(std::move(ask)),
       chosen_(std::move(chosen)),
       // A message-only window wouldn't hear that the taskbar was made again.
-      window_(makeHiddenWindow(WindowClass, onMessage, this, Hears::Broadcasts)) {}
+      window_(makeHiddenWindow(WindowClass, windowProcOf<TrayIcon, &TrayIcon::handle>, this, Hears::Broadcasts)) {}
 
 TrayIcon::~TrayIcon() {
     hide();
@@ -68,8 +63,19 @@ TrayIcon::~TrayIcon() {
 }
 
 void TrayIcon::show(const WindowsLook& look, bool hasMark, const std::wstring& tip) {
-    Icon next = drawTrayIcon(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()), look, hasMark);
-    std::swap(icon_, next);  // Windows is told before the old one goes
+    const Drawn next{.size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()),
+                     .ink = look.windows.text,
+                     .accent = look.accent,
+                     .hasMark = hasMark};
+    const bool isSameIcon = icon_ && next == drawn_;
+    if (isSameIcon && isShown_ && tip == tip_) {
+        return;
+    }
+    Icon old;  // stays until Windows is told
+    if (!isSameIcon) {
+        old = std::exchange(icon_, drawTrayIcon(next.size, look, hasMark));
+        drawn_ = next;
+    }
     tip_ = tip;
     tellWindows(std::exchange(isShown_, true) ? NIM_MODIFY : NIM_ADD);
 }
@@ -104,29 +110,20 @@ void TrayIcon::openMenu(POINT at) {
     }
 }
 
-LRESULT CALLBACK TrayIcon::onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
-    auto* const self = reinterpret_cast<TrayIcon*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (!self) {
-        return DefWindowProcW(window, message, wide, data);
+LRESULT TrayIcon::handle(UINT message, WPARAM wide, LPARAM data) {
+    if (message == taskbarMade() && isShown_) {
+        tellWindows(NIM_ADD);
+        return 0;
     }
-    try {
-        if (message == taskbarMade() && self->isShown_) {
-            self->tellWindows(NIM_ADD);
-            return 0;
+    if (message == IconMessage) {
+        const UINT event = LOWORD(data);
+        // Both buttons open the menu, since the icon has nothing else to do.
+        if (event == WM_CONTEXTMENU || event == NIN_SELECT || event == NIN_KEYSELECT) {
+            openMenu({GET_X_LPARAM(wide), GET_Y_LPARAM(wide)});
         }
-        if (message == IconMessage) {
-            const UINT event = LOWORD(data);
-            const POINT at{GET_X_LPARAM(wide), GET_Y_LPARAM(wide)};
-            // Both buttons open the menu, since the icon has nothing else to do.
-            if (event == WM_CONTEXTMENU || event == NIN_SELECT || event == NIN_KEYSELECT) {
-                self->openMenu(at);
-            }
-            return 0;
-        }
-    } catch (...) {
-        return 0;  // the menu didn't open, and nothing may leave a window procedure
+        return 0;
     }
-    return DefWindowProcW(window, message, wide, data);
+    return DefWindowProcW(window_, message, wide, data);
 }
 
 }  // namespace snip::app

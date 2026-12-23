@@ -87,6 +87,14 @@ void applyLook(Settings& settings, Look look) noexcept {
     }
 }
 
+void copyExtras(Settings& to, const Settings& from) noexcept {
+    for (const SettingSwitch& each : Switches) {
+        if (each.isExtra) {
+            to.*each.value = from.*each.value;
+        }
+    }
+}
+
 void resetPage(Settings& settings, SettingsPage page) noexcept {
     const bool likeWindows = lookOf(settings) == Look::LikeWindows;
     for (const SettingSwitch& each : Switches) {

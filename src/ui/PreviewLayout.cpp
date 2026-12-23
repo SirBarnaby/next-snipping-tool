@@ -68,7 +68,7 @@ PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& 
 
     PreviewLayout layout;
     layout.size.width = px(large ? look::preview::WidthLikeWindows : look::preview::Width);
-    layout.fontSize = look::scaled(look::font::Body, settings.dpi * static_cast<unsigned>(settings.textPercent) / 100);
+    layout.fontSize = look::scaledText(look::font::Body, settings.dpi, settings.textPercent);
     layout.closeIconSize = px(look::preview::CloseIcon);
     layout.close = {layout.size.width - closeSize, 0, layout.size.width, closeSize};
     const int width = layout.size.width - 2 * padding;

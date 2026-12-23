@@ -1,6 +1,5 @@
 #include "app/Shell.h"
 
-#include "core/FileNames.h"
 #include "core/StartOrder.h"
 #include "text/Text.h"
 #include "win/Com.h"
@@ -10,7 +9,6 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
-#include <memory>
 #include <utility>
 
 namespace snip::app {
@@ -20,10 +18,7 @@ namespace {
 // Never seen by anyone, so it doesn't change with the name of the app.
 constexpr wchar_t ValueName[] = L"Snipping";
 
-struct TaskFreer {
-    void operator()(wchar_t* words) const noexcept { CoTaskMemFree(words); }
-};
-using TaskString = std::unique_ptr<wchar_t, TaskFreer>;
+using TaskString = Owned<wchar_t*, CoTaskMemFree>;
 
 std::wstring knownFolder(const KNOWNFOLDERID& which) {
     wchar_t* path = nullptr;
@@ -104,8 +99,7 @@ std::wstring ownFolder() {
 }
 
 Folder screenshotsFolder() {
-    const std::wstring path = knownFolder(FOLDERID_Screenshots);
-    return {.path = path, .name = folderName(path)};
+    return folderAt(knownFolder(FOLDERID_Screenshots));
 }
 
 Handle startSelf(const std::wstring& words) {
@@ -143,10 +137,7 @@ void SignIn::set(bool on) const {
         RegDeleteKeyValueW(HKEY_CURRENT_USER, run_.c_str(), ValueName);
         return;
     }
-    const std::wstring line = commandLine(QuietWord);
-    requireSuccess(RegSetKeyValueW(HKEY_CURRENT_USER, run_.c_str(), ValueName, REG_SZ, line.c_str(),
-                                   static_cast<DWORD>((line.size() + 1) * sizeof(wchar_t))),
-                   "starting at sign-in");
+    writeWords(HKEY_CURRENT_USER, run_.c_str(), ValueName, commandLine(QuietWord));
     RegDeleteKeyValueW(HKEY_CURRENT_USER, approved_.c_str(), ValueName);
 }
 
@@ -158,15 +149,11 @@ void ExplorerMenu::show(bool shown) const {
             RegDeleteTreeW(HKEY_CURRENT_USER, key.c_str());
             continue;
         }
-        const auto set = [](const std::wstring& where, const wchar_t* name, const std::wstring& value) {
-            requireSuccess(RegSetKeyValueW(HKEY_CURRENT_USER, where.c_str(), name, REG_SZ, value.c_str(),
-                                           static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t))),
-                           "the menu of File Explorer");
-        };
-        set(key, L"MUIVerb", std::wstring(text(Text::SaveSnipsHere)));
-        set(key, L"Icon", L"\"" + ownPath() + L"\",0");
-        set(key, L"MultiSelectModel", L"Single");  // snips go into one folder
-        set(key + L"\\command", nullptr, commandLine(FolderWord + std::wstring(L" \"%V\"")));
+        writeWords(HKEY_CURRENT_USER, key.c_str(), L"MUIVerb", std::wstring(text(Text::SaveSnipsHere)));
+        writeWords(HKEY_CURRENT_USER, key.c_str(), L"Icon", L"\"" + ownPath() + L"\",0");
+        writeWords(HKEY_CURRENT_USER, key.c_str(), L"MultiSelectModel", L"Single");  // snips go into one folder
+        writeWords(HKEY_CURRENT_USER, (key + L"\\command").c_str(), nullptr,
+                   commandLine(FolderWord + std::wstring(L" \"%V\"")));
     }
 }
 

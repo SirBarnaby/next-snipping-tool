@@ -33,7 +33,8 @@ void dragOut(const std::wstring& path);
 // "Start when I sign in" is the same thing here, in Task Manager and in Windows' settings.
 class SignIn {
 public:
-    explicit SignIn(std::wstring place = L"Software\\Microsoft\\Windows\\CurrentVersion");
+    // Without a usual place, so that a test can't change the real one by a slip.
+    explicit SignIn(std::wstring place);
 
     [[nodiscard]] bool isOn() const;
     void set(bool on) const;
@@ -46,7 +47,7 @@ private:
 // "Save snips here" in the menu that File Explorer opens on a folder.
 class ExplorerMenu {
 public:
-    explicit ExplorerMenu(std::wstring place = L"Software\\Classes") : place_(std::move(place)) {}
+    explicit ExplorerMenu(std::wstring place) : place_(std::move(place)) {}
 
     // Also tells File Explorer where the program is now, so call it at each start.
     void show(bool shown) const;

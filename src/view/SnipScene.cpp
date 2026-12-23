@@ -31,31 +31,46 @@ ToolbarButton buttonFor(SnipKind kind) noexcept {
     }
 }
 
+// The same few words are asked for with every move of the mouse, and only their numbers change.
+ui::MeasureWords remembering(ui::MeasureWords measure) {
+    struct Known {
+        std::wstring words;
+        int fontSize;
+        int width;
+        ui::Size size;
+    };
+    return [measure = std::move(measure), known = std::vector<Known>{}](std::wstring_view words, int fontSize,
+                                                                        int width) mutable {
+        const auto found = std::ranges::find_if(known, [&](const Known& each) {
+            return each.fontSize == fontSize && each.width == width && each.words == words;
+        });
+        if (found != known.end()) {
+            return found->size;
+        }
+        const ui::Size size = measure(words, fontSize, width);
+        known.push_back({.words = std::wstring(words), .fontSize = fontSize, .width = width, .size = size});
+        return size;
+    };
+}
+
 }  // namespace
 
 SnipScene::SnipScene(Facts facts)
     : facts_(std::move(facts)),
       choosing_(SnipKind::Rectangle, areasOf(facts_.screens), facts_.windows, facts_.pointer),
       home_(screenAt(choosing_.pointer())) {
+    facts_.measure = remembering(std::move(facts_.measure));
     layOutToolbar();
-    moveTo(choosing_.pointer());
 }
 
 // ---- the mouse
 
-void SnipScene::moveTo(Point at) {
-    choosing_.moveTo(at);
-    isOnToolbar_ = showsToolbar() && toolbarPlace().contains(pointer());
-    hovered_ = isOnToolbar_ ? buttonAt(pointer()) : std::nullopt;
-}
-
 void SnipScene::press() {
     focused_.reset();  // whoever takes the mouse is done with the keys
-    if (isOnToolbar_) {
-        pressed_ = hovered_;
+    if (isOnToolbar()) {
+        pressed_ = hoveredButton();
     } else {
         choosing_.press();
-        moveTo(pointer());
     }
 }
 
@@ -66,11 +81,11 @@ std::optional<SnipScene::Wish> SnipScene::release() {
     }
     // Moving away from a button before letting go takes the click back.
     const auto button = std::exchange(pressed_, std::nullopt);
-    return button && button == hovered_ ? choose(*button) : std::nullopt;
+    return button && button == hoveredButton() ? choose(*button) : std::nullopt;
 }
 
 std::optional<SnipScene::Wish> SnipScene::pressRight() {
-    if (isOnToolbar_) {
+    if (isOnToolbar()) {
         return Wish{.what = Do::ToolbarMenu, .below = {pointer().x, pointer().y, pointer().x, pointer().y}};
     }
     choosing_.leave();
@@ -102,7 +117,6 @@ std::optional<SnipScene::Wish> SnipScene::act(const KeyAction& action) {
         return std::nullopt;
     }
     (void)choosing_.act(action.kind, action.isRepeat);
-    moveTo(pointer());
     return std::nullopt;
 }
 
@@ -170,7 +184,6 @@ void SnipScene::setFolder(std::optional<std::wstring> name) {
         focused_ = found == toolbar_.buttons.end() ? 0 : static_cast<std::size_t>(found - toolbar_.buttons.begin());
     }
     pressed_.reset();
-    moveTo(pointer());
 }
 
 Rect SnipScene::toolbarPlace() const noexcept {
@@ -181,15 +194,14 @@ Rect SnipScene::toolbarPlace() const noexcept {
     return {left, top, left + toolbar_.size.width, top + toolbar_.size.height};
 }
 
-std::optional<std::size_t> SnipScene::buttonAt(Point at) const noexcept {
+bool SnipScene::isOnToolbar() const noexcept {
+    return showsToolbar() && toolbarPlace().contains(pointer());
+}
+
+std::optional<std::size_t> SnipScene::hoveredButton() const noexcept {
     const Rect corner = toolbarPlace();
-    const Point inside{at.x - corner.left, at.y - corner.top};
-    for (std::size_t i = 0; i < toolbar_.buttons.size(); ++i) {
-        if (toolbar_.buttons[i].place.contains(inside)) {
-            return i;
-        }
-    }
-    return std::nullopt;
+    return isOnToolbar() ? ui::buttonAt(toolbar_.buttons, {pointer().x - corner.left, pointer().y - corner.top})
+                         : std::nullopt;
 }
 
 // ---- what there is to see
@@ -202,17 +214,17 @@ const SnipScene::Screen& SnipScene::screenAt(Point at) const noexcept {
 
 std::optional<Rect> SnipScene::area() const noexcept {
     // A window lights up under the pointer, but not through the toolbar.
-    return isOnToolbar_ && state() == Choosing::State::Open ? std::nullopt : choosing_.area();
+    return isOnToolbar() && state() == Choosing::State::Open ? std::nullopt : choosing_.area();
 }
 
 std::optional<Point> SnipScene::guides() const noexcept {
     // Only an area has edges to line up with something.
-    const bool wanted = facts_.settings.guideLines && kind() == SnipKind::Rectangle && !isOnToolbar_;
+    const bool wanted = facts_.settings.guideLines && kind() == SnipKind::Rectangle && !isOnToolbar();
     return wanted ? std::optional(pointer()) : std::nullopt;
 }
 
 std::optional<SnipScene::Panel> SnipScene::panel(const ColorsAround& colorsAround) const {
-    if (!facts_.settings.showPanel || isOnToolbar_ || !colorsAround) {
+    if (!facts_.settings.showPanel || isOnToolbar() || !colorsAround) {
         return std::nullopt;
     }
     ui::PanelFacts facts;

@@ -13,8 +13,20 @@ enum class Hears {
     Broadcasts,  // also what Windows tells every window, and it can come to the front for a menu
 };
 
-// A window that is never shown. `self` is kept in GWLP_USERDATA for `handler`, which gets the first
-// messages without it. The caller destroys the window, on the same thread.
+// The window procedure of a class that handles its messages in a member function. It finds the
+// object in GWLP_USERDATA, which the first messages come without.
+template <typename Self, LRESULT (Self::*Handle)(UINT message, WPARAM wide, LPARAM data)>
+LRESULT CALLBACK windowProcOf(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
+    auto* const self = reinterpret_cast<Self*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    try {
+        return self ? (self->*Handle)(message, wide, data) : DefWindowProcW(window, message, wide, data);
+    } catch (...) {
+        return 0;  // nothing may leave a window procedure
+    }
+}
+
+// A window that is never shown. `self` is what windowProcOf() finds. The caller destroys the
+// window, on the same thread.
 [[nodiscard]] inline HWND makeHiddenWindow(const std::wstring& className, WNDPROC handler, void* self, Hears hears) {
     WNDCLASSW description{};
     description.lpfnWndProc = handler;

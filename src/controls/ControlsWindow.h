@@ -67,7 +67,7 @@ public:
     bool step(DWORD longestWaitMs);
 
     [[nodiscard]] HWND window() const noexcept { return window_; }
-    [[nodiscard]] const WindowsLook& look() const noexcept { return look_; }
+    [[nodiscard]] const WindowsLook& look() const noexcept { return look_.look(); }
     // Everything in the window. Dialogs need its XamlRoot.
     [[nodiscard]] const xaml::Controls::Grid& root() const noexcept { return root_; }
 
@@ -85,8 +85,7 @@ private:
     std::function<void(const WindowsLook&)> lookChanged_;
     HANDLE event_ = nullptr;
     std::function<void()> eventHappened_;
-    WindowsLook look_;
-    RegistryWatch watch_;
+    WindowsLookWatch look_;
 
     HWND window_ = nullptr;
     HWND island_ = nullptr;

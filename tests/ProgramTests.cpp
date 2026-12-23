@@ -4,6 +4,7 @@
 // The test starts itself for the others, with the name of its places before the usual words.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "app/Program.h"
 #include "app/Session.h"
 #include "app/Shell.h"
@@ -50,18 +51,11 @@ void endAllWithThis() {
 
 template <typename Holds>
 bool waitFor(Holds holds) {
-    for (const ULONGLONG end = GetTickCount64() + 10000; !holds(); Sleep(5)) {
-        if (GetTickCount64() > end) {
-            return false;
-        }
-    }
-    return true;
+    return test::waitFor(holds, test::sleepBriefly);
 }
 
 bool endsWell(const Handle& process) {
-    DWORD code = 1;
-    return process && WaitForSingleObject(process.get(), 10000) == WAIT_OBJECT_0 &&
-           GetExitCodeProcess(process.get(), &code) && code == 0;
+    return process && WaitForSingleObject(process.get(), 10000) == WAIT_OBJECT_0 && test::exitCodeOf(process) == 0;
 }
 
 DWORD processOf(HWND window) {
@@ -134,11 +128,8 @@ void startsAtSignIn(const Setup& setup) {
     CHECK(!signIn.isOn());
     signIn.set(true);
     CHECK(signIn.isOn());
-    wchar_t line[1024]{};
-    DWORD size = sizeof line;
-    const std::wstring run = setup.signIn + L"\\Run";
-    CHECK(RegGetValueW(HKEY_CURRENT_USER, run.c_str(), L"Snipping", RRF_RT_REG_SZ, nullptr, line, &size) == ERROR_SUCCESS);
-    CHECK(line[0] == L'"' && std::wstring(line).ends_with(L"ProgramTests.exe\" --quiet"));
+    const std::wstring line = readWords(HKEY_CURRENT_USER, (setup.signIn + L"\\Run").c_str(), L"Snipping");
+    CHECK(line.starts_with(L'"') && line.ends_with(L"ProgramTests.exe\" --quiet"));
 
     // Switched off in Task Manager, and on again here
     const std::wstring approved = setup.signIn + L"\\Explorer\\StartupApproved\\Run";
@@ -151,11 +142,8 @@ void startsAtSignIn(const Setup& setup) {
     CHECK(!signIn.isOn());
 }
 
-std::wstring readWords(const std::wstring& place, const wchar_t* name) {
-    wchar_t words[1024]{};
-    DWORD size = sizeof words;
-    const LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, place.c_str(), name, RRF_RT_REG_SZ, nullptr, words, &size);
-    return status == ERROR_SUCCESS ? words : L"";
+std::wstring wordsAt(const std::wstring& place, const wchar_t* name) {
+    return readWords(HKEY_CURRENT_USER, place.c_str(), name);
 }
 
 void savesWhereFileExplorerSays(const Setup& setup) {
@@ -171,13 +159,13 @@ void savesWhereFileExplorerSays(const Setup& setup) {
 
     for (const wchar_t* const kind : {L"Directory", L"Directory\\Background", L"Drive"}) {
         const std::wstring entry = setup.classes + L"\\" + kind + L"\\shell\\SnippingSaveHere";
-        CHECK(readWords(entry, L"MUIVerb") == L"Save snips here");
-        CHECK(readWords(entry + L"\\command", nullptr).ends_with(L"ProgramTests.exe\" --save-here \"%V\""));
+        CHECK(wordsAt(entry, L"MUIVerb") == L"Save snips here");
+        CHECK(wordsAt(entry + L"\\command", nullptr).ends_with(L"ProgramTests.exe\" --save-here \"%V\""));
     }
     Settings off;
     off.explorerMenu = false;
     store.save(off, {});
-    CHECK(waitFor([&] { return readWords(setup.classes + L"\\Drive\\shell\\SnippingSaveHere", L"MUIVerb").empty(); }));
+    CHECK(waitFor([&] { return wordsAt(setup.classes + L"\\Drive\\shell\\SnippingSaveHere", L"MUIVerb").empty(); }));
     store.save({}, off);
     CHECK(Session::end(name) && endsWell(app));
 }
@@ -214,16 +202,14 @@ int wmain(int argc, wchar_t** argv) {
         return run(readStartOrder(words), setupFor(argv[1]));
     }
     endAllWithThis();
-    const std::wstring name = L"SnippingTest" + std::to_wstring(GetCurrentProcessId()) + L"Program";
+    const std::wstring name = test::ownName(L"Program");
+    const test::OwnFolder folder(L"Program");
+    const test::OwnKey key(L"Program");
     const Setup setup = setupFor(name);
-    fs::create_directories(fs::temp_directory_path() / name);
     startsAtSignIn(setup);
     tellsWhenThePersonIsAway(name);
     runsOnce(setup);
     opensItsSettingsAtTheFirstStart(setup);
     savesWhereFileExplorerSays(setup);
-    std::error_code ignored;
-    fs::remove_all(fs::temp_directory_path() / name, ignored);
-    RegDeleteTreeW(HKEY_CURRENT_USER, setup.places.registry.c_str());
     return snip::test::checkResult();
 }

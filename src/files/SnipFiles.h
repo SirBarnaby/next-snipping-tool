@@ -3,7 +3,6 @@
 #include "core/Image.h"
 #include "core/Saving.h"
 #include "files/Disk.h"
-#include "link/Message.h"
 
 #include <atomic>
 #include <chrono>
@@ -20,7 +19,7 @@
 
 namespace snip::files {
 
-using Saved = link::Message::Saved;
+using Saved = SavedFile;
 
 // Writes snips and GIFs to disk, one after the other on a thread of its own, so the next snip
 // never waits for a file.
@@ -47,7 +46,8 @@ public:
         std::uint64_t recording;  // 0 for a snip
     };
 
-    SnipFiles(std::wstring ownFolder, Events events, WriteNew write = writeNew);
+    // `usualFolder` is made if it isn't there. All others have to be.
+    SnipFiles(std::wstring ownFolder, Events events, WriteNew write = writeNew, std::wstring usualFolder = {});
     // Finishes what it can in a moment. The rest goes on at the next start.
     ~SnipFiles();
     SnipFiles(const SnipFiles&) = delete;
@@ -100,15 +100,19 @@ private:
     void findLeft();
 
     // `folder` is where it is still to be saved, or null.
-    [[nodiscard]] bool keep(SnipNumber snip, Item& item, const Folder* folder);
+    [[nodiscard]] DWORD putOwn(SnipNumber snip, Item& item, const std::wstring& ending, const Folder* folder,
+                               const std::function<DWORD(const std::wstring& place)>& put);
+    [[nodiscard]] bool keep(SnipNumber snip, Item& item, const Folder* folder, std::vector<std::byte>* packed = nullptr);
     [[nodiscard]] bool takeIn(SnipNumber snip, Item& item, const std::wstring& file, const Folder* folder);
     [[nodiscard]] std::wstring freePlace(const std::wstring& stem, const std::wstring& ending) const;
     void dropWaiting(SnipNumber newOne, std::uint64_t recording);
     void deliver(SnipNumber snip, Item& item, const Folder& folder);
     void deliverAgain(SnipNumber snip, Item& item);
+    void tell(SnipNumber snip, Item& item, const Written& file, const std::wstring& folder);
     [[nodiscard]] DWORD note(const std::wstring& ownFile, const Item& item, const Folder& folder);
 
     std::wstring ownFolder_;
+    std::wstring usualFolder_;
     Events events_;
     WriteNew write_;
     std::vector<Left> left_;
