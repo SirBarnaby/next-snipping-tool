@@ -64,6 +64,7 @@ private:
     void tellAboutSaving() override;
 
     void bind();
+    void setTip(const xaml::DependencyObject& control, const std::wstring& words) const;
     void bindDelay();
     void bindModes();
     void bindSizes();

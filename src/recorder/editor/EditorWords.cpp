@@ -95,7 +95,7 @@ ProblemWords problemWords(const EditorLife::Problem& problem, const std::wstring
 }
 
 std::wstring titleWords(const std::wstring& place) {
-    return std::wstring(place.empty() ? text(Text::EditGif) : nameIn(place));
+    return std::wstring(place.empty() ? text(Text::EditorTitle) : nameIn(place));
 }
 
 }  // namespace snip::recorder::editor

@@ -43,7 +43,7 @@ private:
     EditorModel& model_;
     Edit edit_;
 
-    xaml::Controls::UserControl whole_;
+    xaml::Controls::UserControl whole_;  // takes the focus
     xaml::Controls::Grid ground_;
     xaml::Controls::Canvas room_;
     xaml::Controls::Image image_;

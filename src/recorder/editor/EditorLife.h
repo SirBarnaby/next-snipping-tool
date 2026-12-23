@@ -55,6 +55,7 @@ public:
 
     [[nodiscard]] const std::optional<Problem>& problem() const noexcept { return problem_; }
     [[nodiscard]] bool isSaving() const { return desk_.isSaving(); }
+    [[nodiscard]] bool isAsking() const noexcept { return state_ == State::Asking; }
     // Where the app has the GIF.
     [[nodiscard]] const std::wstring& place() const noexcept { return desk_.saved().place; }
 

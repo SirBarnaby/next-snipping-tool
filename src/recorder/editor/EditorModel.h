@@ -33,7 +33,7 @@ enum class Command {
     Play,
     NextFrame,
     Done,    // ends cropping or freezing
-    Cancel,  // the same, but as if it had never begun
+    Cancel,  // the same, but takes back what was done. Redo brings it again
 };
 
 // How a command looks at the moment.

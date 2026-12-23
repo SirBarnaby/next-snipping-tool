@@ -4,6 +4,7 @@
 #include "recorder/editor/EditorWords.h"
 #include "text/Text.h"
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 #include <vector>
@@ -90,7 +91,6 @@ FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model,
         const auto& thumb = end == TrimEnd::Start ? start_ : end_;
         AutomationProperties::SetName(thumb, text(end == TrimEnd::Start ? Text::TrimStart : Text::TrimEnd));
         AutomationProperties::SetHelpText(thumb, text(Text::DragToTrim));
-        xaml::Controls::ToolTipService::SetToolTip(thumb, winrt::box_value(text(Text::DragToTrim)));
         // The thumb keeps the pointer for itself, so these come although they were handled.
         const auto hear = [&](const xaml::RoutedEvent& event, auto what) {
             thumb.AddHandler(event,
@@ -107,7 +107,7 @@ FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model,
         hear(xaml::UIElement::PointerReleasedEvent(), [this](const auto&) { endDrag(true); });
         hear(xaml::UIElement::PointerCaptureLostEvent(), [this](const auto&) { endDrag(false); });
         thumb.LostFocus([this](const auto&, const auto&) {
-            if (!drag_ && model_.kept().count != model_.clip().frames.size()) {
+            if (!drag_ && !focusedEnd() && model_.kept().count != model_.clip().frames.size()) {
                 edit_([this] { model_.endTrim(true); });
             }
         });
@@ -217,6 +217,10 @@ void FrameStrip::showPicture(const SelectorItem& item, std::size_t frame) {
     shown = picture;
 }
 
+std::size_t FrameStrip::picturesShown() const noexcept {
+    return static_cast<std::size_t>(std::ranges::count_if(shown_, [](const auto& each) { return each.second != nullptr; }));
+}
+
 PictureMaker::Wanted FrameStrip::wantedFor(std::size_t frame) const {
     return {.frame = model_.clip().frames[frame], .before = std::nullopt};
 }
@@ -262,15 +266,21 @@ void FrameStrip::select() {
     }
     // While it plays a mark goes along, which Narrator doesn't have to read out.
     const std::vector<FrameRange> wanted = model_.isPlaying() ? std::vector<FrameRange>{} : model_.selection();
-    if (now == wanted) {
+    const bool isTrimming = model_.kept().count != model_.clip().frames.size();
+    if (now == wanted || isTrimming) {
         return;
     }
+    // The list gives the focus to what is selected, but an end that was moved keeps it.
+    const std::optional<TrimEnd> end = focusedEnd();
     isSelecting_ = true;
     list_.DeselectRange({0, static_cast<std::uint32_t>(items_.Size())});
     for (const FrameRange& range : wanted) {
         list_.SelectRange({static_cast<int>(range.first), static_cast<std::uint32_t>(range.count)});
     }
     isSelecting_ = false;
+    if (end) {
+        (*end == TrimEnd::Start ? start_ : end_).Focus(xaml::FocusState::Programmatic);
+    }
 }
 
 void FrameStrip::hearSelection(const xaml::Controls::SelectionChangedEventArgs& change) {
@@ -311,9 +321,15 @@ bool FrameStrip::hasFocus() const { return focusedFrame() || focusedEnd(); }
 bool FrameStrip::moveFocus(bool back) {
     const auto end = focusedEnd();
     if (!end && focusedFrame()) {
+        // The list makes an end only when it comes into view.
+        if (scroller_) {
+            scroller_.ChangeView(back ? 0 : scroller_.ScrollableWidth(), nullptr, nullptr, true);
+            list_.UpdateLayout();
+        }
         return (back ? start_ : end_).Focus(xaml::FocusState::Keyboard);
     }
     if (end && back == (*end == TrimEnd::End)) {
+        dropEnd(true);
         bringIntoView(model_.current());
         list_.UpdateLayout();
         const auto item = list_.ContainerFromIndex(static_cast<int>(model_.current())).try_as<ListViewItem>();

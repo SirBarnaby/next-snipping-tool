@@ -101,14 +101,15 @@ SNIP_TEXT(StoppedClosed, L"Stopped when the app closed unexpectedly.")
 SNIP_TEXT(StoppedEarly, L"Stopped early.")
 
 // Preview of a GIF, button and picture. The picture's are for Narrator
-SNIP_TEXT(Edit, L"Edit")
-SNIP_TEXT(EditGif, L"Edit GIF")
 SNIP_TEXT(Play, L"Play")
 SNIP_TEXT(GifPictureOne, L"GIF, 1 second")
 SNIP_TEXT(GifPictureOther, L"GIF, {0} seconds")
 
 // Name of the file: the date as 2026-12-22 and the time as 211529
 SNIP_TEXT(GifFileName, L"Recording {0} {1}.gif")
+
+// Frame editor: the window's name, until the GIF has a file
+SNIP_TEXT(EditorTitle, L"Edit GIF")
 
 // Frame editor: buttons and menu, also as tooltips. Pause is the same word as for a recording
 SNIP_TEXT(DeleteFrameOne, L"Delete frame")

@@ -53,12 +53,40 @@ CoreCursorType cursorFor(CropGrip grip) {
     }
 }
 
+// Tells Narrator that this is a picture. Windows 10 takes no other way to say so.
+struct PicturePeer : xaml::Automation::Peers::FrameworkElementAutomationPeerT<PicturePeer> {
+    explicit PicturePeer(const xaml::FrameworkElement& picture) : FrameworkElementAutomationPeerT(picture) {}
+    [[nodiscard]] xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const {
+        return xaml::Automation::Peers::AutomationControlType::Image;
+    }
+};
+
+struct PictureControl : xaml::Controls::UserControlT<PictureControl> {
+    [[nodiscard]] xaml::Automation::Peers::AutomationPeer OnCreateAutomationPeer() const {
+        return winrt::make<PicturePeer>(*this);
+    }
+};
+
+xaml::Controls::UserControl putIntoControl(const xaml::Controls::Border& place) {
+    const auto inside = place.Child().as<xaml::Controls::Grid>();
+    place.Child(nullptr);
+    const xaml::Controls::UserControl control = winrt::make<PictureControl>();
+    control.IsTabStop(true);
+    control.UseSystemFocusVisuals(true);
+    control.FocusVisualMargin({2, 2, 2, 2});
+    control.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
+    control.VerticalContentAlignment(xaml::VerticalAlignment::Stretch);
+    control.Content(inside);
+    place.Child(control);
+    return control;
+}
+
 }  // namespace
 
 PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& model, Edit edit, const Later& later)
     : model_(model),
       edit_(std::move(edit)),
-      whole_(part<xaml::Controls::UserControl>(window, L"Picture")),
+      whole_(nullptr),
       ground_(part<xaml::Controls::Grid>(window, L"Ground")),
       room_(part<xaml::Controls::Canvas>(window, L"Room")),
       image_(part<xaml::Controls::Image>(window, L"Shown")),
@@ -68,6 +96,7 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
       cutOff_(part<xaml::Shapes::Path>(window, L"CutOff")),
       frameEdge_(part<xaml::Shapes::Rectangle>(window, L"FrameEdge")),
       maker_(PicturesKept, [this, later] { later([this] { showLatest(); }); }) {
+    whole_ = putIntoControl(part<xaml::Controls::Border>(window, L"PicturePlace"));
     for (auto& grip : grips_) {
         grip = xaml::Markup::XamlReader::Load(
                    LR"(<Ellipse xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="12" Height="12"
@@ -112,6 +141,7 @@ void PictureView::refresh() {
     maker_.want({.store = model_.clip().store, .view = view, .size = place_->pixels()},
                 {{.frame = frames[model_.current()],
                   .before = before ? std::optional(frames[*before]) : std::nullopt}});
+    showLatest();  // it may have been made before
 
     const auto count = frames.size();
     AutomationProperties::SetName(

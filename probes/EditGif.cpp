@@ -247,6 +247,17 @@ void measureLong() {
         editor.window.model().select(static_cast<std::size_t>(i * 97));
         editor.window.press(VirtualKey::Right, false, false);
     });
+    std::vector<double> filled;
+    for (int i = 1; i <= 20; ++i) {
+        const auto began = ticks();
+        editor.window.model().select(static_cast<std::size_t>(i * 140));
+        editor.window.press(VirtualKey::Right, false, false);
+        editor.wait([&] { return editor.window.strip().picturesShown() == 0; }, 30);
+        editor.wait([&] { return editor.window.strip().picturesShown() >= 10; });
+        filled.push_back(toMs(ticks() - began));
+    }
+    std::ranges::sort(filled);
+    std::printf("small pictures after a jump: median %.0f ms, longest %.0f ms\n", filled[filled.size() / 2], filled.back());
     busiest("delete a frame", 30, [&](int) { editor.window.press(VirtualKey::Delete, false, false); });
     busiest("undo", 30, [&](int) { editor.window.press(VirtualKey::Z, true, false); });
     editor.window.press(VirtualKey::A, true, false);

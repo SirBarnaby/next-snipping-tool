@@ -52,8 +52,8 @@ public:
 
     // Null if it isn't made yet, or couldn't be.
     [[nodiscard]] Picture find(const Wanted& wanted);
-    // The one made last. It may be a step behind what is wanted, which is better while a clip plays
-    // than nothing.
+    // The first one that is wanted, or until that is made the one made last. A clip that plays is
+    // then a step behind, which is better than nothing.
     [[nodiscard]] Picture latest();
 
 private:

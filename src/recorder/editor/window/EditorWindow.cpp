@@ -89,6 +89,13 @@ Edit EditorWindow::edit() {
     };
 }
 
+// Tips have windows of their own, which would reach the screen.
+void EditorWindow::setTip(const xaml::DependencyObject& control, const std::wstring& words) const {
+    if (!isUnseen_) {
+        xaml::Controls::ToolTipService::SetToolTip(control, box_value(words));
+    }
+}
+
 // ---- What the person does ----
 
 void EditorWindow::bind() {
@@ -142,6 +149,9 @@ void EditorWindow::bind() {
     });
     const auto close = part<xaml::Controls::Control>(content_, L"CloseProblem");
     AutomationProperties::SetName(close, text(Text::Close));
+    setTip(close, std::wstring(text(Text::Close)));
+    setTip(part<xaml::DependencyObject>(content_, L"TrimStart"), std::wstring(text(Text::DragToTrim)));
+    setTip(part<xaml::DependencyObject>(content_, L"TrimEnd"), std::wstring(text(Text::DragToTrim)));
     part<xaml::Controls::TextBlock>(content_, L"SavingWords").Text(text(Text::FinishingGif));
     part<xaml::Controls::TextBlock>(content_, L"FinishedWords").Text(text(Text::FinishedGif));
 
@@ -174,7 +184,7 @@ void EditorWindow::bindDelay() {
     const auto words = part<xaml::Controls::TextBlock>(content_, L"DelayWords");
     words.Text(text(Text::ShownFor));
     AutomationProperties::SetName(delay, text(Text::ShownFor));
-    xaml::Controls::ToolTipService::SetToolTip(delay, box_value(text(Text::ShownFor)));
+    setTip(delay, std::wstring(text(Text::ShownFor)));
     delay.LostFocus([this](const auto&, const auto&) { takeDelay(); });
     delay.GotFocus([delay](const auto&, const auto&) { delay.SelectAll(); });
     delay.KeyDown([this, delay](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
@@ -196,7 +206,7 @@ void EditorWindow::bindDelay() {
          {std::tuple(L"Longer", Text::Longer, 1), std::tuple(L"Shorter", Text::Shorter, -1)}) {
         const auto button = part<xaml::Controls::Primitives::RepeatButton>(content_, name);
         AutomationProperties::SetName(button, text(label));
-        xaml::Controls::ToolTipService::SetToolTip(button, box_value(text(label)));
+        setTip(button, std::wstring(text(label)));
         button.Click([this, by](const auto&, const auto&) { changeDelay(by); });
     }
 }
@@ -216,6 +226,7 @@ void EditorWindow::bindModes() {
 
 void EditorWindow::bindSizes() {
     const auto sizes = part<xaml::Controls::MenuFlyout>(content_, L"Sizes");
+    sizes.ShouldConstrainToRootBounds(isUnseen_);
     sizes.Opening([this, sizes](const auto&, const auto&) {
         sizes.Items().Clear();
         for (const std::uint32_t percent : EditorModel::Percents) {
@@ -368,8 +379,7 @@ void EditorWindow::showButtons() {
         if (AutomationProperties::GetName(control) != look.name) {
             AutomationProperties::SetName(control, look.name);
             AutomationProperties::SetAcceleratorKey(control, button.key);
-            xaml::Controls::ToolTipService::SetToolTip(
-                control, box_value(button.key.empty() ? look.words : text(Text::TooltipWithShortcut, {look.words, button.key})));
+            setTip(control, button.key.empty() ? look.words : text(Text::TooltipWithShortcut, {look.words, button.key}));
         }
     }
     part<xaml::Controls::Button>(content_, L"Play").Content(box_value(model_.isPlaying() ? L"\uE769" : L"\uE768"));
@@ -484,6 +494,16 @@ void EditorWindow::goOn() {
 }
 
 void EditorWindow::askToSave() {
+    const auto answer = [this](EditorLife::Answer given) {
+        inbox_.add([this, given] {
+            life_.answered(given, now());
+            goOn();
+        });
+    };
+    if (question_) {  // the last one is still fading out
+        answer(EditorLife::Answer::Cancel);
+        return;
+    }
     question_ = xaml::Controls::ContentDialog();
     question_.XamlRoot(window_.root().XamlRoot());
     question_.RequestedTheme(window_.root().RequestedTheme());
@@ -492,19 +512,21 @@ void EditorWindow::askToSave() {
     question_.SecondaryButtonText(text(Text::DontSave));
     question_.CloseButtonText(text(Text::Cancel));
     question_.DefaultButton(xaml::Controls::ContentDialogButton::Primary);
-    question_.ShowAsync().Completed([this](const auto& shown, winrt::Windows::Foundation::AsyncStatus status) {
-        using xaml::Controls::ContentDialogResult;
-        const auto result = status == winrt::Windows::Foundation::AsyncStatus::Completed ? shown.GetResults()
-                                                                                        : ContentDialogResult::None;
-        inbox_.add([this, result] {
-            question_ = nullptr;
-            life_.answered(result == ContentDialogResult::Primary     ? EditorLife::Answer::Save
-                           : result == ContentDialogResult::Secondary ? EditorLife::Answer::DontSave
-                                                                      : EditorLife::Answer::Cancel,
-                           now());
-            goOn();
+    // Not when it has closed, because it takes its time for that. The first answer counts.
+    question_.PrimaryButtonClick([answer](const auto&, const auto&) { answer(EditorLife::Answer::Save); });
+    question_.SecondaryButtonClick([answer](const auto&, const auto&) { answer(EditorLife::Answer::DontSave); });
+    question_.CloseButtonClick([answer](const auto&, const auto&) { answer(EditorLife::Answer::Cancel); });
+    question_.Closing([answer](const auto&, const auto&) { answer(EditorLife::Answer::Cancel); });  // with Esc
+    // One that is answered before it is quite open would stay open.
+    question_.Opened([this](const auto&, const auto&) {
+        inbox_.add([this] {
+            if (question_ && !life_.isAsking()) {
+                question_.Hide();
+            }
         });
     });
+    question_.Closed([this](const auto&, const auto&) { inbox_.add([this] { question_ = nullptr; }); });
+    question_.ShowAsync();
 }
 
 void EditorWindow::hide() {

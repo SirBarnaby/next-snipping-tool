@@ -54,6 +54,10 @@ void PictureMaker::want(const Look& look, std::vector<Wanted> pictures) {
                 made->used = uses_;
             }
         }
+        const Made* const first = wanted_.empty() ? nullptr : findMade(wanted_.front());
+        if (first && first->picture) {
+            latest_ = first->picture;
+        }
     }
     wake_.notify_all();
 }

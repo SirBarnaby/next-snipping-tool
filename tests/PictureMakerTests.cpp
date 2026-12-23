@@ -81,6 +81,9 @@ void makesWhatIsWanted() {
     CHECK(second && second->pixels()[3] == std::byte{0xFF});
     CHECK(maker.latest() == maker.find({.frame = clip.frames[2], .before = std::nullopt}));
 
+    maker.want(lookOf(clip, {100, 60}), {{.frame = clip.frames[1], .before = std::nullopt}});
+    CHECK(maker.latest() == second && counter.count() == 3);  // it was made before
+
     ClipFrame longer = clip.frames[1];
     longer.delay = Hundredths{90};
     CHECK(maker.find({.frame = longer, .before = std::nullopt}) == second);

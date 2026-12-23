@@ -36,7 +36,7 @@ public:
     [[nodiscard]] bool hasFocus() const;
 
     // For tests: how many frames have a picture now.
-    [[nodiscard]] std::size_t picturesShown() const noexcept { return shown_.size(); }
+    [[nodiscard]] std::size_t picturesShown() const noexcept;
 
 private:
     struct Range {

@@ -105,8 +105,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
 )"  // the compiler takes no longer piece than this
                                          LR"(
   <Grid Grid.Row="2" Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}">
-    <UserControl x:Name="Picture" IsTabStop="True" UseSystemFocusVisuals="True" FocusVisualMargin="2"
-                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+    <Border x:Name="PicturePlace">
       <Grid x:Name="Ground" Background="Transparent" ManipulationMode="None">
         <Canvas x:Name="Room" Margin="16">
           <Image x:Name="Shown" Stretch="Fill" AutomationProperties.AccessibilityView="Raw"/>
@@ -120,7 +119,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
           </Canvas>
         </Canvas>
       </Grid>
-    </UserControl>
+    </Border>
     <Border x:Name="Note" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0" Padding="12,6"
             Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="1"
             Background="{ThemeResource SystemControlBackgroundChromeMediumBrush}"
