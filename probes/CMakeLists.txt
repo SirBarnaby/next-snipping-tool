@@ -17,3 +17,6 @@ snip_add_probe(FrameTiming d3d11 dcomp dwmapi dxgi user32)
 # Opens a sample settings window for four seconds, made of Windows' own controls.
 snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windowsapp)
 target_sources(NativeSettings PRIVATE NativeSettings.manifest)
+
+# Shows nothing. Keeps the processor busy for a minute with made-up pictures.
+snip_add_probe(RecordingSpeed snip_recorder)
