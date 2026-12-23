@@ -40,12 +40,23 @@ public:
         std::function<void(const Settings& settings)> useShortcuts;
         std::function<void()> openSettings;
         std::function<void()> startSnip;
-        std::function<void(std::uint64_t recording)> openEditor;
         std::function<void(const StartOrder::Snip& snip)> draw;
         std::function<void()> end;
         // The clipboard. It tells `copied` what became of each copy, from any thread.
         using Copied = std::function<void(SnipNumber snip, bool worked)>;
         std::function<std::unique_ptr<clipboard::Board>(Copied copied)> makeClipboard;
+        // The recorder, which knows its recordings by numbers of its own.
+        struct Recorder {
+            std::function<bool(std::uint64_t recording)> canEdit;
+            std::function<void(std::uint64_t recording, const SavedFile& saved)> openEditor;
+            // Neither a card nor a pin needs it any more, and then one does again. False if it is gone.
+            std::function<void(std::uint64_t recording)> release;
+            std::function<bool(std::uint64_t recording)> keep;
+            std::function<void(std::uint64_t recording)> undoCancel;
+            std::function<void(std::uint64_t recording)> forgetCanceled;
+            std::function<std::vector<TrayItem>()> trayLines;
+            std::function<void(int line)> trayChosen;
+        } recorder;
     };
     struct Places {
         std::wstring ownFolder;
@@ -68,12 +79,32 @@ public:
     void finish();
     // From any thread: does this on the thread of the app.
     void later(std::function<void()> work) { inbox_.add(std::move(work)); }
+    // What came that way, without going back to step() for it. For when there is no time left.
+    void doWaiting() { inbox_.empty(); }
 
     // The mouse was let go. `where` is the area on the desktop.
     SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where);
-    // A recording is finished. The file is closed and on the same disk as our own folder.
-    // `still` is one picture of it, for the preview.
-    SnipNumber gifTaken(std::uint64_t recording, std::wstring file, std::shared_ptr<const Image> still, const Rect& where);
+
+    // Both of the next two at once, for a GIF that is there already.
+    SnipNumber gifTaken(std::uint64_t recording, const std::wstring& file, std::shared_ptr<const Image> still, const Rect& where) {
+        const SnipNumber snip = gifStopped(recording, std::move(still), where);
+        gifFinished(recording, file);
+        return snip;
+    }
+
+    // ---- from the recorder
+    // A recording is over, and its GIF is being finished. `still` is one picture of it, for the
+    // preview. `note` says why it ended, if nobody asked it to.
+    SnipNumber gifStopped(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where, std::wstring note = {});
+    // The file is closed and on the same disk as our own folder. From now on it is ours.
+    void gifFinished(std::uint64_t recording, const std::wstring& file);
+    // There is no GIF, whether it was stopped or never began.
+    void gifFailed(std::uint64_t recording, const Card& card);
+    void recordingCanceled(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where);
+    // A crash had left it.
+    void gifFound(std::uint64_t recording, const std::wstring& file, std::shared_ptr<const Image> still, std::wstring note);
+    void recorderChanged() { refreshTray(); }
+
 
     void chooseFolder(std::optional<Folder> folder);
     void chooseNumber(int number);  // 0 is the clipboard only
@@ -110,7 +141,12 @@ private:
         Rect place;                // where on the desktop it was snipped
         HWND editor = nullptr;     // waits to hear what became of it
         int asked = 0;             // how often it still waits for that
-        bool mustCopy = false;     // a GIF that goes on the clipboard as soon as our own copy is there
+        // Only for a GIF
+        bool mustCopy = false;  // goes on the clipboard as soon as our own copy is there
+        files::Moment stopped;
+        std::uint32_t changesAtStop = 0;     // of the clipboard, to tell whether something newer is there
+        std::shared_ptr<const Image> still;  // as long as a card may need it
+        bool isReleased = false;
     };
     // An editor whose window is closed couldn't write the GIF.
     struct EditorTrouble {
@@ -118,6 +154,14 @@ private:
         bool isSnip;
         HWND editor;  // null once it is gone
         SaveFailure why;
+    };
+
+    // What there is to say about a recording that has become no GIF, or not yet.
+    struct Notice {
+        Card card;
+        std::uint64_t canceled = 0;  // waits for Undo
+        std::shared_ptr<const Image> picture;
+        Rect where;
     };
 
     [[nodiscard]] files::SnipFiles::Events fileEvents();
@@ -148,7 +192,12 @@ private:
 
     void save(const std::vector<SaveJob>& jobs);
     void update();
-    void refreshCard(std::shared_ptr<const Image> picture = {}, const Rect& where = {});
+    void refreshCard();
+    void show(Notice notice);
+    void dropNotice();
+    void releaseUnneeded();
+    [[nodiscard]] SnipNumber addGif(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where);
+    [[nodiscard]] std::optional<SnipNumber> gifOf(std::uint64_t recording) const;
     void showLook();
     void refreshTray();
     void keepFolders();
@@ -179,6 +228,9 @@ private:
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
     std::uint64_t cleanedUp_ = 0;                 // when, as Windows keeps the time of files
     std::deque<EditorTrouble> troubles_;  // the first one has the card
+    std::optional<Notice> notice_;        // has it next
+    std::shared_ptr<const Image> inPreview_;
+    std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
 
     ui::PreviewWindow preview_;
     Pins pins_;

@@ -79,6 +79,16 @@ bool App::step(DWORD longestWaitMs) {
     if (isClosed_) {
         return false;
     }
+    if (takesLongAt_) {
+        const ULONGLONG time = GetTickCount64();
+        if (time >= *takesLongAt_) {
+            takesLongAt_.reset();
+            saving_.gifTakesLong();
+            refreshCard();
+        } else {
+            longestWaitMs = std::min(longestWaitMs, static_cast<DWORD>(*takesLongAt_ - time));
+        }
+    }
     const HANDLE changes[] = {store_.watch().changed(), look_.changed()};
     const DWORD got = MsgWaitForMultipleObjectsEx(static_cast<DWORD>(std::size(changes)), changes, longestWaitMs, QS_ALLINPUT,
                                                   MWMO_INPUTAVAILABLE);
@@ -110,6 +120,7 @@ void App::finish() {
 // ---- a snip and a GIF
 
 SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& where) {
+    dropNotice();
     const SnipNumber snip = shown_ = next_++;
     const files::Moment taken = files::Moment::now();
     const std::wstring stem = names_.next(FileKind::Snip, taken.wall);
@@ -118,7 +129,7 @@ SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& wher
     latestPicture_ = picture;
     const auto job = saving_.snipTaken(snip);
     // The person sees it first. Everything else happens elsewhere meanwhile, or right after.
-    refreshCard(picture, where);
+    refreshCard();
     copy(snip, picture);
     files_->add(snip, std::move(picture), stem, taken,
                 job ? std::optional(job->folder) : std::nullopt);
@@ -142,18 +153,106 @@ void App::cleanUpDaily(std::uint64_t now) {
     files_->cleanUp(false, std::move(needed));
 }
 
-SnipNumber App::gifTaken(std::uint64_t recording, std::wstring file, std::shared_ptr<const Image> still, const Rect& where) {
-    const SnipNumber snip = shown_ = next_++;
-    const files::Moment taken = files::Moment::now();
-    const std::wstring stem = names_.next(FileKind::Gif, taken.wall);
-    known_[snip] = {.recording = recording, .stem = stem, .place = where, .mustCopy = true};
-    latestPicture_ = still;
-    const auto job = saving_.snipTaken(snip);
-    refreshCard(std::move(still), where);
-    files_->addFile(snip, recording, std::move(file), stem, taken,
-                    job ? std::optional(job->folder) : std::nullopt);
+SnipNumber App::addGif(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where) {
+    const SnipNumber snip = next_++;
+    const files::Moment now = files::Moment::now();
+    known_[snip] = {.recording = recording,
+                    .stem = names_.next(FileKind::Gif, now.wall),
+                    .place = where,
+                    .stopped = now,
+                    .changesAtStop = clipboard_->changes(),
+                    .still = std::move(still)};
+    return snip;
+}
+
+std::optional<SnipNumber> App::gifOf(std::uint64_t recording) const {
+    const auto found = std::ranges::find_if(known_, [&](const auto& known) { return known.second.recording == recording; });
+    return found == known_.end() ? std::nullopt : std::optional(found->first);
+}
+
+SnipNumber App::gifStopped(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where, std::wstring note) {
+    dropNotice();
+    const SnipNumber snip = shown_ = addGif(recording, still, where);
+    notCopied_.reset();
+    latestPicture_ = std::move(still);
+    saving_.gifStopped(snip, std::move(note));
+    constexpr ULONGLONG LongMs = 1000;
+    takesLongAt_ = GetTickCount64() + LongMs;
     update();
     return snip;
+}
+
+void App::gifFinished(std::uint64_t recording, const std::wstring& file) {
+    const auto snip = gifOf(recording);
+    if (!snip) {
+        return;
+    }
+    Known& known = known_[*snip];
+    // Never in the way of anything that was copied since, here or in another program.
+    known.mustCopy = clipboard_->changes() == known.changesAtStop;
+    const auto job = saving_.gifFinished(*snip, known.mustCopy ? Saving::Clipboard::Copied : Saving::Clipboard::HasNewer);
+    files_->addFile(*snip, recording, file, known.stem, known.stopped, job ? std::optional(job->folder) : std::nullopt);
+    if (*snip == shown_) {
+        takesLongAt_.reset();
+    }
+    update();
+}
+
+void App::gifFailed(std::uint64_t recording, const Card& card) {
+    Notice notice{.card = card, .picture = {}, .where = {}};
+    if (const auto snip = gifOf(recording)) {
+        notice.where = known_[*snip].place;
+        notice.card.staysOpen = true;  // it was recorded, and now it is lost
+        saving_.gifFailed(*snip);
+        known_.erase(*snip);
+        if (*snip == shown_) {
+            takesLongAt_.reset();
+            latestPicture_.reset();
+        }
+    }
+    show(std::move(notice));
+}
+
+void App::recordingCanceled(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where) {
+    show({.card = canceledCard(), .canceled = recording, .picture = std::move(still), .where = where});
+}
+
+void App::gifFound(std::uint64_t recording, const std::wstring& file, std::shared_ptr<const Image> still, std::wstring note) {
+    const SnipNumber snip = addGif(recording, still, {});
+    const auto job = saving_.gifFound(snip, std::move(note));
+    if (job) {
+        shown_ = snip;
+        latestPicture_ = std::move(still);
+    }
+    const Known& known = known_[snip];
+    files_->addFile(snip, recording, file, known.stem, known.stopped, job ? std::optional(job->folder) : std::nullopt);
+    update();
+}
+
+void App::show(Notice notice) {
+    dropNotice();
+    notice_ = std::move(notice);
+    update();
+}
+
+void App::dropNotice() {
+    if (const auto notice = std::exchange(notice_, std::nullopt); notice && notice->canceled != 0) {
+        doors_.recorder.forgetCanceled(notice->canceled);
+    }
+}
+
+// An editor's pictures lie on the disk for as long as somebody could still open it.
+void App::releaseUnneeded() {
+    const bool hasCard = troubles_.empty() && !notice_ && saving_.card();
+    for (auto& [snip, known] : known_) {
+        const bool isNeeded = known.recording == 0 || known.isReleased || saving_.isFinishing(snip) || saving_.hasOwnCard(snip) ||
+                              (hasCard && snip == shown_) || pins_.find(snip);
+        if (!isNeeded) {
+            known.isReleased = true;
+            known.still.reset();
+            doors_.recorder.release(known.recording);
+        }
+    }
 }
 
 // ---- what became of it. All of these come from other threads, through the inbox
@@ -217,9 +316,7 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
 void App::showChanged(SnipNumber snip, const std::shared_ptr<const Image>& picture) {
     if (snip == shown_) {
         latestPicture_ = picture;
-        if (preview_.isVisible()) {
-            refreshCard(picture, known_[snip].place);
-        }
+        refreshCard();
     }
     pins_.setPicture(snip, picture);
 }
@@ -276,7 +373,7 @@ void App::copied(SnipNumber snip, bool worked) {
 }
 
 void App::copyAgain(SnipNumber snip, CopyFor whom) {
-    const Known& known = known_[snip];
+    Known& known = known_[snip];
     const auto picture = known.recording == 0 ? pictureOf(snip) : nullptr;
     if (picture) {
         copy(snip, picture, whom);
@@ -285,6 +382,8 @@ void App::copyAgain(SnipNumber snip, CopyFor whom) {
         }
     } else if (!known.ownFile.empty()) {
         copyFile(snip, known.ownFile, whom);
+    } else {
+        known.mustCopy = true;  // its file comes in a moment
     }
 }
 
@@ -345,6 +444,9 @@ void App::saveFromEditor(const link::Message& message, HWND from) {
     const SnipNumber snip = numberFor(message);
     Known& known = known_[snip];
     ask(known, from);
+    if (known.isReleased) {
+        known.isReleased = !doors_.recorder.keep(known.recording);  // its card comes again, with Edit
+    }
     // What we know counts more than what the editor was told, since it may have been moved.
     const SavedFile before = known.saved.place.empty() ? message.saved : known.saved;
     const files::Moment now = files::Moment::now();
@@ -358,7 +460,7 @@ void App::saveFromEditor(const link::Message& message, HWND from) {
     const SaveJob job = saving_.saveOnce(snip);
     if (snip != shown_) {
         shown_ = snip;
-        latestPicture_.reset();
+        latestPicture_ = known.still;  // of a snip it comes with its file
     }
     files_->addFile(snip, known.recording, message.file, stemFor(known, now), now, job.folder);
     update();
@@ -453,8 +555,18 @@ void App::openPinMenu(SnipNumber snip, POINT at) {
         case Do::Draw: draw(snip); return;
         case Do::ActualSize: pins_.toRealSize(snip); return;
         // Not at once, because this comes from inside a message to the pin.
-        case Do::Close: inbox_.add([this, snip] { pins_.close(snip); }); return;
-        default: inbox_.add([this] { pins_.closeAll(); }); return;
+        case Do::Close:
+            inbox_.add([this, snip] {
+                pins_.close(snip);
+                releaseUnneeded();
+            });
+            return;
+        default:
+            inbox_.add([this] {
+                pins_.closeAll();
+                releaseUnneeded();
+            });
+            return;
     }
 }
 
@@ -498,11 +610,17 @@ std::optional<Card> App::card() const {
         const bool isThere = trouble.editor && IsWindow(trouble.editor);
         return changesNotSavedCard(isThere ? std::optional(trouble.why) : std::nullopt, trouble.isSnip);
     }
+    if (notice_) {
+        return notice_->card;
+    }
     auto card = saving_.card();
     if (card) {
         keepWantedButtons(*card, settings_);
         if (const auto known = known_.find(shown_); known != known_.end() && known->second.recording != 0) {
-            // A GIF is edited, not drawn on.
+            // A GIF is edited, not drawn on, and only once it is whole.
+            if (!doors_.recorder.canEdit(known->second.recording)) {
+                std::erase_if(card->offers, [](const Card::Offer& offer) { return offer.button == Button::Draw; });
+            }
             for (Card::Offer& offer : card->offers) {
                 if (offer.button == Button::Draw) {
                     offer.words = text(Text::EditGif);
@@ -518,13 +636,32 @@ void App::update() {
     keepFolders();
     refreshCard();
     refreshTray();
+    releaseUnneeded();
 }
 
-void App::refreshCard(std::shared_ptr<const Image> picture, const Rect& where) {
-    if (auto card = this->card()) {
-        preview_.show(std::move(*card), std::move(picture), where);
-    } else {
+void App::refreshCard() {
+    // A GIF that was late takes the place of whatever the last card was about.
+    if (const auto own = saving_.ownCard(); own && shown_ != *own && troubles_.empty() && !notice_) {
+        shown_ = *own;
+        latestPicture_ = known_[shown_].still;
+    }
+    auto card = this->card();
+    if (!card) {
         preview_.hide();
+        inPreview_.reset();
+        return;
+    }
+    const bool isAboutNotice = troubles_.empty() && notice_;
+    const auto& picture = isAboutNotice ? notice_->picture : latestPicture_;
+    if (picture != inPreview_) {
+        if (!picture) {
+            preview_.hide();  // or the one before would stay on a card that has none
+        }
+        inPreview_ = picture;
+        const auto known = known_.find(shown_);
+        preview_.show(std::move(*card), picture, isAboutNotice ? notice_->where : known == known_.end() ? Rect{} : known->second.place);
+    } else {
+        preview_.show(std::move(*card), {}, {});
     }
 }
 
@@ -538,7 +675,22 @@ void App::pressed(Button button) {
     switch (button) {
         case Button::StopSaving: saving_.choose(std::nullopt); break;
         case Button::Undo: saving_.undoStop(); break;
-        case Button::SaveTo: saveLast(); return;
+        case Button::SaveTo:
+            if (const auto job = saving_.saveShown()) {
+                save({*job});
+            }
+            break;
+        case Button::UndoCancel:
+            if (notice_) {
+                // Not dropped before, because that would forget it. What it was stopped with comes next.
+                doors_.recorder.undoCancel(notice_->canceled);
+                notice_.reset();
+            }
+            break;
+        case Button::Copy:
+            copyAgain(shown_);
+            saving_.ownCardCopied();
+            break;
         case Button::SaveTheseToo: save(saving_.saveTheseToo()); break;
         case Button::ChooseFolder:
             if (const auto folder = pickFolder()) {
@@ -562,7 +714,7 @@ void App::pressed(Button button) {
         case Button::Draw:
             if (const auto known = known_.find(shown_); known != known_.end()) {
                 const std::uint64_t recording = known->second.recording;
-                recording != 0 ? doors_.openEditor(recording) : draw(shown_);
+                recording != 0 ? doors_.recorder.openEditor(recording, known->second.saved) : draw(shown_);
             }
             return;
         case Button::Move: {
@@ -579,6 +731,7 @@ void App::pressed(Button button) {
 }
 
 void App::cardClosed() {
+    inPreview_.reset();  // the preview has let go of it too
     if (!troubles_.empty()) {
         // Closing this card drops the changes. No other card ever ends an editor.
         const EditorTrouble trouble = troubles_.front();
@@ -587,6 +740,8 @@ void App::cardClosed() {
             (void)link_->send(trouble.editor,
                               {.what = What::EndEditor, .recording = trouble.recording, .isSnip = trouble.isSnip});
         }
+    } else if (notice_) {
+        dropNotice();
     } else {
         saving_.cardClosed();
         notCopied_.reset();
@@ -598,7 +753,7 @@ void App::openMenu(POINT at) {
     using Do = PreviewItem::Do;
     const SnipNumber snip = shown_;  // another may be taken while the menu is open
     const auto known = known_.find(snip);
-    const bool hasSnip = troubles_.empty() && known != known_.end();
+    const bool hasSnip = troubles_.empty() && !notice_ && known != known_.end() && !saving_.isFinishing(snip);
     const auto items = previewMenu(hasSnip, hasSnip && !known->second.saved.place.empty());
     const auto chosen = doors_.showMenu(at, linesOf(items));
     if (!chosen) {
@@ -661,8 +816,8 @@ void App::chooseNumber(int number) {
 void App::saveLast() {
     if (const auto job = saving_.saveLast()) {
         save({*job});
-        update();
     }
+    update();
 }
 
 void App::pinLast() {
@@ -751,6 +906,7 @@ TrayState App::trayState() const {
         }
     }
     state.waiting = saving_.waiting();
+    state.recorder = doors_.recorder.trayLines();
     return state;
 }
 
@@ -769,6 +925,7 @@ void App::refreshTray() {
 void App::trayChosen(const TrayItem& item) {
     using Do = TrayItem::Do;
     switch (item.what) {
+        case Do::Recording: doors_.recorder.trayChosen(item.number); return;
         case Do::ShowWaiting:
             saving_.showWaiting();
             refreshCard();

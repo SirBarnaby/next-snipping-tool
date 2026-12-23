@@ -72,6 +72,7 @@ if(MSVC)
     src/capture/Screen.cpp
     src/capture/ScreenCapture.cpp
     src/capture/ScreenPicture.cpp
+    src/capture/Screens.cpp
     src/graphics/Device.cpp
     src/view/ScreenLayers.cpp
     src/view/SnipPicture.cpp
@@ -141,12 +142,13 @@ if(MSVC)
     src/app/Menu.cpp
     src/app/Pins.cpp
     src/app/Program.cpp
+    src/app/RecorderSide.cpp
     src/app/Session.cpp
     src/app/Shell.cpp
     src/app/Shortcuts.cpp
     src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC
-    snip_clipboard snip_draw snip_files snip_keys snip_link snip_settings snip_settings_window snip_ui
+    snip_clipboard snip_draw snip_files snip_keys snip_link snip_recorder snip_settings snip_settings_window snip_ui
     advapi32 ole32 shell32 user32 windowscodecs wtsapi32)
 
   # The program. Its name for people stands in the text file and nowhere else.

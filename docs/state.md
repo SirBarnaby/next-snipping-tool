@@ -1,14 +1,12 @@
 # State on 23 December 2026
 
-Everything runs on the test PC. `.\Build.ps1` builds it and runs 70 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+Everything runs on the test PC. `.\Build.ps1` builds it and runs 71 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
 The whole way of a snip after it is taken, the preview's menu, the settings window, the program with start at sign-in, "Save snips here" in File Explorer, the shortcuts and the page to change them, drawing on a snip, pins, and the behaviour of the snip view. The GIF recorder and its editor are in the program since 23 December, but nothing starts a recording yet. All of it was tested without anything on the screen. `Snipping.exe` starts, but takes no snip yet and leaves Win+Shift+S to Windows.
 
 ## Waits for the real screen
-
-First of all `ClipboardTests`, which skips itself while the PC is locked. The clipboard was changed on 23 December without it.
 
 The PC has to be unlocked with nobody using it, and not under load for anything that is timed.
 
@@ -25,7 +23,7 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 - The window of the snip view, and tying it to the shortcut.
 - The preview's names for Narrator. Dragging the file out of it is written, but needs a real mouse to try.
 - Setup and removal.
-- The recorder's part: one class that takes an area and runs the recording and the editor. The app calls it from Win+Shift+G, the toolbar and the notification area. Until then the program doesn't ask Windows for Win+Shift+G.
+- Starting a recording from Win+Shift+G and the toolbar, which needs the snip view. Everything after that is connected: cards, tray menu, editor, and what a crash or signing out leaves.
 - A pinned GIF that plays, with the recorder's own player.
 
 ## Open

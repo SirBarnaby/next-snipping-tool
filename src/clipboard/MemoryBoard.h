@@ -26,6 +26,15 @@ public:
     void noFile(SnipNumber) override {}
     [[nodiscard]] std::optional<SnipNumber> holds() const override { return holds_; }
     [[nodiscard]] std::wstring file() const override { return file_; }
+    [[nodiscard]] std::uint32_t changes() const override { return changes_; }
+
+    // As if something was copied in another program.
+    void someoneCopies() {
+        ++changes_;
+        holds_.reset();
+        picture_.reset();
+        file_.clear();
+    }
 
     [[nodiscard]] const std::shared_ptr<const Image>& picture() const noexcept { return picture_; }
     // As if another program kept the clipboard to itself.
@@ -34,6 +43,7 @@ public:
 private:
     void put(SnipNumber snip, std::shared_ptr<const Image> picture, std::wstring file) {
         if (!isTaken) {
+            ++changes_;
             holds_ = snip;
             picture_ = std::move(picture);
             file_ = std::move(file);
@@ -47,6 +57,7 @@ private:
     std::optional<SnipNumber> holds_;
     std::shared_ptr<const Image> picture_;
     std::wstring file_;
+    std::uint32_t changes_ = 0;
 };
 
 }  // namespace snip::clipboard

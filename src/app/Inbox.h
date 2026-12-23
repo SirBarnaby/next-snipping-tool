@@ -21,10 +21,11 @@ public:
 
     // From any thread. What is still waiting when the inbox goes is dropped.
     void add(std::function<void()> work);
+    // Does at once what is waiting. On its own thread.
+    void empty();
 
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
-    void empty();
 
     HWND window_ = nullptr;
     std::mutex mutex_;

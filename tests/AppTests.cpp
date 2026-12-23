@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -93,7 +94,6 @@ struct Tested {
                                .useShortcuts = [this](const Settings& settings) { used = settings; },
                                .openSettings = [this] { opened.emplace_back(L"settings"); },
                                .startSnip = [this] { opened.emplace_back(L"snip"); },
-                               .openEditor = [this](std::uint64_t recording) { opened.push_back(L"editor " + std::to_wstring(recording)); },
                                .draw =
                                    [this](const StartOrder::Snip& snip) {
                                        opened.push_back(L"draw");
@@ -104,7 +104,18 @@ struct Tested {
                                    auto made = std::make_unique<clipboard::MemoryBoard>(std::move(copied));
                                    board = made.get();
                                    return made;
-                               }}) {}
+                               },
+                               .recorder = {.canEdit = [this](std::uint64_t recording) { return !gone.contains(recording); },
+                                            .openEditor =
+                                                [this](std::uint64_t recording, const SavedFile&) {
+                                                    opened.push_back(L"editor " + std::to_wstring(recording));
+                                                },
+                                            .release = [this](std::uint64_t recording) { released.push_back(recording); },
+                                            .keep = [this](std::uint64_t recording) { return std::erase(released, recording) > 0; },
+                                            .undoCancel = [this](std::uint64_t recording) { undone.push_back(recording); },
+                                            .forgetCanceled = [this](std::uint64_t recording) { forgotten.push_back(recording); },
+                                            .trayLines = [this] { return trayLines; },
+                                            .trayChosen = [this](int line) { chosenLine = line; }}}) {}
 
     template <typename Holds>
     bool waitFor(Holds holds) {
@@ -147,6 +158,12 @@ struct Tested {
     std::vector<bool> inExplorer;
     std::optional<Settings> used;  // those with the shortcuts in use
     clipboard::MemoryBoard* board = nullptr;
+    std::set<std::uint64_t> gone;  // recordings that can't be edited
+    std::vector<std::uint64_t> released;
+    std::vector<std::uint64_t> undone;
+    std::vector<std::uint64_t> forgotten;
+    std::vector<TrayItem> trayLines;
+    std::optional<int> chosenLine;
     App app;
 };
 
@@ -577,6 +594,109 @@ void anOlderVersionDoesntComeBack() {
     }
 }
 
+std::shared_ptr<const Image> stillOf(std::uint8_t shade) {
+    Image image(40, 30);
+    std::ranges::fill(image.pixels(), std::byte{shade});
+    return std::make_shared<const Image>(std::move(image));
+}
+
+void finishesAGif() {
+    const Place place(L"gif");
+    Tested tested(place);
+    const Rect where{10, 10, 50, 40};
+    tested.gone.insert(7);  // there is nothing to edit before it is whole
+    const SnipNumber gif = tested.app.gifStopped(7, stillOf(1), where, L"Stopped when the PC was locked.");
+    CHECK(tested.shown() == L"Stopped when the PC was locked. [Save to Screenshots] [Pin]");
+    CHECK(tested.waitForCard(L"Finishing the GIF / Stopped when the PC was locked. [Save to Screenshots] [Pin]"));  // after a second
+    CHECK(!tested.board->holds());
+    tested.gone.clear();
+    tested.app.gifFinished(7, place.gif("whole"));
+    CHECK(tested.waitForCard(L"Copied / Stopped when the PC was locked. [Save to Screenshots] [Pin] [Edit]"));
+    CHECK(tested.waitFor([&] { return tested.board->holds() == gif && wordsIn(tested.board->file()) == "whole"; }));
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.opened.back() == L"editor 7" && tested.released.empty());
+    tested.app.cardClosed();
+    CHECK(tested.released == std::vector<std::uint64_t>{7});  // nobody can ask for it any more
+
+    // It is still being finished when a snip comes. The snip keeps the clipboard and the card.
+    (void)tested.app.gifStopped(8, stillOf(2), where);
+    const SnipNumber snip = tested.snip();
+    tested.app.gifFinished(8, place.gif("late"));
+    CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin] [Draw]"));
+    CHECK(tested.board->holds() == snip);
+    tested.app.cardClosed();
+    CHECK(tested.shown() == L"GIF ready [Copy] [Save to Screenshots] [Pin] [Edit]");
+    CHECK(std::ranges::find(tested.released, 8u) == tested.released.end());
+    tested.app.pressed(Button::Copy);
+    CHECK(tested.waitFor([&] { return wordsIn(tested.board->file()) == "late"; }));
+    CHECK(tested.shown() == L"Copied [Save to Screenshots] [Pin] [Edit]");
+    tested.app.pressed(Button::Pin);
+    tested.app.pressed(Button::SaveTo);
+    CHECK(tested.waitForCard(L"Saved to Screenshots [Pin] [Edit] [Move]") && place.count(L"Screenshots") == 1);
+    tested.app.cardClosed();
+    CHECK(std::ranges::find(tested.released, 8u) == tested.released.end());  // it is pinned
+    tested.wanted = L"Close";
+    tested.app.openPinMenu(tested.app.pins().find(gif + 1) ? gif + 1 : gif + 2, {});
+    CHECK(tested.waitFor([&] { return tested.released.back() == 8; }));
+
+    // Something was copied in another program since.
+    (void)tested.app.gifStopped(9, stillOf(3), where);
+    tested.board->someoneCopies();
+    tested.app.gifFinished(9, place.gif("not asked for"));
+    CHECK(tested.waitForCard(L"GIF ready [Copy] [Save to Screenshots] [Pin] [Edit]") && !tested.board->holds());
+
+    // Into the folder that was chosen at Stop
+    tested.app.chooseFolder(place.at(L"Client work"));
+    (void)tested.app.gifStopped(10, stillOf(4), where);
+    tested.app.chooseFolder(std::nullopt);
+    tested.app.gifFinished(10, place.gif("filed"));
+    CHECK(tested.waitFor([&] { return place.count(L"Client work") == 1; }));
+}
+
+void aRecordingThatComesToNothing() {
+    const Place place(L"nogif");
+    Tested tested(place);
+    tested.app.recordingCanceled(1, stillOf(1), {0, 0, 40, 30});
+    CHECK(tested.shown() == L"Recording canceled [Undo]");
+    tested.app.pressed(Button::UndoCancel);
+    CHECK(tested.undone == std::vector<std::uint64_t>{1} && tested.forgotten.empty() && tested.shown() == L"nothing");
+
+    tested.app.recordingCanceled(2, stillOf(1), {0, 0, 40, 30});
+    tested.app.cardClosed();
+    CHECK(tested.forgotten == std::vector<std::uint64_t>{2} && tested.shown() == L"nothing");
+    // A snip takes the card, and Undo goes with it.
+    tested.app.recordingCanceled(3, stillOf(1), {0, 0, 40, 30});
+    tested.snip();
+    CHECK(tested.forgotten.back() == 3 && tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");
+    // What is behind such a card is still there after it.
+    tested.app.gifFailed(4, noGifCard(Text::CouldNotRecord, SaveFailure::NoPermission));
+    CHECK(tested.shown() == L"Couldn't start recording. / You don't have permission to save there.");
+    tested.app.cardClosed();
+    CHECK(tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");
+    tested.app.cardClosed();
+
+    (void)tested.app.gifStopped(5, stillOf(1), {0, 0, 40, 30});
+    tested.app.gifFailed(5, noGifCard(Text::CouldNotFinishGif, SaveFailure::DiskFull));
+    CHECK(tested.shown() == L"Couldn't finish the GIF. / The disk is full." && tested.app.card()->staysOpen);
+    tested.app.gifFinished(5, place.gif("nobody waits for it"));
+    tested.app.cardClosed();
+    CHECK(tested.shown() == L"nothing" && !tested.app.saving().isFinishing(5));
+
+    // Left by a crash, so it can't be edited
+    tested.gone.insert(6);
+    const auto before = tested.board->changes();
+    tested.app.gifFound(6, place.gif("found"), stillOf(2), L"Stopped when the app closed unexpectedly.");
+    CHECK(tested.shown() == L"Recording found / Stopped when the app closed unexpectedly. [Copy] [Save to Screenshots] [Pin]");
+    tested.app.pressed(Button::SaveTo);
+    CHECK(tested.waitFor([&] { return place.count(L"Screenshots") == 1; }) && tested.board->changes() == before);
+
+    // The menu beside the clock
+    tested.trayLines = {{.what = TrayItem::Do::Recording, .words = L"Stop recording", .number = 2}};
+    CHECK(tested.app.trayState().recorder == tested.trayLines);
+    tested.app.trayChosen(tested.trayLines[0]);
+    CHECK(tested.chosenLine == 2);
+}
+
 void pinsSnips() {
     const Place place(L"pins");
     Tested tested(place);
@@ -788,6 +908,8 @@ int main() {
     eachVersionGetsWhereItBelongs();
     aCopyDoesntMakeItForgetTheFolder();
     anOlderVersionDoesntComeBack();
+    finishesAGif();
+    aRecordingThatComesToNothing();
     pinsSnips();
     pinsTheLastOneByShortcut();
     looksAfterASavedSnip();

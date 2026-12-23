@@ -1,6 +1,7 @@
 #include "app/Program.h"
 
 #include "app/Inbox.h"
+#include "app/RecorderSide.h"
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "clipboard/Clipboard.h"
@@ -15,6 +16,8 @@
 
 #include <ole2.h>
 
+#include <chrono>
+#include <filesystem>
 #include <map>
 #include <memory>
 
@@ -26,6 +29,7 @@ using link::Link;
 using link::Message;
 using link::Role;
 
+constexpr wchar_t RecordingsFolder[] = L"Recordings";  // the editor puts its GIFs there too
 constexpr DWORD LongestStartMs = 5000;  // for another process of ours that is only just starting
 
 struct Ole {
@@ -140,6 +144,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
 
     const Ole ole;
     std::unique_ptr<App> app;
+    std::unique_ptr<recorder::Recordings> recordings;  // goes before the app, which its threads talk to
     std::unique_ptr<Session> session;
     const ExplorerMenu explorerMenu(setup.classes);
     Editors editors([&app](std::uint64_t recording, bool wasSnip, bool crashed) {
@@ -164,26 +169,45 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .useShortcuts = [&shortcuts](const Settings& settings) { shortcuts.use(settings); },
                    .openSettings = [&setup] { openSettings(setup); },
                    .startSnip = [] {},
-                   .openEditor =
-                       [&setup, &editors](std::uint64_t recording) {
-                           editors.add(recording, false, setup.startSelf(EditorWord + (L" " + std::to_wstring(recording))));
-                       },
                    .draw =
                        [&setup, &editors](const StartOrder::Snip& snip) {
                            if (!bringForward(Role::Editor, drawingName(setup, snip.taken), 0)) {
                                editors.add(snip.taken, true, setup.startSelf(wordsFor(snip)));
                            }
                        },
-                   .end = [&app] { app->close(); },
+                   .end = [&app, &recordings] { recordings->finishAll([&app] { app->close(); }); },
                    .makeClipboard = [&setup](App::Doors::Copied copied) -> std::unique_ptr<clipboard::Board> {
                        // A test must not touch what the person at the PC has copied.
                        if (setup.places.isTest) {
                            return std::make_unique<clipboard::MemoryBoard>(std::move(copied));
                        }
                        return std::make_unique<clipboard::Clipboard>(std::move(copied));
-                   }});
+                   },
+                   .recorder = recorderDoors([&recordings] { return recordings.get(); },
+                                             [&editors](std::uint64_t recording, Handle editor) {
+                                                 editors.add(recording, false, std::move(editor));
+                                             })});
+    std::vector<std::wstring> editorWords = setup.firstWords;
+    editorWords.emplace_back(EditorWord);
+    recordings = std::make_unique<recorder::Recordings>(
+        recorder::Recordings::Setup{.folder = std::filesystem::path(setup.places.ownFolder) / RecordingsFolder,
+                                    .editor = ownPath(),
+                                    .editorWords = std::move(editorWords),
+                                    .later = [&app](std::function<void()> work) { app->later(std::move(work)); },
+                                    .apart = setup.places.apart,
+                                    .isTest = setup.places.isTest},
+        recorderEvents([&app]() -> App& { return *app; }));
+    recordings->findLeftBehind();
     session = std::make_unique<Session>(
-        Session::Events{.away = [&app](bool away) { app->setAway(away); }, .ending = [&app] { app->finish(); }},
+        Session::Events{.away = [&app](bool away) { app->setAway(away); },
+                        .ending =
+                            [&app, &recordings] {
+                                // Windows gives five seconds for all of it, and app->finish() takes up to two.
+                                constexpr std::chrono::milliseconds ForRecordings{2000};
+                                (void)recordings->finishWithin(ForRecordings);
+                                app->doWaiting();
+                                app->finish();
+                            }},
         setup.places.apart);
     if (!order.folder.empty()) {
         app->chooseFolder(folderAt(order.folder));

@@ -70,12 +70,19 @@ App::Doors closedDoors() {
             .useShortcuts = [](const Settings&) {},
             .openSettings = [] {},
             .startSnip = [] {},
-            .openEditor = [](std::uint64_t) {},
             .draw = [](const StartOrder::Snip&) {},
             .end = [] {},
             .makeClipboard = [](app::App::Doors::Copied copied) {
                 return std::make_unique<clipboard::MemoryBoard>(std::move(copied));
-            }};
+            },
+            .recorder = {.canEdit = [](std::uint64_t) { return true; },
+                         .openEditor = [](std::uint64_t, const SavedFile&) {},
+                         .release = [](std::uint64_t) {},
+                         .keep = [](std::uint64_t) { return true; },
+                         .undoCancel = [](std::uint64_t) {},
+                         .forgetCanceled = [](std::uint64_t) {},
+                         .trayLines = [] { return std::vector<TrayItem>{}; },
+                         .trayChosen = [](int) {}}};
 }
 
 // A recording of four frames that the app has saved, and the editor for it.

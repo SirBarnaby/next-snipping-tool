@@ -43,6 +43,7 @@ public:
 
     [[nodiscard]] std::optional<SnipNumber> holds() const override;
     [[nodiscard]] std::wstring file() const override;
+    [[nodiscard]] std::uint32_t changes() const override { return GetClipboardSequenceNumber(); }
 
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
