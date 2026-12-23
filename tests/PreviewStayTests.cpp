@@ -65,6 +65,11 @@ void standsAtTheLowerRight() {
     CHECK((placePreview({0, 0, 1920, 1040}, 276, 300, 16) == Rect{1628, 724, 1904, 1024}));
     CHECK((placePreview({-1920, 40, 0, 1080}, 276, 300, 16) == Rect{-292, 764, -16, 1064}));  // taskbar on top
     CHECK((placePreview({0, 0, 800, 200}, 276, 300, 16) == Rect{508, 0, 784, 300}));
+
+    // The bar of a recording, in its way and elsewhere
+    CHECK((placePreview({0, 0, 1920, 1040}, 276, 300, 16, {1500, 980, 1900, 1030}) == Rect{1628, 664, 1904, 964}));
+    CHECK((placePreview({0, 0, 1920, 1040}, 276, 300, 16, {900, 980, 1300, 1030}) == Rect{1628, 724, 1904, 1024}));
+    CHECK((placePreview({0, 0, 1920, 1040}, 276, 300, 16, {1700, 200, 1900, 900}) == Rect{1408, 724, 1684, 1024}));  // no room above it
 }
 
 }  // namespace

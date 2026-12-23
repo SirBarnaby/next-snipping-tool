@@ -44,7 +44,9 @@ public:
     virtual void setPicture(std::shared_ptr<const Image> picture) = 0;
     // Puts the window where the pin is. `edge` is how wide the line around it is, on each side.
     virtual void draw(const PinShape& shape, int edge, look::Color accent) = 0;
-    virtual void fade(int opacity) = 0;
+    virtual void fade(const PinShape& shape) = 0;
+    // Windows asks for the window to be drawn again.
+    virtual void repair() {}
 };
 
 // For a picture that seldom changes. Windows keeps it as it was drawn, so it costs nothing while
@@ -57,7 +59,7 @@ public:
 
     void setPicture(std::shared_ptr<const Image> picture) override;
     void draw(const PinShape& shape, int edge, look::Color accent) override;
-    void fade(int opacity) override;
+    void fade(const PinShape& shape) override;
 
 private:
     void bringPicture();
@@ -80,7 +82,8 @@ public:
 
     void setPicture(std::shared_ptr<const Image> picture) override;
     void draw(const PinShape& shape, int edge, look::Color accent) override;
-    void fade(int opacity) override;
+    void fade(const PinShape& shape) override;
+    void repair() override;
 
 private:
     struct Layers {

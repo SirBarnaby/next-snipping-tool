@@ -16,6 +16,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace snip;
@@ -562,6 +563,33 @@ void losesNothingInACrash(const test::OwnFolder& test, const wchar_t* program) {
     CHECK(waited > 0);  // or the end never came at a bad moment
 }
 
+// As a virus scanner does with a new file. It is over in a moment, and nothing may come of it.
+void waitsForWhoeverHoldsAFile() {
+    const test::OwnFolder folder(L"held");
+    const std::wstring path = folder / L"a.png";
+    const std::vector<std::byte> bytes(1000, std::byte{7});
+    CHECK(writeNew(path, bytes) == ERROR_SUCCESS);
+    const auto hold = [&](DWORD ms) {
+        const HANDLE held = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(held != INVALID_HANDLE_VALUE);
+        return std::jthread([held, ms] {
+            Sleep(ms);
+            CloseHandle(held);
+        });
+    };
+    {
+        const auto holder = hold(80);
+        CHECK(readWhole(path) == bytes);
+    }
+    {
+        const auto holder = hold(80);
+        CHECK(writeOver(path, std::vector<std::byte>(500, std::byte{8}), Moment::now().fileTime, writeNew).error == ERROR_SUCCESS);
+    }
+    CHECK(readWhole(path) == std::vector<std::byte>(500, std::byte{8}));
+    const auto holder = hold(1000);  // too long for anybody to wait
+    CHECK(!readWhole(path));
+}
+
 void saysHowQuickItIs() {
     // Like a real screen: flat areas, text-like detail and a part with noise, as a photo has.
     Image screen(1920, 1080);
@@ -611,6 +639,7 @@ int wmain(int argc, wchar_t** argv) {
     cleansUp(test);
     losesNothingInACrash(test, argv[0]);
     losesNothingAtTheWorstMoment(test, argv[0]);
+    waitsForWhoeverHoldsAFile();
     saysHowQuickItIs();
     return snip::test::checkResult();
 }

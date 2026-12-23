@@ -1,6 +1,6 @@
 #pragma once
 
-#include "app/PinnedGif.h"
+#include "app/ShownGif.h"
 #include "core/PreviewMenu.h"
 #include "core/Saving.h"
 #include "ui/PinWindow.h"
@@ -26,6 +26,7 @@ public:
         std::function<void(SnipNumber snip)> copy;
         // Does something once the present message is over. A pin can't go in the middle of one.
         std::function<void(std::function<void()>)> later;
+        std::function<void()> closed;  // by itself, with Esc or a double click
     };
 
     Pins(Doors doors, bool isUnseen) : doors_(std::move(doors)), isUnseen_(isUnseen) {}
@@ -48,6 +49,7 @@ public:
     // No GIF moves as long as there is one reason for it.
     enum class Rest : unsigned { Choosing = 1, Away = 2, ScreenIsOff = 4 };
     void rest(Rest reason, bool on);
+    [[nodiscard]] bool isResting() const noexcept { return rests_ != 0; }
 
     void setLook(const WindowsLook& look);
     void setOnEveryDesktop(bool onEveryDesktop);
@@ -58,7 +60,7 @@ public:
 private:
     struct Pin {
         std::unique_ptr<ui::PinWindow> window;
-        std::unique_ptr<PinnedGif> gif;  // only for one, and it goes first
+        std::unique_ptr<ShownGif> gif;  // only for one, and it goes first
     };
 
     Doors doors_;

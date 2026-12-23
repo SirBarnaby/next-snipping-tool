@@ -49,6 +49,9 @@ public:
 
     void setOpacity(double opacity);  // of everything together
 
+    // The graphics chip was reset, and nothing of this shows any more.
+    [[nodiscard]] bool isLost() const;
+
     // With the next redraw, all at once. Costs nothing if there is nothing new.
     void show();
 

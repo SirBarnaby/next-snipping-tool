@@ -117,8 +117,13 @@ public:
     void showPanel(bool shown);  // as chosen while an area is, and it is remembered
     void pinLast();  // the snip or GIF that the last card was about, whether that still shows or not
     void setSnipping(bool snipping);
+    // An area for a recording was chosen. The card from before doesn't come back, unless somebody has
+    // to see it.
+    void recordingComes();
+    // Where the bar of a recording is. An empty place once it is gone.
+    void setRecordingBar(const Rect& place) { preview_.keepClearOf(place); }
     void setAway(bool away);
-    void setScreenOff(bool isOff) { pins_.rest(Pins::Rest::ScreenIsOff, isOff); }
+    void setScreenOff(bool isOff) { rest(Pins::Rest::ScreenIsOff, isOff); }
     // The process of an editor is gone. One that ended by a fault has lost what was changed.
     void editorEnded(std::uint64_t recording, bool crashed, bool wasSnip = false);
 
@@ -134,6 +139,7 @@ public:
     void dragOut();           // from the preview
     void openPinMenu(SnipNumber snip, POINT at);
     [[nodiscard]] const Pins& pins() const noexcept { return pins_; }
+    [[nodiscard]] const ui::PreviewWindow& preview() const noexcept { return preview_; }
 
 private:
     // What the clipboard, the files and the editor know a snip by.
@@ -201,6 +207,8 @@ private:
     void save(const std::vector<SaveJob>& jobs);
     void update();
     void refreshCard();
+    void playOnCard();
+    void rest(Pins::Rest reason, bool on);
     void show(Notice notice);
     void dropNotice();
     void releaseUnneeded();
@@ -241,6 +249,8 @@ private:
     std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
 
     ui::PreviewWindow preview_;
+    std::unique_ptr<ShownGif> cardGif_;  // plays in the preview, as long as the card is about it
+    std::wstring cardGifFile_;
     Pins pins_;
     std::unique_ptr<TrayIcon> tray_;
     std::unique_ptr<clipboard::Board> clipboard_;

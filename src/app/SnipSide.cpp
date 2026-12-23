@@ -74,6 +74,7 @@ SnipView::Doors SnipSide::viewDoors() {
                 [this](SnipView::Snip snip) {
                     app_.later([this, snip = std::move(snip)] { (void)app_.snipTaken(snip.picture, snip.where); });
                 },
+            .recordingComes = [this] { app_.later([this] { app_.recordingComes(); }); },
             .record = [this](const Rect& area) { app_.later([this, area] { doors_.record(area); }); },
             .wished = [this](const SnipScene::Wish& wish) { app_.later([this, wish] { doWish(wish); }); },
             .ask = [this](const SnipScene::Wish& wish, HWND owner) { ask(wish, owner); },

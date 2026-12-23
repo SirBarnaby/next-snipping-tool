@@ -63,6 +63,9 @@ WindowsLook readWindowsLook() noexcept {
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
     result.animations = animations != FALSE;
     result.highContrast = isHighContrast();
+    SYSTEM_POWER_STATUS power{};
+    const bool isSaving = GetSystemPowerStatus(&power) && power.SystemStatusFlag != 0;  // Windows leaves them out then
+    result.seeThrough = readUserNumber(Personalize, L"EnableTransparency").value_or(1) != 0 && !result.highContrast && !isSaving;
     if (result.highContrast) {
         result.apps = result.windows = highContrastPalette();
         result.accent = systemColor(COLOR_HIGHLIGHT);

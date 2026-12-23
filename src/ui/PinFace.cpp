@@ -120,8 +120,8 @@ void StillFace::draw(const PinShape& shape, int edge, look::Color accent) {
 }
 
 // The picture stays as Windows has it.
-void StillFace::fade(int opacity) {
-    BLENDFUNCTION blend = blendOf(opacity);
+void StillFace::fade(const PinShape& shape) {
+    BLENDFUNCTION blend = blendOf(shape.opacity());
     UpdateLayeredWindow(window_, nullptr, nullptr, nullptr, nullptr, nullptr, 0, &blend, ULW_ALPHA);
 }
 
@@ -140,6 +140,9 @@ PlayingFace::Layers::Layers(const graphics::Device& chip, HWND window)
 template <typename Work>
 void PlayingFace::onChip(Work work) {
     const auto attempt = [&] {
+        if (layers_ && layers_->all.isLost()) {
+            painter_.makeAgain();
+        }
         if (!layers_ || round_ != painter_.round()) {
             layers_.reset();
             layers_.emplace(painter_.chip(), window_);
@@ -200,7 +203,7 @@ void PlayingFace::place() {
 void PlayingFace::setPicture(std::shared_ptr<const Image> picture) {
     const bool hasRoom = picture_ && picture_->width() == picture->width() && picture_->height() == picture->height();
     picture_ = std::move(picture);
-    if (hasRoom && layers_) {
+    if (hasRoom && shape_) {
         onChip([this] { bringPicture(); });
     } else {
         layers_.reset();  // draw() follows, with the new size
@@ -217,8 +220,16 @@ void PlayingFace::draw(const PinShape& shape, int edge, look::Color accent) {
                  SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-void PlayingFace::fade(int opacity) {
-    onChip([&] { layers_->all.setOpacity(opacity / 100.0); });
+void PlayingFace::fade(const PinShape& shape) {
+    shape_ = shape;
+    onChip([this] { layers_->all.setOpacity(shape_->opacity() / 100.0); });
+}
+
+// One that is paused gets no pictures, by which it would notice that the chip was reset.
+void PlayingFace::repair() {
+    if (shape_) {
+        onChip([] {});
+    }
 }
 
 }  // namespace snip::ui

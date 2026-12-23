@@ -12,6 +12,7 @@
 #include "app/App.h"
 #include "app/Program.h"
 #include "app/RecorderSide.h"
+#include "app/Removal.h"
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "clipboard/MemoryBoard.h"
@@ -30,6 +31,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <future>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -454,6 +456,22 @@ void cancelsAndTakesItBack() {
     CHECK(journey.leftInRecordings() == 0 && journey.gifs() == 1);
 }
 
+// Windows is in a hurry when it shuts down, and setup isn't.
+void setupAsksAboutChanges() {
+    Journey journey(L"setup");
+    const Handle editor = journey.open();
+    const HWND window = journey.windowOf(editor);
+    CHECK(journey.asNarrator(window, deleteOneFrame));
+    auto ended = std::async(std::launch::async, [process = GetProcessId(editor.get())] {
+        return app::endRunning([process](DWORD each) { return each == process; }, std::chrono::seconds(30));
+    });
+    CHECK(journey.asNarrator(window, [](const Reader& reader) {
+        return reader.has(L"Do you want to save changes to this GIF?", UIA_TextControlTypeId) && reader.press(L"Save");
+    }));
+    CHECK(journey.hasEnded(editor) && ended.get());
+    CHECK(journey.until([&] { return journey.framesSaved() == 3; }));
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -474,5 +492,6 @@ int wmain(int argc, wchar_t** argv) {
     goesOnAfterTheEditorIsKilled();
     goesOnAfterEditWasPressedTwice();
     cancelsAndTakesItBack();
+    setupAsksAboutChanges();
     return checkResult();
 }

@@ -59,6 +59,15 @@ Rect fit(Size snip, const Rect& room) {
 
 }  // namespace
 
+Rect placeOfPlay(const Rect& picture, unsigned dpi) noexcept {
+    const int side = look::scaled(look::preview::Play, dpi);
+    if (picture.width() < side || picture.height() < side) {
+        return {};
+    }
+    const Point corner{(picture.left + picture.right - side) / 2, (picture.top + picture.bottom - side) / 2};
+    return {corner.x, corner.y, corner.x + side, corner.y + side};
+}
+
 PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& settings, const MeasureWords& measure) {
     const auto px = [&](int size) { return look::scaled(size, settings.dpi); };
     const bool large = settings.sizeOfWindowsOwn;

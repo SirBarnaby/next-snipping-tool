@@ -87,6 +87,7 @@ add_library(snip_core STATIC
   src/settings/PageRows.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
+  src/ui/Frost.cpp
   src/ui/PanelLayout.cpp
   src/ui/PreviewLayout.cpp
   src/ui/ToolbarLayout.cpp
@@ -179,7 +180,6 @@ if(MSVC)
   add_library(snip_app STATIC
     src/app/App.cpp
     src/app/Menu.cpp
-    src/app/PinnedGif.cpp
     src/app/Pins.cpp
     src/app/Program.cpp
     src/app/RecorderSide.cpp
@@ -187,6 +187,7 @@ if(MSVC)
     src/app/Session.cpp
     src/app/Shell.cpp
     src/app/Shortcuts.cpp
+    src/app/ShownGif.cpp
     src/app/SnipSide.cpp
     src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC

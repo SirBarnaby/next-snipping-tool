@@ -104,6 +104,9 @@ inline constexpr int FromScreenEdge = 16;
 }  // namespace panel
 
 namespace preview {
+inline constexpr int Play = 40;  // the button in the middle of a GIF that stands still
+inline constexpr int PlayIcon = 16;
+inline constexpr Color BehindPlay = rgb(0x000000, 0.6);
 inline constexpr int Width = 276;
 inline constexpr int WidthLikeWindows = 364;
 inline constexpr int FromScreenEdge = 16;
@@ -160,6 +163,7 @@ inline constexpr wchar_t Down = 0xE70D;
 inline constexpr wchar_t Settings = 0xE713;
 inline constexpr wchar_t Preview = 0xE8A7;
 inline constexpr wchar_t Pin = 0xE718;
+inline constexpr wchar_t Play = 0xE768;
 inline constexpr wchar_t Keyboard = 0xE765;
 inline constexpr wchar_t About = 0xE946;
 }  // namespace icon

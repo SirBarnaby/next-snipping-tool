@@ -149,6 +149,15 @@ void record(const Rect& area, std::optional<recorder::ScreenSource> screen, App&
 }
 
 int runApp(const StartOrder& order, const Setup& setup) {
+    if (order.isFromSetup && isElevated()) {
+        // Setup was started by an administrator, but the app is for the person. Our other processes
+        // couldn't even talk to one with more rights than they have.
+        const Ole ole;
+        const std::wstring words = std::wstring(order.isNew ? NewWord : UpdatedWord) + (order.isQuiet && order.isNew ? L" " + std::wstring(QuietWord) : L"");
+        if (startSelfByExplorer(words)) {
+            return 0;
+        }
+    }
     const OnlyOne only(L"SnippingApp" + setup.places.apart);
     if (!only.isFirst()) {
         // It runs already. Someone who starts it by hand wants to see its settings.
@@ -261,6 +270,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                 app->doWaiting();
                                 app->finish();
                             },
+                        .closing = [&app, &recordings] { recordings->finishAll([&app] { app->close(); }); },
                         .screenOff = [&app](bool isOff) { app->setScreenOff(isOff); }},
         setup.places.apart);
     const Stage* const stage = setup.stage.get();
@@ -392,12 +402,17 @@ int runSettings(const Setup& setup) {
     controls::Controls::endProcess(0);
 }
 
-// Another process of the same program, wherever it was started from.
-bool isThisProgram(DWORD process) {
-    const Handle its(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process));
+std::wstring imageOf(HANDLE process) {
     wchar_t path[1024]{};
     DWORD size = 1024;
-    return its && QueryFullProcessImageNameW(its.get(), 0, path, &size) && _wcsicmp(path, ownPath().c_str()) == 0;
+    return process && QueryFullProcessImageNameW(process, 0, path, &size) ? path : L"";
+}
+
+// Another process of the same program. Both paths come from the same place, since there can be two
+// ways to one file.
+bool isThisProgram(DWORD process) {
+    const Handle its(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process));
+    return _wcsicmp(imageOf(its.get()).c_str(), imageOf(GetCurrentProcess()).c_str()) == 0;
 }
 
 // For someone who is asked whether to save a drawing.
@@ -418,7 +433,8 @@ int run(const StartOrder& order, const Setup& setup) {
         case StartOrder::As::Settings: return runSettings(setup);
         case StartOrder::As::Drawing: return runDrawing(order.snip, setup);
         case StartOrder::As::End: return endRunning(isThisProgram, LongestQuestion) ? 0 : 1;
-        case StartOrder::As::CleanUp: leaveNothingBehind(setup); return 0;
+        case StartOrder::As::SaveRest: saveTheRest(setup); return 0;
+        case StartOrder::As::CleanUp: leaveNothingBehind(setup, isThisProgram); return 0;
         default: return setup.edit ? setup.edit(order, setup) : 0;
     }
 }

@@ -18,6 +18,20 @@ bool exists(const std::wstring& path) noexcept {
     return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
+// A virus scanner, or a program that keeps folders the same on several PCs, has a new file open for
+// a moment. `attempt` returns Windows' error, or 0.
+template <typename Attempt>
+DWORD patiently(Attempt attempt) {
+    constexpr int Most = 15;
+    constexpr DWORD BetweenMs = 20;
+    DWORD error = attempt();
+    for (int i = 1; i < Most && (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || error == ERROR_ACCESS_DENIED); ++i) {
+        Sleep(BetweenMs);
+        error = attempt();
+    }
+    return error;
+}
+
 DWORD setTime(const std::wstring& path, std::uint64_t fileTime) noexcept {
     const Handle file(CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                   nullptr, OPEN_EXISTING, 0, nullptr));
@@ -84,10 +98,18 @@ DWORD writeNew(const std::wstring& path, std::span<const std::byte> bytes) noexc
 }
 
 std::optional<std::vector<std::byte>> readWhole(const std::wstring& path) {
-    const Handle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                  FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+    Handle file;
+    const DWORD error = patiently([&]() -> DWORD {
+        const HANDLE opened = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                          OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (opened == INVALID_HANDLE_VALUE) {
+            return GetLastError();
+        }
+        file.reset(opened);
+        return ERROR_SUCCESS;
+    });
     LARGE_INTEGER size{};
-    if (!file || file.get() == INVALID_HANDLE_VALUE || !GetFileSizeEx(file.get(), &size)) {
+    if (error != ERROR_SUCCESS || !GetFileSizeEx(file.get(), &size)) {
         return std::nullopt;
     }
     std::vector<std::byte> bytes(static_cast<std::size_t>(size.QuadPart));
@@ -143,10 +165,16 @@ Written writeInto(const std::wstring& folder, const std::wstring& stem, const st
     for (int i = 0; i < MostNames; ++i, name = nextName(name)) {
         const std::wstring path = pathIn(folder, name + ending);
         // Without the wish to replace, this fails if anything has the name.
-        if (MoveFileExW(unfinished.c_str(), path.c_str(), 0)) {
+        error = patiently([&]() -> DWORD {
+            if (MoveFileExW(unfinished.c_str(), path.c_str(), 0)) {
+                return ERROR_SUCCESS;
+            }
+            const DWORD why = GetLastError();
+            return exists(path) ? ERROR_ALREADY_EXISTS : why;
+        });
+        if (error == ERROR_SUCCESS) {
             return {.error = ERROR_SUCCESS, .path = path};
         }
-        error = GetLastError();
         if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS && !exists(path)) {
             break;
         }
@@ -168,11 +196,14 @@ Written writeOver(const std::wstring& path, std::span<const std::byte> bytes, st
     }
     if (error == ERROR_SUCCESS) {
         // Keeps what else belongs to the file, such as who may read it.
-        if (ReplaceFileW(path.c_str(), unfinished.c_str(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr)) {
+        error = patiently([&]() -> DWORD {
+            const BOOL worked = ReplaceFileW(path.c_str(), unfinished.c_str(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr);
+            return worked ? ERROR_SUCCESS : GetLastError();
+        });
+        if (error == ERROR_SUCCESS) {
             setTime(path, fileTime);
             return {.error = ERROR_SUCCESS, .path = path};
         }
-        error = GetLastError();
         DeleteFileW(unfinished.c_str());
     }
     return {.error = error, .path = {}};

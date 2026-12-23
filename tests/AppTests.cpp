@@ -3,9 +3,13 @@
 
 #include "Check.h"
 #include "OnWindows.h"
+#include "Printed.h"
 #include "app/App.h"
 #include "clipboard/MemoryBoard.h"
 #include "files/Png.h"
+#include "recorder/RecordingFiles.h"
+#include "recorder/gif/EncodingThreads.h"
+#include "recorder/gif/GifEncoder.h"
 
 #include <objbase.h>
 
@@ -419,9 +423,14 @@ std::wstring drawnFile(const Place& place, std::uint8_t shade) {
     return file.path;
 }
 
-std::uint8_t shadeOf(const std::wstring& path) {
-    const auto image = files::fromPng(files::readWhole(path).value_or(std::vector<std::byte>{}));
-    return image ? std::to_integer<std::uint8_t>(image->pixels()[0]) : std::uint8_t{0};
+// Says why, if there is no picture to be had from it.
+int shadeOf(const std::wstring& path) {
+    const auto bytes = files::readWhole(path);
+    const auto image = bytes ? files::fromPng(*bytes) : std::nullopt;
+    if (!image) {
+        std::fprintf(stderr, "%ls: %s\n", path.c_str(), bytes ? "is no picture" : "can't be read");
+    }
+    return image ? std::to_integer<int>(image->pixels()[0]) : -1;
 }
 
 std::uint8_t shadeOf(const std::shared_ptr<const Image>& image) {
@@ -480,7 +489,9 @@ void aCopyDoesntMakeItForgetTheFolder() {
     }
     moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
     Tested later(place);
-    CHECK(later.waitFor([&] { return place.count(L"Client work") == 1 && later.app.saving().waiting() == 0; }));
+    // Not as soon as there is a file, because that can be the half that is still being written.
+    CHECK(later.waitFor([&] { return later.shown().starts_with(L"Saved to Client work"); }));
+    CHECK(place.count(L"Client work") == 1);
     for (const auto& file : fs::directory_iterator(place.at(L"Client work").path)) {
         CHECK(shadeOf(file.path().wstring()) == 0xFF);  // the snip as it was taken
     }
@@ -659,6 +670,102 @@ void finishesAGif() {
     tested.app.chooseFolder(std::nullopt);
     tested.app.gifFinished(10, place.gif("filed"));
     CHECK(tested.waitFor([&] { return place.count(L"Client work") == 1; }));
+}
+
+// A real one, each color for 40 ms
+std::wstring gifOf(const Place& place, const std::vector<std::uint8_t>& shades, std::uint32_t width, std::uint32_t height) {
+    static int number = 0;
+    const fs::path path = place.folder() / (L"real " + std::to_wstring(++number) + L".gif");
+    recorder::gif::EncodingThreads threads(1);
+    recorder::GifFile file(path);
+    recorder::gif::GifEncoder encoder(width, height, file, threads);
+    int time = 0;
+    for (const std::uint8_t shade : shades) {
+        Image image(width, height);
+        std::ranges::fill(image.pixels(), std::byte{shade});
+        encoder.add(image, recorder::Hundredths(4 * time++));
+    }
+    encoder.finish(recorder::Hundredths(4 * time));
+    return path.wstring();
+}
+
+void playsAGifOnItsCard() {
+    const Place place(L"cardgif");
+    Tested tested(place);
+    const auto shade = [&] {
+        const auto& preview = tested.app.preview();
+        const Rect picture = preview.layout().picture;
+        return test::pixelOf(test::drawnIn(preview.window()), picture.left + 1, picture.top + 1) & 0xFF;
+    };
+    const auto shows = [&](std::set<std::uint32_t> wanted) {
+        return tested.waitFor([&] {
+            wanted.erase(shade());
+            return wanted.empty();
+        });
+    };
+    fs::create_directories(place.folder() / L"own");
+    (void)tested.app.gifStopped(7, stillOf(0x77), {10, 10, 50, 40});
+    CHECK(shade() == 0x77);
+    tested.app.gifFinished(7, gifOf(place, {0x10, 0x90, 0xE0}, 40, 30));
+    if (readWindowsLook().animations) {
+        CHECK(shows({0x10, 0x90, 0xE0}));
+        // While an area is chosen the card is away, and then it goes on.
+        tested.app.setSnipping(true);
+        tested.app.setSnipping(false);
+        CHECK(shows({0x10, 0x90, 0xE0}));
+    } else {
+        CHECK(shows({0x10}));
+    }
+    // A snip takes the card, and the GIF is over.
+    const SnipNumber snip = tested.snip();
+    CHECK(tested.waitFor([&] { return tested.board->holds() == snip; }));
+    for (int i = 0; i < 20; ++i) {
+        (void)tested.app.step(10);
+        CHECK(shade() == 0xFF);
+    }
+}
+
+void makesRoomForARecording() {
+    const Place place(L"makesroom");
+    Tested tested(place);
+    tested.snip();
+    CHECK(tested.app.card().has_value());
+    tested.app.setSnipping(true);
+    tested.app.recordingComes();
+    tested.app.setSnipping(false);
+    CHECK(!tested.app.card() && !tested.app.preview().isVisible());
+    // One that couldn't be saved stays, or nobody would hear of it.
+    tested.app.chooseFolder(place.at(L"Client work"));
+    moveFolder(place.at(L"Client work").path, place.at(L"moved").path);
+    tested.snip();
+    CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 1; }));
+    tested.app.recordingComes();
+    CHECK(tested.app.card() && tested.app.card()->staysOpen);
+}
+
+void keepsAPictureOfEachGif() {
+    const Place place(L"gifpicture");
+    Tested tested(place);
+    Editor window(place.name());
+    fs::create_directories(place.folder() / L"own");
+    const SnipNumber gif = tested.app.gifStopped(7, stillOf(0x77), {10, 10, 50, 40});
+    tested.app.gifFinished(7, gifOf(place, {0x10, 0x90}, 40, 30));
+    CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin] [Edit]"));
+    // A snip takes its card, and nobody keeps a picture of the GIF any more. Then its editor saves.
+    tested.snip();
+    CHECK(tested.waitFor([&] { return tested.released.size() == 1; }));
+    CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = 7, .file = gifOf(place, {0x30, 0x60}, 20, 10)}));
+    CHECK(tested.waitForCard(L"Saved to Screenshots [Pin] [Edit] [Move]"));
+    tested.app.pressed(Button::Pin);
+    const auto* const pin = tested.app.pins().find(gif);
+    CHECK(pin && pin->shape().area().width() == 20);
+    // Its card goes, and then the pin, by a double click. Nobody needs the recording after that.
+    tested.app.cardClosed();
+    CHECK(std::ranges::find(tested.released, 7u) == tested.released.end());
+    if (pin) {
+        SendMessageW(pin->window(), WM_LBUTTONDBLCLK, 0, 0);
+    }
+    CHECK(tested.waitFor([&] { return std::ranges::find(tested.released, 7u) != tested.released.end(); }));
 }
 
 void aRecordingThatComesToNothing() {
@@ -934,6 +1041,9 @@ int main() {
     aCopyDoesntMakeItForgetTheFolder();
     anOlderVersionDoesntComeBack();
     finishesAGif();
+    playsAGifOnItsCard();
+    keepsAPictureOfEachGif();
+    makesRoomForARecording();
     aRecordingThatComesToNothing();
     pinsSnips();
     pinsTheLastOneByShortcut();

@@ -20,10 +20,10 @@ inline std::uint32_t pixelOf(const Image& image, int x, int y) {
     return value;
 }
 
-// Over black where nothing is.
-[[nodiscard]] inline Image printed(HWND window) {
-    DwmFlush();
-    DwmFlush();
+namespace detail {
+
+template <typename Draw>
+Image read(HWND window, Draw draw) {
     RECT place{};
     GetWindowRect(window, &place);
     const int width = place.right - place.left;
@@ -34,12 +34,32 @@ inline std::uint32_t pixelOf(const Image& image, int x, int y) {
     const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(nullptr));
     const Owned<HBITMAP, DeleteObject> bitmap(CreateDIBSection(memory.get(), &info, DIB_RGB_COLORS, &bits, nullptr, 0));
     HGDIOBJ const before = SelectObject(memory.get(), bitmap.get());
-    CHECK(PrintWindow(window, memory.get(), PW_RENDERFULLCONTENT));
+    CHECK(draw(memory.get(), width, height));
     GdiFlush();
     Image image(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
     std::memcpy(image.pixels().data(), bits, image.pixels().size());
     SelectObject(memory.get(), before);
     return image;
+}
+
+}  // namespace detail
+
+// Over black where nothing is.
+[[nodiscard]] inline Image printed(HWND window) {
+    DwmFlush();
+    DwmFlush();
+    return detail::read(window, [&](HDC memory, int, int) { return PrintWindow(window, memory, PW_RENDERFULLCONTENT); });
+}
+
+// One that is kept out of pictures, and so out of the other kind too. Only for windows that are
+// drawn into with GDI or Direct2D.
+[[nodiscard]] inline Image drawnIn(HWND window) {
+    return detail::read(window, [&](HDC memory, int width, int height) {
+        HDC const device = GetDC(window);
+        const BOOL worked = BitBlt(memory, 0, 0, width, height, device, 0, 0, SRCCOPY);
+        ReleaseDC(window, device);
+        return worked;
+    });
 }
 
 }  // namespace snip::test

@@ -88,7 +88,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 ### Pins
 
-`app::Pins` holds a `ui::PinWindow` for each pinned snip or GIF. A `ui::PinFace` brings the picture onto the screen: `StillFace` for a snip, `PlayingFace` for what changes many times a second. `app::PinnedGif` plays a GIF there and lets it rest while `SeenWatch` says that nobody sees it. Where it is and how large follows from `core/PinShape`, which is tested without a window. Unlike the rest of our windows a pin is in later snips and recordings, since it is part of what people see.
+`app::Pins` holds a `ui::PinWindow` for each pinned snip or GIF. A `ui::PinFace` brings the picture onto the screen: `StillFace` for a snip, `PlayingFace` for what changes many times a second. `app::ShownGif` plays a GIF there, and on the card, and lets it rest while `SeenWatch` says that nobody sees it. Where it is and how large follows from `core/PinShape`, which is tested without a window. Unlike the rest of our windows a pin is in later snips and recordings, since it is part of what people see.
 
 ### The snip view
 

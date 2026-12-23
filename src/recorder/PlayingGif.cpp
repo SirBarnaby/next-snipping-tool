@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <numeric>
 #include <utility>
 
 namespace snip::recorder {
@@ -44,6 +45,7 @@ void PlayingGif::play() noexcept {
     try {
         gif::GifFrames frames(file_);
         const std::size_t count = frames.delays().size();
+        length_ = std::accumulate(frames.delays().begin(), frames.delays().end(), Hundredths{0}).count();
         Time due = now();
         bool isFirst = true;
         for (std::size_t frame = 0; !isOver_; frame = (frame + 1) % count) {

@@ -38,6 +38,9 @@ struct PreviewSettings {
     bool sizeOfWindowsOwn = false;  // as large as Windows' own notification
 };
 
+// The button in the middle of a GIF that stands still. Empty where the picture has no room for it.
+[[nodiscard]] Rect placeOfPlay(const Rect& picture, unsigned dpi) noexcept;
+
 [[nodiscard]] PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& settings,
                                           const MeasureWords& measure);
 

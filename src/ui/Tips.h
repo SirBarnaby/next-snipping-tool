@@ -25,6 +25,7 @@ public:
     // In place of all from before. Costs nothing if they are the same.
     void set(std::vector<Tip> tips);
     void setDark(bool isDark) const;
+    [[nodiscard]] HWND window() const noexcept { return window_.get(); }
 
 private:
     HWND owner_;

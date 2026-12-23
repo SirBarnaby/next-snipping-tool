@@ -1,7 +1,6 @@
 #pragma once
 
 #include "recorder/PlayingGif.h"
-#include "ui/PinWindow.h"
 #include "win/SeenWatch.h"
 
 #include <filesystem>
@@ -10,17 +9,18 @@
 
 namespace snip::app {
 
-// Plays a GIF in its pin, over and over. It rests while nobody can see it.
-class PinnedGif {
+// Plays a GIF in a pin or on the card, over and over. It rests while nobody can see it.
+class ShownGif {
 public:
+    using Show = std::function<void(std::shared_ptr<const Image> picture)>;
     using Later = std::function<void(std::function<void()>)>;
 
-    // `later` does something on the thread of the window, and may be called from any. The window has
-    // to outlive this.
-    PinnedGif(ui::PinWindow& window, Later later, bool isPaused);
-    ~PinnedGif();
-    PinnedGif(const PinnedGif&) = delete;
-    PinnedGif& operator=(const PinnedGif&) = delete;
+    // `show` gets each picture on the thread of the window. `later` does something on that thread
+    // and may be called from any. The window has to outlive this.
+    ShownGif(HWND window, Show show, Later later, bool isPaused);
+    ~ShownGif();
+    ShownGif(const ShownGif&) = delete;
+    ShownGif& operator=(const ShownGif&) = delete;
 
     // From its start. Also for another version of it. Its first picture shows in any case, since it
     // can be another one than before.
@@ -28,15 +28,17 @@ public:
     [[nodiscard]] bool isPaused() const noexcept { return isPaused_; }
     void setPaused(bool paused);  // by the person
     void setResting(bool resting);
+    // How long one round takes. Known as soon as a picture has come.
+    [[nodiscard]] recorder::Hundredths length() const { return gif_ ? gif_->length() : recorder::Hundredths{0}; }
 
 private:
     struct Waiting;
 
-    void show();
+    void take();
     [[nodiscard]] bool mayMove() const { return !isPaused_ && !isResting_ && seen_.isSeen(); }
     void update();
 
-    ui::PinWindow& window_;
+    Show show_;
     Later later_;
     SeenWatch seen_;
     bool isPaused_;

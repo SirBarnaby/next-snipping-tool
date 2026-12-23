@@ -96,6 +96,7 @@ void goesWhereItBelongs(const std::wstring& setup) {
         return std::ranges::find(order, step, [](const auto& each) { return each.second; })->first;
     };
     CHECK(when(L"EndIt") < when(L"InstallValidate") && when(L"CleanUp") < when(L"RemoveFiles"));
+    CHECK(when(L"SaveRest") < when(L"CleanUp") && order.at(-2) == L"StartAfterCancel" && order.at(-3) == L"StartAfterFailure");
     CHECK(when(L"InstallInitialize") < when(L"RemoveExistingProducts") && when(L"InstallFinalize") < when(L"StartIt"));
 
     // Which of its own steps are taken
@@ -108,7 +109,7 @@ void goesWhereItBelongs(const std::wstring& setup) {
         }
         std::vector<std::wstring> steps;
         forEach(database, L"SELECT `CustomAction`.`Action`, `Condition` FROM `CustomAction`, `InstallExecuteSequence` WHERE "
-                          L"`CustomAction`.`Action` = `InstallExecuteSequence`.`Action` ORDER BY `Sequence`",
+                          L"`CustomAction`.`Action` = `InstallExecuteSequence`.`Action` AND `Sequence` > 0 ORDER BY `Sequence`",
                 [&](MSIHANDLE record) {
                     if (MsiEvaluateConditionW(product, fieldOf(record, 2).c_str()) == MSICONDITION_TRUE) {
                         steps.push_back(fieldOf(record, 1));
@@ -120,7 +121,7 @@ void goesWhereItBelongs(const std::wstring& setup) {
     CHECK((taken({}) == Steps{L"StartItSilently"}));  // nothing is shown in this test
     CHECK((taken({{L"OLDER", L"{1}"}}) == Steps{L"EndIt", L"StartItAgain"}));
     CHECK((taken({{L"NEWER", L"{1}"}})[0] == L"StayWithNewer"));
-    CHECK((taken({{L"Installed", L"1"}, {L"REMOVE", L"ALL"}}) == Steps{L"EndIt", L"CleanUp"}));
+    CHECK((taken({{L"Installed", L"1"}, {L"REMOVE", L"ALL"}}) == Steps{L"EndIt", L"SaveRest", L"CleanUp"}));
     // The one before, while the next one takes its place
     CHECK((taken({{L"Installed", L"1"}, {L"REMOVE", L"ALL"}, {L"UPGRADINGPRODUCTCODE", L"{1}"}}) == Steps{L"EndIt"}));
 }

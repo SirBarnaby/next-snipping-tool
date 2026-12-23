@@ -75,8 +75,10 @@ void understandsHowItIsStarted() {
     CHECK(read({}) == StartOrder{});
     CHECK((read({L"--quiet"}) == StartOrder{.isQuiet = true}));
     CHECK((read({L"--settings"}) == StartOrder{.as = As::Settings}));
-    CHECK((read({L"--installed"}) == StartOrder{.isNew = true}));
-    CHECK((read({L"--installed", L"--quiet"}) == StartOrder{.isQuiet = true, .isNew = true}));
+    CHECK((read({L"--installed"}) == StartOrder{.isNew = true, .isFromSetup = true}));
+    CHECK((read({L"--installed", L"--quiet"}) == StartOrder{.isQuiet = true, .isNew = true, .isFromSetup = true}));
+    CHECK((read({L"--updated"}) == StartOrder{.isQuiet = true, .isFromSetup = true}));
+    CHECK((read({L"--save-rest"}) == StartOrder{.as = As::SaveRest}));
     CHECK((read({L"--end"}) == StartOrder{.as = As::End}) && (read({L"--clean-up"}) == StartOrder{.as = As::CleanUp}));
     CHECK((read({L"--edit", L"42"}) == StartOrder{.as = As::Editor, .recording = 42}));
     CHECK((read({L"--edit", L"42", L"8", L"12"}) == StartOrder{.as = As::Editor, .recording = 42, .handles = {8, 12}}));

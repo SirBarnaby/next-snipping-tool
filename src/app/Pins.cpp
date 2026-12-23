@@ -14,7 +14,13 @@ void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture,
     Pin pin;
     pin.window = std::make_unique<ui::PinWindow>(
         painter_,
-        ui::PinWindow::Events{.closed = [this, snip] { doors_.later([this, snip] { close(snip); }); },
+        ui::PinWindow::Events{.closed =
+                                  [this, snip] {
+                                      doors_.later([this, snip] {
+                                          close(snip);
+                                          doors_.closed();
+                                      });
+                                  },
                               .menuWanted = [this, snip](POINT at) { doors_.openMenu(snip, at); },
                               .copyWanted = [this, snip] { doors_.copy(snip); },
                               .clicked = [this, snip] { playOrPause(snip); }},
@@ -23,7 +29,9 @@ void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture,
             .name = name, .onEveryDesktop = onEveryDesktop_, .plays = kind == Kind::Gif, .unseen = isUnseen_});
     if (kind == Kind::Gif) {
         // For those who have told Windows that they don't want things to move.
-        pin.gif = std::make_unique<PinnedGif>(*pin.window, doors_.later, !look_.animations);
+        pin.gif = std::make_unique<ShownGif>(
+            pin.window->window(), [window = pin.window.get()](std::shared_ptr<const Image> each) { window->setPicture(std::move(each)); },
+            doors_.later, !look_.animations);
         pin.gif->setResting(rests_ != 0);
     }
     pins_[snip] = std::move(pin);

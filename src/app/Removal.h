@@ -16,9 +16,13 @@ namespace snip::app {
 // has to be asked about a drawing and doesn't answer in time.
 [[nodiscard]] bool endRunning(const std::function<bool(DWORD process)>& isOurs, std::chrono::milliseconds longest);
 
-// Before the program is removed: takes back all that it has told Windows, and its settings. Snips
-// that still wait for their folder are saved, into the usual folder if theirs is gone. Nothing that
-// was saved is touched.
-void leaveNothingBehind(const Setup& setup);
+// The next two before the program is removed. Nothing that was saved is touched.
+//
+// Saves the snips that still wait for their folder and the GIFs that were still being finished, into
+// the usual folder if theirs is gone. Can be done any number of times.
+void saveTheRest(const Setup& setup);
+// Takes back all that the program has told Windows, and its settings and own files. Does nothing as
+// long as somebody still works on a drawing.
+void leaveNothingBehind(const Setup& setup, const std::function<bool(DWORD process)>& isOurs);
 
 }  // namespace snip::app

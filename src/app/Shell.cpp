@@ -8,6 +8,7 @@
 #include <exdisp.h>
 #include <servprov.h>
 #include <shellapi.h>
+#include <shldisp.h>
 #include <shlguid.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -158,6 +159,51 @@ Handle startSelf(const std::wstring& words) {
     // It is started because someone clicked on us, so its window may come to the front.
     AllowSetForegroundWindow(started.dwProcessId);
     return Handle(started.hProcess);
+}
+
+bool isElevated() noexcept {
+    HANDLE opened = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &opened)) {
+        return false;
+    }
+    const Handle token(opened);
+    TOKEN_ELEVATION_TYPE type = TokenElevationTypeDefault;
+    DWORD size = 0;
+    return GetTokenInformation(token.get(), TokenElevationType, &type, sizeof type, &size) && type == TokenElevationTypeFull;
+}
+
+bool startSelfByExplorer(const std::wstring& words) noexcept {
+    // Windows' own way to it: the desktop belongs to File Explorer, and what that starts has its rights.
+    ComPtr<IShellWindows> all;
+    ComPtr<IDispatch> desktop;
+    ComPtr<IServiceProvider> services;
+    ComPtr<IShellBrowser> browser;
+    ComPtr<IShellView> view;
+    ComPtr<IDispatch> background;
+    ComPtr<IShellFolderViewDual> folder;
+    ComPtr<IDispatch> application;
+    ComPtr<IShellDispatch2> shell;
+    VARIANT none{};
+    long window = 0;
+    if (FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&all))) ||
+        all->FindWindowSW(&none, &none, SWC_DESKTOP, &window, SWFO_NEEDDISPATCH, &desktop) != S_OK || !desktop ||
+        FAILED(desktop.As(&services)) || FAILED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser))) ||
+        FAILED(browser->QueryActiveShellView(&view)) || FAILED(view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&background))) ||
+        FAILED(background.As(&folder)) || FAILED(folder->get_Application(&application)) || FAILED(application.As(&shell))) {
+        return false;
+    }
+    const auto textOf = [](const std::wstring& text) {
+        VARIANT value{};
+        value.vt = VT_BSTR;
+        value.bstrVal = SysAllocString(text.c_str());
+        return value;
+    };
+    VARIANT given = textOf(words);
+    BSTR const program = SysAllocString(ownPath().c_str());
+    const HRESULT result = shell->ShellExecute(program, given, none, none, none);
+    SysFreeString(program);
+    VariantClear(&given);
+    return SUCCEEDED(result);
 }
 
 SignIn::SignIn(std::wstring place)
