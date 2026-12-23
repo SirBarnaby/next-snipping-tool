@@ -233,7 +233,8 @@ SNIP_TEXT(GuideLines, L"Guide lines")
 SNIP_TEXT(UseAccent, L"Use accent color")
 SNIP_TEXT(UseAccentHelp, L"When off, lines are white.")
 
-// Settings: Preview, Pins, GIF, Shortcuts, About
+// Settings: Preview, Pins, GIF, Shortcuts, About. The folder is the name in the pictures there
+SNIP_TEXT(SampleFolder, L"Client work")
 SNIP_TEXT(ButtonsGroup, L"Buttons")
 SNIP_TEXT(PinEverywhere, L"Show on every desktop")
 SNIP_TEXT(PinsHelp, L"Scroll to zoom. Ctrl+scroll to fade. Double-click to close.")

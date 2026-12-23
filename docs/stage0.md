@@ -39,7 +39,7 @@ The desktop picture is not yet the light on the screen; that comes later.
 
 - XAML Islands work in an unpackaged C++ program. First page 222 ms after main, 275 ms in dark.
 - 19.8 MB private memory while open and the same once closed, so settings should be their own short-lived process.
-- `ControlsWindow` paints the page and the title bar dark, which these controls don't do by themselves. Not seen on the screen yet, as are high contrast, text size, scaling, the keyboard and Narrator.
+- `ControlsWindow` paints the page and the title bar dark, which these controls don't do by themselves. Seen on the screen with `Showroom`, in light and dark. Not seen yet: high contrast, text size, scaling, the keyboard and Narrator.
 
 ## Shared capture (`src/capture`)
 
@@ -57,7 +57,7 @@ Three checkers tried to refute it. What changes the design:
 
 - `keys/KeyListener` with its rules in `core/SnipKeys`. It has never met Windows' own shortcut yet; `probes/sandbox` is ready for that.
 - `core/Saving`: where snips go and what the preview says, with failures, waiting snips and leaving a series.
-- `controls/ControlsWindow`: the window for Windows' own controls. 20 runs with three windows each opened and closed without a crash, never on the screen. How it looks, dark mode with its title bar, the keyboard, scaling and Narrator are still to be checked there. The controls can't draw themselves into a picture while the display is off.
+- `controls/ControlsWindow`: the window for Windows' own controls. 20 runs with three windows each opened and closed without a crash, never on the screen. How it looks, dark mode with its title bar, the keyboard, scaling and Narrator are still to be checked there. At first they drew only once, without words and icons, because the area for them was not visible before they were put into it. That was found on the screen on 23 December and fixed. Since then they also draw themselves into a picture without being shown, as long as the PC is unlocked with its display on.
 - `link/Link`: messages between our processes, tested with two real ones.
 - `src/ui`: the preview card, the toolbar and the panel, in light and dark, at any scaling and text size. The layouts need no Windows headers and are tested. `Pictures` draws all of them into files. The toolbar can look like the picked drawing or like Windows' own; its Windows values were read from Windows' files and still have to be compared on the screen. No window shows any of it yet.
 - `core/Settings` and `settings/SettingsStore`: every switch, the looks and the folders, kept in the registry. Reading them all takes 0.04 ms.

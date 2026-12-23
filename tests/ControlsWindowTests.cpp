@@ -4,7 +4,14 @@
 #include "OnWindows.h"
 #include "controls/ControlsWindow.h"
 
+#include "../probes/Desktop.h"
+
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
+
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 
 using namespace snip;
@@ -51,6 +58,39 @@ void holdsControls() {
     CHECK(window.root().Children().Size() == 1);
 }
 
+// Whether Windows goes on drawing after its first try. It once stopped there, and every window had
+// neither words nor icons on the real screen, while all tests passed.
+void keepsDrawing() {
+    try {
+        probe::requireVisibleDesktop();
+    } catch (const std::exception&) {
+        std::puts("the controls can only be seen drawing while the PC is unlocked with its display on");
+        return;
+    }
+    ControlsWindow window(unseen());
+    xaml::Controls::TextBlock words;
+    words.Text(L"Words");
+    words.FontSize(60);
+    window.setContent(words);
+    window.show();
+    const auto darkPixels = [&] {
+        const xaml::Media::Imaging::RenderTargetBitmap bitmap;
+        const auto drawing = bitmap.RenderAsync(window.root());
+        if (!waitFor(window, [&] { return drawing.Status() == winrt::Windows::Foundation::AsyncStatus::Completed; })) {
+            return std::ptrdiff_t{-1};
+        }
+        const auto reading = bitmap.GetPixelsAsync();
+        CHECK(waitFor(window, [&] { return reading.Status() == winrt::Windows::Foundation::AsyncStatus::Completed; }));
+        const auto pixels = reading.GetResults();
+        return std::count_if(pixels.data(), pixels.data() + pixels.Length(), [](std::uint8_t part) { return part < 0x80; });
+    };
+    window.root().RequestedTheme(xaml::ElementTheme::Light);
+    const auto first = darkPixels();
+    CHECK(first > 500);
+    words.Text(L"Words and more words");
+    CHECK(darkPixels() > first);
+}
+
 void asksBeforeClosing() {
     ControlsWindow window(unseen());
     window.setContent(xaml::Controls::Button());
@@ -86,6 +126,7 @@ int main() {
     try {
         const Controls controls;
         holdsControls();
+        keepsDrawing();
         asksBeforeClosing();
         closesInUse();
         Controls::endProcess(snip::test::checkResult());
