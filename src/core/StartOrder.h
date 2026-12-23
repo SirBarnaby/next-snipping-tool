@@ -18,7 +18,10 @@ struct StartOrder {
         Drawing,   // the window for drawing on one snip
     };
     As as = As::App;
-    std::uint64_t recording = 0;  // for the editor
+    // For the editor: which recording it is, and two handles by which it gets that
+    std::uint64_t recording = 0;
+    std::wstring pictures;
+    std::wstring list;
     // For drawing: the picture, and where the snip was saved, if it was.
     struct Snip {
         std::uint64_t taken = 0;

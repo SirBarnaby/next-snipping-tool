@@ -101,7 +101,10 @@ if(MSVC)
   target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite ole32 shcore windowscodecs)
 
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
-  add_library(snip_controls STATIC src/controls/ControlsWindow.cpp src/controls/SaveQuestion.cpp)
+  add_library(snip_controls STATIC
+    src/controls/ControlsWindow.cpp
+    src/controls/CropFrameView.cpp
+    src/controls/SaveQuestion.cpp)
   target_link_libraries(snip_controls PUBLIC snip_settings dwmapi user32 windowsapp)
   # These headers take most of the build otherwise.
   target_precompile_headers(snip_controls PRIVATE src/controls/Xaml.h)
@@ -145,9 +148,11 @@ if(MSVC)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/text/English.inc)
   configure_file(src/app/App.rc.in App.rc @ONLY)
   add_executable(Snipping WIN32 src/app/Main.cpp ${CMAKE_CURRENT_BINARY_DIR}/App.rc)
-  target_link_libraries(Snipping PRIVATE snip_app)
+  target_link_libraries(Snipping PRIVATE snip_app snip_editor)
   snip_use_controls(Snipping)
 endif()
+
+add_subdirectory(src/recorder)
 
 enable_testing()
 add_subdirectory(tests)

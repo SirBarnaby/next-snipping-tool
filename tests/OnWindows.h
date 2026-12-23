@@ -81,17 +81,35 @@ private:
     std::wstring name_;
 };
 
-// The test program once more, with these words. Null if it can't be started.
-inline Handle startAgain(const std::wstring& program, const std::wstring& words) {
+inline std::wstring thisProgram() {
+    wchar_t name[1024]{};
+    GetModuleFileNameW(nullptr, name, static_cast<DWORD>(std::size(name)));
+    return name;
+}
+
+// The test program once more, with these words. Null if it can't be started. With 0 instead of the
+// flag it writes where this one does.
+inline Handle startAgain(const std::wstring& program, const std::wstring& words, DWORD flags = CREATE_NO_WINDOW) {
     std::wstring line = L"\"" + program + L"\" " + words;
     STARTUPINFOW how{};
     how.cb = sizeof how;
     PROCESS_INFORMATION started{};
-    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &how, &started)) {
+    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, flags, nullptr, nullptr, &how, &started)) {
         return nullptr;
     }
     CloseHandle(started.hThread);
     return Handle(started.hProcess);
+}
+
+// Whatever this test starts ends with it, also if it fails.
+inline bool endAllWithThis() {
+    // Never closed here, because closing it would also end this test, before it can say how it
+    // went. Windows closes it after the test has ended.
+    HANDLE const job = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    return SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits) &&
+           AssignProcessToJobObject(job, GetCurrentProcess());
 }
 
 inline DWORD exitCodeOf(const Handle& process) {

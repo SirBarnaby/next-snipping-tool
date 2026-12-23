@@ -53,3 +53,5 @@ if(MSVC)
   snip_add_test(SnipPictureTests snip_screen)
   snip_add_test(SnipWindowsTests snip_screen)
 endif()
+
+include(Recorder.cmake)

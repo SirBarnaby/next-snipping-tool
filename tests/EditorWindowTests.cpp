@@ -1,0 +1,470 @@
+// The editor's real window with Windows' own controls. It never reaches the screen, and no key or
+// mouse is used. What a person does comes the way Narrator does it, or through the function that
+// gets the keys.
+
+#include "Check.h"
+#include "EditorSamples.h"
+#include "Narrator.h"
+#include "OnWindows.h"
+#include "recorder/FrameRenderer.h"
+#include "recorder/editor/window/EditorWindow.h"
+#include "win/Clock.h"
+#include "win/Handle.h"
+
+#include <winrt/Windows.UI.Xaml.Automation.Provider.h>
+
+#include <chrono>
+#include <cstdio>
+#include <functional>
+#include <future>
+#include <map>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace std::chrono_literals;
+using namespace snip::test;
+using namespace snip::recorder;
+using namespace snip::recorder::editor;
+using snip::Image;
+using snip::SaveFailure;
+using winrt::Windows::System::VirtualKey;
+using What = snip::link::Message::What;
+
+namespace test = snip::test;
+
+namespace {
+
+// Frame i has the color i + 1. The pointer is in all of them.
+Clip recordedFrames(std::uint32_t count, std::uint32_t width = 320, std::uint32_t height = 180) {
+    Clip clip;
+    clip.store = std::make_shared<PictureStore>(width, height);
+    const auto pointer = whiteSquare(4);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        clip.frames.push_back(
+            {.picture = std::make_shared<const StoredPicture>(clip.store->add(plain(width, height, i + 1))),
+             .pointer = {.shape = pointer, .left = 300, .top = 170},
+             .delay = Hundredths{4}});
+    }
+    clip.view.crop = {.left = 0, .top = 0, .right = width, .bottom = height};
+    return clip;
+}
+
+struct Editor {
+    explicit Editor(const Clip& clip)
+        : window({.recording = {.clip = clip,
+                                .gifBytes = 1'468'006,
+                                .number = 42,
+                                .saved = {.place = L"D:\\Work\\Recording 1.gif", .stamp = 1}},
+                  .newFile = [this] { return std::make_shared<Files::File>(files, ++files->made); },
+                  .unseen = true},
+                 app) {
+        window.window().show();
+        CHECK(until([this] { return window.picture().shown() != nullptr; }));
+    }
+
+    // Lets the window go on until something holds. False if it doesn't in time, or the window has
+    // been closed.
+    bool until(const std::function<bool()>& holds, std::chrono::milliseconds longest = 10s) {
+        return test::waitFor(holds, [this] { return window.step(10); }, static_cast<DWORD>(longest.count()));
+    }
+    bool asNarrator(const std::function<bool(const Reader&)>& act) {
+        return test::asNarrator(window.window().window(), [this](const auto& holds) { until(holds, 20s); }, act);
+    }
+    bool shows(Rgb color) {
+        return until([&] { return colorAt(*window.picture().shown(), 0) == color; });
+    }
+    void hear(What what, SaveFailure why = {}) {
+        window.hear({.what = what, .recording = 42, .why = why, .saved = {.place = L"D:\\Work\\Recording 1.gif", .stamp = 2}});
+    }
+    EditorModel& model() { return window.model(); }
+
+    std::shared_ptr<Files::Kept> files = std::make_shared<Files::Kept>();
+    FakeApp app;
+    EditorWindow window;
+};
+
+bool isSelected(Editor& editor, const std::vector<FrameRange>& frames) { return editor.model().selection() == frames; }
+
+// ---- Tests ----
+
+void tellsNarratorWhatThereIs() {
+    Editor editor(recordedFrames(8));
+    CHECK(editor.shows(1));
+    CHECK(editor.until([&] { return editor.window.strip().picturesShown() == 8; }));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        for (const wchar_t* const name :
+             {L"Undo", L"Redo", L"Delete frame", L"Crop", L"Resize", L"Freeze part of the picture", L"Show pointer",
+              L"Show changes", L"Copy", L"Save", L"Previous frame", L"Play", L"Next frame", L"Longer", L"Shorter"}) {
+            if (!reader.has(name, UIA_ButtonControlTypeId)) {
+                std::fprintf(stderr, "no button %ls\n", name);
+                CHECK(false);
+            }
+        }
+        CHECK(!reader.isOn(L"Undo") && !reader.isOn(L"Previous frame") && reader.isOn(L"Play"));
+        CHECK(reader.hasNo(L"Done", UIA_ButtonControlTypeId) && reader.hasNo(L"Close", UIA_ButtonControlTypeId));
+        CHECK(reader.has(L"Frames", UIA_ListControlTypeId) && reader.has(L"Shown for (seconds)", UIA_EditControlTypeId));
+        CHECK(reader.has(L"Frame 1 of 8, 0.04 seconds", UIA_ListItemControlTypeId));
+        CHECK(reader.has(L"Frame 1 of 8, 0.04 seconds", UIA_ImageControlTypeId));
+        CHECK(reader.has(L"Start of GIF", UIA_ThumbControlTypeId) && reader.has(L"End of GIF", UIA_ThumbControlTypeId));
+        CHECK(reader.has(L"Finished GIF, 320 by 180 pixels, 0.32 seconds, 1.4 MB", UIA_GroupControlTypeId));
+        return true;
+    }));
+}
+
+void editsWithNarrator() {
+    Editor editor(recordedFrames(8));
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.choose(L"Frame 3 of 8, 0.04 seconds"); }));
+    CHECK(editor.shows(3) && isSelected(editor, {{.first = 2}}));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.choose(L"Frame 6 of 8, 0.04 seconds", true) && reader.choose(L"Frame 7 of 8, 0.04 seconds", true);
+    }));
+    CHECK(editor.shows(7) && isSelected(editor, {{.first = 2}, {.first = 5, .count = 2}}));
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Delete 3 frames"); }));
+    CHECK(editor.shows(4) && editor.model().clip().frames.size() == 5 && isSelected(editor, {{.first = 2}}));
+    CHECK(editor.until([&] { return editor.window.strip().picturesShown() == 5; }));
+
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        CHECK(reader.has(L"Frame 5 of 5, 0.04 seconds", UIA_ListItemControlTypeId));
+        return reader.press(L"Undo");
+    }));
+    CHECK(editor.model().clip().frames.size() == 8);
+
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Show pointer"); }));
+    CHECK(!editor.model().clip().view.showsPointer);
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Show changes"); }));
+    CHECK(editor.model().look(Command::ShowChanges).isChecked && !editor.model().look(Command::ShowPointer).isChecked);
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Show changes"); }));
+
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.write(L"Shown for (seconds)", L"0,5") && reader.press(L"Longer") && reader.press(L"Next frame");
+    }));
+    CHECK(editor.model().clip().frames[2].delay == Hundredths{51} && editor.model().current() == 3);
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Frame 3 of 8, 0.51 seconds", UIA_ListItemControlTypeId) &&
+               reader.write(L"Shown for (seconds)", L"long") && reader.press(L"Previous frame");
+    }));
+    CHECK(editor.model().clip().frames[3].delay == Hundredths{4});  // that was no time
+}
+
+// The list itself only opens in a window that is in use.
+void resizes() {
+    using namespace xaml::Automation;
+    Editor editor(recordedFrames(3));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto sizes = part<xaml::Controls::MenuFlyout>(content, L"Sizes").Items();
+    const auto itemAt = [&](std::uint32_t i) { return sizes.GetAt(i).as<xaml::Controls::ToggleMenuFlyoutItem>(); };
+    CHECK(sizes.Size() == 4 && itemAt(0).IsChecked() && itemAt(2).Text() == L"50% (160 x 90)");
+    CHECK(AutomationProperties::GetName(itemAt(2)) == L"50 percent, 160 by 90 pixels");
+    Peers::FrameworkElementAutomationPeer::CreatePeerForElement(itemAt(2)).as<Provider::IToggleProvider>().Toggle();
+    CHECK(editor.until([&] { return editor.model().clip().view.percent == 50; }));
+    CHECK(itemAt(2).IsChecked() && !itemAt(0).IsChecked());
+    CHECK(editor.until([&] { return editor.window.picture().shown()->width() == 160; }));
+}
+
+void knowsTheKeys() {
+    Editor editor(recordedFrames(8));
+    const auto press = [&](VirtualKey key, bool ctrl = false, bool shift = false) { return editor.window.press(key, ctrl, shift); };
+    CHECK(press(VirtualKey::Right) && press(VirtualKey::Right) && press(VirtualKey::Right, false, true));
+    CHECK(isSelected(editor, {{.first = 2, .count = 2}}) && editor.model().current() == 3 && editor.shows(4));
+    CHECK(press(VirtualKey::Left) && isSelected(editor, {{.first = 2}}));
+    CHECK(press(VirtualKey::Delete) && editor.model().clip().frames.size() == 7);
+    CHECK(press(VirtualKey::Z, true) && editor.model().clip().frames.size() == 8);
+    CHECK(press(VirtualKey::Y, true) && editor.model().clip().frames.size() == 7);
+    CHECK(press(VirtualKey::Z, true) && press(VirtualKey::Z, true, true) && editor.model().clip().frames.size() == 7);
+    CHECK(press(VirtualKey::End) && editor.model().current() == 6 && press(VirtualKey::Right) && editor.model().current() == 6);
+    CHECK(press(VirtualKey::Home) && press(VirtualKey::Left) && editor.model().current() == 0);
+    CHECK(press(VirtualKey::A, true) && isSelected(editor, {{.first = 0, .count = 7}}));
+    CHECK(press(VirtualKey::Space) && editor.model().isPlaying() && press(VirtualKey::Space) && !editor.model().isPlaying());
+    CHECK(!press(VirtualKey::Escape) && !press(VirtualKey::Enter) && !press(VirtualKey::F1) && !press(VirtualKey::P, true));
+    CHECK(press(VirtualKey::S, true) && editor.until([&] { return editor.app.sent.size() == 1; }));
+    CHECK(editor.app.sent[0].what == What::SaveGif);
+    CHECK(press(VirtualKey::S, true) && press(VirtualKey::C, true));  // it is on its way already
+    editor.hear(What::GifSaved);
+    CHECK(editor.until([&] { return editor.app.sent.size() == 2; }) && editor.app.sent[1].what == What::CopyGif);
+}
+
+void saysWhatHappens() {
+    Editor editor(recordedFrames(6));
+    editor.app.takes = false;
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        const auto press = [&](const wchar_t* button) { return [&reader, button] { return reader.press(button); }; };
+        CHECK(reader.hearsAfter(L"Frame 2 of 6, 0.04 seconds", press(L"Next frame")));
+        CHECK(reader.hearsAfter(L"Frame 2 of 5, 0.04 seconds", press(L"Delete frame")));
+        CHECK(reader.hearsAfter(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", press(L"Crop")));
+        CHECK(reader.press(L"Cancel"));
+        CHECK(reader.hearsAfter(L"Finishing the GIF", press(L"Save")));
+        CHECK(reader.hearsAfter(L"Couldn't save the changes.\nTry again.", [] { return true; }));
+        return true;
+    }));
+    editor.app.takes = true;
+    CHECK(editor.asNarrator([&](const Reader& reader) {
+        return reader.hearsAfter(L"Copied", [&] {
+            const bool isPressed = reader.press(L"Copy");
+            for (int i = 0; i < 20; ++i) {  // the app's answer only counts once it was asked
+                std::this_thread::sleep_for(20ms);
+                editor.hear(What::GifCopied);
+            }
+            return isPressed;
+        });
+    }));
+}
+
+// What shows but isn't confirmed yet must not get lost.
+void savesWhatWasBegun() {
+    Editor editor(recordedFrames(10));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return SUCCEEDED(reader.find(L"Frame 1 of 10, 0.04 seconds", UIA_ListItemControlTypeId)->SetFocus());
+    }));
+    CHECK(editor.until([&] { return editor.window.strip().isAtFrame(); }) && editor.window.strip().moveFocus(true));
+    CHECK(editor.window.press(VirtualKey::Right, false, false) && editor.model().isTrimming());
+    CHECK(editor.window.press(VirtualKey::S, true, false) && editor.model().clip().frames.size() == 9);
+    CHECK(editor.until([&] { return editor.app.sent.size() == 1; }));
+    editor.hear(What::GifSaved);
+    CHECK(editor.until([&] { return !editor.model().hasUnsavedChanges(); }));
+
+    CHECK(editor.window.press(VirtualKey::Right, false, false) && editor.model().isTrimming());
+    editor.window.run(Command::Undo);  // takes back the trim that shows, and not the one before it
+    CHECK(!editor.model().isTrimming() && editor.model().clip().frames.size() == 9 && !editor.model().hasUnsavedChanges());
+
+    editor.window.run(Command::Crop);
+    CHECK(editor.window.press(VirtualKey::Left, false, true));
+    editor.window.close();
+    CHECK(editor.window.life().isAsking() && editor.model().clip().view.crop.width() == 319);
+}
+
+void fitsWhateverTheSize() {
+    Editor editor(recordedFrames(12));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto list = part<xaml::Controls::ListView>(content, L"Strip");
+    const auto leftIn = [](const xaml::UIElement& element, const xaml::UIElement& whole) {
+        return element.TransformToVisual(whole).TransformPoint({0, 0}).X;
+    };
+    CHECK(editor.until([&] { return list.ContainerFromIndex(3) != nullptr; }));
+    const auto item = list.ContainerFromIndex(3).as<xaml::FrameworkElement>();
+    CHECK(leftIn(item, list) == editor.window.strip().place().leftOf(3) && item.ActualWidth() == 104);
+    CHECK(item.ActualHeight() == 100);
+    editor.window.strip().fit(225);  // large text needs more room below the frames
+    CHECK(editor.until([&] { return item.ActualHeight() == 125; }));
+
+    const auto shows = [&](const wchar_t* name) {
+        return part<xaml::UIElement>(content, name).Visibility() == xaml::Visibility::Visible;
+    };
+    CHECK(shows(L"DelayWords") && shows(L"FinishedWords") && shows(L"Pixels"));
+    const HWND window = editor.window.window().window();
+    SetWindowPos(window, nullptr, 0, 0, MulDiv(640, static_cast<int>(GetDpiForWindow(window)), 96), 600,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    const auto size = part<xaml::FrameworkElement>(content, L"Size");
+    CHECK(editor.until([&] { return content.ActualWidth() < 640 && !shows(L"DelayWords"); }));
+    CHECK(editor.until([&] { return leftIn(size, content) + size.ActualWidth() <= content.ActualWidth(); }));
+}
+
+void cropsAndFreezes() {
+    Editor editor(recordedFrames(4));
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Crop"); }));
+    CHECK(editor.model().mode() == Mode::Cropping);
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", UIA_ImageControlTypeId) && reader.isOn(L"Done") && reader.hasNo(L"Save", UIA_ButtonControlTypeId);
+    }));
+    for (int i = 0; i < 20; ++i) {
+        CHECK(editor.window.press(VirtualKey::Left, false, true) && editor.window.press(VirtualKey::Up, false, true));
+    }
+    CHECK(editor.window.press(VirtualKey::Right, false, false) && editor.window.press(VirtualKey::Down, false, false));
+    CHECK(editor.model().cropFrame() == Area(1, 1, 301, 161) && editor.model().current() == 0);
+    CHECK(editor.window.press(VirtualKey::Enter, false, false) && editor.model().mode() == Mode::Usual);
+    CHECK(editor.until([&] { return editor.window.picture().shown()->width() == 300; }));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Finished GIF, 300 by 160 pixels, 0.16 seconds, 1.4 MB", UIA_GroupControlTypeId);
+    }));
+
+    editor.window.press(VirtualKey::Right, false, false);
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Freeze part of the picture"); }));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Brush size", UIA_SliderControlTypeId) && reader.has(L"Paint over what should stay still.", UIA_TextControlTypeId);
+    }));
+    editor.model().beginStroke({2, 2});
+    editor.model().endStroke(true);
+    CHECK(colorAt(FrameRenderer(editor.model().clip()).render(editor.model().clip().frames[1]), 0) == 1);
+    CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().mode() == Mode::Usual);
+    CHECK(colorAt(FrameRenderer(editor.model().clip()).render(editor.model().clip().frames[1]), 0) == 2);
+}
+
+void trimsWithTheKeyboard() {
+    Editor editor(recordedFrames(30));
+    editor.window.picture().focus();
+    editor.model().select(4);
+    editor.window.press(VirtualKey::Right, false, false);  // the strip follows
+    FrameStrip& strip = editor.window.strip();
+    CHECK(!strip.moveFocus(false));  // it isn't there yet
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        const auto item = reader.find(L"Frame 6 of 30, 0.04 seconds", UIA_ListItemControlTypeId);
+        return item && SUCCEEDED(item->SetFocus());
+    }));
+    CHECK(editor.until([&] { return strip.hasFocus(); }));
+    CHECK(strip.moveFocus(true));  // to the start
+    CHECK(editor.window.press(VirtualKey::Right, false, false) && editor.window.press(VirtualKey::Right, false, false));
+    CHECK(editor.model().kept().first == 2 && editor.model().clip().frames.size() == 30);
+    CHECK(editor.window.press(VirtualKey::Left, false, false) && editor.model().kept().first == 1);
+    CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().kept().count == 30);
+    CHECK(editor.window.press(VirtualKey::Right, false, false) && editor.window.press(VirtualKey::Enter, false, false));
+    CHECK(editor.model().clip().frames.size() == 29 && editor.shows(2));
+    CHECK(strip.moveFocus(false) && strip.moveFocus(false));  // over a frame to the end
+    CHECK(editor.window.press(VirtualKey::Left, false, false) && editor.model().kept().count == 28);
+    CHECK(strip.moveFocus(true) && editor.model().clip().frames.size() == 28);  // it counts when the end is left
+}
+
+void playsTheClip() {
+    Editor editor(recordedFrames(5));
+    editor.window.run(Command::Play);
+    std::size_t furthest = 0;
+    const bool moves = editor.until(
+        [&] {
+            furthest = std::max(furthest, editor.model().current());
+            return furthest == 4 && editor.model().current() == 0;  // and starts again
+        },
+        5s);
+    CHECK(moves);
+    editor.window.run(Command::Play);
+    const std::size_t stopped = editor.model().current();
+    CHECK(isSelected(editor, {{.first = stopped}}) && editor.shows(static_cast<Rgb>(stopped) + 1));
+}
+
+void closesAtOnceWithoutChanges() {
+    Editor editor(recordedFrames(4));
+    const HWND window = editor.window.window().window();
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(!editor.until([] { return false; }, 5s));
+    CHECK(editor.window.window().window() == nullptr && editor.app.sent.empty());  // nothing was changed
+
+}
+
+// Closes a window with changes and answers the question.
+void closeAndAnswer(Editor& editor, const wchar_t* answer) {
+    editor.window.run(Command::Delete);
+    PostMessageW(editor.window.window().window(), WM_CLOSE, 0, 0);
+    CHECK(editor.until([&] { return editor.window.life().isAsking(); }));
+    // Often before it is quite open, which has to do.
+    CHECK(editor.asNarrator([&](const Reader& reader) {
+        return reader.has(L"Do you want to save changes to this GIF?", UIA_TextControlTypeId) && reader.press(answer);
+    }));
+    editor.until([&] { return !editor.window.life().isAsking(); });
+    CHECK(!editor.window.life().isAsking());
+}
+
+void staysOpenAfterCancel() {
+    Editor editor(recordedFrames(4));
+    closeAndAnswer(editor, L"Cancel");
+    editor.until([] { return false; }, 300ms);
+    CHECK(IsWindowVisible(editor.window.window().window()) && editor.model().hasUnsavedChanges() && editor.app.sent.empty());
+    editor.window.run(Command::Undo);
+    CHECK(!editor.model().hasUnsavedChanges());
+}
+
+void dropsChangesIfTold() {
+    Editor editor(recordedFrames(4));
+    closeAndAnswer(editor, L"Don't save");
+    editor.until([] { return false; }, 5s);
+    CHECK(editor.window.window().window() == nullptr && editor.app.sent.empty());
+}
+
+void savesAtTheEnd() {
+    Editor editor(recordedFrames(4));
+    closeAndAnswer(editor, L"Save");
+    editor.until([] { return false; }, 5s);
+    CHECK(editor.window.window().window() == nullptr && editor.app.sent.size() == 1 && editor.app.sent[0].what == What::SaveGif);
+}
+
+void savesAndSaysWhatWentWrong() {
+    Editor editor(recordedFrames(4));
+    editor.window.run(Command::Delete);
+    editor.window.run(Command::Save);
+    CHECK(editor.until([&] { return editor.app.sent.size() == 1; }));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Finishing the GIF", UIA_TextControlTypeId) && !reader.isOn(L"Save");
+    }));
+    editor.hear(What::GifNotSaved, SaveFailure::DiskFull);
+    CHECK(editor.until([&] { return editor.window.life().problem().has_value(); }));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Couldn't save the changes.\nThe disk is full.", UIA_TextControlTypeId) &&
+               reader.hasNo(L"Finishing the GIF", UIA_TextControlTypeId) && reader.press(L"Close");
+    }));
+    CHECK(editor.until([&] { return !editor.window.life().problem(); }) && editor.model().hasUnsavedChanges());
+
+    // Closed with a full disk: it hides, tells the app, and is there again when asked for.
+    editor.window.run(Command::DeleteEveryOther);
+    editor.files->full = true;
+    const HWND window = editor.window.window().window();
+    editor.window.run(Command::Save);
+    editor.window.close();
+    CHECK(!IsWindowVisible(window));
+    CHECK(editor.until([&] { return editor.app.sent.size() == 2; }) && editor.app.sent[1].what == What::GifNotSaved);
+    editor.hear(What::ShowEditor);
+    CHECK(editor.until([&] { return IsWindowVisible(window) != FALSE; }));
+    CHECK(editor.model().hasUnsavedChanges() && editor.window.life().problem()->why == SaveFailure::DiskFull);
+
+    editor.files->full = false;
+    editor.window.run(Command::Save);
+    editor.window.close();
+    editor.until([] { return false; }, 5s);
+    CHECK(editor.window.window().window() == nullptr && editor.app.sent.size() == 3);
+}
+
+const std::map<std::string, void (*)()> Tests{
+    {"tellsNarratorWhatThereIs", tellsNarratorWhatThereIs},
+    {"editsWithNarrator", editsWithNarrator},
+    {"resizes", resizes},
+    {"knowsTheKeys", knowsTheKeys},
+    {"saysWhatHappens", saysWhatHappens},
+    {"savesWhatWasBegun", savesWhatWasBegun},
+    {"fitsWhateverTheSize", fitsWhateverTheSize},
+    {"cropsAndFreezes", cropsAndFreezes},
+    {"trimsWithTheKeyboard", trimsWithTheKeyboard},
+    {"playsTheClip", playsTheClip},
+    {"closesAtOnceWithoutChanges", closesAtOnceWithoutChanges},
+    {"staysOpenAfterCancel", staysOpenAfterCancel},
+    {"dropsChangesIfTold", dropsChangesIfTold},
+    {"savesAtTheEnd", savesAtTheEnd},
+    {"savesAndSaysWhatWentWrong", savesAndSaysWhatWentWrong},
+};
+
+// Each in a process of its own, as in the app: Windows' controls don't take a second window well
+// once the first one was closed.
+bool passesApart(const std::string& name) {
+    const snip::Handle process = startAgain(thisProgram(), std::wstring(name.begin(), name.end()), 0);
+    if (WaitForSingleObject(process.get(), 45'000) != WAIT_OBJECT_0) {
+        TerminateProcess(process.get(), 1);
+        WaitForSingleObject(process.get(), INFINITE);
+    }
+    return exitCodeOf(process) == 0;
+}
+
+int run(void (*test)()) {
+    try {
+        const snip::controls::Controls controls;
+        test();
+    } catch (const winrt::hresult_error& error) {
+        std::fprintf(stderr, "0x%08X %ls\n", static_cast<unsigned>(error.code().value), error.message().c_str());
+        return 1;
+    }
+    return failures == 0 ? 0 : 1;
+}
+
+}  // namespace
+
+int main(int count, char** arguments) {
+    if (count == 2) {
+        return run(Tests.at(arguments[1]));
+    }
+    std::map<std::string, std::future<bool>> results;
+    for (const auto& [name, test] : Tests) {
+        results[name] = std::async(std::launch::async, passesApart, name);
+    }
+    for (auto& [name, passes] : results) {
+        if (!passes.get()) {
+            std::fprintf(stderr, "%s didn't pass\n", name.c_str());
+            CHECK(false);
+        }
+    }
+    return checkResult();
+}

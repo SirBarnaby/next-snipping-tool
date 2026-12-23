@@ -35,6 +35,7 @@ public:
 
     [[nodiscard]] std::span<std::byte> pixels() noexcept { return pixels_; }
     [[nodiscard]] std::span<const std::byte> pixels() const noexcept { return pixels_; }
+    [[nodiscard]] std::span<std::byte> row(std::uint32_t y);
     [[nodiscard]] std::span<const std::byte> row(std::uint32_t y) const;
     // Only a freeform snip has anything to see through.
     [[nodiscard]] bool isOpaque() const noexcept;

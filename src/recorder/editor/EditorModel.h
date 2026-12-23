@@ -1,0 +1,168 @@
+#pragma once
+
+#include "core/CropFrame.h"
+#include "recorder/Clip.h"
+#include "recorder/EditHistory.h"
+#include "recorder/Hundredths.h"
+#include "recorder/Mask.h"
+#include "recorder/editor/Player.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace snip::recorder::editor {
+
+enum class Command {
+    Undo,
+    Redo,
+    Delete,
+    Crop,
+    Resize,
+    Freeze,
+    ShowPointer,
+    ShowChanges,
+    DeleteEveryOther,
+    PlayBackAndForth,
+    Copy,
+    Save,
+    PreviousFrame,
+    Play,
+    NextFrame,
+    Done,    // ends cropping or freezing
+    Cancel,  // the same, but takes back what was done. Redo brings it again
+};
+
+// How a command looks at the moment.
+struct CommandLook {
+    std::wstring words;  // on the button, or its tooltip
+    std::wstring name;   // what Narrator says
+    bool isOn = false;   // if not, it can't be used now
+    bool isChecked = false;
+};
+
+enum class Mode { Usual, Cropping, Freezing };
+enum class TrimEnd { Start, End };
+
+// Everything the frame editor knows and does, apart from its window. For one thread at a time.
+class EditorModel {
+public:
+    using Time = Player::Time;
+
+    static constexpr std::array<std::uint32_t, 4> Percents = {100, 75, 50, 25};
+    static constexpr int SmallestBrush = 4;
+    static constexpr int LargestBrush = 200;
+
+    // The clip needs at least one frame.
+    explicit EditorModel(Clip recorded);
+
+    [[nodiscard]] const Clip& clip() const noexcept { return history_.now(); }
+    [[nodiscard]] Mode mode() const noexcept { return mode_; }
+
+    // ---- Commands ----
+
+    [[nodiscard]] CommandLook look(Command command) const;
+    // Does nothing if the command is off. Copy and Save are up to the window.
+    void run(Command command, Time now);
+    void resize(std::uint32_t percent);
+
+    // ---- Frames ----
+
+    [[nodiscard]] std::size_t current() const noexcept { return current_; }  // the one that shows
+    // In order, with a gap between any two. Never empty.
+    [[nodiscard]] const std::vector<FrameRange>& selection() const noexcept { return selection_; }
+    [[nodiscard]] std::size_t selectedCount() const noexcept;
+    // With `extends` everything from where the selection began, as with Shift.
+    void select(std::size_t frame, bool extends = false);
+    // Any frames, as with Ctrl. `current` counts if there are none.
+    void choose(std::vector<FrameRange> frames, std::size_t current);
+    void selectAll();
+
+    // How long each chosen frame shows, or nothing if they differ.
+    [[nodiscard]] std::optional<Hundredths> delay() const;
+    // Anything shorter or longer than a GIF can hold becomes the closest that it can.
+    void setDelay(Hundredths delay);
+    // A little longer or shorter than the current frame. Several of these in a row are one step.
+    void nudgeDelay(Hundredths by);
+
+    // ---- Playing ----
+
+    [[nodiscard]] bool isPlaying() const noexcept { return player_.isPlaying(); }
+    // Shows the frame that belongs to this moment. Returns when to call again, or nothing if it
+    // isn't playing.
+    std::optional<Time> play(Time now);
+
+    // ---- Trim: a drag of one end of the strip, which counts when it is let go ----
+
+    void dragTrim(TrimEnd end, std::size_t frame);
+    void endTrim(bool counts);
+    // What stays, while dragging and otherwise.
+    [[nodiscard]] FrameRange kept() const noexcept;
+    [[nodiscard]] bool isTrimming() const noexcept { return kept().count != clip().frames.size(); }
+
+    // ---- Crop: in pixels of the recorded picture, which shows as a whole meanwhile ----
+
+    [[nodiscard]] const Area& cropFrame() const noexcept { return cropFrame_; }
+    void setCropFrame(const Area& frame);
+    void dragCrop(const Area& from, CropGrip grip, int right, int down);
+
+    // ---- Freeze: a stroke counts when it is let go ----
+
+    [[nodiscard]] int brushSize() const noexcept { return brushSize_; }
+    void setBrushSize(int size) noexcept;
+    void beginStroke(Mask::Point at);
+    void moveStroke(Mask::Point to);
+    void endStroke(bool counts);
+    // What has been painted so far, or null if nobody paints.
+    [[nodiscard]] const Mask* stroke() const noexcept { return stroke_ ? &*stroke_ : nullptr; }
+
+    // ---- What shows ----
+
+    [[nodiscard]] View shownView() const;
+    // The frame to compare with while changes are shown, if there is one.
+    [[nodiscard]] std::optional<std::size_t> comparedWith() const noexcept;
+
+    // ---- Saving ----
+
+    // Whether the clip is another one than what was saved last, or recorded.
+    [[nodiscard]] bool hasUnsavedChanges() const { return clip() != saved_; }
+    void markSaved(const Clip& saved) { saved_ = saved; }
+
+private:
+    [[nodiscard]] bool isOn(Command command) const;
+    [[nodiscard]] bool isChecked(Command command) const;
+
+    // `edit` changes a copy of the clip, which becomes the next step.
+    template <typename Edit>
+    void change(const Edit& edit);
+    void setDelayIn(Clip& clip, Hundredths delay) const;
+    void leaveOff() noexcept;
+    void step(std::ptrdiff_t by);
+    void keepSelectionInside() noexcept;
+    void beginMode(Mode mode);
+    void endMode(bool counts);
+
+    EditHistory history_;
+    Clip saved_;
+    Mode mode_ = Mode::Usual;
+    Player player_;
+    std::size_t current_ = 0;
+    std::size_t anchor_ = 0;  // where the selection began
+    std::vector<FrameRange> selection_{FrameRange{}};
+    bool showsChanges_ = false;
+    std::optional<FrameRange> trim_;
+    bool isNudging_ = false;  // the last step was one of nudgeDelay()
+
+    Area cropFrame_;
+    int brushSize_ = 40;
+    std::optional<Mask> stroke_;
+    Mask::Point strokeAt_;
+    // Steps since freezing began: those that count now, and those that can be done again.
+    std::size_t strokes_ = 0;
+    std::size_t strokesUndone_ = 0;
+};
+
+}  // namespace snip::recorder::editor

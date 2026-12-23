@@ -1,0 +1,40 @@
+#pragma once
+
+#include "core/Image.h"
+#include "recorder/Clip.h"
+#include "recorder/PictureStore.h"
+#include "recorder/Resizer.h"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+
+namespace snip::recorder {
+
+// Makes the pictures of a clip as they go into the GIF. Quickest for frames one after the
+// other, because it reads only what is different from the last one.
+class FrameRenderer {
+public:
+    // For the frames of `clip`, as its view is now.
+    explicit FrameRenderer(const Clip& clip);
+    // The same in another size, which must not be larger than the crop.
+    FrameRenderer(const Clip& clip, std::uint32_t width, std::uint32_t height);
+
+    // Valid until the next call.
+    const Image& render(const ClipFrame& frame);
+
+private:
+    std::shared_ptr<const PictureStore> store_;
+    View view_;
+    std::shared_ptr<const StoredPicture> read_;  // what is in recorded_
+    Area pointer_;  // where a pointer covers it there
+    Image recorded_;
+    std::optional<Resizer> resizer_;
+    Image resized_;
+};
+
+// Paints over what is the same in both pictures, so what a frame adds stands out. `color` is
+// 0x00RRGGBB.
+void hideUnchanged(Image& image, const Image& before, std::uint32_t color);
+
+}  // namespace snip::recorder

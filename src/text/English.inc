@@ -62,6 +62,101 @@ SNIP_TEXT(Move, L"Move")
 SNIP_TEXT(Undo, L"Undo")
 SNIP_TEXT(EditGif, L"Edit")
 
+// Recording a GIF. The bar beside the recorded area, and the tray menu
+SNIP_TEXT(RecordGif, L"Record a GIF")
+SNIP_TEXT(Pause, L"Pause")
+SNIP_TEXT(Resume, L"Resume")
+SNIP_TEXT(Stop, L"Stop")
+SNIP_TEXT(Paused, L"Paused")
+SNIP_TEXT(GifSizeSoFar, L"GIF size so far")
+SNIP_TEXT(CannotRecordWindow, L"A window here doesn't allow recording. It will be black in the GIF.")
+SNIP_TEXT(RecordingGif, L"Recording a GIF")
+SNIP_TEXT(RecordingPaused, L"Recording paused")
+
+// The same for Narrator, where the words on the button say too little
+SNIP_TEXT(RecordingControls, L"Recording controls")
+SNIP_TEXT(RecordingTime, L"Recording time")
+SNIP_TEXT(PauseRecording, L"Pause recording")
+SNIP_TEXT(ResumeRecording, L"Resume recording")
+SNIP_TEXT(StopRecording, L"Stop recording")
+SNIP_TEXT(CancelRecording, L"Cancel recording")
+SNIP_TEXT(RecordingStarted, L"Recording started")
+SNIP_TEXT(RecordingResumed, L"Recording resumed")
+
+// Preview of a GIF, first line
+SNIP_TEXT(CouldNotRecord, L"Couldn't start recording.")
+SNIP_TEXT(RecordingCanceled, L"Recording canceled")
+SNIP_TEXT(NothingRecorded, L"Nothing was recorded")
+SNIP_TEXT(FinishingGif, L"Finishing the GIF")
+SNIP_TEXT(GifReady, L"GIF ready")
+SNIP_TEXT(RecordingFound, L"Recording found")
+
+// Preview of a GIF, second line when the recording ended by itself
+SNIP_TEXT(StoppedAsleep, L"Stopped when the PC went to sleep.")
+SNIP_TEXT(StoppedLocked, L"Stopped when the PC was locked.")
+SNIP_TEXT(StoppedScreenChanged, L"Stopped because the screen changed.")
+SNIP_TEXT(StoppedDiskFull, L"Stopped because the disk is full.")
+SNIP_TEXT(StoppedRestarted, L"Stopped because the app restarted.")
+SNIP_TEXT(StoppedClosed, L"Stopped when the app closed unexpectedly.")
+SNIP_TEXT(StoppedEarly, L"Stopped early.")
+
+// Preview of a GIF, button and picture. The picture's are for Narrator
+SNIP_TEXT(Play, L"Play")
+SNIP_TEXT(GifPictureOne, L"GIF, 1 second")
+SNIP_TEXT(GifPictureOther, L"GIF, {0} seconds")
+
+// Name of the file: the date as 2026-12-22 and the time as 211529
+SNIP_TEXT(GifFileName, L"Recording {0} {1}.gif")
+
+// Frame editor: the window's name, until the GIF has a file
+SNIP_TEXT(EditorTitle, L"Edit GIF")
+
+// Frame editor: buttons and menu, also as tooltips. Pause is the same word as for a recording
+SNIP_TEXT(DeleteFrameOne, L"Delete frame")
+SNIP_TEXT(DeleteFrameOther, L"Delete {0} frames")
+SNIP_TEXT(Resize, L"Resize")
+SNIP_TEXT(ResizeOption, L"{0}% ({1} x {2})")
+SNIP_TEXT(Freeze, L"Freeze")
+SNIP_TEXT(ShowPointer, L"Show pointer")
+SNIP_TEXT(ShowChanges, L"Show changes")
+SNIP_TEXT(DeleteEveryOther, L"Delete every other frame")
+SNIP_TEXT(BackAndForth, L"Play back and forth")
+SNIP_TEXT(PreviousFrame, L"Previous frame")
+SNIP_TEXT(NextFrame, L"Next frame")
+
+// Frame editor: around the picture
+SNIP_TEXT(FramePosition, L"Frame {0} of {1}")
+SNIP_TEXT(FrameSeconds, L"{0} s")
+SNIP_TEXT(ShownFor, L"Shown for (seconds)")
+SNIP_TEXT(Longer, L"Longer")
+SNIP_TEXT(Shorter, L"Shorter")
+SNIP_TEXT(DragToTrim, L"Drag to trim")
+SNIP_TEXT(FreezeHelp, L"Paint over what should stay still.")
+SNIP_TEXT(BrushSize, L"Brush size")
+SNIP_TEXT(ShowChangesNote, L"Green marks what stays the same. The green isn't in the GIF.")
+SNIP_TEXT(FinishedGif, L"Finished GIF")
+
+// Frame editor: for Narrator, where the words on the screen say too little
+SNIP_TEXT(FreezePart, L"Freeze part of the picture")
+SNIP_TEXT(ResizeOptionName, L"{0} percent, {1} by {2} pixels")
+SNIP_TEXT(FrameStrip, L"Frames")
+SNIP_TEXT(FrameName, L"Frame {0} of {1}, {2} seconds")
+SNIP_TEXT(TrimStart, L"Start of GIF")
+SNIP_TEXT(TrimEnd, L"End of GIF")
+SNIP_TEXT(TrimHelp, L"Use the arrow keys to trim.")
+SNIP_TEXT(CropAreaPlace, L"Crop area, {0} by {1} pixels, {2} from the left, {3} from the top")
+SNIP_TEXT(FinishedGifName, L"Finished GIF, {0} by {1} pixels, {2} seconds, {3}")
+
+// Frame editor: keys, for the tooltips
+SNIP_TEXT(SpaceKey, L"Spacebar")
+SNIP_TEXT(LeftKey, L"Left arrow")
+SNIP_TEXT(RightKey, L"Right arrow")
+
+// Frame editor: closing and saving
+SNIP_TEXT(SaveChangesQuestion, L"Do you want to save changes to this GIF?")
+SNIP_TEXT(CouldNotCopyGif, L"Couldn't copy the GIF.")
+SNIP_TEXT(CouldNotFreeze, L"Couldn't freeze this part.")
+
 // Everywhere
 SNIP_TEXT(Copy, L"Copy")
 SNIP_TEXT(Delete, L"Delete")

@@ -19,6 +19,7 @@ void SaveQuestion::ask() {
     dialog.XamlRoot(window_.root().XamlRoot());
     dialog.RequestedTheme(window_.root().RequestedTheme());
     dialog.Content(winrt::box_value(winrt::hstring(words_)));
+    xaml::Automation::AutomationProperties::SetName(dialog, words_);  // or Narrator only reads the first button
     dialog.PrimaryButtonText(winrt::hstring(text(Text::Save)));
     dialog.SecondaryButtonText(winrt::hstring(text(Text::DontSave)));
     dialog.CloseButtonText(winrt::hstring(text(Text::Cancel)));

@@ -1,5 +1,5 @@
-// Draws the preview in each of its states, the toolbar and the panel into PNG files, to judge
-// their look by eye.
+// Draws the preview in each of its states, the toolbar, the panel and the recording bar into PNG
+// files, to judge their look by eye.
 //
 //   Pictures <folder>
 
@@ -7,6 +7,7 @@
 
 #include "core/Saving.h"
 #include "core/Settings.h"
+#include "recorder/BarPaint.h"
 #include "ui/Paint.h"
 #include "ui/Sample.h"
 
@@ -134,6 +135,93 @@ void saveToolbars(const std::filesystem::path& file) {
     probe::savePng(*factory.Get(), *page.Get(), file.c_str());
 }
 
+// The recording bar in its states, one row for each way to show it.
+void saveBars(const std::filesystem::path& file) {
+    using recorder::BarFacts;
+    using recorder::BarLayout;
+    using recorder::BarSettings;
+    // As in Windows' own high contrast themes "Black" and "White".
+    const look::Palette contrastBlack{.surface = look::rgb(0x000000), .menu = look::rgb(0x000000),
+        .menuEdge = look::rgb(0xFFFFFF), .text = look::rgb(0xFFFFFF), .quietText = look::rgb(0xFFFFFF),
+        .separator = look::rgb(0xFFFFFF), .button = look::rgb(0x000000), .chosen = look::rgb(0x1AEBFF),
+        .panelEdge = look::rgb(0xFFFFFF), .hover = look::rgb(0x1AEBFF, 0.4), .pressed = look::rgb(0x1AEBFF, 0.6)};
+    look::Palette contrastWhite = contrastBlack;
+    contrastWhite.surface = look::rgb(0xFFFFFF);
+    contrastWhite.text = contrastWhite.quietText = contrastWhite.panelEdge = look::rgb(0x000000);
+    const look::Color blue = look::rgb(0x0078D7);
+    struct Row {
+        Colors colors;
+        BarSettings settings;
+    };
+    const std::vector<Row> rows{{{look::Dark, blue}, {}},
+                                {{look::Light, blue}, {}},
+                                {{contrastBlack, look::rgb(0x1AEBFF)}, {}},
+                                {{contrastWhite, look::rgb(0x37006E)}, {}},
+                                {{look::Dark, look::rgb(0x2D2D30)}, {}},   // an accent that is nearly the surface
+                                {{look::Light, look::rgb(0xFFF100)}, {}},  // and a very light one
+                                {{look::Dark, blue}, {.dpi = 144}},
+                                {{look::Light, blue}, {.dpi = 192}},
+                                {{look::Dark, blue}, {.textPercent = 200}}};
+    const BarFacts recording{.length = recorder::Hundredths{340}, .bytes = 13'926};
+    const BarFacts longer{.length = recorder::Hundredths{75'900}, .bytes = std::uint64_t{206} << 20};
+    BarFacts paused = recording;
+    paused.paused = true;
+    BarFacts message = recording;
+    message.cannotRecordWindow = true;
+
+    const auto factory = probe::pictureFactory();
+    ComPtr<ID2D1Factory> d2d;
+    probe::require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()), "D2D1CreateFactory");
+    Fonts fonts;
+    const auto measure = [&](std::wstring_view words, int size, int width) { return fonts.measure(words, size, width); };
+    ComPtr<IWICBitmap> page;
+    ComPtr<ID2D1RenderTarget> target;
+    // Once to see how much room it takes, and once to draw.
+    int width = 1;
+    int height = 1;
+    for (const bool draws : {false, true}) {
+        if (draws) {
+            probe::require(factory->CreateBitmap(static_cast<UINT>(width), static_cast<UINT>(height),
+                                                 GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &page), "page");
+            probe::require(d2d->CreateWicBitmapRenderTarget(page.Get(), D2D1::RenderTargetProperties(), &target), "page target");
+            target->BeginDraw();
+            target->Clear(D2D1::ColorF(0x7A8794));
+        }
+        int y = 16;
+        for (const Row& row : rows) {
+            int x = 16;
+            int tallest = 0;
+            const auto put = [&](const BarFacts& facts, const Pointed& pointed) {
+                const BarLayout layout = recorder::layOutBar(facts, row.settings, measure);
+                if (draws) {
+                    ComPtr<ID2D1BitmapRenderTarget> part;
+                    const D2D1_SIZE_F room{static_cast<float>(layout.size.width), static_cast<float>(layout.size.height)};
+                    probe::require(target->CreateCompatibleRenderTarget(room, &part), "part");
+                    part->BeginDraw();
+                    recorder::paint(Canvas(*part.Get(), fonts), layout, row.colors, pointed);
+                    probe::require(part->EndDraw(), "drawing a bar");
+                    ComPtr<ID2D1Bitmap> done;
+                    probe::require(part->GetBitmap(&done), "part bitmap");
+                    const D2D1_RECT_F place{static_cast<float>(x), static_cast<float>(y), static_cast<float>(x) + room.width,
+                                            static_cast<float>(y) + room.height};
+                    target->DrawBitmap(done.Get(), place);
+                }
+                x += layout.size.width + 16;
+                tallest = std::max(tallest, layout.size.height);
+            };
+            put(recording, {});
+            put(longer, {.button = 0});
+            put(paused, {.button = 1, .pressed = true});
+            put(message, {.button = 2});
+            width = std::max(width, x);
+            y += tallest + 16;
+        }
+        height = y;
+    }
+    probe::require(target->EndDraw(), "drawing the page");
+    probe::savePng(*factory.Get(), *page.Get(), file.c_str());
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -185,6 +273,7 @@ int wmain(int argc, wchar_t** argv) {
         save(variants, {1200, 760}, folder / L"preview-variants.png");
         save(large, {300, 500}, folder / L"preview-large-text.png");
         saveToolbars(folder / L"toolbar-and-panel.png");
+        saveBars(folder / L"recording-bar.png");
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;

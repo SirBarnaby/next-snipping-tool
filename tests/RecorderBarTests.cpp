@@ -1,0 +1,303 @@
+// The bar as real windows, which are made but never shown. The clicks are messages to the bar
+// itself, so the mouse stays where it is.
+
+#include "Check.h"
+#include "recorder/ForbiddenWindows.h"
+#include "recorder/RecorderBar.h"
+#include "win/Com.h"
+#include "win/OutOfPictures.h"
+
+#include <windows.h>
+#include <ole2.h>
+#include <uiautomation.h>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+using namespace std::chrono_literals;
+using namespace snip::test;
+using snip::Rect;
+using snip::Time;
+using snip::recorder::BarButton;
+using snip::recorder::Hundredths;
+using snip::recorder::RecorderBar;
+
+namespace {
+
+constexpr Rect Screen{0, 0, 1920, 1080};
+constexpr Rect WorkArea{0, 0, 1920, 1040};
+
+struct Click {
+    BarButton button;
+    Time pressed;
+};
+
+struct Desk {
+    explicit Desk(const Rect& area = {500, 300, 900, 700})
+        : bar(std::make_unique<RecorderBar>(
+              RecorderBar::Place{.area = area, .screen = Screen, .workArea = WorkArea}, L"Win+Shift+G", fonts,
+              [this] { return facts; },
+              RecorderBar::Actions{.press = [this](BarButton button, Time pressed) {
+                  clicks.push_back({button, pressed});
+                  if (goesOnClick) {
+                      bar.reset();
+                  }
+              }})) {
+        bar->changeLook({});  // not as this PC is set
+    }
+
+    [[nodiscard]] LPARAM middleOf(std::size_t button) const {
+        const Rect& place = bar->layout().buttons[button].place;
+        return MAKELPARAM(place.left + place.width() / 2, place.top + place.height() / 2);
+    }
+    void click(std::size_t down, std::size_t up) const {
+        const HWND window = bar->window();
+        const LPARAM first = middleOf(down);
+        const LPARAM second = middleOf(up);
+        SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, first);
+        SendMessageW(window, WM_LBUTTONUP, 0, second);
+    }
+
+    snip::ui::Fonts fonts;
+    RecorderBar::Facts facts{.length = Hundredths{340}, .bytes = 13'926};
+    std::vector<Click> clicks;
+    bool goesOnClick = false;
+    std::unique_ptr<RecorderBar> bar;
+};
+
+// Those of this thread. Walking through all windows on the desktop is not safe while other
+// programs make some.
+std::vector<HWND> windowsNamed(std::wstring_view name) {
+    struct Search {
+        std::wstring_view name;
+        std::vector<HWND> found;
+    } search{.name = name, .found = {}};
+    EnumThreadWindows(
+        GetCurrentThreadId(),
+        [](HWND window, LPARAM parameter) -> BOOL {
+            auto& all = *reinterpret_cast<Search*>(parameter);
+            std::array<wchar_t, 64> itsName{};
+            GetClassNameW(window, itsName.data(), static_cast<int>(itsName.size()));
+            if (all.name == itsName.data()) {
+                all.found.push_back(window);
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
+
+void staysOutOfTheWay() {
+    const Desk desk;
+    const auto line = windowsNamed(L"SnipRecordingLine");
+    CHECK(line.size() == 4);
+    std::vector<HWND> all = line;
+    all.push_back(desk.bar->window());
+    for (const HWND window : all) {
+        const auto style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        CHECK((style & WS_EX_NOACTIVATE) && (style & WS_EX_TOOLWINDOW) && (style & WS_EX_TOPMOST));
+        CHECK(snip::isOutOfPictures(window));
+        CHECK(!IsWindowVisible(window));
+    }
+    for (const HWND window : line) {
+        CHECK((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0);
+    }
+    CHECK(SendMessageW(desk.bar->window(), WM_MOUSEACTIVATE, 0, 0) == MA_NOACTIVATE);
+    const auto tooltips = windowsNamed(L"tooltips_class32");
+    CHECK(tooltips.size() == 1 && snip::isOutOfPictures(tooltips.front()));
+}
+
+void standsBelowTheArea() {
+    const Desk desk;
+    RECT place{};
+    GetWindowRect(desk.bar->window(), &place);
+    CHECK(place.right == 900 && place.top == 708);
+    CHECK(place.right - place.left == desk.bar->layout().size.width && place.bottom - place.top == 40);
+
+    const Desk full(Screen);
+    CHECK(windowsNamed(L"SnipRecordingLine").size() == 4);  // only those of the first one
+}
+
+void tellsWhichButton() {
+    Desk desk;
+    for (std::size_t i = 0; i < 3; ++i) {
+        desk.click(i, i);
+        CHECK(desk.clicks.size() == i + 1 && desk.clicks.back().button == static_cast<BarButton>(i));
+    }
+    CHECK(snip::now() - desk.clicks.back().pressed < 5s);
+    desk.click(0, 1);  // let go of somewhere else
+    SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, desk.middleOf(1));  // pressed elsewhere
+    SendMessageW(desk.bar->window(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(3, 3));
+    SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, desk.middleOf(1));
+    CHECK(desk.clicks.size() == 3);
+}
+
+void canGoInAClick() {
+    Desk desk;
+    desk.goesOnClick = true;
+    desk.click(1, 1);
+    CHECK(!desk.bar && desk.clicks.size() == 1);
+    CHECK(windowsNamed(L"SnipRecordingBar").empty() && windowsNamed(L"SnipRecordingLine").empty());
+}
+
+void followsTheRecording() {
+    Desk desk;
+    CHECK(desk.bar->layout().timeWords == L"0:03" && desk.bar->layout().detailWords.starts_with(L"13"));
+    desk.facts = {.length = Hundredths{6100}, .bytes = 5'000'000, .paused = true};
+    desk.bar->update();
+    CHECK(desk.bar->layout().timeWords == L"1:01" && desk.bar->layout().detailWords == L"Paused");
+    desk.bar->changeLook({.textPercent = 200});
+    CHECK(desk.bar->layout().size.height > 40 && windowsNamed(L"SnipRecordingLine").size() == 4);
+    // Windows says that something changed, so the bar looks how this PC is set.
+    SendMessageW(desk.bar->window(), WM_THEMECHANGED, 0, 0);
+    CHECK((desk.bar->layout().size.height == 40) == (snip::readWindowsLook().textPercent < 125));
+}
+
+void drawsItself() {
+    const Desk desk;
+    const HWND window = desk.bar->window();
+    InvalidateRect(window, nullptr, FALSE);
+    SendMessageW(window, WM_PAINT, 0, 0);  // must not throw, though nothing can be seen
+    CHECK(IsWindow(window) != FALSE);
+}
+
+std::wstring take(BSTR words) {
+    std::wstring result(words ? words : L"");
+    SysFreeString(words);
+    return result;
+}
+
+struct Heard {
+    std::wstring name;
+    std::wstring value;
+    CONTROLTYPEID type = 0;
+};
+
+// Asks as Narrator does: from another thread, through Windows. The bar has to answer meanwhile.
+template <typename Ask>
+void askElsewhere(Ask ask) {
+    std::atomic<bool> done = false;
+    std::jthread asking([&] {
+        CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
+        {
+            snip::ComPtr<IUIAutomation> automation;
+            CHECK(SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation8, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation))));
+            if (automation) {
+                ask(*automation.Get());
+            }
+        }
+        CoUninitialize();
+        done = true;
+    });
+    const auto handleMessages = [] {
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            DispatchMessageW(&message);
+        }
+    };
+    while (!done) {
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 5, QS_ALLINPUT);
+        handleMessages();
+    }
+    handleMessages();
+}
+
+std::vector<Heard> hear(HWND window, int press = -1) {
+    std::vector<Heard> heard;
+    askElsewhere([&](IUIAutomation& automation) {
+        snip::ComPtr<IUIAutomationElement> bar;
+        snip::ComPtr<IUIAutomationTreeWalker> walker;
+        CHECK(SUCCEEDED(automation.ElementFromHandle(window, &bar)));
+        CHECK(SUCCEEDED(automation.get_RawViewWalker(&walker)));
+        const auto add = [&](IUIAutomationElement& element) {
+            Heard& item = heard.emplace_back();
+            BSTR name = nullptr;
+            element.get_CurrentName(&name);
+            item.name = take(name);
+            element.get_CurrentControlType(&item.type);
+            snip::ComPtr<IUIAutomationValuePattern> value;
+            if (SUCCEEDED(element.GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(&value))) && value) {
+                BSTR words = nullptr;
+                value->get_CurrentValue(&words);
+                item.value = take(words);
+            }
+        };
+        if (!bar || !walker) {
+            return;
+        }
+        add(*bar.Get());
+        snip::ComPtr<IUIAutomationElement> child;
+        walker->GetFirstChildElement(bar.Get(), &child);
+        for (int i = 0; child; ++i) {
+            add(*child.Get());
+            if (i == press) {
+                snip::ComPtr<IUIAutomationInvokePattern> button;
+                child->GetCurrentPatternAs(UIA_InvokePatternId, IID_PPV_ARGS(&button));
+                CHECK(button && SUCCEEDED(button->Invoke()));
+            }
+            snip::ComPtr<IUIAutomationElement> next;
+            walker->GetNextSiblingElement(child.Get(), &next);
+            child = next;
+        }
+    });
+    return heard;
+}
+
+void speaksToNarrator() {
+    Desk desk;
+    const auto recording = hear(desk.bar->window(), 3);
+    CHECK(recording.size() == 6);
+    if (recording.size() == 6) {
+        CHECK(recording[0].name == L"Recording controls" && recording[0].type == UIA_ToolBarControlTypeId);
+        CHECK(recording[1].name == L"Recording time" && recording[1].value == L"0:03");
+        CHECK(recording[2].name == L"GIF size so far" && !recording[2].value.empty());
+        CHECK(recording[3].name == L"Pause recording" && recording[3].type == UIA_ButtonControlTypeId);
+        CHECK(recording[4].name == L"Stop recording" && recording[5].name == L"Cancel recording");
+    }
+    CHECK(desk.clicks.size() == 1 && desk.clicks.front().button == BarButton::Stop);
+
+    desk.facts.paused = true;
+    desk.bar->update();
+    const auto paused = hear(desk.bar->window());
+    CHECK(paused.size() == 6 && paused[2].name == L"Recording paused" && paused[2].value.empty());
+    CHECK(paused.size() == 6 && paused[3].name == L"Resume recording");
+}
+
+// Narrator may still hold on to a bar that is gone.
+void leavesNarratorBehind() {
+    Desk desk;
+    desk.goesOnClick = true;
+    const auto heard = hear(desk.bar->window(), 3);  // goes on asking after it has pressed Stop
+    CHECK(heard.size() >= 5);
+    CHECK(!desk.bar && desk.clicks.size() == 1);
+}
+
+// Whatever is on the desktop now, the question has an answer. Areas off every screen have none.
+void asksAboutForbiddenWindows() {
+    const auto start = snip::now();
+    (void)snip::recorder::hasForbiddenWindow(Screen);
+    CHECK(snip::now() - start < 1s);
+    CHECK(!snip::recorder::hasForbiddenWindow({-32000, -20000, -31000, -19000}));
+}
+
+}  // namespace
+
+int main() {
+    staysOutOfTheWay();
+    standsBelowTheArea();
+    tellsWhichButton();
+    canGoInAClick();
+    followsTheRecording();
+    drawsItself();
+    speaksToNarrator();
+    leavesNarratorBehind();
+    asksAboutForbiddenWindows();
+    return checkResult();
+}

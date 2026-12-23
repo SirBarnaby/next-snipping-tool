@@ -22,7 +22,11 @@ snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windo
 snip_use_controls(NativeSettings)
 
 # Draws the preview, the toolbar and the panel into files. Shows nothing.
-snip_add_probe(Pictures snip_ui gdi32 ole32 windowscodecs)
+snip_add_probe(Pictures snip_recorder snip_ui gdi32 ole32 windowscodecs)
+
+# Opens the GIF editor with a made-up recording, unseen, to look at it and to time it.
+snip_add_probe(EditGif snip_editor d3d11 dwmapi dxgi gdi32 ole32 uiautomationcore windowscodecs)
+snip_use_controls(EditGif)
 
 # Draws the app's icon into a file. Shows nothing.
 snip_add_probe(AppIcon snip_files snip_ui ole32)
@@ -36,3 +40,10 @@ snip_add_probe(StuckWindow d3d11 dcomp dwmapi dxgi gdi32)
 
 # Presses keys. Runs only in Windows Sandbox, see sandbox/README.md.
 snip_add_probe(ShortcutTest snip_keys dwmapi)
+
+# Shows nothing. Keeps the processor busy for a minute with made-up pictures.
+snip_add_probe(RecordingSpeed snip_recorder)
+
+# Records the screen for twelve seconds and saves nothing of what it saw. Shows a small moving
+# window meanwhile.
+snip_add_probe(RecordScreen snip_recorder gdi32 shell32)

@@ -9,13 +9,9 @@
 
 #include "controls/ControlsWindow.h"
 
-#include "Picture.h"
+#include "ControlsPicture.h"
 
 #include <dwmapi.h>
-#include <psapi.h>
-
-#include <winrt/Windows.Storage.Streams.h>
-#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 
 #include <algorithm>
 #include <cstring>
@@ -26,12 +22,6 @@ using probe::ticks;
 using probe::toMs;
 
 namespace {
-
-double privateMb() {
-    PROCESS_MEMORY_COUNTERS_EX counters{};
-    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
-    return static_cast<double>(counters.PrivateUsage) / (1024.0 * 1024.0);
-}
 
 xaml::Controls::NavigationViewItem page(const wchar_t* name, wchar_t glyph) {
     xaml::Controls::NavigationViewItem item;
@@ -107,36 +97,6 @@ xaml::UIElement sample() {
     return view;
 }
 
-// The window has to go on meanwhile, because the controls do their work on this thread.
-template <typename Operation>
-void waitFor(ControlsWindow& window, const Operation& operation) {
-    const auto start = ticks();
-    while (operation.Status() == winrt::Windows::Foundation::AsyncStatus::Started && window.step(20)) {
-        if (toMs(ticks() - start) > 5000) {
-            throw std::runtime_error("the controls don't draw themselves, as when the display is off");
-        }
-    }
-}
-
-void savePicture(ControlsWindow& window, const wchar_t* path) {
-    xaml::Media::Imaging::RenderTargetBitmap bitmap;
-    const auto drawing = bitmap.RenderAsync(window.root());
-    waitFor(window, drawing);
-    drawing.GetResults();
-    const auto reading = bitmap.GetPixelsAsync();
-    waitFor(window, reading);
-    const auto pixels = reading.GetResults();
-    const auto width = static_cast<UINT>(bitmap.PixelWidth());
-    const auto height = static_cast<UINT>(bitmap.PixelHeight());
-    std::printf("picture: %u x %u\n", width, height);
-    const auto factory = probe::pictureFactory();
-    probe::ComPtr<IWICBitmap> picture;
-    probe::require(factory->CreateBitmapFromMemory(width, height, GUID_WICPixelFormat32bppPBGRA, width * 4,
-                                                   pixels.Length(), pixels.data(), &picture),
-                   "WIC bitmap");
-    probe::savePng(*factory.Get(), *picture.Get(), path);
-}
-
 void run(const wchar_t* path, bool dark, bool seen) {
     const auto start = ticks();
     const Controls windowsControls;
@@ -151,13 +111,13 @@ void run(const wchar_t* path, bool dark, bool seen) {
     window.show();
     while (toMs(ticks() - start) < (seen ? 4000 : 1500) && window.step(20)) {
     }
-    std::printf("first page: %.0f ms, private memory: %.1f MB\n", loaded, privateMb());
+    std::printf("first page: %.0f ms, private memory: %.1f MB\n", loaded, probe::privateMb());
     if (seen) {
         RECT bounds{};
         DwmGetWindowAttribute(window.window(), DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof bounds);
         probe::saveScreenArea(bounds, path);
     } else {
-        savePicture(window, path);
+        probe::saveControls(window, path);
     }
 }
 

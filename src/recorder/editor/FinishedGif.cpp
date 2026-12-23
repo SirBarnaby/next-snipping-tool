@@ -1,0 +1,200 @@
+#include "recorder/editor/FinishedGif.h"
+
+#include "recorder/ClipWriter.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <span>
+#include <utility>
+
+namespace snip::recorder::editor {
+namespace {
+
+// Hands everything on and counts it.
+class Counted final : public gif::GifSink {
+public:
+    explicit Counted(gif::GifSink& sink) : sink_(sink) {}
+    void append(std::span<const std::byte> bytes) override {
+        sink_.append(bytes);
+        bytes_ += bytes.size();
+    }
+    void replaceStart(std::span<const std::byte> bytes) override { sink_.replaceStart(bytes); }
+    [[nodiscard]] std::uint64_t bytes() const noexcept { return bytes_; }
+
+private:
+    gif::GifSink& sink_;
+    std::uint64_t bytes_ = 0;
+};
+
+}  // namespace
+
+FinishedGif::FinishedGif(Clip recorded, std::uint64_t recordedBytes, NewFile newFile, gif::EncodingThreads& threads,
+                         std::function<void()> changed, std::chrono::milliseconds wait, std::function<void()> prepare)
+    : recorded_(std::move(recorded)),
+      recordedBytes_(recordedBytes),
+      newFile_(std::move(newFile)),
+      threads_(threads),
+      changed_(std::move(changed)),
+      shortestWait_(wait),
+      latest_(recorded_),
+      lastBytes_(recordedBytes),
+      wait_(wait) {
+    worker_ = std::jthread([this, prepare = std::move(prepare)](const std::stop_token& stop) {
+        if (prepare) {
+            prepare();
+        }
+        work(stop);
+    });
+}
+
+FinishedGif::~FinishedGif() {
+    worker_.request_stop();
+    const std::scoped_lock lock(mutex_);
+    stopWriting_.request_stop();
+}
+
+void FinishedGif::follow(const Clip& clip) {
+    {
+        const std::scoped_lock lock(mutex_);
+        if (clip == latest_) {
+            return;
+        }
+        latest_ = clip;
+        ++changes_;
+        // Nobody wants the GIF that is being written any more, unless it is to be saved.
+        if (writing_ && *writing_ != clip && !isRequested(*writing_)) {
+            stopWriting_.request_stop();
+        }
+    }
+    wake_.notify_all();
+    changed_();
+}
+
+FinishedGif::Size FinishedGif::size() {
+    const std::scoped_lock lock(mutex_);
+    if (latest_ == recorded_) {
+        return {.bytes = recordedBytes_};
+    }
+    const bool isRight = isKnown(latest_) && !finished_->failure;
+    return {.bytes = isRight ? finished_->bytes : lastBytes_, .isOld = !isRight};
+}
+
+void FinishedGif::recordedIsReplaced() {
+    const std::scoped_lock lock(mutex_);
+    isReplaced_ = true;
+}
+
+void FinishedGif::whenFinished(const Clip& clip, std::function<void(const Result&)> tell) {
+    std::optional<Result> result;
+    {
+        const std::scoped_lock lock(mutex_);
+        result = takeFinished(clip);
+        if (!result) {
+            requests_.push_back({.clip = clip, .tell = std::move(tell)});
+            if (writing_ && *writing_ != clip && !isRequested(*writing_)) {
+                stopWriting_.request_stop();
+            }
+        }
+    }
+    if (result) {
+        tell(*result);
+    } else {
+        wake_.notify_all();
+    }
+}
+
+bool FinishedGif::isKnown(const Clip& clip) const {
+    return clip == recorded_ || (finished_ && finished_->clip == clip);
+}
+
+// Nothing if it must be written. One that failed is tried again, because the disk may have room
+// by now.
+std::optional<FinishedGif::Result> FinishedGif::takeFinished(const Clip& clip) {
+    if (clip == recorded_ && !isReplaced_) {
+        return Result{.clip = clip, .file = nullptr, .bytes = recordedBytes_, .failure = nullptr};
+    }
+    if (!finished_ || finished_->clip != clip || !finished_->file) {
+        return std::nullopt;
+    }
+    Result result = *finished_;
+    finished_->file.reset();
+    return result;
+}
+
+bool FinishedGif::isRequested(const Clip& clip) const {
+    return std::ranges::any_of(requests_, [&](const Request& request) { return request.clip == clip; });
+}
+
+void FinishedGif::work(const std::stop_token& stop) {
+    std::unique_lock lock(mutex_);
+    while (const std::optional<Clip> clip = nextClip(lock, stop)) {
+        writing_ = clip;
+        stopWriting_ = std::stop_source{};
+        const std::stop_token stopWriting = stopWriting_.get_token();
+        lock.unlock();
+        const auto start = std::chrono::steady_clock::now();
+        std::optional<Result> result = write(*clip, stopWriting);
+        const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+        lock.lock();
+        wait_ = std::clamp(took / 10, shortestWait_, std::max(shortestWait_, LongestWait));
+        writing_.reset();
+        if (!result || stop.stop_requested()) {
+            continue;  // there is a newer clip
+        }
+        if (!result->failure) {
+            lastBytes_ = result->bytes;
+        }
+        finished_ = std::move(result);
+        // The first one who asked gets the file.
+        const auto asked = std::ranges::find(requests_, finished_->clip, &Request::clip);
+        std::function<void(const Result&)> tell;
+        const Result told = *finished_;
+        if (asked != requests_.end()) {
+            tell = std::move(asked->tell);
+            requests_.erase(asked);
+            finished_->file.reset();
+        }
+        lock.unlock();
+        if (tell) {
+            tell(told);
+        }
+        changed_();
+        lock.lock();
+    }
+}
+
+// What is to be saved comes first, and at once. Otherwise the clip as it is now, after a moment
+// without a change. Nothing at the end.
+std::optional<Clip> FinishedGif::nextClip(std::unique_lock<std::mutex>& lock, const std::stop_token& stop) {
+    while (wake_.wait(lock, stop, [this] { return !requests_.empty() || !isKnown(latest_); }) &&
+           !stop.stop_requested()) {
+        if (!requests_.empty()) {
+            return requests_.front().clip;
+        }
+        const std::uint64_t seen = changes_;
+        const bool isDisturbed =
+            wake_.wait_for(lock, stop, wait_, [&] { return changes_ != seen || !requests_.empty(); });
+        if (!isDisturbed && !stop.stop_requested()) {
+            return latest_;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<FinishedGif::Result> FinishedGif::write(const Clip& clip, const std::stop_token& stop) {
+    Result result{.clip = clip, .file = nullptr, .bytes = 0, .failure = nullptr};
+    try {
+        std::shared_ptr<NewGif> file = newFile_();
+        Counted counted(*file);
+        if (!writeGif(clip, counted, threads_, stop)) {
+            return std::nullopt;
+        }
+        result.file = std::move(file);
+        result.bytes = counted.bytes();
+    } catch (...) {  // the window says that it couldn't be saved
+        result.failure = std::current_exception();
+    }
+    return result;
+}
+
+}  // namespace snip::recorder::editor

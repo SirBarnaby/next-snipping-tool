@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <psapi.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -24,6 +26,13 @@ inline double toMs(std::int64_t tickCount) {
         return static_cast<double>(frequency.QuadPart) / 1000.0;
     }();
     return static_cast<double>(tickCount) / perMs;
+}
+
+// What only this program uses.
+inline double privateMb() {
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
+    return static_cast<double>(counters.PrivateUsage) / (1024.0 * 1024.0);
 }
 
 class Samples {

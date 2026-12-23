@@ -1,0 +1,211 @@
+#include "recorder/Recorder.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace snip::recorder {
+
+Recorder::Recorder(Setup setup, gif::GifSink& sink, gif::EncodingThreads& threads, Events events)
+    : now_(std::move(setup.now)),
+      events_(std::move(events)),
+      control_(setup.step, setup.redraw, now_().time),
+      pipeline_(std::move(setup.store), setup.showsPointer, sink, threads,
+                {.kept = events_.kept,
+                 .written =
+                     [this](const std::exception_ptr& failure) {
+                         {
+                             const std::scoped_lock lock(mutex_);
+                             isWhole_ = failure == nullptr;
+                         }
+                         changed_.notify_all();
+                         events_.written(failure);
+                     },
+                 .failed = [this](const std::exception_ptr& failure) { fail(failure); },
+                 .stored = std::move(setup.stored)},
+                setup.prepareWriting) {
+    reader_ = std::jthread([this](const std::stop_token& stop) { readPictures(stop); });
+}
+
+Recorder::~Recorder() {
+    std::unique_lock lock(mutex_);
+    goes_ = true;
+    changed_.notify_all();
+    changed_.wait(lock, [this] { return rescuers_ == 0; });
+}
+
+// Lets the control decide, and does what follows if that was the end. Whoever hears that it
+// ended by itself hears it before the pipeline reports anything.
+template <typename Decision>
+void Recorder::decide(const Decision& decision) {
+    std::optional<RecordingEnd> reason;
+    bool canceled = false;
+    {
+        const std::scoped_lock lock(mutex_);
+        const bool wasOver = control_.ending().has_value();
+        decision(control_);
+        if (!wasOver && control_.ending()) {
+            reason = control_.ending()->reason;
+            canceled = control_.isCanceled();
+        }
+    }
+    if (reason && *reason != RecordingEnd::Asked) {
+        events_.ended(*reason);
+    }
+    if (reason && !canceled) {
+        finish();
+    }
+}
+
+void Recorder::finish() {
+    {
+        const std::scoped_lock lock(mutex_);
+        finishes_ = true;
+    }
+    changed_.notify_all();
+}
+
+void Recorder::look(std::optional<Time> appeared, const PointerPlace& pointer, ReadPicture read) {
+    decide([&](RecordingControl& control) {
+        std::optional<RecordingControl::Shot> shot = control.look(now_(), appeared, pointer);
+        if (!shot) {
+            return;
+        }
+        if (!shot->withPicture) {
+            read = nullptr;
+        }
+        if (waiting_) {
+            ++effort_.leftOut;
+            if (!read) {
+                read = std::move(waiting_->read);  // the newest picture must not be lost
+            }
+        }
+        waiting_ = {.shot = *std::move(shot), .read = std::move(read)};
+        changed_.notify_all();
+    });
+}
+
+Recorder::Time Recorder::nextLook(Time now) {
+    const std::scoped_lock lock(mutex_);
+    return control_.nextLook(now);
+}
+
+void Recorder::lose() {
+    decide([&](RecordingControl& control) { control.lose(now_()); });
+}
+
+void Recorder::pause(Time pressed) {
+    decide([&](RecordingControl& control) { control.pause({.time = pressed, .asleep = now_().asleep}); });
+}
+
+void Recorder::resume() {
+    decide([&](RecordingControl& control) { control.resume(now_()); });
+}
+
+void Recorder::stop(Time pressed) {
+    decide([&](RecordingControl& control) { control.stop({.time = pressed, .asleep = now_().asleep}); });
+}
+
+void Recorder::cancel(Time pressed) {
+    decide([&](RecordingControl& control) { control.cancel({.time = pressed, .asleep = now_().asleep}); });
+}
+
+void Recorder::takeBackCancel() {
+    {
+        const std::scoped_lock lock(mutex_);
+        if (!control_.isCanceled()) {
+            return;
+        }
+        control_.takeBackCancel();
+    }
+    finish();
+}
+
+void Recorder::endUnseen(RecordingEnd reason) {
+    decide([&](RecordingControl& control) { control.endUnseen(reason, now_()); });
+}
+
+void Recorder::fail(const std::exception_ptr& failure) {
+    decide([&](RecordingControl& control) { control.fail(now_(), failure); });
+}
+
+Recorder::Rescue Recorder::rescue(std::chrono::milliseconds longest) {
+    const auto until = std::chrono::steady_clock::now() + longest;
+    {
+        const std::scoped_lock lock(mutex_);
+        ++rescuers_;
+    }
+    decide([&](RecordingControl& control) { control.stop(now_(), RecordingEnd::Restarted); });
+
+    std::unique_lock lock(mutex_);
+    Rescue result = Rescue::Nothing;
+    if (!control_.isCanceled()) {
+        changed_.wait_until(lock, until, [this] { return isWhole_ || goes_; });
+        result = isWhole_.value_or(false) ? Rescue::Complete : Rescue::Unfinished;
+        if (isWhole_ && pipeline_.isEmpty()) {
+            result = Rescue::Nothing;
+        }
+    }
+    --rescuers_;
+    changed_.notify_all();
+    return result;
+}
+
+bool Recorder::isOver() {
+    const std::scoped_lock lock(mutex_);
+    return control_.ending().has_value();
+}
+
+bool Recorder::isCanceled() {
+    const std::scoped_lock lock(mutex_);
+    return control_.isCanceled();
+}
+
+Recorder::Effort Recorder::effort() {
+    const std::scoped_lock lock(mutex_);
+    return effort_;
+}
+
+void Recorder::readPictures(const std::stop_token& stop) {
+    std::unique_lock lock(mutex_);
+    while (changed_.wait(lock, stop, [this] { return waiting_ || finishes_; }) && !stop.stop_requested()) {
+        if (!waiting_) {
+            const Hundredths length = control_.ending()->length;
+            lock.unlock();
+            pipeline_.stop(length);
+            return;
+        }
+        Waiting next = *std::exchange(waiting_, std::nullopt);
+        lock.unlock();
+        try {
+            hand(std::move(next));
+        } catch (...) {  // whatever it is, the frames before it are good
+            fail(std::current_exception());
+        }
+        lock.lock();
+    }
+}
+
+void Recorder::hand(Waiting next) {
+    CapturedFrame frame{.picture = {}, .pointer = std::move(next.shot.pointer), .start = next.shot.start};
+    if (next.read) {
+        frame.picture = readNow(next.read);
+    }
+    const bool takesThePlaceOfAnother = !pipeline_.hasRoom();
+    pipeline_.add(std::move(frame));
+    const std::scoped_lock lock(mutex_);
+    ++effort_.frames;
+    effort_.leftOut += takesThePlaceOfAnother ? 1 : 0;
+}
+
+Image Recorder::readNow(const ReadPicture& picture) {
+    const Time start = now_().time;
+    Image image = picture(pipeline_.spareImage());
+    const Time took = now_().time - start;
+    const std::scoped_lock lock(mutex_);
+    ++effort_.read;
+    effort_.reading += took;
+    effort_.longestRead = std::max(effort_.longestRead, took);
+    return image;
+}
+
+}  // namespace snip::recorder
