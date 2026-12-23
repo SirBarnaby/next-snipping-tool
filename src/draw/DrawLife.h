@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <string>
@@ -61,7 +62,7 @@ public:
     // The file that the snip has, for the window's name.
     [[nodiscard]] const std::wstring& place() const noexcept { return saved_.place; }
     // The app has yet to take something, or to say what became of it.
-    [[nodiscard]] bool isBusy() const noexcept { return waiting_ || (asked_ && !problem_); }
+    [[nodiscard]] bool isBusy() const noexcept { return waiting_ || (!asked_.empty() && !problem_); }
 
 private:
     // On its way to the app.
@@ -77,6 +78,8 @@ private:
         Sheet sheet;
     };
 
+    // Takes out the oldest of this kind, and everything before it, which the app has passed over.
+    [[nodiscard]] std::optional<Sheet> answeredSheet(link::Message::What what);
     void ask(link::Message::What what, Time now);
     void reach(Time now);
     void fail(link::Message::What what, std::optional<SaveFailure> why);
@@ -86,7 +89,7 @@ private:
     link::Message::Saved saved_;
     Doors doors_;
     std::optional<Waiting> waiting_;
-    std::optional<Asked> asked_;
+    std::deque<Asked> asked_;  // the oldest first, as the app deals with them
     std::optional<Problem> problem_;
     bool endsWhenTaken_ = false;
 };

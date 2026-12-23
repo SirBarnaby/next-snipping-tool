@@ -184,8 +184,13 @@ void DrawWindow::bind() {
     AutomationProperties::SetName(close, winrt::hstring(text(Text::Close)));
     close.Click([this](const auto&, const auto&) { step([this] { life_.forgetProblem(); }); });
 
-    content_.KeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
-        if (!key.Handled() && !isDown(VirtualKey::Menu)) {
+    // Before the controls get them, since a scrolling area takes the arrow keys for itself. Only a
+    // button keeps its Enter.
+    content_.PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
+        const auto focused = content_.XamlRoot() ? xaml::Input::FocusManager::GetFocusedElement(content_.XamlRoot()) : nullptr;
+        const bool isForButton =
+            key.Key() == VirtualKey::Enter && focused && focused.try_as<xaml::Controls::Primitives::ButtonBase>();
+        if (!isForButton && !isDown(VirtualKey::Menu)) {
             key.Handled(press(key.Key(), isDown(VirtualKey::Control), isDown(VirtualKey::Shift)));
         }
     });

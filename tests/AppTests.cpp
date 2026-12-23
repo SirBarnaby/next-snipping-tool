@@ -64,6 +64,17 @@ std::string wordsIn(const std::wstring& path) {
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
+// Windows says no as long as anyone has a file in it open, as a virus scanner does with new ones.
+void moveFolder(const fs::path& from, const fs::path& to) {
+    std::error_code error;
+    CHECK(test::waitFor(
+        [&] {
+            fs::rename(from, to, error);
+            return !error;
+        },
+        test::sleepBriefly));
+}
+
 struct Tested {
     explicit Tested(const Place& place)
         : app(place.places(), {.pickFolder =
@@ -173,7 +184,7 @@ void theFolderIsGoneInTheMiddle() {
         tested.app.chooseFolder(place.at(L"Client work"));
         tested.snip();
         CHECK(tested.waitForCard(L"Saved to Client work [Stop saving] [Pin] [Draw] [Move]"));
-        fs::rename(place.at(L"Client work").path, moved);
+        moveFolder(place.at(L"Client work").path, moved);
         for (int i = 0; i < 3; ++i) {
             tested.snip();
         }
@@ -190,7 +201,7 @@ void theFolderIsGoneInTheMiddle() {
         CHECK(later.waitFor([&] { return later.app.trayState().waiting == 3; }));
         later.snip();  // a number that none of the waiting ones has
         CHECK(later.waitFor([&] { return later.app.trayState().waiting == 4; }));
-        fs::rename(moved, place.at(L"Client work").path);
+        moveFolder(moved, place.at(L"Client work").path);
         later.app.setAway(true);
         later.app.setAway(false);  // the person comes back, and with them the drive
         CHECK(later.waitFor([&] { return later.app.trayState().waiting == 0; }));
@@ -434,24 +445,45 @@ void anOlderVersionDoesntComeBack() {
     // Saving fails, the snip is drawn on again and saved, and the app is started again. The first
     // version must not turn up beside the second then.
     const Place place(L"versions");
-    const fs::path screenshots = place.at(L"Screenshots").path;
     {
         Tested tested(place);
         Editor window(place.name());
         tested.app.chooseFolder(place.at(L"Client work"));
-        fs::rename(place.at(L"Client work").path, place.at(L"moved").path);
+        moveFolder(place.at(L"Client work").path, place.at(L"moved").path);
         tested.snip();
         CHECK(tested.waitFor([&] { return tested.shown().starts_with(L"Couldn't save to Client work."); }));
         tested.app.cardClosed();
+        tested.opened.clear();
         tested.app.pressed(Button::Draw);
+        CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
         CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true,
                                             .file = drawnFile(place, 0x90)}));
         CHECK(tested.waitFor([&] { return window.heard.size() == 1; }) && window.heard[0].what == What::GifNotSaved);
+        // Tried again while the folder is still gone, and then once it is back. The window hears both.
+        tested.app.setAway(true);
+        tested.app.setAway(false);
+        CHECK(tested.waitFor([&] { return window.heard.size() == 2; }) && window.heard[1].what == What::GifNotSaved);
+        CHECK(tested.app.saving().waiting() == 1);
+        moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
+        tested.app.setAway(true);
+        tested.app.setAway(false);
+        CHECK(tested.waitFor([&] { return window.heard.size() == 3; }) && window.heard[2].what == What::GifSaved);
+        fs::remove(window.heard[2].saved.place);
+
+        // The same once more, and this time the app ends before the folder is back.
+        moveFolder(place.at(L"Client work").path, place.at(L"moved").path);
+        tested.snip();
+        CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 1; }));
+        tested.opened.clear();
+        tested.app.pressed(Button::Draw);
+        CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+        CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true,
+                                            .file = drawnFile(place, 0x90)}));
+        CHECK(tested.waitFor([&] { return window.heard.size() == 4; }));
     }
-    fs::rename(place.at(L"moved").path, place.at(L"Client work").path);
+    moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
     Tested later(place);
-    CHECK(later.waitFor([&] { return place.count(L"Client work") > 0; }));
-    CHECK(later.waitFor([&] { return later.app.saving().waiting() == 0; }));
+    CHECK(later.waitFor([&] { return later.shown().starts_with(L"Saved to Client work"); }));
     CHECK(place.count(L"Client work") == 1);
     for (const auto& file : fs::directory_iterator(place.at(L"Client work").path)) {
         CHECK(shadeOf(file.path().wstring()) == 0x90);

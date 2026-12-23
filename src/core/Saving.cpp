@@ -111,11 +111,17 @@ std::optional<SaveJob> Saving::saveLast() {
 }
 
 SaveJob Saving::saveOnce(SnipNumber number) {
-    startCount(lastUsed_);
     if (!find(number)) {
         snips_.push_back({.number = number, .state = State::Kept, .folder = {}});
     }
-    return save(*find(number), lastUsed_);
+    Snip& snip = *find(number);
+    // One that is on its way to a folder, or waits for it, still belongs there.
+    const bool hasFolder = snip.state == State::Writing || snip.state == State::Waiting;
+    const Folder folder = hasFolder ? snip.folder : lastUsed_;
+    if (showing_ != Showing::Counting || countFolder_ != folder) {
+        startCount(folder);
+    }
+    return save(snip, folder);
 }
 
 void Saving::goOn(const SaveJob& left) {
@@ -257,6 +263,7 @@ SaveJob Saving::save(Snip& snip, const Folder& folder) {
     snip.state = State::Writing;
     snip.folder = folder;
     lastUsed_ = folder;
+    failureOpen_ = failureOpen_ && waiting() > 0;  // the card about it needs one that waits
     return {.snip = snip.number, .folder = folder};
 }
 

@@ -64,6 +64,7 @@ public:
 
     [[nodiscard]] HWND window() const noexcept { return window_; }
     [[nodiscard]] const PinShape& shape() const noexcept { return shape_; }
+    [[nodiscard]] const std::shared_ptr<const Image>& picture() const noexcept { return picture_; }
 
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);

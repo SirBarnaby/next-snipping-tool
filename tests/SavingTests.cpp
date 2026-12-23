@@ -298,6 +298,31 @@ void aFastSeriesNeverWaits() {
     CHECK(shown(saving) == L"20 saved to Client work | Stop saving, Pin, Draw, Move");
 }
 
+void drawnOnWhileTheFailureShows() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)saving.snipTaken(1);
+    saving.failed(1, SaveFailure::FolderGone);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Client work."));
+    (void)saving.saveOnce(1);  // it is on its way again, so nothing waits for a moment
+    CHECK(!shown(saving).starts_with(L"Couldn't"));
+    saving.failed(1, SaveFailure::FolderGone);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Client work."));
+}
+
+void staysWithItsFolder() {
+    // A snip waits for its folder, another one goes somewhere else, and then the first is drawn on.
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)saving.snipTaken(1);
+    saving.failed(1, SaveFailure::DriveGone);
+    saving.choose(Receipts);
+    (void)take(saving, 2);
+    CHECK((saving.saveOnce(1) == SaveJob{1, ClientWork}));
+    saving.failed(1, SaveFailure::DriveGone);
+    CHECK((saving.saveOnce(7) == SaveJob{7, ClientWork}));  // one that nobody knows goes where the last one went
+}
+
 void saysThatCopyingFailed() {
     const std::wstring failed = L"Couldn't copy. Another app is using the clipboard.";
     Saving saving(Screenshots);
@@ -326,6 +351,8 @@ void saysThatCopyingFailed() {
 }  // namespace
 
 int main() {
+    drawnOnWhileTheFailureShows();
+    staysWithItsFolder();
     saysThatCopyingFailed();
     copiesOnlyAtFirst();
     theSeriesAndThePrivateSnip();

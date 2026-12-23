@@ -54,6 +54,7 @@ App::App(Places places, Doors doors)
     if (!folders_.chosen.empty()) {
         saving_.choose(folderAt(folders_.chosen));
     }
+    cleanedUp_ = files::Moment::now().fileTime;
     files_->cleanUp(!settings_.keepSnipsForADay, {});
     showLook();
     link_ = std::make_unique<link::Link>(
@@ -117,7 +118,23 @@ SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& wher
     files_->add(snip, std::move(picture), stem, taken,
                 job ? std::optional(job->folder) : std::nullopt);
     update();
+    cleanUpDaily(taken.fileTime);
     return snip;
+}
+
+// The app may run for weeks. This way it needs no clock of its own.
+void App::cleanUpDaily(std::uint64_t now) {
+    if (now - cleanedUp_ < files::Day) {
+        return;
+    }
+    cleanedUp_ = now;
+    std::vector<std::wstring> needed{clipboard_ ? clipboard_->file() : std::wstring{}};
+    for (const auto& [snip, known] : known_) {
+        if (pins_.find(snip)) {
+            needed.push_back(known.ownFile);  // someone may still want to draw on it
+        }
+    }
+    files_->cleanUp(false, std::move(needed));
 }
 
 SnipNumber App::gifTaken(std::uint64_t recording, std::wstring file, std::shared_ptr<const Image> still, const Rect& where) {
@@ -182,8 +199,8 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile) {
     }
     known.mustCopy = false;
     if (known.isCopyOnly) {
-        known.isCopyOnly = false;
         answer(known, {.what = What::GifCopied});
+        known.isCopyOnly = false;
     }
     if (toDraw_ == snip) {
         draw(snip);
@@ -200,12 +217,11 @@ void App::saved(SnipNumber snip, const SavedFile& where) {
 
 void App::failed(SnipNumber snip, SaveFailure why) {
     Known& known = known_[snip];
-    if (known.isCopyOnly) {
-        known.isCopyOnly = false;
-    } else {
+    if (!known.isCopyOnly) {
         saving_.failed(snip, why);
     }
     answer(known, {.what = What::GifNotSaved, .why = why});
+    known.isCopyOnly = false;
     update();
 }
 
@@ -290,7 +306,7 @@ std::wstring App::stemFor(Known& known, const files::Moment& now) {
 void App::saveFromEditor(const link::Message& message, HWND from) {
     const SnipNumber snip = numberFor(message);
     Known& known = known_[snip];
-    known.editor = from;
+    ask(known, from);
     known.isDrawnOn = message.isSnip;
     // What we know counts more than what the editor was told, since it may have been moved.
     const SavedFile before = known.saved.place.empty() ? message.saved : known.saved;
@@ -312,7 +328,7 @@ void App::saveFromEditor(const link::Message& message, HWND from) {
 void App::copyFromEditor(const link::Message& message, HWND from) {
     const SnipNumber snip = numberFor(message);
     Known& known = known_[snip];
-    known.editor = from;
+    ask(known, from);
     if (message.file.empty() && !known.ownFile.empty()) {
         // It is unchanged, and we have it.
         copyAgain(snip);
@@ -330,11 +346,21 @@ void App::copyFromEditor(const link::Message& message, HWND from) {
     }
 }
 
+void App::ask(Known& known, HWND from) {
+    known.asked = known.editor == from ? known.asked + 1 : 1;
+    known.editor = from;
+}
+
 void App::answer(Known& known, link::Message message) {
-    if (HWND const editor = std::exchange(known.editor, nullptr)) {
+    if (HWND const editor = known.editor) {
         message.isSnip = known.recording == 0;
         message.recording = message.isSnip ? known.taken : known.recording;
         message.saved = known.saved;
+        // What couldn't be saved is tried again, and then the editor hears of it once more.
+        const bool isOver = message.what != What::GifNotSaved || known.isCopyOnly;
+        if (isOver && --known.asked <= 0) {
+            known.editor = nullptr;
+        }
         (void)link_->send(editor, message);  // it may have ended, which is its own affair
     }
 }
@@ -395,6 +421,9 @@ std::shared_ptr<const Image> App::pictureOf(SnipNumber snip) const {
     const auto known = known_.find(snip);
     if (known == known_.end() || known->second.recording != 0) {
         return nullptr;
+    }
+    if (const auto* const pin = pins_.find(snip); pin && !known->second.isDrawnOn) {
+        return pin->picture();
     }
     if (snip == shown_ && latestPicture_ && !known->second.isDrawnOn) {
         return latestPicture_;
@@ -537,6 +566,7 @@ void App::remove(SnipNumber snip) {
     const std::wstring place = known_[snip].saved.place;
     if (doors_.recycle(place) && known_[snip].saved.place == place) {
         known_[snip].saved = {};
+        files_->forgetSaved(snip);
         if (snip == shown_) {
             saving_.cardClosed();  // there is nothing left that the card could say or do
             update();

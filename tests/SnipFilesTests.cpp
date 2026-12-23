@@ -336,6 +336,34 @@ void movesAndCopies(const test::OwnFolder& test) {
     CHECK(isWholePng(later.kept[5]) && namesIn(to).size() == 1);
 }
 
+void putsAQuickChangeOverTheFirst(const test::OwnFolder& test) {
+    // A snip is drawn on before anyone has heard that its first version was saved.
+    const fs::path own = test / L"own8";
+    const fs::path work = test / L"quick";
+    fs::create_directories(work);
+    Report report;
+    SnipFiles files(own.wstring(), report.events());
+    files.add(1, picture(1), L"quick", Moment::now(), folderAt(work));
+    const auto change = [&](std::uint8_t shade) {
+        const std::wstring file = (test / L"changed.png").wstring();
+        CHECK(writeNew(file, toPng(*picture(shade))) == ERROR_SUCCESS);
+        return file;
+    };
+    files.addFile(1, 0, change(2), L"quick", Moment::now(), folderAt(work));
+    CHECK(test::waitFor([&] { return !fs::exists(test / L"changed.png"); }, test::sleepBriefly));
+    CHECK(files.finish(10s));
+    CHECK(namesIn(work) == std::vector<std::wstring>{L"quick.png"} && readWhole((work / L"quick.png").wstring()) == toPng(*picture(2)));
+
+    // But not once that file was deleted. Then it is a new one, in the folder that is wanted now.
+    SnipFiles later(own.wstring(), report.events());
+    fs::create_directories(test / L"elsewhere");
+    later.add(5, picture(5), L"gone", Moment::now(), folderAt(work));
+    later.forgetSaved(5);
+    later.addFile(5, 0, change(6), L"gone", Moment::now(), folderAt(test / L"elsewhere"));
+    CHECK(later.finish(10s));
+    CHECK(namesIn(test / L"elsewhere") == std::vector<std::wstring>{L"gone.png"});
+}
+
 void cleansUp(const test::OwnFolder& test) {
     const fs::path own = test / L"own7";
     Report report;
@@ -346,11 +374,17 @@ void cleansUp(const test::OwnFolder& test) {
     files.add(2, picture(2), L"on the clipboard", old, std::nullopt);
     files.add(3, picture(3), L"waits", old, folderAt(test / L"not there"));
     files.add(4, picture(4), L"new", Moment::now(), std::nullopt);
-    files.cleanUp(false, (own / L"on the clipboard.png").wstring());
+    files.cleanUp(false, {(own / L"on the clipboard.png").wstring()});
     files.add(5, picture(5), L"after", old, std::nullopt);
     CHECK(files.finish(10s));
     CHECK((namesIn(own) == std::vector<std::wstring>{L"after.png", L"new.png", L"on the clipboard.png", L"waits.png",
                                                      L"waits.png.waiting"}));
+
+    // Everything goes that isn't needed, but not what has only just come.
+    SnipFiles again(own.wstring(), report.events());
+    again.cleanUp(true, {});
+    CHECK(again.finish(10s));
+    CHECK((namesIn(own) == std::vector<std::wstring>{L"new.png", L"waits.png", L"waits.png.waiting"}));
 }
 
 // The child: three snips, and the end of the process right before or after one certain write.
@@ -513,6 +547,7 @@ int wmain(int argc, wchar_t** argv) {
     survivesAFullDisk(test);
     writesOverOnlyTheSameFile(test);
     movesAndCopies(test);
+    putsAQuickChangeOverTheFirst(test);
     cleansUp(test);
     losesNothingInACrash(test, argv[0]);
     losesNothingAtTheWorstMoment(test, argv[0]);

@@ -78,6 +78,35 @@ void savesOverTheSameFile() {
     CHECK(!tested.life.hear({.what = What::GifSaved, .recording = Snip}));  // that is a GIF
 }
 
+void keepsTwoQuickSavesApart() {
+    Tested tested;
+    tested.stroke();
+    tested.life.save(0ms);
+    tested.stroke();
+    tested.life.save(0ms);  // before the first answer
+    CHECK(tested.sent.size() == 2);
+    tested.answer(What::GifSaved);
+    CHECK(tested.drawing.isChanged());  // the second one is still on its way
+    tested.answer(What::GifSaved);
+    CHECK(!tested.drawing.isChanged() && !tested.life.isBusy());
+
+    tested.stroke();
+    tested.life.copy(0ms);
+    tested.stroke();
+    tested.life.save(0ms);
+    tested.answer(What::GifNotSaved, SaveFailure::DiskFull);  // that was the copy
+    CHECK(tested.life.problem()->what == Trouble::CouldNotCopy);
+    tested.answer(What::GifSaved);
+    CHECK(!tested.drawing.isChanged() && !tested.life.problem());
+
+    // The app goes before it says what became of the drawing.
+    tested.stroke();
+    tested.life.save(0ms);
+    tested.isThere = false;
+    tested.life.close();
+    CHECK(tested.ends == 0 && tested.questions == 1);
+}
+
 void asksBeforeItCloses() {
     Tested tested;
     tested.life.close();
@@ -171,6 +200,7 @@ void copies() {
 
 int main() {
     savesOverTheSameFile();
+    keepsTwoQuickSavesApart();
     asksBeforeItCloses();
     keepsTheDrawingWhenSavingFails();
     startsTheAppIfItIsGone();

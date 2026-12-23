@@ -202,6 +202,9 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
     const Link link(
         Role::Editor,
         [&](const Message& message, HWND) {
+            if (!window) {
+                return false;  // still being made. Whoever wants something asks again
+            }
             if (message.what == Message::What::ComeForward) {
                 window->window().bringForward();
                 return true;
@@ -266,7 +269,7 @@ int runSettings(const Setup& setup) {
     const Link link(
         Role::Settings,
         [&window](const Message& message, HWND) {
-            if (message.what != Message::What::ComeForward) {
+            if (!window || message.what != Message::What::ComeForward) {
                 return false;
             }
             window->window().bringForward();

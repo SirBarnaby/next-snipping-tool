@@ -67,7 +67,7 @@ public:
     void undoStop();
     [[nodiscard]] std::vector<SaveJob> saveTheseToo();
     [[nodiscard]] std::optional<SaveJob> saveLast();  // Save, and its shortcut. Saving stays as it is
-    // The same for one that the GIF editor hands over and that was never saved.
+    // The same for one that an editor hands over and that has no file yet.
     [[nodiscard]] SaveJob saveOnce(SnipNumber snip);
     void moved(SnipNumber snip, const Folder& folder);
     // From the card that says saving failed. Only this sends waiting snips somewhere else.
