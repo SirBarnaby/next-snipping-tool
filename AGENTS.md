@@ -28,11 +28,13 @@ One product, two lines of work:
 - Times come from `snip::now()` (`src/win/Clock.h`).
 
 Turned screens are not captured yet.
+
 ### How things look
 
 - `src/theme/Look.h` has every color and size, `src/text/English.inc` every word.
 - `readWindowsLook()` (`src/win/WindowsLook.h`) reads what is set in Windows: light or dark for apps and for Windows, accent, text size, high contrast and animations. `watchWindowsLook()` gives an event that tells when it may have changed. Call `listenAgain()`, read again and compare.
 - `src/ui/Canvas.h` draws fills, words, icons and pictures. Layouts are kept apart from drawing, so they can be tested.
+
 ### Windows with Windows' own controls
 
 The settings window and the GIF editor use `controls::ControlsWindow` (`src/controls/ControlsWindow.h`), each in a process of its own.
@@ -50,6 +52,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - The editor sends the last `saved` back with every save, so an app that was started again knows the place too. The app writes over that file only if its stamp is still the same. Otherwise it is someone else's, and the GIF gets a name of its own beside it.
 - If the app is gone, the editor keeps the file, starts the app and sends again.
 - An editor whose window is closed goes on until the new GIF is written. If that fails it sends `GifNotSaved`, and the app's card offers Edit, which is `ShowEditor`. Closing that card is `EndEditor`. Closing any other card never ends an editor.
+
 ### The main program
 
 `app::App` (`src/app/App.h`) is what a snip or a GIF goes through once it is taken: preview, clipboard, folder, and what the person does with it afterwards. It decides nothing about saving itself; `core/Saving` does.
@@ -57,6 +60,20 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - Everything happens on the main thread. What other threads report comes through `Inbox`, in order.
 - Whatever opens something, such as a folder picker or another process, is a door that is handed in. So tests go through whole journeys without anything appearing.
 - A finished recording comes in through `gifTaken()`. What the editor hands over comes through the link.
+- `app::run()` (`src/app/Program.h`) is what the process does, as the app, the settings window or the GIF editor. The editor goes in there, beside `runSettings()`. The app starts it through `Editors`, which notices one that ends by a fault: any exit code but 0 counts as one.
+- A test runs the same code in processes of its own with a `Setup` that has other places.
+
+### The settings window
+
+`SettingsWindow` (`src/settings/SettingsWindow.h`) builds each page from the table in `PageRows.cpp`. A new setting needs a line in `core/Settings.cpp`, its text, and a row there. A test fails if a setting has no control, or two.
+
+- The recorder can keep the usual GIF page or hand in its own through the door `gifPage`.
+- Every change is stored at once with `SettingsStore`, and everyone hears of it from the registry.
+
+### The snip view
+
+`view::SnipScene` (`src/view/SnipScene.h`) is all of the view's behaviour without a window: toolbar, area, panel, guide lines and keys. `view::SnipPicture` decides which picture is the snip. The window that shows them comes once the real screen has settled how, see `docs/stage0.md`.
+
 ## Style
 
 - C++20. Namespace `snip`, the recorder in `snip::recorder`.
@@ -77,4 +94,4 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 `.\Build.ps1` passes with no warnings. New behaviour has a test, or a probe when only a real screen can show it.
 
-`docs/stage0.md` says what was measured.
+Picking up the work: start with `docs/state.md`, then `docs/stage0.md` for what was measured.

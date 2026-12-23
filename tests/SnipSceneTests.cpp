@@ -1,0 +1,193 @@
+#include "Check.h"
+#include "view/SnipScene.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+
+using namespace snip;
+using namespace snip::view;
+using Kind = KeyAction::Kind;
+using Do = SnipScene::Wish::Do;
+using State = Choosing::State;
+using ui::ToolbarButton;
+
+namespace {
+
+ui::Size measure(std::wstring_view words, int fontSize, int width) {
+    return {std::min(width, static_cast<int>(words.size()) * fontSize / 2), fontSize * 4 / 3};
+}
+
+SnipScene::Facts factsFor(Look look = Look::WithExtras) {
+    SnipScene::Facts facts{.screens = {{{0, 0, 1920, 1080}, 96}, {{1920, 0, 5760, 2160}, 192}},
+                           .windows = {{{100, 100, 500, 400}}},
+                           .pointer = {960, 540},
+                           .style = look == Look::LikeWindows ? ui::windowsStyle() : ui::pickedStyle(),
+                           .measure = measure};
+    applyLook(facts.settings, look);
+    return facts;
+}
+
+Point middleOf(const SnipScene& scene, ToolbarButton button) {
+    const auto found = std::ranges::find(scene.toolbar().buttons, button, &ui::ToolbarLayout::ButtonPlace::button);
+    const Rect corner = scene.toolbarPlace();
+    const Rect place = found->place.moved(corner.left, corner.top);
+    return {(place.left + place.right) / 2, (place.top + place.bottom) / 2};
+}
+
+std::optional<SnipScene::Wish> click(SnipScene& scene, ToolbarButton button) {
+    scene.moveTo(middleOf(scene, button));
+    scene.press();
+    CHECK(scene.isButtonPressed());
+    return scene.release();
+}
+
+ToolbarButton focusOf(const SnipScene& scene) {
+    return scene.toolbar().buttons.at(scene.focusedButton().value_or(99)).button;
+}
+
+const SnipScene::ColorsAround White = [](Point, std::span<std::uint32_t> colors) { std::ranges::fill(colors, 0xFFFFFFU); };
+
+void drawsAnArea() {
+    SnipScene scene(factsFor());
+    CHECK(scene.guides() == Point(960, 540) && !scene.area() && scene.showsToolbar() && !scene.hasArrowPointer());
+    scene.moveTo({200, 300});
+    scene.press();
+    CHECK(!scene.showsToolbar());  // it may be in the way
+    scene.moveTo({960, 20});       // where the toolbar was
+    CHECK(!scene.hasArrowPointer() && scene.guides() == Point(960, 20));
+    CHECK(scene.area() == (Rect{200, 20, 960, 300}));
+    CHECK(scene.panel(White)->layout.rows[1].valueWords == L"760 x 280");
+    CHECK(!scene.release() && scene.state() == State::Done);
+    CHECK(scene.area() == (Rect{200, 20, 960, 300}));
+}
+
+void theToolbarTakesItsClicks() {
+    SnipScene scene(factsFor());
+    scene.moveTo(middleOf(scene, ToolbarButton::Window));
+    CHECK(scene.hasArrowPointer() && !scene.guides() && !scene.panel(White));
+    scene.press();
+    scene.moveTo({300, 700});  // away again
+    CHECK(!scene.isButtonPressed() && !scene.release());
+    CHECK(scene.kind() == SnipKind::Rectangle && scene.state() == State::Open);
+
+    CHECK(!click(scene, ToolbarButton::Window) && scene.kind() == SnipKind::Window);
+    CHECK(!scene.area());  // not while the pointer is on the toolbar
+    scene.moveTo({150, 150});
+    CHECK(scene.area() == (Rect{100, 100, 500, 400}) && !scene.guides());
+
+    CHECK(click(scene, ToolbarButton::Gif)->what == Do::Record);
+    const auto menu = click(scene, ToolbarButton::Folder);
+    CHECK(menu->what == Do::FolderMenu && menu->below.contains(middleOf(scene, ToolbarButton::Folder)));
+    CHECK(click(scene, ToolbarButton::Panel)->what == Do::KeepPanel && !scene.settings().showPanel);
+    CHECK(click(scene, ToolbarButton::Delay)->what == Do::DelayMenu);
+    CHECK(scene.pressRight()->what == Do::ToolbarMenu && scene.state() == State::Open);
+    CHECK(!click(scene, ToolbarButton::Close) && scene.state() == State::Closed);
+
+    SnipScene whole(factsFor());
+    CHECK(!click(whole, ToolbarButton::FullScreen));
+    CHECK(whole.state() == State::Done && whole.area() == (Rect{0, 0, 1920, 1080}));
+
+    SnipScene left(factsFor());
+    CHECK(!left.pressRight() && left.state() == State::Closed);
+}
+
+void keysReachEverything() {
+    SnipScene scene(factsFor());
+    CHECK((scene.act({.kind = Kind::Folder, .folder = 3}) == SnipScene::Wish{.what = Do::ChooseNumber, .number = 3}));
+    CHECK(scene.act({.kind = Kind::ExplorerFolder})->what == Do::ExplorerFolder);
+    CHECK(scene.act({.kind = Kind::Panel})->what == Do::KeepPanel && !scene.panel(White));
+    CHECK(scene.act({.kind = Kind::Panel})->what == Do::KeepPanel && scene.panel(White));
+
+    CHECK(!scene.act({.kind = Kind::Toolbar}) && focusOf(scene) == ToolbarButton::Rectangle);
+    (void)scene.act({.kind = Kind::Left});
+    CHECK(focusOf(scene) == ToolbarButton::Close);  // it goes round
+    (void)scene.act({.kind = Kind::Panel});
+    (void)scene.act({.kind = Kind::Right});
+    CHECK(focusOf(scene) == ToolbarButton::Freeform && scene.pointer() == Point(960, 540));
+    (void)scene.act({.kind = Kind::Close});  // back to the area, and not out of the view
+    CHECK(!scene.focusedButton() && scene.state() == State::Open);
+
+    (void)scene.act({.kind = Kind::Toolbar});
+    (void)scene.act({.kind = Kind::Right});
+    CHECK(!scene.act({.kind = Kind::Choose}) && scene.kind() == SnipKind::Freeform && !scene.focusedButton());
+    (void)scene.act({.kind = Kind::Toolbar});
+    CHECK(focusOf(scene) == ToolbarButton::Freeform);  // starts at the one in use
+    (void)scene.act({.kind = Kind::Left});
+    (void)scene.act({.kind = Kind::Choose});
+
+    // An area with nothing but keys
+    (void)scene.act({.kind = Kind::Choose});
+    CHECK(!scene.showsToolbar() && !scene.act({.kind = Kind::Toolbar}) && !scene.focusedButton());
+    for (int i = 0; i < 10; ++i) {
+        (void)scene.act({.kind = Kind::Right, .isRepeat = i > 0});
+        (void)scene.act({.kind = Kind::Down, .isRepeat = i > 0});
+    }
+    CHECK(scene.act({.kind = Kind::Folder, .folder = 0})->what == Do::ChooseNumber);  // also in the middle of it
+    (void)scene.act({.kind = Kind::Choose});
+    CHECK(scene.state() == State::Done && scene.area()->left == 960 && scene.area()->width() > 10);
+    SnipScene closed(factsFor());
+    (void)closed.act({.kind = Kind::Close});
+    CHECK(closed.state() == State::Closed);
+}
+
+void likeWindowsHasNoExtras() {
+    SnipScene scene(factsFor(Look::LikeWindows));
+    CHECK(!scene.guides() && !scene.panel(White) && scene.toolbar().buttons.size() == 5);
+    CHECK(!scene.act({.kind = Kind::Panel}));  // Tab goes to the toolbar
+    CHECK(focusOf(scene) == ToolbarButton::Rectangle && !scene.settings().showPanel);
+}
+
+void followsTheFolder() {
+    SnipScene scene(factsFor(Look::LikeWindows));
+    const Rect before = scene.toolbarPlace();
+    (void)scene.act({.kind = Kind::Toolbar});
+    (void)scene.act({.kind = Kind::Left});
+    scene.setFolder(L"Client work");
+    CHECK(focusOf(scene) == ToolbarButton::Close);  // which is further to the right now
+    CHECK(scene.toolbarPlace().width() > before.width());
+    const Rect after = scene.toolbarPlace();
+    CHECK(std::abs(after.left + after.right - before.left - before.right) <= 1);  // still in the middle
+    (void)scene.act({.kind = Kind::Left});
+    CHECK(focusOf(scene) == ToolbarButton::Folder);
+    scene.setFolder({});
+    CHECK(focusOf(scene) == ToolbarButton::Rectangle && scene.toolbarPlace() == before);
+}
+
+void fitsEachScreen() {
+    auto facts = factsFor();
+    facts.pointer = {3000, 1000};
+    SnipScene scene(facts);
+    const Rect bar = scene.toolbarPlace();
+    CHECK(bar.left > 1920 && bar.top == 16 && bar.height() == 112);  // twice as large there
+    const auto large = scene.panel(White);
+    scene.moveTo({500, 500});
+    const auto small = scene.panel(White);
+    CHECK(large->place.width() > small->place.width() * 3 / 2);
+    CHECK(small->place.left == 520 && small->place.top == 520);
+    CHECK(scene.toolbarPlace() == bar);  // it stays where it was opened
+
+    for (const Point at : {Point{0, 0}, Point{1919, 1079}, Point{1920, 0}, Point{5759, 2159}, Point{5759, 0}}) {
+        scene.moveTo(at);
+        const Rect screen = at.x < 1920 ? Rect{0, 0, 1920, 1080} : Rect{1920, 0, 5760, 2160};
+        const auto panel = scene.panel(White);
+        CHECK(panel && panel->place.intersected(screen) == panel->place && !panel->place.contains(at));
+    }
+    CHECK(!scene.panel({}));  // nothing that isn't known yet
+
+    facts.settings.panelInCorner = true;
+    SnipScene corner(facts);
+    CHECK(corner.panel(White)->place.right == 5760 - 32);
+}
+
+}  // namespace
+
+int main() {
+    drawsAnArea();
+    theToolbarTakesItsClicks();
+    keysReachEverything();
+    likeWindowsHasNoExtras();
+    followsTheFolder();
+    fitsEachScreen();
+    return snip::test::checkResult();
+}

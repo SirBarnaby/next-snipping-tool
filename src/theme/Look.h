@@ -84,6 +84,7 @@ inline constexpr int SeparatorHeight = 20;
 inline constexpr int Arrow = 10;
 inline constexpr int BesideWords = 10;
 inline constexpr int MostWords = 180;  // longer names end in dots
+inline constexpr int FromTop = 8;      // of the screen. Still to be compared with Windows' own
 }  // namespace toolbar
 
 namespace panel {
@@ -92,6 +93,8 @@ inline constexpr int Padding = 8;
 inline constexpr int Gap = 10;
 inline constexpr int BetweenRows = 2;
 inline constexpr int Swatch = 10;
+inline constexpr int FromPointer = 20;
+inline constexpr int FromScreenEdge = 16;
 }  // namespace panel
 
 namespace preview {

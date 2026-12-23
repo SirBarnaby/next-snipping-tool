@@ -39,8 +39,7 @@ The desktop picture is not yet the light on the screen; that comes later.
 
 - XAML Islands work in an unpackaged C++ program. First page 222 ms after main, 275 ms in dark.
 - 19.8 MB private memory while open and the same once closed, so settings should be their own short-lived process.
-- To solve: the page background and the title bar stay white in dark mode. We must paint the page ourselves.
-- Not tested: live theme change, high contrast, text size, scaling, keyboard, Narrator.
+- `ControlsWindow` paints the page and the title bar dark, which these controls don't do by themselves. Not seen on the screen yet, as are high contrast, text size, scaling, the keyboard and Narrator.
 
 ## Shared capture (`src/capture`)
 
@@ -63,6 +62,13 @@ Three checkers tried to refute it. What changes the design:
 - `src/ui`: the preview card, the toolbar and the panel, in light and dark, at any scaling and text size. The layouts need no Windows headers and are tested. `Pictures` draws all of them into files. The toolbar can look like the picked drawing or like Windows' own; its Windows values were read from Windows' files and still have to be compared on the screen. No window shows any of it yet.
 - `core/Settings` and `settings/SettingsStore`: every switch, the looks and the folders, kept in the registry. Reading them all takes 0.04 ms.
 - `text/English.inc`, `theme/Look.h` and `theme/AccentLine`. For any accent, a line with its edge has a contrast of at least 3.3 to 1 on the dimmed screen. Where nothing is dimmed, as around a recording, this PC's blue falls to 2.1 to 1 on middle gray.
+- `files/SnipFiles`: every snip is on our own disk first, then in the chosen folder. Ended at each of 20 moments before and after a write, it lost nothing. A full-screen PNG takes 30 to 45 ms.
+- `ui/PreviewWindow`: 5.4 ms at the median from the call to the drawn card, 12 ms at the slowest of 20, with the display off.
+- `app/App`: the whole way of a snip and a GIF, with 20 snips in a row, a folder that disappears, a restart in between, and the hand-over with the editor.
+- `app/Program`: `Snipping.exe` as real processes that start each other. The app answers 60 ms after its start.
+- `settings/SettingsWindow`: every switch was flipped through Windows' own controls and arrived in the registry. The first page is there after about 75 ms, not counting the start of the process and the controls.
+- `view/SnipScene` and `view/SnipPicture`: how the snip view behaves and which picture it takes, without the window. Cutting a freeform snip out of a full screen takes 5 ms.
+- `clipboard/Clipboard`: written, never run. Windows lets nobody open the clipboard while the PC is locked.
 
 ## Taking a stuck snip view off the screen (`StuckWindow`)
 

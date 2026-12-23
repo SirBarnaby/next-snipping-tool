@@ -39,7 +39,8 @@ struct KeyAction {
         Unused,  // means nothing, but typing must not land in the program underneath
     };
     Kind kind{};
-    int folder = 0;  // for Folder
+    int folder = 0;         // for Folder
+    bool isRepeat = false;  // an arrow key that is held down
 
     friend bool operator==(const KeyAction&, const KeyAction&) = default;
 };

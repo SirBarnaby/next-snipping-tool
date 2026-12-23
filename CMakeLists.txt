@@ -53,7 +53,8 @@ add_library(snip_core STATIC
   src/theme/AccentLine.cpp
   src/ui/PanelLayout.cpp
   src/ui/PreviewLayout.cpp
-  src/ui/ToolbarLayout.cpp)
+  src/ui/ToolbarLayout.cpp
+  src/view/SnipScene.cpp)
 target_include_directories(snip_core PUBLIC src)
 target_link_libraries(snip_core PUBLIC snip_options)
 
@@ -66,6 +67,7 @@ if(MSVC)
     src/capture/ScreenCapture.cpp
     src/capture/ScreenPicture.cpp
     src/graphics/Device.cpp
+    src/view/SnipPicture.cpp
     src/win/OutOfPictures.cpp
     src/win/SnipWindows.cpp)
   target_link_libraries(snip_screen PUBLIC snip_core d3d11 dwmapi dxgi gdi32 user32 winmm)

@@ -1,0 +1,118 @@
+#pragma once
+
+#include "core/Choosing.h"
+#include "core/Rect.h"
+#include "core/Settings.h"
+#include "core/SnipKeys.h"
+#include "ui/PanelLayout.h"
+#include "ui/ToolbarLayout.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace snip::view {
+
+// Everything that shows while an area is chosen, and what the mouse and the keys do to it. It
+// knows no windows and draws nothing: the view tells it what happens, asks what there is to see
+// and does what it wishes for.
+class SnipScene {
+public:
+    struct Screen {
+        Rect area;
+        unsigned dpi = 96;
+    };
+    struct Facts {
+        std::vector<Screen> screens;
+        std::vector<SnipWindow> windows;  // from the front to the back
+        Point pointer;
+        Settings settings;
+        std::optional<std::wstring> folder;  // the name of the one in use
+        int textPercent = 100;
+        ui::ToolbarStyle style;
+        ui::MeasureWords measure;
+    };
+    // What only the program can do.
+    struct Wish {
+        enum class Do {
+            ChooseNumber,    // `number` is 0 to 9
+            ExplorerFolder,  // the folder that is open in File Explorer
+            FolderMenu,
+            DelayMenu,
+            ToolbarMenu,  // a click with the right button
+            Record,
+            KeepPanel,  // settings().showPanel is different now
+        };
+        Do what{};
+        int number = 0;
+        Rect below{};  // on the desktop, for a menu
+
+        friend bool operator==(const Wish&, const Wish&) = default;
+    };
+
+    explicit SnipScene(Facts facts);
+
+    // ---- what happens
+    void moveTo(Point at);
+    void press();
+    [[nodiscard]] std::optional<Wish> release();
+    [[nodiscard]] std::optional<Wish> pressRight();
+    // The pointer may have to follow to pointer().
+    [[nodiscard]] std::optional<Wish> act(const KeyAction& action);
+    void setFolder(std::optional<std::wstring> name);
+
+    // ---- what comes of it
+    [[nodiscard]] Choosing::State state() const noexcept { return choosing_.state(); }
+    [[nodiscard]] SnipKind kind() const noexcept { return choosing_.kind(); }
+    [[nodiscard]] Point pointer() const noexcept { return choosing_.pointer(); }
+    [[nodiscard]] const Settings& settings() const noexcept { return facts_.settings; }
+
+    // ---- what there is to see
+    // The part that isn't dimmed, with a line around it. Once done, this is the snip.
+    [[nodiscard]] std::optional<Rect> area() const noexcept;
+    [[nodiscard]] std::span<const Point> line() const noexcept { return choosing_.line(); }
+    // The crossing of the guide lines.
+    [[nodiscard]] std::optional<Point> guides() const noexcept;
+    // Otherwise it is Windows' cross.
+    [[nodiscard]] bool hasArrowPointer() const noexcept { return isOnToolbar_; }
+
+    // It is out of the way while an area is drawn.
+    [[nodiscard]] bool showsToolbar() const noexcept { return !choosing_.isDrawing(); }
+    [[nodiscard]] const ui::ToolbarLayout& toolbar() const noexcept { return toolbar_; }
+    [[nodiscard]] Rect toolbarPlace() const noexcept;
+    [[nodiscard]] std::optional<std::size_t> hoveredButton() const noexcept { return hovered_; }
+    [[nodiscard]] bool isButtonPressed() const noexcept { return pressed_ && pressed_ == hovered_; }
+    [[nodiscard]] std::optional<std::size_t> focusedButton() const noexcept { return focused_; }
+
+    struct Panel {
+        Rect place;
+        ui::PanelLayout layout;
+    };
+    // `colorsAround` reads the frozen picture. Without it there is no panel, because it would say
+    // something that isn't true.
+    using ColorsAround = std::function<void(Point at, std::span<std::uint32_t> colors)>;
+    [[nodiscard]] std::optional<Panel> panel(const ColorsAround& colorsAround) const;
+
+private:
+    [[nodiscard]] const Screen& screenAt(Point at) const noexcept;
+    void layOutToolbar();
+    [[nodiscard]] std::optional<std::size_t> buttonAt(Point at) const noexcept;
+    [[nodiscard]] std::optional<Wish> choose(std::size_t button);
+    [[nodiscard]] std::optional<Wish> actInToolbar(KeyAction::Kind action);
+    void moveFocus(int by) noexcept;
+
+    Facts facts_;
+    Choosing choosing_;
+    Screen home_;  // where the toolbar is
+    ui::ToolbarLayout toolbar_;
+    bool isOnToolbar_ = false;
+    std::optional<std::size_t> hovered_;
+    std::optional<std::size_t> pressed_;
+    std::optional<std::size_t> focused_;  // the keys are for the toolbar as long as there is one
+};
+
+}  // namespace snip::view
