@@ -24,13 +24,19 @@ constexpr std::chrono::seconds LongestOffDisk{1};
 
 RecordingPipeline::RecordingPipeline(std::shared_ptr<PictureStore> store, bool showsPointer,
                                      gif::GifSink& sink, gif::EncodingThreads& threads,
-                                     RecordingEvents events)
+                                     RecordingEvents events,
+                                     const std::function<void()>& prepareWriting)
     : sink_(sink), threads_(threads), events_(std::move(events)) {
     clip_.view = {.crop = {.right = store->width(), .bottom = store->height()},
                   .showsPointer = showsPointer};
     clip_.store = std::move(store);
     keeper_ = std::jthread([this](const std::stop_token& stop) { keepFrames(stop); });
-    writer_ = std::jthread([this](const std::stop_token& stop) { writeFrames(stop); });
+    writer_ = std::jthread([this, prepareWriting](const std::stop_token& stop) {
+        if (prepareWriting) {
+            prepareWriting();
+        }
+        writeFrames(stop);
+    });
 }
 
 void RecordingPipeline::add(CapturedFrame frame) {
@@ -76,6 +82,13 @@ void RecordingPipeline::stop(Hundredths length) {
     changed_.notify_all();
 }
 
+void RecordingPipeline::fail(const std::exception_ptr& failure) {
+    failed_ = true;
+    if (events_.failed) {
+        events_.failed(failure);
+    }
+}
+
 void RecordingPipeline::keepFrames(const std::stop_token& stop) {
     std::exception_ptr failure;
     try {
@@ -83,8 +96,8 @@ void RecordingPipeline::keepFrames(const std::stop_token& stop) {
             keep(std::move(*captured));
         }
     } catch (...) {
-        failed_ = true;
         failure = std::current_exception();
+        fail(failure);
     }
 
     std::unique_lock lock(mutex_);
@@ -146,8 +159,8 @@ void RecordingPipeline::writeFrames(const std::stop_token& stop) {
     try {
         writeFile(stop);
     } catch (...) {
-        failed_ = true;
         failure = std::current_exception();
+        fail(failure);
     }
     if (!stop.stop_requested()) {
         events_.written(failure);

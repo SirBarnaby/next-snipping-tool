@@ -28,8 +28,8 @@ struct CapturedFrame {
     Hundredths start{0};  // from the start of the GIF
 };
 
-// What the pipeline reports, each once and on a thread of its own. `failure` is null if all went
-// well.
+// What the pipeline reports, on threads of its own, so the pipeline must not be destroyed in
+// there. `failure` is null if all went well.
 struct RecordingEvents {
     // Right after stop(). The clip ends where keeping frames failed, and has no frames if
     // nothing was captured.
@@ -37,6 +37,9 @@ struct RecordingEvents {
     // The file is complete, or can't be. That can be long before stop(). The clip is whole all
     // the same, and can be written again somewhere else.
     std::function<void(std::exception_ptr failure)> written;
+    // Keeping or writing went wrong, so it makes no sense to go on recording. Comes as soon as
+    // that happens, and twice if both do. Can be left empty.
+    std::function<void(std::exception_ptr failure)> failed;
 };
 
 // Takes frames from the capture, keeps them for editing and writes the GIF. Both happen on
@@ -45,9 +48,11 @@ struct RecordingEvents {
 class RecordingPipeline {
 public:
     // Keeps using the sink and threads until it is destroyed. That doesn't wait for frames that
-    // are not written yet, and after it nothing is reported.
+    // are not written yet, and after it nothing is reported. `prepareWriting` runs first on the
+    // thread that writes, to set its priority.
     RecordingPipeline(std::shared_ptr<PictureStore> store, bool showsPointer, gif::GifSink& sink,
-                      gif::EncodingThreads& threads, RecordingEvents events);
+                      gif::EncodingThreads& threads, RecordingEvents events,
+                      const std::function<void()>& prepareWriting = {});
 
     // The first frame needs a picture. If too many frames wait to be kept, this one takes the
     // place of the newest of them, so what the screen shows last is always in the GIF.
@@ -65,6 +70,7 @@ public:
     [[nodiscard]] bool hasFailed() const noexcept { return failed_; }
 
 private:
+    void fail(const std::exception_ptr& failure);
     void keepFrames(const std::stop_token& stop);
     [[nodiscard]] std::optional<CapturedFrame> nextCaptured(const std::stop_token& stop);
     void keep(CapturedFrame captured);
