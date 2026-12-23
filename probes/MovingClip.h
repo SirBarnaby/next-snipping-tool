@@ -27,7 +27,7 @@
 // white squares, and a strip below that always has the same color.
 //
 // It never takes the focus or a click, and isn't on the taskbar. It runs in a process of its own
-// and ends after 15 seconds, whatever becomes of the probe that started it.
+// and ends after 15 seconds or whatever it is told, whatever becomes of the probe that started it.
 namespace probe {
 
 inline constexpr wchar_t ClipWindow[] = L"SnippingMovingClip";
@@ -103,9 +103,9 @@ inline ClockReading readClock(const Image& image, int left, int top) {
 }
 
 // Unseen, it does everything else as well.
-inline int showMovingClip(bool isUnseen) {
-    std::thread([] {
-        std::this_thread::sleep_for(ClipLasts);
+inline int showMovingClip(bool isUnseen, std::chrono::seconds lasts = ClipLasts) {
+    std::thread([lasts] {
+        std::this_thread::sleep_for(lasts);
         ExitProcess(0);
     }).detach();
 
@@ -143,7 +143,7 @@ inline int showMovingClip(bool isUnseen) {
     Image picture(ClipWidth, ClipHeight);
     const auto start = snip::now();
     int frames = 0;
-    while (snip::now() - start < ClipLasts - std::chrono::milliseconds(500)) {
+    while (snip::now() - start < lasts - std::chrono::milliseconds(500)) {
         paintClip(picture, 0, 0, photo, frames, snip::now());
         std::memcpy(bits, picture.pixels().data(), picture.pixels().size());
         BitBlt(screen, 0, 0, ClipWidth, ClipHeight, memory, 0, 0, SRCCOPY);

@@ -1,12 +1,17 @@
 # One executable per subject. A test fails by returning a non-zero exit code.
+set(SNIP_LONGEST_TEST 60)
+if(SNIP_CHECK_ADDRESSES)
+  set(SNIP_LONGEST_TEST 300)  # the checker makes everything slower
+endif()
 function(snip_add_test name)
   add_executable(${name} ${name}.cpp)
   target_link_libraries(${name} PRIVATE snip_core ${ARGN})
   if(MSVC)
     target_sources(${name} PRIVATE QuietFailures.cpp)
   endif()
+  snip_bring_checker(${name})
   add_test(NAME ${name} COMMAND ${name})
-  set_tests_properties(${name} PROPERTIES TIMEOUT 60)
+  set_tests_properties(${name} PROPERTIES TIMEOUT ${SNIP_LONGEST_TEST})
 endfunction()
 
 snip_add_test(ImageTests)
