@@ -35,6 +35,7 @@ target_link_libraries(snip_recorder PUBLIC snip_core Threads::Threads)
 # With its files, the screen and the bar.
 if(MSVC)
   target_sources(snip_recorder PRIVATE
+    BarAutomation.cpp
     BarPaint.cpp
     ForbiddenWindows.cpp
     KeepAwake.cpp
@@ -43,5 +44,5 @@ if(MSVC)
     RecordingFiles.cpp
     RecordingSession.cpp
     ScreenFollower.cpp)
-  target_link_libraries(snip_recorder PUBLIC snip_screen snip_settings snip_ui comctl32 dwmapi wtsapi32)
+  target_link_libraries(snip_recorder PUBLIC snip_screen snip_settings snip_ui comctl32 dwmapi uiautomationcore wtsapi32)
 endif()

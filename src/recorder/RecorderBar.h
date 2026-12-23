@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Rect.h"
+#include "recorder/BarAutomation.h"
 #include "recorder/BarControl.h"
 #include "recorder/BarLayout.h"
 #include "ui/Canvas.h"
@@ -77,6 +78,7 @@ private:
     [[nodiscard]] std::optional<std::size_t> buttonAt(LPARAM place) const;
     void release(LPARAM place);
     void updateTooltips();
+    void updateAutomation();
 
     Place place_;
     std::wstring stopShortcut_;
@@ -98,6 +100,7 @@ private:
     ComPtr<ID2D1DCRenderTarget> target_;
     HWND bar_ = nullptr;
     HWND tooltip_ = nullptr;
+    std::unique_ptr<BarAutomation> automation_;
     std::vector<std::unique_ptr<LineWindow>> line_;
 };
 

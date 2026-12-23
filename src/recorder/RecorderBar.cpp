@@ -10,6 +10,8 @@
 
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <ole2.h>
+#include <uiautomation.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -23,6 +25,10 @@ namespace snip::recorder {
 namespace {
 
 constexpr UINT_PTR WakeTimer = 1;
+
+// From Narrator. The first value is the place of the button among what Narrator knows.
+constexpr UINT PressMessage = WM_APP;
+constexpr std::size_t ItemsBeforeButtons = 2;
 
 RECT toWindows(const Rect& rect) { return {rect.left, rect.top, rect.right, rect.bottom}; }
 
@@ -136,6 +142,7 @@ RecorderBar::RecorderBar(const Place& where, std::wstring stopShortcut, ui::Font
     bar_ = makeFloating(L"SnipRecordingBar", procedure, {0, 0, 1, 1}, 0, this);
     try {
         keepOutOfPictures(bar_);
+        automation_ = std::make_unique<BarAutomation>(bar_, PressMessage);
         INITCOMMONCONTROLSEX controls{.dwSize = sizeof controls, .dwICC = ICC_BAR_CLASSES};
         InitCommonControlsEx(&controls);
         // Shown although the bar is never the active window.
@@ -148,6 +155,7 @@ RecorderBar::RecorderBar(const Place& where, std::wstring stopShortcut, ui::Font
         }
         changeLook(look_);
     } catch (...) {
+        automation_.reset();
         destroy(tooltip_);
         destroy(bar_);
         throw;
@@ -155,6 +163,7 @@ RecorderBar::RecorderBar(const Place& where, std::wstring stopShortcut, ui::Font
 }
 
 RecorderBar::~RecorderBar() {
+    automation_.reset();
     destroy(tooltip_);
     destroy(bar_);
 }
@@ -165,6 +174,7 @@ void RecorderBar::show() {
         ShowWindow(side->window, SW_SHOWNOACTIVATE);
     }
     ShowWindow(bar_, SW_SHOWNOACTIVATE);
+    automation_->say(text(Text::RecordingStarted));
     checkEverything();
 }
 
@@ -219,7 +229,11 @@ void RecorderBar::checkEverything() {
         readLookAgain();
     }
     if (!facts_().paused) {
-        control_.sayCannotRecordWindow(hasForbiddenWindow(place_.area), now());
+        const bool cannot = hasForbiddenWindow(place_.area);
+        if (cannot && !control_.cannotRecordWindow()) {
+            automation_->say(text(Text::CannotRecordWindow));
+        }
+        control_.sayCannotRecordWindow(cannot, now());
     }
     refresh();
 }
@@ -230,6 +244,7 @@ void RecorderBar::refresh() {
     if (facts.paused != wasPaused_) {
         wasPaused_ = facts.paused;
         facts.paused ? control_.pause() : control_.resume();
+        automation_->say(text(facts.paused ? Text::Paused : Text::RecordingResumed));
     }
     const auto measure = [this](std::wstring_view words, int size, int width) { return fonts_.measure(words, size, width); };
     BarLayout next = layOutBar({.length = facts.length,
@@ -253,6 +268,7 @@ void RecorderBar::refresh() {
     }
     if (differs) {
         InvalidateRect(bar_, nullptr, FALSE);
+        updateAutomation();
     }
     setCloaked(!control_.isVisible(now()));
     schedule();
@@ -306,6 +322,22 @@ void RecorderBar::updateTooltips() {
     }
 }
 
+void RecorderBar::updateAutomation() {
+    std::vector<BarAutomation::Item> items{
+        {.name = std::wstring(text(Text::RecordingTime)), .value = layout_.timeWords, .place = layout_.time},
+        // While paused the name says it all.
+        {.name = layout_.detailName, .value = wasPaused_ ? L"" : layout_.detailWords, .place = layout_.detail}};
+    const std::array names = {wasPaused_ ? Text::ResumeRecording : Text::PauseRecording, Text::StopRecording,
+                              Text::CancelRecording};
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        items.push_back({.name = std::wstring(text(names[i])), .isButton = true, .place = layout_.buttons[i].place});
+    }
+    if (!layout_.message.empty()) {
+        items.push_back({.name = layout_.messageWords, .place = layout_.message});
+    }
+    automation_->update(std::move(items));
+}
+
 void RecorderBar::draw() {
     const Painting painting(bar_);
     if (!target_) {
@@ -343,6 +375,15 @@ LRESULT RecorderBar::handle(UINT message, WPARAM first, LPARAM second) {
         case WM_PAINT:
             draw();
             return 0;
+        case WM_GETOBJECT:
+            return static_cast<LONG>(second) == UiaRootObjectId ? automation_->answer(first, second)
+                                                                : DefWindowProcW(bar_, message, first, second);
+        case PressMessage:
+            if (const std::size_t button = first - ItemsBeforeButtons; button < layout_.buttons.size()) {
+                const auto actions = actions_;
+                actions->press(layout_.buttons[button].button, messageTime());
+            }
+            return 0;  // the bar may be gone
         case WM_ERASEBKGND:
             return 1;
         case WM_MOUSEACTIVATE:
