@@ -12,6 +12,7 @@
 #include "app/Program.h"
 #include "app/Session.h"
 #include "app/Shell.h"
+#include "clipboard/MemoryBoard.h"
 #include "files/Disk.h"
 #include "recorder/ClipWriter.h"
 #include "recorder/RecordingFiles.h"
@@ -71,7 +72,10 @@ App::Doors closedDoors() {
             .startSnip = [] {},
             .openEditor = [](std::uint64_t) {},
             .draw = [](const StartOrder::Snip&) {},
-            .end = [] {}};
+            .end = [] {},
+            .makeClipboard = [](app::App::Doors::Copied copied) {
+                return std::make_unique<clipboard::MemoryBoard>(std::move(copied));
+            }};
 }
 
 // A recording of four frames that the app has saved, and the editor for it.

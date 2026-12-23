@@ -1,7 +1,6 @@
 #pragma once
 
-#include "core/Image.h"
-#include "core/Saving.h"
+#include "clipboard/Board.h"
 
 #include <windows.h>
 
@@ -23,7 +22,7 @@ namespace snip::clipboard {
 //
 // The picture is there for real at once, so not even a crash can take it away. The file is still
 // being written then and is only promised. As soon as it is ready the promise becomes real.
-class Clipboard {
+class Clipboard : public Board {
 public:
     // Called on the clipboard's own thread, and must be quick. `worked` is false if another
     // program kept the clipboard to itself all the time.
@@ -31,24 +30,19 @@ public:
 
     explicit Clipboard(Copied copied);
     // Makes good on what is still promised, if the file comes within a moment.
-    ~Clipboard();
+    ~Clipboard() override;
     Clipboard(const Clipboard&) = delete;
     Clipboard& operator=(const Clipboard&) = delete;
 
     // From any thread. None of these waits.
-    void copy(SnipNumber snip, std::shared_ptr<const Image> picture);
-    // The snip's file is closed and has its final name. It must stay as long as holds() names
-    // the snip.
-    void fileReady(SnipNumber snip, std::wstring path);
-    void noFile(SnipNumber snip);
-    // A GIF goes there as a file only. As a picture it would paste as a still.
-    void copyFile(SnipNumber snip, std::wstring path);
+    void copy(SnipNumber snip, std::shared_ptr<const Image> picture) override;
+    void copyFile(SnipNumber snip, std::wstring path) override;
+    void fileReady(SnipNumber snip, std::wstring path) override;
+    void noFile(SnipNumber snip) override;
     void copyText(std::wstring words);
 
-    // Which snip or GIF is on the clipboard now. Nothing once anyone has copied something else.
-    [[nodiscard]] std::optional<SnipNumber> holds() const;
-    // The file that is named there, or nothing.
-    [[nodiscard]] std::wstring file() const;
+    [[nodiscard]] std::optional<SnipNumber> holds() const override;
+    [[nodiscard]] std::wstring file() const override;
 
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
@@ -57,6 +51,7 @@ private:
     void work();
 
     void put(SnipNumber snip, const Image* picture, const std::wstring& file);
+    [[nodiscard]] bool tryToPut(SnipNumber snip, const Image* picture, const std::wstring& file);
     void keepPromise(SnipNumber snip);
     void renderFile();
     [[nodiscard]] bool open(SnipNumber snip);

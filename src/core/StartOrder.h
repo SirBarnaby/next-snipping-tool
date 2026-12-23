@@ -27,6 +27,8 @@ struct StartOrder {
         std::uint64_t taken = 0;
         std::wstring file;
         SavedFile saved;
+        // The picture shows more than the saved file does, since it was drawn on and only copied.
+        bool isChanged = false;
 
         friend bool operator==(const Snip&, const Snip&) = default;
     } snip;
@@ -44,6 +46,7 @@ inline constexpr wchar_t SettingsWord[] = L"--settings";
 inline constexpr wchar_t EditorWord[] = L"--edit";
 inline constexpr wchar_t FolderWord[] = L"--save-here";
 inline constexpr wchar_t DrawWord[] = L"--draw";
+inline constexpr wchar_t ChangedWord[] = L"--changed";
 // The words that start drawing on this snip.
 [[nodiscard]] std::wstring wordsFor(const StartOrder::Snip& snip);
 

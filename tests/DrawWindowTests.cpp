@@ -3,6 +3,7 @@
 
 #include "Check.h"
 #include "OnWindows.h"
+#include "controls/Parts.h"
 #include "draw/DrawWindow.h"
 #include "files/Png.h"
 #include "ui/Sample.h"
@@ -14,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <new>
 #include <vector>
 
 using namespace snip;
@@ -69,7 +71,10 @@ struct Tested {
                   .saved = saved,
                   .registry = key.name(),
                   .isUnseen = true,
-                  .write = [this](const Image& image) -> std::variant<std::wstring, SaveFailure> {
+                  .write = [this](const Image& image) -> DrawLife::Written {
+                      if (hasNoMemory) {
+                          throw std::bad_alloc();
+                      }
                       if (isFull) {
                           return SaveFailure::DiskFull;
                       }
@@ -100,6 +105,7 @@ struct Tested {
 
     test::OwnKey key{L"Draw"};
     bool isFull = false;
+    bool hasNoMemory = false;
     std::vector<Image> written;
     std::vector<Message> sent;
     DrawWindow window;
@@ -159,7 +165,14 @@ void crops() {
     window.run(Command::Crop);
     CHECK(!window.isOn(Command::Undo) && !window.isOn(Command::Save) && window.isOn(Command::Done));
     window.dragCrop(CropGrip::TopLeft, 50, 30);
+    // Narrator calls it the area to crop, but only as long as it is.
+    const auto name = [&] {
+        const auto room = controls::findInside<controls::xaml::Controls::ScrollViewer>(window.window().root());
+        return controls::xaml::Automation::AutomationProperties::GetName(room);
+    };
+    CHECK(!name().empty());
     window.run(Command::Cancel);
+    CHECK(name().empty());
     CHECK((window.drawing().now().crop == Rect{0, 0, 200, 100}));
     window.run(Command::Crop);
     window.dragCrop(CropGrip::TopLeft, 50, 30);
@@ -192,6 +205,14 @@ void savesAndCloses() {
     PostMessageW(window.window().window(), WM_CLOSE, 0, 0);
     tested.handle();
     CHECK(tested.sent.size() == 1 && window.window().step(0));  // it asks first
+    tested.hasNoMemory = true;
+    window.run(Command::Save);
+    CHECK(window.life().problem() && !window.life().problem()->why && window.life().hasUnsaved());
+    tested.hasNoMemory = false;
+    // Windows waits for as long as the drawing would be lost.
+    CHECK(SendMessageW(window.window().window(), WM_QUERYENDSESSION, 0, 0) == FALSE);
+    tested.handle();
+    window.answer(DrawLife::Answer::Cancel);
     tested.isFull = true;
     window.answer(DrawLife::Answer::Save);
     CHECK(window.life().problem()->why == SaveFailure::DiskFull && tested.sent.size() == 1);

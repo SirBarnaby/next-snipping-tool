@@ -4,6 +4,7 @@
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "clipboard/Clipboard.h"
+#include "clipboard/MemoryBoard.h"
 #include "draw/DrawWindow.h"
 #include "files/Disk.h"
 #include "files/Png.h"
@@ -173,7 +174,14 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                editors.add(snip.taken, true, setup.startSelf(wordsFor(snip)));
                            }
                        },
-                   .end = [&app] { app->close(); }});
+                   .end = [&app] { app->close(); },
+                   .makeClipboard = [&setup](App::Doors::Copied copied) -> std::unique_ptr<clipboard::Board> {
+                       // A test must not touch what the person at the PC has copied.
+                       if (setup.places.isTest) {
+                           return std::make_unique<clipboard::MemoryBoard>(std::move(copied));
+                       }
+                       return std::make_unique<clipboard::Clipboard>(std::move(copied));
+                   }});
     session = std::make_unique<Session>(
         Session::Events{.away = [&app](bool away) { app->setAway(away); }, .ending = [&app] { app->finish(); }},
         setup.places.apart);
@@ -225,10 +233,11 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         .picture = std::move(*picture),
         .snip = snip.taken,
         .saved = snip.saved,
+        .isChanged = snip.isChanged,
         .registry = setup.places.registry + L"\\Drawing",
         .isUnseen = setup.places.isTest,
         // Into the app's own folder. It moves the file from there and gives it its name.
-        .write = [&setup](const Image& drawn) -> std::variant<std::wstring, SaveFailure> {
+        .write = [&setup](const Image& drawn) -> draw::DrawLife::Written {
             const std::wstring& folder = setup.places.ownFolder;
             const std::wstring stem = L"Drawing " + std::to_wstring(GetCurrentProcessId());
             const files::Written file =

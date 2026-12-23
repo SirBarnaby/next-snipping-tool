@@ -77,9 +77,9 @@ DrawWindow::DrawWindow(Setup setup)
       tools_(part<xaml::Controls::InkToolbar>(content_, L"Tools")),
       room_(part<xaml::Controls::ScrollViewer>(content_, L"Room")),
       cropFrame_(part<xaml::Controls::Canvas>(content_, L"CropFrame")),
-      drawing_(wholeOf(setup_.picture)),
+      drawing_(wholeOf(setup_.picture), setup_.isChanged),
       life_(drawing_, setup_.snip, setup_.saved,
-            {.write = [this](const Sheet& sheet) { return setup_.write(withInk(setup_.picture, strokesOf(sheet), sheet.crop)); },
+            {.write = [this](const Sheet& sheet) { return write(sheet); },
              .remove = setup_.remove,
              .isAppThere = setup_.isAppThere,
              .send = setup_.send,
@@ -88,6 +88,7 @@ DrawWindow::DrawWindow(Setup setup)
                  [this] {
                      isAsking_ = true;
                      if (!setup_.isUnseen) {  // a test answers by itself
+                         window_.bringForward();  // closed from the taskbar it may be minimized
                          question_.ask();
                      }
                  },
@@ -110,7 +111,15 @@ DrawWindow::DrawWindow(Setup setup)
     bind();
     bindCropFrame();
     window_.setContent(content_);
-    tools_.Loaded([this](const auto&, const auto&) { loadPen(); });  // it has no pens before that
+    tools_.Loaded([this](const auto&, const auto&) {
+        loadPen();  // it has no pens before that
+        // The window hears of another scaling before its controls do.
+        content_.XamlRoot().Changed([this](const auto&, const auto&) {
+            if (isFitted_) {
+                fit();
+            }
+        });
+    });
     step([] {});
 }
 
@@ -187,6 +196,9 @@ void DrawWindow::bind() {
             life_.close();
         }
         return false;  // it ends once nothing is needed any more
+    });
+    window_.onWindowsEnds([this] {
+        return life_.hasUnsaved() ? std::wstring(text(Text::DrawingNotSaved)) : std::wstring{};
     });
     window_.onLookChanged([this](const WindowsLook&) {
         if (isFitted_) {
@@ -411,6 +423,7 @@ void DrawWindow::showCropFrame() {
     if (!cropping_) {
         cropFrame_.hide();
         controls::showCropCursor(std::nullopt);
+        AutomationProperties::SetName(room_, {});
         return;
     }
     const Rect& frame = *cropping_;
@@ -439,6 +452,16 @@ void DrawWindow::fit() {
 }
 
 // ---- saving
+
+// Windows can fail in the middle of it, for a very large snip or with little memory. The drawing is
+// still there then, so it is only told.
+DrawLife::Written DrawWindow::write(const Sheet& sheet) const {
+    try {
+        return setup_.write(withInk(setup_.picture, strokesOf(sheet), sheet.crop));
+    } catch (...) {
+        return std::nullopt;
+    }
+}
 
 bool DrawWindow::hear(const link::Message& message) {
     if (message.what == link::Message::What::ShowEditor && message.isSnip && message.recording == setup_.snip) {

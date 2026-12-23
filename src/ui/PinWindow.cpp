@@ -98,7 +98,7 @@ PinWindow::PinWindow(PinPainter& painter, Events events, std::shared_ptr<const I
         throwLastError("RegisterClass");
     }
     window_ = CreateWindowExW(styleFor(options.onEveryDesktop), WindowClass, options.name.c_str(), WS_POPUP, snipped.left,
-                              snipped.top, 1, 1, owner_, nullptr, description.hInstance, nullptr);
+                              snipped.top, 1, 1, owner_.get(), nullptr, description.hInstance, nullptr);
     if (!window_) {
         throwLastError("a window for a pin");
     }
@@ -109,13 +109,17 @@ PinWindow::PinWindow(PinPainter& painter, Events events, std::shared_ptr<const I
     if (options.unseen) {
         require(DwmSetWindowAttribute(window_, DWMWA_CLOAK, &yes, sizeof yes), "DWMWA_CLOAK");
     }
-    draw();
+    try {
+        draw();
+    } catch (...) {
+        SetWindowLongPtrW(window_, GWLP_USERDATA, 0);  // the window lives on for a moment, and this doesn't
+        throw;
+    }
     ShowWindow(window_, SW_SHOWNOACTIVATE);  // whoever pins goes on with what they were doing
 }
 
 PinWindow::~PinWindow() {
     SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
-    DestroyWindow(owner_);  // takes the pin with it
 }
 
 void PinWindow::setPicture(std::shared_ptr<const Image> picture) {
@@ -123,6 +127,7 @@ void PinWindow::setPicture(std::shared_ptr<const Image> picture) {
     isWhole_ = picture_->isOpaque();
     bitmap_.Reset();
     shape_.resize(static_cast<int>(picture_->width()), static_cast<int>(picture_->height()));
+    shape_.keepOn(screens());  // smaller now, all of it could lie beyond the edge
     draw();
 }
 
@@ -174,18 +179,20 @@ void PinWindow::draw() {
         throwLastError("memory for a pin");
     }
     const HGDIOBJ before = SelectObject(memory.get(), bitmap.get());
-    // Once more if the graphics chip was reset meanwhile.
-    for (int attempt = 0; attempt < 2; ++attempt) {
+    const auto paint = [&] {
         bringPicture();
         ID2D1DCRenderTarget& target = painter_.target();
         const RECT whole{0, 0, size.cx, size.cy};
         require(target.BindDC(memory.get(), &whole), "BindDC");
         target.BeginDraw();
         paintPin(Canvas(target, painter_.fonts()), target, bitmap_.Get(), {area.width(), area.height()}, edge, look_.accent);
-        if (target.EndDraw() != D2DERR_RECREATE_TARGET) {
-            break;
-        }
-        painter_.makeAgain();
+        require(target.EndDraw(), "EndDraw");
+    };
+    try {
+        paint();
+    } catch (const std::system_error&) {
+        painter_.makeAgain();  // the graphics chip was reset meanwhile, which any of the steps can notice
+        paint();
     }
     GdiFlush();
     POINT place{area.left - edge, area.top - edge};

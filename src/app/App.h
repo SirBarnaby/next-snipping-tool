@@ -4,7 +4,7 @@
 #include "app/Menu.h"
 #include "app/Pins.h"
 #include "app/TrayIcon.h"
-#include "clipboard/Clipboard.h"
+#include "clipboard/Board.h"
 #include "core/FileNames.h"
 #include "core/Saving.h"
 #include "core/Settings.h"
@@ -43,6 +43,9 @@ public:
         std::function<void(std::uint64_t recording)> openEditor;
         std::function<void(const StartOrder::Snip& snip)> draw;
         std::function<void()> end;
+        // The clipboard. It tells `copied` what became of each copy, from any thread.
+        using Copied = std::function<void(SnipNumber snip, bool worked)>;
+        std::function<std::unique_ptr<clipboard::Board>(Copied copied)> makeClipboard;
     };
     struct Places {
         std::wstring ownFolder;
@@ -101,16 +104,13 @@ private:
         std::uint64_t taken = 0;      // for a snip, the moment, which its drawing window knows it by
         std::wstring stem;            // its name without the ending
         std::wstring ownFile;
-        // Our copy of a GIF as it was recorded or last saved. What an editor has only copied since
-        // is in ownFile.
+        // Our copy as it was taken or last saved. What an editor has only copied since is in ownFile.
         std::wstring unchangedFile;
         SavedFile saved;
         Rect place;                // where on the desktop it was snipped
         HWND editor = nullptr;     // waits to hear what became of it
         int asked = 0;             // how often it still waits for that
-        bool isCopyOnly = false;   // the editor asked for the clipboard, not for a file
-        bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
-        bool isDrawnOn = false;    // our own copy is newer than the picture we have
+        bool mustCopy = false;     // a GIF that goes on the clipboard as soon as our own copy is there
     };
     // An editor whose window is closed couldn't write the GIF.
     struct EditorTrouble {
@@ -121,11 +121,17 @@ private:
     };
 
     [[nodiscard]] files::SnipFiles::Events fileEvents();
-    void kept(SnipNumber snip, const std::wstring& ownFile);
-    void saved(SnipNumber snip, const SavedFile& where);
+    void kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::Version version);
+    void showChanged(SnipNumber snip, const std::shared_ptr<const Image>& picture);
+    void saved(SnipNumber snip, const SavedFile& where, const std::wstring& ownFile);
     void failed(SnipNumber snip, SaveFailure why);
+    void refused(SnipNumber snip, SaveFailure why, files::SnipFiles::Version version);
+    // For whom something goes on the clipboard. An editor waits to hear whether it worked.
+    enum class CopyFor { Person, Editor };
+    void copy(SnipNumber snip, const std::shared_ptr<const Image>& picture, CopyFor whom = CopyFor::Person);
+    void copyFile(SnipNumber snip, const std::wstring& file, CopyFor whom = CopyFor::Person);
     void copied(SnipNumber snip, bool worked);
-    void copyAgain(SnipNumber snip);
+    void copyAgain(SnipNumber snip, CopyFor whom = CopyFor::Person);
     void remove(SnipNumber snip);
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
@@ -177,7 +183,8 @@ private:
     ui::PreviewWindow preview_;
     Pins pins_;
     std::unique_ptr<TrayIcon> tray_;
-    std::unique_ptr<clipboard::Clipboard> clipboard_;
+    std::unique_ptr<clipboard::Board> clipboard_;
+    std::deque<CopyFor> copying_;  // for what is on its way there, in order
     std::unique_ptr<files::SnipFiles> files_;  // the last to report, so the first to go
     std::unique_ptr<link::Link> link_;
 };

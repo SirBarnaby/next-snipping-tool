@@ -29,10 +29,13 @@ public:
         std::optional<SaveFailure> why;  // if anybody knows
     };
 
+    // The file, or why there is none, if anybody knows.
+    using Written = std::variant<std::wstring, std::optional<SaveFailure>>;
+
     // What it needs. Each is called on the thread of the window.
     struct Doors {
         // Draws the sheet into a file in the app's own folder and closes it.
-        std::function<std::variant<std::wstring, SaveFailure>(const Sheet& sheet)> write;
+        std::function<Written(const Sheet& sheet)> write;
         std::function<void(const std::wstring& file)> remove;  // nobody took it
         // Whether the app is there, and whether it has taken the message.
         std::function<bool()> isAppThere;
@@ -63,8 +66,12 @@ public:
     [[nodiscard]] const std::wstring& place() const noexcept { return saved_.place; }
     // The app has yet to take something, or to say what became of it.
     [[nodiscard]] bool isBusy() const noexcept { return waiting_ || (!asked_.empty() && !problem_); }
+    // Whether anything would be lost if the window were gone now.
+    [[nodiscard]] bool hasUnsaved() const;
 
 private:
+    using What = link::Message::What;
+
     // On its way to the app.
     struct Waiting {
         link::Message message;
@@ -74,24 +81,35 @@ private:
 
     // The app has it and will answer.
     struct Asked {
-        link::Message::What what{};
+        What what{};
         Sheet sheet;
+        bool hasFailed = false;  // the app keeps it and tries again
     };
 
-    // Takes out the oldest of this kind, and everything before it, which the app has passed over.
-    [[nodiscard]] std::optional<Sheet> answeredSheet(link::Message::What what);
-    void ask(link::Message::What what, Time now);
+    // Takes out the oldest of this kind, and what the app has passed over before it.
+    [[nodiscard]] std::optional<Sheet> answeredSheet(What what);
+    void ask(What what, Time now);
+    void begin(What what, Time now);
     void reach(Time now);
-    void fail(link::Message::What what, std::optional<SaveFailure> why);
+    // Goes on with what was wished for meanwhile, and ends if that was all.
+    void settle(Time now);
+    void fail(What what, std::optional<SaveFailure> why);
 
     Drawing& drawing_;
     std::uint64_t snip_;
     link::Message::Saved saved_;
     Doors doors_;
     std::optional<Waiting> waiting_;
+    std::deque<What> wanted_;  // to do after that
     std::deque<Asked> asked_;  // the oldest first, as the app deals with them
     std::optional<Problem> problem_;
-    bool endsWhenTaken_ = false;
+    // The window is to close once the app has everything.
+    enum class Ending {
+        No,
+        WhenSafe,  // and it asks again if something has changed since
+        Anyway,
+    };
+    Ending ending_ = Ending::No;
 };
 
 }  // namespace snip::draw

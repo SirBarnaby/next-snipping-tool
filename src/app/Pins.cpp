@@ -6,7 +6,9 @@ namespace snip::app {
 
 void Pins::add(SnipNumber snip, std::shared_ptr<const Image> picture, const Rect& where, const std::wstring& name) {
     if (const auto known = pins_.find(snip); known != pins_.end()) {
+        // Asked for once more, so it is wanted. This is also how the keys get to it.
         known->second->bringForward();
+        focus(snip);
         return;
     }
     pins_[snip] = std::make_unique<ui::PinWindow>(
@@ -29,6 +31,12 @@ void Pins::closeAll() {
 void Pins::toRealSize(SnipNumber snip) {
     if (const auto known = pins_.find(snip); known != pins_.end()) {
         known->second->toRealSize();
+    }
+}
+
+void Pins::focus(SnipNumber snip) const {
+    if (const auto* const pin = find(snip); pin && !isUnseen_) {
+        SetForegroundWindow(pin->window());
     }
 }
 

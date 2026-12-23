@@ -190,6 +190,8 @@ SNIP_TEXT(EnterKey, L"Enter")
 SNIP_TEXT(EscKey, L"Esc")
 SNIP_TEXT(SaveSnipQuestion, L"Do you want to save changes to this snip?")
 SNIP_TEXT(DontSave, L"Don't save")
+// Windows shows this one while it waits to shut down
+SNIP_TEXT(DrawingNotSaved, L"Your drawing isn't saved yet.")
 SNIP_TEXT(CouldNotCopySnip, L"Couldn't copy the snip.")
 SNIP_TEXT(TryAgain, L"Try again.")
 

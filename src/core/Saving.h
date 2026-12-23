@@ -82,6 +82,8 @@ public:
     // What became of a job.
     void saved(SnipNumber snip);
     void failed(SnipNumber snip, SaveFailure why);
+    // A new version couldn't even be kept, so everything is as it was before saveOnce() or saveAgain().
+    void takenBack(SnipNumber snip);
     // One that was still waiting when the app ended. It is tried again like any other.
     void goOn(const SaveJob& left);
     // Everything that waits, for another try.
@@ -106,6 +108,7 @@ private:
         Folder folder;  // unless only kept
         SaveFailure why{};
         bool isAgain = false;  // its file is there, and only a newer version is on its way
+        State before = State::Kept;  // a newer version came
     };
 
     [[nodiscard]] Snip* find(SnipNumber number) noexcept;

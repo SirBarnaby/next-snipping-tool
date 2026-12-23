@@ -327,6 +327,18 @@ void tellsOfANewVersionOnlyIfItFails() {
     saving.saved(1);  // that was told, so its end is too
     CHECK(shown(saving).starts_with(L"Saved to Client work"));
 
+    // The new version couldn't even be kept. So nothing waits, and there is nothing to tell.
+    const std::wstring earlier = shown(saving);
+    saving.saveAgain(1, ClientWork);
+    saving.takenBack(1);
+    CHECK(saving.waiting() == 0 && shown(saving) == earlier);
+    Saving fresh(Screenshots);
+    (void)take(fresh, 1);
+    fresh.cardClosed();
+    (void)fresh.saveOnce(1);
+    fresh.takenBack(1);
+    CHECK(shown(fresh) == L"nothing" && fresh.waiting() == 0 && fresh.saveLast());  // it can still be saved
+
     // The newest is still the newest, whatever comes back.
     (void)take(saving, 5);
     saving.saveAgain(2, Receipts);

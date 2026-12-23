@@ -33,6 +33,8 @@ StartOrder readStartOrder(std::span<const std::wstring> words) {
                 }
                 i += stamp ? 4 : 2;
             }
+        } else if (words[i] == ChangedWord) {
+            order.snip.isChanged = true;
         } else if (words[i] == FolderWord && i + 1 < words.size() && !words[i + 1].empty()) {
             order.folder = words[++i];
             // File Explorer puts quotation marks around "C:\\", and the rules for command lines make
@@ -51,6 +53,9 @@ std::wstring wordsFor(const StartOrder::Snip& snip) {
     std::wstring words = std::wstring(DrawWord) + L" " + std::to_wstring(snip.taken) + L" \"" + snip.file + L"\"";
     if (!snip.saved.place.empty()) {
         words += L" " + std::to_wstring(snip.saved.stamp) + L" \"" + snip.saved.place + L"\"";
+    }
+    if (snip.isChanged) {
+        words += L" " + std::wstring(ChangedWord);
     }
     return words;
 }
