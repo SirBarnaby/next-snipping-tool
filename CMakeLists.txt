@@ -19,7 +19,9 @@ target_compile_definitions(snip_options INTERFACE
 target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
 target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
 
-add_library(snip_core STATIC src/core/Image.cpp)
+add_library(snip_core STATIC
+  src/core/Image.cpp
+  src/core/SnipKeys.cpp)
 target_include_directories(snip_core PUBLIC src)
 target_link_libraries(snip_core PUBLIC snip_options)
 
@@ -33,6 +35,10 @@ add_library(snip_screen STATIC
   src/graphics/Device.cpp
   src/win/OutOfPictures.cpp)
 target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
+
+# The shortcut and the keys while an area is chosen.
+add_library(snip_keys STATIC src/keys/KeyListener.cpp)
+target_link_libraries(snip_keys PUBLIC snip_core user32)
 
 enable_testing()
 add_subdirectory(tests)
