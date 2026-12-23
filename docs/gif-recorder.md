@@ -83,16 +83,43 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Delete frames, delete every other frame, change how long a frame shows, crop, resize, play back and forth.
 - Pointer on or off.
 - Show changes: unchanged parts are painted green, as in GifCam.
+- Frames are chosen as files are in File Explorer: a click, Shift for all up to there, Ctrl for single ones. Every edit counts for all that are chosen.
 - Freeze: paint over a part, and it stays as it was in the frame before. Useful for a blinking clock or a message that popped up. Each stroke counts as soon as the button is let go, and can be undone.
 - Crop shows the whole picture with a frame around the part that stays, and ends with Done or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Undo and redo for everything.
 - The size of the finished GIF, always visible. While it is worked out again, the old number stays in gray.
-- Copy, Save. Save updates the file in the folder. If there is no file because only the clipboard is in use, it opens Windows' Save dialog.
-- Closing with changes that aren't saved asks first, with Save, Don't save and Cancel.
+- Copy, Save. The app alone decides where the GIF goes: over the file it saved before, if that is still the same one, or as with Save on the card.
+- Closing with changes that aren't saved asks first, with Save, Don't save and Cancel. With Save the window goes at once, and the process ends when the app has the new GIF. If it can't be written, the app's card says why and offers Edit, which brings the window back with all changes. If the app can't be reached, the window comes back by itself.
+- While Windows shuts down nothing asks and nothing waits. The GIF from before stays as it was.
 
 The unedited frames are kept as long as the preview card, a pin or the editor needs them, and no longer.
 
-Open, to be decided when the editor is built: Windows' own controls left about 20 MB in use after their window was closed, so the editor should also run in a second process and not in the resident app. It then needs the recording handed over. The pictures already lie in a file, so their places in it can be passed instead of the pictures.
+| Key | What it does |
+|---|---|
+| Left, Right, Home, End | Another frame; with Shift, all up to there |
+| Space | Play, pause |
+| Delete, Ctrl+Z, Ctrl+Y, Ctrl+A | As everywhere |
+| Ctrl+S, Ctrl+C | Save, copy the whole GIF |
+| Enter, Esc | Done, Cancel while cropping or freezing |
+| Arrow keys while cropping | Move the frame; with Shift, its lower right corner |
+| Tab from a frame in the strip | To the end of the GIF, Shift+Tab to its start. The arrow keys move that end, Enter or Tab lets it count, Esc takes it back |
+
+### A process of its own
+
+The editor is Snipping.exe, started with `--edit`, the number of the recording and two handles. So the memory of Windows' controls is given back when it ends, and a fault in it can't touch the snips.
+
+- The app calls `openEditor()`. The new process gets exactly two handles: the file with the pictures, which it can only read, and a list of the frames. The pictures aren't copied, and the file is gone once the last of both processes is.
+- There is one editor for each recording. Edit a second time brings it to the front, also when the first one was still starting.
+- Nothing is written before the first change. After that the new GIF is made in the background, so its real size shows and saving takes no time.
+- An editor that is ended from outside leaves no half GIF behind. One that was finished and is still to be saved is found by the next start of the app.
+
+### How it is built
+
+`EditorModel` knows and does everything that has to do with the clip, and `EditorLife` when the window hides, comes back and ends. Neither knows the window. `EditorWindow` shows what they say, all of it after each change, so no two parts can say different things. The large picture and the small ones are each made by a `PictureMaker` on a thread of its own. The strip is a list of Windows' own, and only what is in view, and one view to both sides, has a picture.
+
+Measured on the test PC with 3,000 frames of 1920x1080, unseen: the window is there with its first picture after 0.15 to 0.3 seconds, the strip after 0.4. The editor takes 44 MB, and as much after a while of editing. Its thread is busy for 1 to 3 ms with a step to another frame. After a jump the strip has its pictures again within 0.14 seconds.
+
+`EditGif` in `probes/` measures this, lists everything in the window as Narrator finds it, and takes pictures of the window while the display is on.
 
 ## Native look
 
@@ -128,6 +155,10 @@ Portable, no Windows headers, tested anywhere:
 | `Mask`, `Pointer` | The area painted with Freeze, and what the pointer looks like |
 | `FrameRenderer`, `Resizer` | A frame as it goes into the GIF: cropped, with pointer, resized |
 | `ClipWriter` | Writes an edited clip as a GIF, and can be told to stop |
+| `editor/EditorModel`, `editor/Player`, `editor/CropFrame` | What the frame editor knows and does |
+| `editor/EditorLife`, `editor/SaveDesk`, `editor/FinishedGif` | When its window hides, comes back and ends; brings finished GIFs to the app; the GIF of the clip as it is now |
+| `editor/HandOver` | A recording as a list of bytes, for the editor's process |
+| `editor/PictureMaker`, `editor/Places`, `editor/EditorWords` | Pictures for the window, where they and the frames are, and what it says about them |
 | `gif/GifEncoder` | Takes frames one at a time and writes the file while they are encoded on `gif/EncodingThreads` |
 | `gif/FrameEncoder` | One frame: chooses the color table, paints, packs |
 | `gif/FramePainter` | What to write for each pixel: unchanged, a color, dithering, and how far the packer may stray |
@@ -147,7 +178,9 @@ Windows only:
 | `RecorderBar` | The bar and the line around the area, as windows |
 | `BarPaint`, `BarAutomation` | Draws the bar with the app's canvas; tells Narrator what is in it |
 | `ForbiddenWindows` | Finds a window in the area that doesn't allow recording |
-| `FrameEditor` | The editor window |
+| `editor/SharedRecording`, `editor/AppLink` | Hands a recording to the editor's process; the editor's talk with the app |
+| `editor/window/Edit` | The editor as a process, from its start to its end |
+| `editor/window/EditorWindow`, `PictureView`, `FrameStrip` | The window, the large picture and the strip, made of Windows' own controls |
 
 Capture, region picker, toolbar, preview, folders, clipboard, settings window, tray and all text come from the app. The recorder adds its lines to the shared text file and its page to the settings window.
 
