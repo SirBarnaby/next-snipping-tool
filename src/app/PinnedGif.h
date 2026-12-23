@@ -22,7 +22,8 @@ public:
     PinnedGif(const PinnedGif&) = delete;
     PinnedGif& operator=(const PinnedGif&) = delete;
 
-    // From its start. Also for another version of it.
+    // From its start. Also for another version of it. Its first picture shows in any case, since it
+    // can be another one than before.
     void play(const std::filesystem::path& file);
     [[nodiscard]] bool isPaused() const noexcept { return isPaused_; }
     void setPaused(bool paused);  // by the person
@@ -32,6 +33,7 @@ private:
     struct Waiting;
 
     void show();
+    [[nodiscard]] bool mayMove() const { return !isPaused_ && !isResting_ && seen_.isSeen(); }
     void update();
 
     ui::PinWindow& window_;
@@ -39,7 +41,6 @@ private:
     SeenWatch seen_;
     bool isPaused_;
     bool isResting_ = false;
-    bool hasStarted_ = false;
     std::shared_ptr<Waiting> waiting_;
     std::unique_ptr<recorder::PlayingGif> gif_;  // the first to go, since it reports to the others
 };

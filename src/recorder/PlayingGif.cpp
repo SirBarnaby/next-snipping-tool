@@ -13,9 +13,10 @@
 
 namespace snip::recorder {
 
-PlayingGif::PlayingGif(std::filesystem::path file, Show show)
+PlayingGif::PlayingGif(std::filesystem::path file, Show show, bool isPaused)
     : file_(std::move(file)),
       show_(std::move(show)),
+      isPaused_(isPaused),
       changed_(CreateEventW(nullptr, FALSE, FALSE, nullptr)),
       // The usual timers are up to 16 ms late, which is most of what a frame lasts at 50 a second.
       timer_(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)) {
@@ -44,6 +45,7 @@ void PlayingGif::play() noexcept {
         gif::GifFrames frames(file_);
         const std::size_t count = frames.delays().size();
         Time due = now();
+        bool isFirst = true;
         for (std::size_t frame = 0; !isOver_; frame = (frame + 1) % count) {
             // Read before its time comes, so that it isn't late.
             const Image& picture = frames.picture(frame);
@@ -51,7 +53,7 @@ void PlayingGif::play() noexcept {
             if (shown) {
                 *shown = picture;
             }
-            if (!waitUntil(due)) {
+            if (!std::exchange(isFirst, false) && !waitUntil(due)) {
                 break;
             }
             if (shown) {

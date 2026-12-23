@@ -21,8 +21,9 @@ public:
     // must not destroy the player. Whoever keeps more than two pictures misses some.
     using Show = std::function<void(std::shared_ptr<const Image> picture)>;
 
-    // Shows nothing if the file can't be played. The file can be moved or deleted meanwhile.
-    PlayingGif(std::filesystem::path file, Show show);
+    // Shows nothing if the file can't be played. The file can be moved or deleted meanwhile. One
+    // that is paused from the start still shows its first picture, and no other.
+    PlayingGif(std::filesystem::path file, Show show, bool isPaused = false);
     ~PlayingGif();  // nothing comes any more after this
     PlayingGif(const PlayingGif&) = delete;
     PlayingGif& operator=(const PlayingGif&) = delete;
@@ -40,7 +41,7 @@ private:
     std::filesystem::path file_;
     Show show_;
     std::array<std::shared_ptr<Image>, 3> pictures_;
-    std::atomic<bool> isPaused_ = false;
+    std::atomic<bool> isPaused_;
     std::atomic<bool> isOver_ = false;
     Handle changed_;  // one of these two
     Handle timer_;
