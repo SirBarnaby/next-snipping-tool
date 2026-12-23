@@ -165,9 +165,10 @@ void holdsUpWindowsWhileChangesWouldBeLost() {
     CHECK(editor.window.asked == 1 && editor.life.holdsUpWindows());  // the question is still open
     editor.life.answered(Answer::Save);
     CHECK(editor.window.isShown && editor.window.isFrozen && !editor.window.hasEnded);  // or Windows wouldn't wait
-    CHECK(editor.untilSent(1));
+    CHECK(editor.life.holdsUpWindows());  // it asks once more
+    CHECK(editor.untilSent(1) && editor.life.holdsUpWindows());
     editor.hear(What::GifSaved);
-    CHECK(editor.window.hasEnded);
+    CHECK(editor.window.hasEnded && !editor.life.holdsUpWindows());
 
     // It is being saved, but not there yet.
     Editor saving;
@@ -178,9 +179,9 @@ void holdsUpWindowsWhileChangesWouldBeLost() {
     CHECK(saving.window.asked == 0 && saving.window.isShown && saving.window.isFrozen);
     CHECK(saving.untilSent(1));
     saving.lose(Task::Save, SaveFailure::DiskFull);
-    CHECK(saving.untilSent(2));
-    saving.hear(What::ShowEditor);
-    CHECK(saving.window.isShown && !saving.window.isFrozen && saving.life.holdsUpWindows());
+    // The window is still in view, so it says that itself, and can be used again.
+    CHECK(saving.window.isShown && !saving.window.isFrozen && saving.window.shown == 1 && saving.app.sent.size() == 1);
+    CHECK(saving.life.problem()->why == SaveFailure::DiskFull && saving.life.holdsUpWindows());
 
     // The person has thought better of it, and later closes the window as usual.
     Editor stays;

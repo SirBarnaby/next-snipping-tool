@@ -1,8 +1,11 @@
 // Does recording the real screen work, does it keep up, and is everything in the GIF where it was?
 //
 //   RecordScreen          records the whole screen for 12 seconds, at 50 frames a second
-//   RecordScreen made-up  the same with a made-up desktop, to try the checks. Shows nothing. With
-//                         one more word a single pixel is wrong, which has to be found
+//   RecordScreen pointer  only where the pointer is, for 10 seconds, while someone uses the PC. Shows
+//                         nothing, and reads no picture of the screen: they are all blank
+//   RecordScreen made-up  the first with a made-up desktop, to try the checks. Shows nothing. With
+//                         "wrong" a single pixel is wrong, which has to be found. With "pointer" the
+//                         second, with a pointer that goes round
 //   RecordScreen unseen   only shows that the moving clip works, without it reaching the screen
 //
 // Everything is the app's own but the files: the pictures and the GIF stay in memory, so nothing of
@@ -34,6 +37,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <deque>
@@ -44,6 +48,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -73,6 +78,7 @@ namespace {
 
 constexpr Hundredths Step{2};
 constexpr auto Length = 12s;
+constexpr auto PointerLength = 10s;
 
 double ms(Time time) { return std::chrono::duration<double, std::milli>(time).count(); }
 
@@ -333,6 +339,57 @@ void checkPointer(const Recorded& recorded) {
     std::printf("of %zu frames looked at it is drawn in %zu, and anything beside its place has changed in %zu\n", looked, drawn, outside);
 }
 
+// While it moves. Windows tells its place in two ways, and neither says when that was, so the best
+// match within a tenth of a second counts.
+void checkMovingPointer(const Recorded& recorded) {
+    const auto starts = startsOf(delaysOf(recorded.clip));
+    Samples away("pixels");
+    Samples late("the frame's time after that");
+    std::size_t exact = 0;
+    std::size_t hidden = 0;
+    std::set<std::pair<int, int>> places;
+    std::set<const void*> shapes;
+    for (std::size_t i = 1; i < recorded.clip.frames.size(); ++i) {  // the GIF begins with the first, whenever that came
+        const auto& pointer = recorded.clip.frames[i].pointer;
+        if (!pointer.shape) {
+            ++hidden;
+            continue;
+        }
+        places.emplace(pointer.left, pointer.top);
+        shapes.insert(pointer.shape.get());
+        const Time at = recorded.began + starts[i];
+        double nearest = 1e9;
+        Time lag{0};
+        for (const auto& seen : recorded.pointer) {
+            if (!seen.corner || seen.at < at - 100ms || seen.at > at + 100ms) {
+                continue;
+            }
+            const double distance = std::hypot(seen.corner->x - recorded.screen.left - pointer.left, seen.corner->y - recorded.screen.top - pointer.top);
+            const auto isCloser = distance < nearest || (distance == nearest && std::chrono::abs(at - seen.at) < std::chrono::abs(lag));
+            if (isCloser) {
+                nearest = distance;
+                lag = at - seen.at;
+            }
+        }
+        if (nearest < 1e9) {
+            away.add(nearest);
+            late.add(ms(lag));
+            exact += nearest == 0 ? 1U : 0U;
+        }
+    }
+    std::printf("%zu frames, the pointer was in %zu places with %zu shapes, and hidden in %zu frames\n", recorded.clip.frames.size(), places.size(),
+                shapes.size(), hidden);
+    if (places.size() < 20) {
+        std::puts("it hardly moved, so this says nothing");
+    }
+    if (away.empty()) {
+        return;
+    }
+    std::printf("exactly where Windows had it in %zu, away from there by %.0f pixels in the middle, %.0f in 95 of 100, and %.0f at most\n", exact,
+                away.percentile(50), away.percentile(95), away.percentile(100));
+    late.print();
+}
+
 // The finished GIF, as Windows' own decoder reads it, against what was recorded.
 void checkGif(const Recorded& recorded, std::span<const std::byte> file) {
     const Clip& clip = recorded.clip;
@@ -393,6 +450,7 @@ struct Desk {
     std::function<std::optional<Point>()> pointer;
     std::function<bool()> isLocked;
     bool showsBar = false;
+    bool isOnlyPointer = false;
 };
 
 // ---- Our own windows ----
@@ -511,7 +569,7 @@ void record(const Desk& desk) {
             handleMessages(recorded.began + 1s);
             checkOurWindows(strip, focus);
         }
-        handleMessages(recorded.began + Length);
+        handleMessages(recorded.began + (desk.isOnlyPointer ? PointerLength : Length));
     }
     const Time stopped = snip::now();
     recorder.stop(stopped);
@@ -522,6 +580,10 @@ void record(const Desk& desk) {
     const Time finished = written.get_future().get();
 
     std::printf("the whole screen, %d x %d, 50 frames a second, with all cores %.0f %% busy\n", whole.width(), whole.height(), busy);
+    if (desk.isOnlyPointer) {
+        checkMovingPointer(recorded);
+        return;
+    }
     if (firstPicture) {
         std::printf("first picture %.1f ms after the start\n", ms(*firstPicture - recorded.began));
     }
@@ -561,7 +623,7 @@ public:
     static constexpr Rect Moving{1104, 394, 1104 + probe::ClipWidth, 394 + probe::ClipHeight};
 
     // If something is wrong, one pixel over the strip is, from the sixth second on.
-    explicit MadeUpDesktop(bool isWrong) : isWrong_(isWrong) {}
+    MadeUpDesktop(bool isWrong, bool pointerMoves) : isWrong_(isWrong), pointerMoves_(pointerMoves) {}
 
     Desk desk() {
         return {.screen = {.name = L"made up", .area = Screen, .redraw = 13ms, .turned = false, .adapter = {}, .output = {}},
@@ -576,11 +638,15 @@ public:
                     return reuse;
                 },
                 .pointer = [this] { return std::optional(pointerAt(snip::now())); },
-                .isLocked = [] { return false; }};
+                .isLocked = [] { return false; },
+                .isOnlyPointer = pointerMoves_};
     }
 
 private:
-    [[nodiscard]] Point pointerAt(Time) const { return {600, 300}; }
+    [[nodiscard]] Point pointerAt(Time time) const {
+        const double turns = pointerMoves_ ? std::chrono::duration<double>(time).count() * 3 : 0;
+        return {600 + static_cast<int>(200 * std::cos(turns)), 300 + static_cast<int>(200 * std::sin(turns))};
+    }
 
     void run(snip::capture::Follower& follower, const std::stop_token& stop) {
         const Image photo = probe::photoForClip();
@@ -612,6 +678,7 @@ private:
     }
 
     bool isWrong_;
+    bool pointerMoves_;
     std::mutex mutex_;
     std::deque<std::pair<Time, Image>> pictures_;
 };
@@ -629,8 +696,27 @@ int main(int argc, char** argv) {
     }
     try {
         if (how == "made-up") {
-            MadeUpDesktop desktop(argc > 2);
+            const std::string more = argc > 2 ? argv[2] : "";
+            MadeUpDesktop desktop(more == "wrong", more == "pointer");
             record(desktop.desk());
+            return 0;
+        }
+        if (how == "pointer") {
+            probe::requireVisibleDesktop();
+            const auto screens = snip::capture::findScreens();
+            ScreenCapture capture(snip::graphics::createDevice(screens.at(0).adapter.Get()), screens.at(0));
+            record({.screen = screens.at(0),
+                    .moving = {},
+                    .follow = [&](snip::capture::Follower& follower) -> std::shared_ptr<void> {
+                        return std::make_shared<ScreenCapture::Following>(capture.follow(follower));
+                    },
+                    // What the screen shows is nobody's business here.
+                    .read = [](const ScreenPicture&, const Rect& where, Image) {
+                        return Image(static_cast<std::uint32_t>(where.width()), static_cast<std::uint32_t>(where.height()));
+                    },
+                    .pointer = PointerWatch::askWindows,
+                    .isLocked = snip::recorder::isPcLocked,
+                    .isOnlyPointer = true});
             return 0;
         }
         const bool isUnseen = how == "unseen";
