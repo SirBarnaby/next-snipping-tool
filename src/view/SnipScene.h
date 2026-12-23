@@ -63,6 +63,10 @@ public:
     [[nodiscard]] std::optional<Wish> pressRight();
     // The pointer may have to follow to pointer().
     [[nodiscard]] std::optional<Wish> act(const KeyAction& action);
+    // As if it had been clicked, for Narrator.
+    [[nodiscard]] std::optional<Wish> pressButton(std::size_t button) {
+        return button < toolbar_.buttons.size() ? choose(button) : std::nullopt;
+    }
     void setFolder(std::optional<std::wstring> name);
 
     // ---- what comes of it

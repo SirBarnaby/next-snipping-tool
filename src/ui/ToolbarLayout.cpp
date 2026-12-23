@@ -63,6 +63,26 @@ ToolbarStyle windowsStyle() noexcept {
     return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .fillsChosen = true};
 }
 
+std::wstring nameOf(const ToolbarLayout::ButtonPlace& button) {
+    switch (button.button) {
+        case ToolbarButton::Rectangle: return std::wstring(text(Text::RectangleSnip));
+        case ToolbarButton::Freeform: return std::wstring(text(Text::FreeformSnip));
+        case ToolbarButton::Window: return std::wstring(text(Text::WindowSnip));
+        case ToolbarButton::FullScreen: return std::wstring(text(Text::FullScreenSnip));
+        case ToolbarButton::Gif: return std::wstring(text(Text::RecordGif));
+        case ToolbarButton::Folder: return text(Text::WhereSnipsGo, {button.words});
+        case ToolbarButton::Panel: return std::wstring(text(Text::PanelButton));
+        case ToolbarButton::Delay: return std::wstring(text(Text::DelayButton));
+        default: return std::wstring(text(Text::Close));
+    }
+}
+
+std::wstring keyOf(ToolbarButton button) {
+    return button == ToolbarButton::Panel   ? std::wstring(text(Text::TabKey))
+           : button == ToolbarButton::Close ? std::wstring(text(Text::EscKey))
+                                            : std::wstring{};
+}
+
 ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const ToolbarState& state,
                             const ToolbarStyle& style, unsigned dpi, int textPercent, const MeasureWords& measure) {
     const auto px = [&](int size) { return look::scaled(size, dpi); };

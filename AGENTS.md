@@ -33,6 +33,7 @@ Turned screens are not captured yet.
 
 - `src/theme/Look.h` has every color and size, `src/text/English.inc` every word.
 - `readWindowsLook()` (`src/win/WindowsLook.h`) reads what is set in Windows: light or dark for apps and for Windows, accent, text size, high contrast and animations. `WindowsLookWatch` follows it: wait for `changed()`, then ask `readAgain()`.
+- A window that we draw ourselves gets its tooltips from `ui::Tips` and tells Narrator what is in it with `ui::WindowAutomation`. Whoever draws the same thing again and again keeps a `ui::Painter`.
 - `src/ui/Canvas.h` draws fills, words, icons and pictures. Layouts are kept apart from drawing, so they can be tested.
 
 ### Windows with Windows' own controls

@@ -135,7 +135,7 @@ RecorderBar::RecorderBar(const Place& where, std::wstring stopShortcut, ui::Font
     bar_ = makeFloating(L"SnipRecordingBar", procedure, {0, 0, 1, 1}, 0, this);
     try {
         keepOutOfPictures(bar_);
-        automation_ = std::make_unique<BarAutomation>(bar_, PressMessage);
+        automation_ = std::make_unique<ui::WindowAutomation>(bar_, PressMessage, std::wstring(text(Text::RecordingControls)));
         INITCOMMONCONTROLSEX controls{.dwSize = sizeof controls, .dwICC = ICC_BAR_CLASSES};
         InitCommonControlsEx(&controls);
         // Shown although the bar is never the active window.
@@ -316,7 +316,7 @@ void RecorderBar::updateTooltips() {
 }
 
 void RecorderBar::updateAutomation() {
-    std::vector<BarAutomation::Item> items{
+    std::vector<ui::WindowAutomation::Item> items{
         {.name = std::wstring(text(Text::RecordingTime)), .value = layout_.timeWords, .place = layout_.time},
         // While paused the name says it all.
         {.name = layout_.detailName, .value = wasPaused_ ? L"" : layout_.detailWords, .place = layout_.detail}};

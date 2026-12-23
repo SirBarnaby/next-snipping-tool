@@ -1,6 +1,5 @@
-#include "recorder/BarAutomation.h"
+#include "ui/WindowAutomation.h"
 
-#include "text/Text.h"
 #include "win/Com.h"
 
 #include <ole2.h>
@@ -14,10 +13,10 @@
 #include <string_view>
 #include <utility>
 
-namespace snip::recorder {
+namespace snip::ui {
 namespace {
 
-using Item = BarAutomation::Item;
+using Item = WindowAutomation::Item;
 using Microsoft::WRL::ClassicCom;
 using Microsoft::WRL::Make;
 using Microsoft::WRL::RuntimeClass;
@@ -26,13 +25,15 @@ using Microsoft::WRL::RuntimeClassFlags;
 // What all answers come from. It outlives the bar as long as anybody still asks.
 class Facts {
 public:
-    Facts(HWND window, UINT pressMessage) : pressMessage_(pressMessage), window_(window) {}
+    Facts(HWND window, UINT pressMessage, std::wstring name)
+        : pressMessage_(pressMessage), name_(std::move(name)), window_(window) {}
 
     [[nodiscard]] HWND window() const {
         const std::scoped_lock lock(mutex_);
         return window_;
     }
     [[nodiscard]] UINT pressMessage() const noexcept { return pressMessage_; }
+    [[nodiscard]] const std::wstring& name() const noexcept { return name_; }
     [[nodiscard]] std::vector<Item> items() const {
         const std::scoped_lock lock(mutex_);
         return items_;
@@ -52,6 +53,7 @@ public:
 
 private:
     const UINT pressMessage_;
+    const std::wstring name_;
     mutable std::mutex mutex_;
     HWND window_;
     std::vector<Item> items_;
@@ -95,7 +97,7 @@ class Bar;
 // One item. Knows only its place among the items, so it is right after they change.
 class Element final
     : public RuntimeClass<RuntimeClassFlags<ClassicCom>, IRawElementProviderSimple, IRawElementProviderFragment,
-                          IInvokeProvider, IValueProvider> {
+                          IInvokeProvider, IToggleProvider, IValueProvider> {
 public:
     Element(std::shared_ptr<Facts> facts, ComPtr<Bar> bar, std::size_t place);
     ~Element() override;
@@ -112,6 +114,9 @@ public:
         }
         if (pattern == UIA_InvokePatternId && item->isButton) {
             return QueryInterface(__uuidof(IInvokeProvider), reinterpret_cast<void**>(result));
+        }
+        if (pattern == UIA_TogglePatternId && item->isButton && item->isChosen) {
+            return QueryInterface(__uuidof(IToggleProvider), reinterpret_cast<void**>(result));
         }
         if (pattern == UIA_ValuePatternId && !item->value.empty()) {
             return QueryInterface(__uuidof(IValueProvider), reinterpret_cast<void**>(result));
@@ -136,7 +141,7 @@ public:
             case UIA_IsContentElementPropertyId:
                 *result = truthVariant(true);
                 break;
-            case UIA_IsKeyboardFocusablePropertyId:  // the tray menu is for the keyboard
+            case UIA_IsKeyboardFocusablePropertyId:
                 *result = truthVariant(false);
                 break;
             default:
@@ -177,13 +182,20 @@ public:
         *result = nullptr;
         return S_OK;
     }
-    IFACEMETHODIMP SetFocus() override { return S_OK; }  // the bar never takes the keyboard
+    IFACEMETHODIMP SetFocus() override { return S_OK; }  // none of these windows takes the keyboard
     IFACEMETHODIMP get_FragmentRoot(IRawElementProviderFragmentRoot** result) override;
 
     // Returns before anything happens, as it should, because the bar may go in there.
     IFACEMETHODIMP Invoke() override {
         const HWND window = facts_->window();
         return window && PostMessageW(window, facts_->pressMessage(), place_, 0) ? S_OK : UIA_E_ELEMENTNOTAVAILABLE;
+    }
+
+    IFACEMETHODIMP Toggle() override { return Invoke(); }
+    IFACEMETHODIMP get_ToggleState(ToggleState* result) override {
+        const auto item = facts_->item(place_);
+        *result = item && item->isChosen ? ToggleState_On : ToggleState_Off;
+        return item ? S_OK : UIA_E_ELEMENTNOTAVAILABLE;
     }
 
     IFACEMETHODIMP SetValue(LPCWSTR) override { return UIA_E_INVALIDOPERATION; }
@@ -228,7 +240,7 @@ public:
         if (property == UIA_ControlTypePropertyId) {
             *result = numberVariant(UIA_ToolBarControlTypeId);
         } else if (property == UIA_NamePropertyId) {
-            *result = textVariant(text(Text::RecordingControls));
+            *result = textVariant(facts_->name());
         }
         return S_OK;
     }
@@ -310,31 +322,31 @@ IFACEMETHODIMP Element::get_FragmentRoot(IRawElementProviderFragmentRoot** resul
 
 }  // namespace
 
-struct BarAutomation::Parts {
+struct WindowAutomation::Parts {
     std::shared_ptr<Facts> facts;
     ComPtr<Bar> bar;
     HWND window;
 };
 
-BarAutomation::BarAutomation(HWND window, UINT pressMessage) {
-    auto facts = std::make_shared<Facts>(window, pressMessage);
+WindowAutomation::WindowAutomation(HWND window, UINT pressMessage, std::wstring name) {
+    auto facts = std::make_shared<Facts>(window, pressMessage, std::move(name));
     auto bar = Make<Bar>(facts);
     parts_ = std::make_unique<Parts>(Parts{.facts = std::move(facts), .bar = std::move(bar), .window = window});
 }
 
-BarAutomation::~BarAutomation() {
+WindowAutomation::~WindowAutomation() {
     parts_->facts->close();
     // Tells Windows that nobody answers for this window any more.
     UiaReturnRawElementProvider(parts_->window, 0, 0, nullptr);
     UiaDisconnectProvider(parts_->bar.Get());
 }
 
-LRESULT BarAutomation::answer(WPARAM first, LPARAM second) const {
+LRESULT WindowAutomation::answer(WPARAM first, LPARAM second) const {
     return UiaReturnRawElementProvider(parts_->window, first, second, parts_->bar.Get());
 }
 
 // The numbers change all the time and are never announced.
-void BarAutomation::update(std::vector<Item> items) {
+void WindowAutomation::update(std::vector<Item> items) {
     const std::vector<Item> before = parts_->facts->exchange(items);
     if (!UiaClientsAreListening()) {
         return;
@@ -354,10 +366,10 @@ void BarAutomation::update(std::vector<Item> items) {
     }
 }
 
-void BarAutomation::say(std::wstring_view words) const {
+void WindowAutomation::say(std::wstring_view words) const {
     if (UiaClientsAreListening()) {
         VARIANT line = textVariant(words);
-        VARIANT activity = textVariant(L"recording");
+        VARIANT activity = textVariant(L"snipping");
         UiaRaiseNotificationEvent(parts_->bar.Get(), NotificationKind_ActionCompleted,
                                   NotificationProcessing_ImportantMostRecent, line.bstrVal, activity.bstrVal);
         VariantClear(&activity);
@@ -365,4 +377,4 @@ void BarAutomation::say(std::wstring_view words) const {
     }
 }
 
-}  // namespace snip::recorder
+}  // namespace snip::ui

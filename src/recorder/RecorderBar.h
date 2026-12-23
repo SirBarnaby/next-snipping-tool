@@ -1,10 +1,10 @@
 #pragma once
 
 #include "core/Rect.h"
-#include "recorder/BarAutomation.h"
 #include "recorder/BarControl.h"
 #include "recorder/BarLayout.h"
 #include "ui/Canvas.h"
+#include "ui/WindowAutomation.h"
 #include "ui/Paint.h"
 #include "win/Clock.h"
 #include "win/Com.h"
@@ -100,7 +100,7 @@ private:
     ComPtr<ID2D1DCRenderTarget> target_;
     HWND bar_ = nullptr;
     HWND tooltip_ = nullptr;
-    std::unique_ptr<BarAutomation> automation_;
+    std::unique_ptr<ui::WindowAutomation> automation_;
     std::vector<std::unique_ptr<LineWindow>> line_;
 };
 

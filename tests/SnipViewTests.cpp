@@ -3,6 +3,7 @@
 
 #include "Check.h"
 #include "OnWindows.h"
+#include "Spoken.h"
 #include "capture/Screen.h"
 #include "view/SnipView.h"
 
@@ -335,6 +336,27 @@ void asksWithAMenu(const graphics::Device& device) {
     CHECK(!tested.isOpen && tested.taken.empty());
 }
 
+void tellsNarratorWhatThereIs(const graphics::Device& device) {
+    Tested tested(device);
+    tested.view->know({.settings = {}, .folder = L"Client work", .look = {}});
+    tested.key(Kind::Snip);
+    // The toolbar is on the screen with the pointer, and that is wherever it is right now.
+    HWND window = nullptr;
+    CHECK(tested.until([&] {
+        for (HWND const each : tested.view->windows()) {
+            window = test::namesIn(each).empty() ? window : each;
+        }
+        return window != nullptr;
+    }));
+    const std::vector<std::wstring> names{L"Rectangular snip", L"Freeform snip", L"Window snip", L"Full screen snip", L"Record a GIF",
+                                          L"Where snips go: Client work", L"Panel", L"Delay", L"Close"};
+    CHECK(test::namesIn(window) == names);
+    CHECK(test::pressIn(window, L"Delay"));
+    CHECK(tested.until([&] { return !tested.wishes.empty() && tested.wishes.back().what == Do::DelayMenu; }));
+    CHECK(test::pressIn(window, L"Close"));
+    CHECK(tested.until([&] { return !tested.isOpen; }));
+}
+
 void choosesForARecording(const graphics::Device& device) {
     Tested tested(device);
     tested.view->open(Purpose::Recording);
@@ -395,6 +417,7 @@ int main() {
         showsWhatIsChosen(device);
         drawsByHand(device);
         asksWithAMenu(device);
+        tellsNarratorWhatThereIs(device);
         choosesForARecording(device);
         saysHowQuickItIs(device);
     }

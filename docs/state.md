@@ -20,9 +20,8 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 
 ## Still to build
 
-- Tooltips for the toolbar of the snip view, and its names for Narrator.
 - Starting again when the snip view hangs, once `StuckWindow` has shown that its window can be taken off the screen.
-- The preview's names for Narrator. Dragging the file out of it is written, but needs a real mouse to try.
+- Dragging the file out of the preview is written, but needs a real mouse to try.
 - Setup and removal.
 - A pinned GIF that plays, with the recorder's own player.
 

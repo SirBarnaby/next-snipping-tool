@@ -7,6 +7,7 @@
 #include "ui/Canvas.h"
 #include "ui/Paint.h"
 #include "ui/PreviewLayout.h"
+#include "ui/WindowAutomation.h"
 #include "win/WindowsLook.h"
 
 #include <windows.h>
@@ -73,6 +74,7 @@ private:
 
     Events events_;
     Options options_;
+    std::unique_ptr<WindowAutomation> automation_;
     HWND window_ = nullptr;
     ComPtr<ID2D1DCRenderTarget> target_;
     ComPtr<ID2D1Bitmap> bitmap_;  // the whole picture, as Direct2D draws it

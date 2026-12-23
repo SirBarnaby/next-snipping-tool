@@ -45,7 +45,6 @@ target_link_libraries(snip_recorder PUBLIC snip_core Threads::Threads)
 # With its files, the screen and the bar.
 if(MSVC)
   target_sources(snip_recorder PRIVATE
-    BarAutomation.cpp
     BarPaint.cpp
     ForbiddenWindows.cpp
     KeepAwake.cpp
