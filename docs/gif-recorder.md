@@ -49,6 +49,18 @@ Rules:
 - A window that doesn't allow recording comes out black. The bar says so when it happens, and comes back for it in a full-screen recording.
 - The name is `Recording 2026-12-22 211529.gif`, with the time of Stop. A second recording in the same second ends in _2, as in `Recording 2026-12-22 211529_2.gif`, because " (2)" sorts before the first one in Explorer.
 
+### Files
+
+While it is made, a recording lies in the folder `Recordings` in the app's own folder under `%LOCALAPPDATA%`. Not in the folder for temporary files, because Windows may clean that up before the next start.
+
+- `{...}.unfinished.gif`, with a new number each time, is the GIF. Once it is finished, it gets its real name. One that is there when the app starts was left by a crash: `gif::finishGif` cuts it after its last whole frame and adds the end.
+- `{...}`, without an ending, holds the pictures. Windows deletes it with the last program that uses it, also after a crash.
+- A canceled recording deletes its GIF when the card with Undo goes, and only by that name, which nobody else uses.
+
+### If the app gets stuck
+
+The app starts itself again when the snip view hasn't answered for three seconds. A recording that runs is ended first with `RecordingSession::rescue`. It needs nothing from the thread that is stuck, takes at most the time it is given, and says whether the GIF is whole. If it isn't, the next start finishes it as after a crash.
+
 ## Settings page: GIF
 
 | Setting | Choices | Starts as | Stored as |
@@ -82,7 +94,7 @@ Open, to be decided when the editor is built: Windows' own controls left about 2
 
 ## Native look
 
-- The line around the area is drawn outside it, 1 pixel wide at 100% scaling, 2 at 200%, 3 at 300%, in the accent color, with a thin edge that contrasts with the accent: white beside a dark accent, dark beside a light one. It is the app's shared part, not our own drawing.
+- The line around the area is drawn outside it, 1 pixel wide at 100% scaling, 2 at 200%, 3 at 300%, in the accent color, with an edge of 1 pixel on both sides: white inside, black outside. Nothing is dimmed there, so one edge alone could vanish. It is the app's shared part (`doubleOutlineAround` in `src/theme/AccentLine.h`), not our own drawing.
 - The bar sits 8 pixels below the area, aligned to its right side, with buttons of 40 pixels, in the scaling of the screen it is on. It moves above or into the area when there is no room.
 - The bar and the line stay out of the recording through the app's shared helper. They are layered windows, or DirectComposition windows that stay shown and are only cloaked. They are never hidden with `SW_HIDE`: measured on the test PC, an ordinary window leaves a black area after that, also when it is marked with `WDA_EXCLUDEFROMCAPTURE` again each time it is shown. See [stage0.md](stage0.md).
 - The bar and line follow the color mode for Windows, the editor and settings page the one for apps.
@@ -99,6 +111,9 @@ Portable, no Windows headers, tested anywhere:
 | File in `src/recorder/` | Job |
 |---|---|
 | `FrameClock` | Turns "the screen changed at time t" into GIF frames and delays |
+| `RecordingControl` | Decides what belongs into a recording and when it ends, from nothing but times |
+| `Recorder` | Reads the pictures on a thread of its own and hands them to the pipeline |
+| `PointerTracker` | Where the pointer is in the recorded area, and what it looks like |
 | `RecordingPipeline` | Takes captured frames, keeps them and writes the GIF, on two threads of its own |
 | `PictureStore`, `PixelPacker` | Keeps pictures without loss, as tiles that frames share |
 | `Area`, `Color`, `Hundredths` | A part of a picture, a color and GIF's unit of time, shared by all of these |
@@ -112,13 +127,16 @@ Portable, no Windows headers, tested anywhere:
 | `gif/ColorTable`, `ColorReducer`, `NearestColors`, `ColorCounter` | At most 255 colors for a set of pixels, exact when they fit |
 | `gif/LzwPacker` | GIF's compression, with a choice of values per pixel |
 | `gif/GifFormat` | The bytes of the file format |
+| `gif/GifRepair` | Finishes a GIF that was cut off |
 
 Windows only:
 
 | File in `src/recorder/` | Job |
 |---|---|
 | `RecordingFiles` | The GIF on disk, written as each frame is ready, and the temporary file behind `PictureStore` |
-| `RecordingSession` | Takes frames from the shared capture, crops on the graphics chip, reads back, feeds the pipeline |
+| `RecordingSession` | One recording of the screen: follows the shared capture, keeps the PC awake, and tells the app how it goes |
+| `ScreenFollower` | Turns what the capture says about the screen into looks at the recorded area |
+| `NoticeWindow`, `SleepClock`, `KeepAwake` | Hears about locks, sleep and screen changes; knows how long the PC slept; keeps it awake |
 | `RecorderBar` | The line around the area and the small bar |
 | `FrameEditor` | The editor window |
 
@@ -139,6 +157,20 @@ Tiles are packed without loss as they come in, in the manner of [QOI](https://qo
 An edit makes a small list of frames that point to the same pictures, and undo goes back to the list before. Only Freeze makes new pictures, and of those only the tiles that were painted on. The pointer is drawn when a frame is shown or written, so it can still be turned off.
 
 The encoder reads frames from this store. When it falls behind, the recording goes on and nothing is lost; the GIF is finished a moment after Stop. When eight frames already wait to be stored, a new one takes the place of the newest of them, so the last thing on the screen is always in the GIF.
+
+## Threads
+
+| Thread | Priority | Job |
+|---|---|---|
+| The capture's | The app's | Notes the look and wakes the reader. The capture holds its lock meanwhile, so nothing is read here |
+| Reader | Normal | Brings the recorded area into memory and hands it on. Only this thread tells the pipeline that nothing more comes |
+| Storing | Normal | Packs the pictures. A picture that finds no room is lost, so this one doesn't step back for others |
+| Writing, encoding | Below normal | The GIF can wait |
+| The app's | | Makes the session and gets its reports, one at a time, through a window that nobody sees. It may let go of the session in one |
+
+All but one of the PC's cores encode, at least two. While pictures still come, about half of them rest, or they would slow down the storing.
+
+A recording ends from the outside in: first nothing comes from the screen any more, then the reader, the pipeline, the encoding threads and the file. While a recording is paused, nobody follows the screen.
 
 ## Encoding
 
@@ -197,8 +229,20 @@ Measured again on the test PC (i7-9700, 8 cores) with the probe `RecordingSpeed`
 
 - The grainy photo packs as well as the one measured in the cloud. It is just over the 20 ms, so about one picture in eight is replaced by a newer one. In both runs the probe itself was sometimes late with a picture, so some of those are its own doing.
 - Handing over a picture took 0.02 ms at most, so the capture never waits.
-- A second thread for storing should be enough for 50 a second, but that isn't measured. It does nothing for the wait after Stop, which is the encoding.
 - At the starting rate of 20 a second there are 50 ms for each picture, more than twice the median.
+
+How many threads for the GIF, on the same PC, with writing and encoding below normal priority:
+
+| Threads | Smooth photo: replaced, ready after Stop | Grainy photo: replaced, ready after Stop | Memory at its highest |
+|---|---|---|---|
+| 4 | 0, 8.7 s | 19, 14.6 s | 198 MB |
+| 6 | 0, 4.4 s | 31, 8.5 s | 235 MB |
+| 7 | 9, 3.8 s | 44, 6.8 s | 252 MB |
+| 4 until Stop, then 7 | 0, 5.3 s | 20, 9.1 s | 241 MB |
+
+One run each. The last row is what we do. The memory is without the made-up pictures.
+
+Open: a second thread for storing should end the replacing at 50 a second. In the cloud storing a photo took 22 to 27 ms, here 22, and there are 20. It would do nothing for the wait after Stop.
 
 Resizing uses a sinc filter in a Hamming window. Against sharper filters it saves 5 to 20% of the file, and text looks the same.
 

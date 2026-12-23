@@ -33,6 +33,7 @@ American spelling. "Whole" is a fixed line. "Parts" is a line with values put in
 | stoppedScreenChanged | Preview, second line | Stopped because the screen changed. | | Whole |
 | stoppedDiskFull | Preview, second line | Stopped because the disk is full. | | Whole |
 | stoppedCrash | Preview at the next start, second line | Stopped when the app closed unexpectedly. | | Whole |
+| stoppedRestarted | Preview, second line | Stopped because the app restarted. | | Whole. The app was stuck, see "If the app gets stuck" in gif-recorder.md |
 | stoppedEarly | Preview, second line | Stopped early. | | Whole. Any other cause |
 | recordingFound | Preview at the next start, first line | Recording found | | Whole. When no folder is chosen. Button: Save |
 | play | Editor button; preview picture when Windows animations are off | Play | | Whole |
