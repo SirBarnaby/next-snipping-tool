@@ -140,7 +140,11 @@ void RecordingPipeline::keep(CapturedFrame captured) {
     std::vector<ClipFrame>& frames = clip_.frames;  // only this thread changes it
     ClipFrame frame{.picture = {}, .pointer = std::move(captured.pointer)};
     if (captured.picture) {
+        const auto start = std::chrono::steady_clock::now();
         frame.picture = std::make_shared<const StoredPicture>(clip_.store->add(*captured.picture));
+        if (events_.stored) {
+            events_.stored(std::chrono::steady_clock::now() - start);
+        }
     } else if (frames.empty()) {
         throw std::logic_error("The first frame needs a picture");
     }

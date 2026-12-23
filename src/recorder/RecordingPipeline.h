@@ -9,6 +9,7 @@
 #include "recorder/gif/GifEncoder.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
@@ -41,6 +42,8 @@ struct RecordingEvents {
     // Keeping or writing went wrong, so it makes no sense to go on recording. Comes as soon as
     // that happens, and twice if both do. Can be left empty.
     std::function<void(std::exception_ptr failure)> failed;
+    // How long each picture took to keep, for measuring. Can be left empty.
+    std::function<void(std::chrono::nanoseconds took)> stored;
 };
 
 // Takes frames from the capture, keeps them for editing and writes the GIF. Both happen on

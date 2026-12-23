@@ -20,7 +20,8 @@ Recorder::Recorder(Setup setup, gif::GifSink& sink, gif::EncodingThreads& thread
                          changed_.notify_all();
                          events_.written(failure);
                      },
-                 .failed = [this](const std::exception_ptr& failure) { fail(failure); }},
+                 .failed = [this](const std::exception_ptr& failure) { fail(failure); },
+                 .stored = std::move(setup.stored)},
                 setup.prepareWriting) {
     reader_ = std::jthread([this](const std::stop_token& stop) { readPictures(stop); });
 }

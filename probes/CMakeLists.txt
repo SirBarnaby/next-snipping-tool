@@ -40,5 +40,6 @@ snip_add_probe(ShortcutTest snip_keys dwmapi)
 # Shows nothing. Keeps the processor busy for a minute with made-up pictures.
 snip_add_probe(RecordingSpeed snip_recorder)
 
-# Records the screen for twelve seconds. Shows nothing, and saves nothing of what it saw.
-snip_add_probe(RecordScreen snip_recorder)
+# Records the screen for twelve seconds and saves nothing of what it saw. Shows a small moving
+# window meanwhile.
+snip_add_probe(RecordScreen snip_recorder gdi32 shell32)

@@ -39,6 +39,7 @@ public:
         Time redraw{0};
         std::function<Moment()> now;
         std::function<void()> prepareWriting;  // see RecordingPipeline
+        std::function<void(std::chrono::nanoseconds took)> stored = {};  // see RecordingEvents
     };
 
     // What it reports, on whatever thread it happens, so the recorder must not be destroyed in
