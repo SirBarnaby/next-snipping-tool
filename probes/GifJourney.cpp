@@ -559,6 +559,29 @@ void takesASnipMeanwhile(Journey& journey) {
     }
 }
 
+// The card comes where the bar is. Both have to stay in reach.
+void keepsTheCardOffTheBar(Journey& journey) {
+    const Rect clip = journey.clipPlace();
+    const int right = GetSystemMetrics(SM_CXSCREEN) - 40;
+    const Rect area{right - 500, 500, right, 900};
+    journey.beginRecording(area);
+    sleepFor(1000);
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    (void)journey.window(L"SnippingView", "the view for a snip doesn't come");
+    drag({clip.left + 100, clip.top + 100}, {clip.left + 400, clip.top + 300});
+    expect(journey.newFile(L".png").has_value(), "the snip is saved");
+    const Rect card = placeOf(journey.window(L"SnippingPreview", "no card comes for the snip"));
+    const Rect bar = placeOf(journey.window(L"SnipRecordingBar", "the bar is gone"));
+    say("        the card is at %d, %d to %d, %d and the bar at %d, %d to %d, %d\n", card.left, card.top, card.right, card.bottom, bar.left, bar.top, bar.right, bar.bottom);
+    expect(card.intersected(bar).empty(), "the card leaves the bar free");
+    journey.picture(L"the card beside the bar");
+    journey.clickOnBar(L"Pause recording");
+    expect(journey.reader.find(seenWindow(L"SnipRecordingBar"), UIA_ButtonControlTypeId, L"Resume recording", true, 3000).has_value(), "a click on Pause gets to the bar");
+    expect(!seenWindow(L"SnippingControls"), "and opens nothing");
+    journey.stopWithKeys();
+    expect(journey.newFile(L".gif").has_value(), "the GIF is saved");
+}
+
 // ---- The editor ----
 
 int numberIn(const std::wstring& words, std::size_t which) {
@@ -953,6 +976,7 @@ void goAllTheWay(Journey& journey) {
     journey.step("Pause, Resume, and Stop with the keys", [&] { pausesAndGoesOn(journey); });
     journey.step("Cancel, and Undo", [&] { cancelsAndTakesItBack(journey); });
     journey.step("A snip while it records", [&] { takesASnipMeanwhile(journey); });
+    journey.step("A card where the bar is", [&] { keepsTheCardOffTheBar(journey); });
     journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
     journey.step("Edit again", [&] { editsAgain(journey); });
     journey.step("Everything with the keyboard", [&] { worksWithTheKeyboard(journey); });

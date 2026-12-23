@@ -88,6 +88,10 @@ ControlsWindow::ControlsWindow(const Options& options)
 }
 
 ControlsWindow::~ControlsWindow() {
+    // Whoever has made this window may be half gone by now, and closing the controls lets messages in.
+    if (window_) {
+        SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
+    }
     evenIfItFails([this] { source_.Close(); });
     if (window_) {
         DestroyWindow(window_);

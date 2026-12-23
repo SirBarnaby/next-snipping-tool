@@ -47,6 +47,9 @@ public:
     // They all come through `later`. The number is the recording's, by which its editor knows it too.
     struct Events {
         std::function<void()> changed;  // what the tray menu has to say
+        // Where the bar of the recording is on the desktop, so that nothing else goes there. Again
+        // whenever that changes, and empty once it is gone or can't be seen.
+        std::function<void(const Rect& place)> barMoved;
         // It is over and its GIF is being finished. One of the next two follows.
         std::function<void(std::uint64_t number, std::shared_ptr<const Image> still, const Rect& where, RecordingEnd reason)>
             stopped;
@@ -133,6 +136,7 @@ private:
     [[nodiscard]] bool isBusy() const;
 
     void showBar(std::uint64_t number, Entry& entry, const Wanted& wanted);
+    void endBar(Entry& entry);
     void pauseOrResume(std::uint64_t number, Time pressed);
     void cancel(std::uint64_t number, Time pressed);
     void over(std::uint64_t number, Entry& entry);

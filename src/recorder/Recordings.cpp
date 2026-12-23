@@ -122,6 +122,7 @@ Recordings::~Recordings() {
     work_.clear();
     for (Entry& entry : entries_ | std::views::values) {
         entry.editors.clear();
+        entry.bar.reset();  // without telling anybody
         endSession(entry);
     }
 }
@@ -237,13 +238,15 @@ void Recordings::showBar(std::uint64_t number, Entry& entry, const Wanted& wante
                                       .bytes = entry.session->bytes(),
                                       .paused = entry.state == State::Paused};
         },
-        RecorderBar::Actions{.press = [this, number](BarButton button, Time pressed) {
-            switch (button) {
-                case BarButton::PauseOrResume: pauseOrResume(number, pressed); break;
-                case BarButton::Stop: stop(pressed); break;
-                case BarButton::Cancel: cancel(number, pressed); break;
-            }
-        }});
+        RecorderBar::Actions{.press =
+                                 [this, number](BarButton button, Time pressed) {
+                                     switch (button) {
+                                         case BarButton::PauseOrResume: pauseOrResume(number, pressed); break;
+                                         case BarButton::Stop: stop(pressed); break;
+                                         case BarButton::Cancel: cancel(number, pressed); break;
+                                     }
+                                 },
+                             .moved = [this](const Rect& place) { say([this, place] { events_.barMoved(place); }); }});
     if (!setup_.isTest) {
         entry.bar->show();
     }
@@ -280,7 +283,7 @@ void Recordings::cancel(std::uint64_t number, Time pressed) {
         over(number, entry);  // it had ended by itself a moment before, and that is no reason to lose it
         return;
     }
-    entry.bar.reset();
+    endBar(entry);
     entry.state = State::Canceled;
     tellChanged();
     tell(number, [this, number, still = entry.session->still(), area = entry.area] { events_.canceled(number, still, area); });
@@ -342,7 +345,7 @@ void Recordings::over(std::uint64_t number, Entry& entry) {
     }
     entry.state = State::Finishing;
     entry.reason = entry.session->ending().value_or(RecordingEnd::Asked);
-    entry.bar.reset();
+    endBar(entry);
     tellChanged();
     tellStopped(number, entry);
 }
@@ -420,8 +423,15 @@ void Recordings::giveUp(std::uint64_t number, Entry& entry, NoGif what, const st
     checkDone();
 }
 
+void Recordings::endBar(Entry& entry) {
+    if (entry.bar) {
+        entry.bar.reset();
+        say([this] { events_.barMoved({}); });
+    }
+}
+
 void Recordings::endSession(Entry& entry) {
-    entry.bar.reset();
+    endBar(entry);
     if (entry.session) {
         {
             const std::lock_guard lock(rescueMutex_);

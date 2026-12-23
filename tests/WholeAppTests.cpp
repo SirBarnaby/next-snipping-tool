@@ -94,7 +94,7 @@ public:
                 }
             }
             Sleep(60);
-            (void)waitFor([&] { return !isRecording || read_ > before; }, sleepBriefly);
+            CHECK(waitFor([&] { return !isRecording || read_ > before; }, sleepBriefly, 120'000));
         }
     }
 
@@ -378,11 +378,12 @@ void recordsEditsAndSaves(const graphics::Device& chip) {
     PostMessageW(window, WM_CLOSE, 0, 0);
     CHECK(program.until([&] { return !IsWindow(window); }));
 
-    // Another one is counted with it.
+    // The card goes with the choice of another area, so the next one isn't counted with this.
     program.record(Area);
+    CHECK(program.until([&] { return !program.card().has_value(); }));
     program.desk.show({Green, Blue});
     program.stop();
-    CHECK(program.says(L"2 saved to Client work") && program.saved().size() == 2);
+    CHECK(program.until([&] { return program.saved().size() == 2; }) && program.says(L"Saved to Client work"));
 }
 
 void takesASnipMeanwhile(const graphics::Device& chip) {

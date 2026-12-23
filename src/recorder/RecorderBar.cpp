@@ -138,14 +138,16 @@ RecorderBar::RecorderBar(const Place& where, std::wstring stopShortcut, ui::Font
         tips_.emplace(bar_);
         changeLook(look_);
     } catch (...) {
-        automation_.reset();
-        tips_.reset();
-        destroy(bar_);
+        letGo();
         throw;
     }
 }
 
-RecorderBar::~RecorderBar() {
+RecorderBar::~RecorderBar() { letGo(); }
+
+// First of all the window forgets this, because Narrator can still ask it while the rest goes.
+void RecorderBar::letGo() noexcept {
+    SetWindowLongPtrW(bar_, GWLP_USERDATA, 0);
     automation_.reset();
     tips_.reset();
     destroy(bar_);
@@ -245,7 +247,8 @@ void RecorderBar::refresh() {
     const bool differs = resized || renamed || next.timeWords != layout_.timeWords || next.detailWords != layout_.detailWords;
     layout_ = std::move(next);
     if (resized) {
-        place(bar_, placeBar(side_, place_.area, layout_.size, place_.workArea, place_.dpi));
+        barPlace_ = placeBar(side_, place_.area, layout_.size, place_.workArea, place_.dpi);
+        place(bar_, barPlace_);
     }
     if (resized || renamed) {
         updateTooltips();
@@ -256,6 +259,10 @@ void RecorderBar::refresh() {
     }
     setCloaked(!control_.isVisible(now()));
     schedule();
+    const Rect seen = isCloaked_ ? Rect{} : barPlace_;
+    if (std::exchange(toldPlace_, seen) != seen && actions_->moved) {
+        actions_->moved(seen);
+    }
 }
 
 void RecorderBar::schedule() {
@@ -337,6 +344,9 @@ void RecorderBar::setPointed(std::optional<std::size_t> button) {
 }
 
 LRESULT RecorderBar::handle(UINT message, WPARAM first, LPARAM second) {
+    if (!tips_) {
+        return DefWindowProcW(bar_, message, first, second);  // it is only just being made
+    }
     switch (message) {
         case WM_PAINT:
             draw();

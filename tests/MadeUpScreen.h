@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Check.h"
 #include "GifSamples.h"
 #include "OnWindows.h"
 #include "capture/ScreenCapture.h"
@@ -12,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace snip::test {
@@ -47,8 +49,8 @@ public:
     }
 
     // Each stays until the recorder has asked for it, because on a busy PC the next one would take
-    // its place.
-    void show(std::initializer_list<Rgb> colors, DWORD longestMs = Patience) {
+    // its place. With a time, that isn't sure to happen, and no longer than this is waited for it.
+    void show(std::initializer_list<Rgb> colors, std::optional<DWORD> longestMs = std::nullopt) {
         for (const Rgb color : colors) {
             const int before = asked_;
             const bool isWatched = isFollowed();
@@ -64,7 +66,9 @@ public:
                 }
             }
             Sleep(OneFrame);
-            (void)waitFor([&] { return !isWatched || asked_ > before; }, sleepBriefly, longestMs);
+            constexpr DWORD ForAnyBuild = 120'000;
+            const bool wasRead = waitFor([&] { return !isWatched || asked_ > before; }, sleepBriefly, longestMs.value_or(ForAnyBuild));
+            CHECK(wasRead || longestMs);
         }
     }
     // Nobody can read a picture as long as this exists, so no GIF gets finished.

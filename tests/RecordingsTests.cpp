@@ -130,10 +130,12 @@ public:
 
     std::vector<Heard> heard;  // without "changed"
     int changes = 0;
+    std::vector<Rect> bars;  // each place of the bar, empty when it was gone
 
 private:
     Recordings::Events events() {
         return {.changed = [this] { ++changes; },
+                .barMoved = [this](const Rect& place) { bars.push_back(place); },
                 .stopped =
                     [this](std::uint64_t number, auto still, const Rect& where, RecordingEnd reason) {
                         heard.push_back({.what = "stopped", .number = number, .still = std::move(still), .where = where, .reason = reason});
@@ -203,6 +205,8 @@ void stopsAndHandsOver(const std::filesystem::path& folder) {
     CHECK(!screen.isFollowed());
     app.doLater();  // before any message is handled, so while the GIF is still being finished
     CHECK(app.story() == "stopped");
+    CHECK(app.bars.size() >= 2 && !app.bars.front().empty() && app.bars.front().intersected(MadeUpScreen::Area).empty());
+    CHECK(app.bars.back().empty());  // so the card can go where the bar was
     const Heard stopped = app.last("stopped");
     CHECK(stopped.reason == RecordingEnd::Asked && stopped.where == MadeUpScreen::Area);
     CHECK(stopped.still && stopped.still->width() == 40 && stopped.still->isOpaque() && colorAt(*stopped.still, 0) == Red);

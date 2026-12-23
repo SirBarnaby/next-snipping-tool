@@ -36,6 +36,7 @@ Text whatHappened(Recordings::NoGif what) {
 
 Recordings::Events recorderEvents(std::function<App&()> app) {
     return {.changed = [app] { app().recorderChanged(); },
+            .barMoved = [app](const Rect& place) { app().setRecordingBar(place); },
             .stopped =
                 [app](std::uint64_t number, std::shared_ptr<const Image> still, const Rect& where, RecordingEnd reason) {
                     (void)app().gifStopped(number, std::move(still), where, whyItEnded(reason));

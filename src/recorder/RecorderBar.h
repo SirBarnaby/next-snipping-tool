@@ -42,6 +42,9 @@ public:
     // down, because that is the moment the person means.
     struct Actions {
         std::function<void(BarButton button, Time pressed)> press;
+        // Where the bar is on the desktop, again whenever that changes. Empty while it can't be seen,
+        // but not when it is destroyed, since whoever does that knows.
+        std::function<void(const Rect& place)> moved = {};
     };
 
     // Shows nothing until show(). `facts` is asked whenever something may have changed.
@@ -66,6 +69,7 @@ private:
 
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM first, LPARAM second) noexcept;
     [[nodiscard]] LRESULT handle(UINT message, WPARAM first, LPARAM second);
+    void letGo() noexcept;
 
     void readLookAgain();
     void readWorkAreaAgain();
@@ -96,6 +100,8 @@ private:
     Time pressedAt_{};
     bool isShown_ = false;
     bool isCloaked_ = false;
+    Rect barPlace_;
+    Rect toldPlace_;
 
     ComPtr<ID2D1Factory> factory_;
     ComPtr<ID2D1DCRenderTarget> target_;

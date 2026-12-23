@@ -84,6 +84,7 @@ The app has one `Recordings`, on its main thread. It keeps the recordings by num
 | `stopped`, then `finished` or `failed` | It is over, with a picture for the card and the reason; then the file is ready, or there is none |
 | `canceled` | It waits for Undo |
 | `failed` alone | It couldn't start, or nothing was recorded |
+| `barMoved` | Where the bar is, so that the card leaves it free. An empty place means that it is gone or can't be seen |
 | `found` | A crash left this GIF, which can't be edited |
 
 - `finished` hands over a file that nobody has open, still under its unfinished name. From then on it is the app's.
@@ -110,9 +111,9 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Play, step, trim both ends by dragging.
 - Delete frames, delete every other frame, change how long a frame shows, crop, resize, play back and forth.
 - Pointer on or off.
-- Show changes: unchanged parts are painted green, as in GifCam.
+- Show changes: unchanged parts are painted green, as in GifCam. Turned on at the first frame it goes on to the second, because everything in the first one is new. Back there, the words over the picture say so.
 - Frames are chosen as files are in File Explorer: a click, Shift for all up to there, Ctrl for single ones. Every edit counts for all that are chosen.
-- Freeze: paint over a part, and it stays as it was in the frame before. Useful for a blinking clock or a message that popped up. Each stroke counts as soon as the button is let go, and can be undone.
+- Freeze: paint over a part, and it stays as it was in the frame before. Useful for a blinking clock or a message that popped up. Each stroke counts as soon as the button is let go, and can be undone. The first frame has nothing before it, so Freeze goes on to the second one too.
 - Crop shows the whole picture with a frame around the part that stays, and ends with Done or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Undo and redo for everything.
 - Edit goes on where the person left off: the GIF opens as it was last saved, and one Undo brings back all that was recorded. Nothing that was cut is lost while the recording is kept.
@@ -132,6 +133,7 @@ The unedited frames are kept as long as the preview card, a pin or the editor ne
 | Delete, Ctrl+Z, Ctrl+Y, Ctrl+A | As everywhere |
 | Ctrl+S, Ctrl+C | Save, copy the whole GIF |
 | Enter, Esc | Done, Cancel while cropping or freezing |
+| Enter, Esc while typing a time | Take it, or put the old one back. The keys are for the frames again after both |
 | Arrow keys while cropping | Move the frame; with Shift, its lower right corner |
 | Tab from a frame in the strip | To the end of the GIF, Shift+Tab to its start. The arrow keys move that end, Enter or Tab lets it count, Esc takes it back |
 
