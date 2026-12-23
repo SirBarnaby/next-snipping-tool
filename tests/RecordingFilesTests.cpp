@@ -1,6 +1,6 @@
 #include "Check.h"
-#include "core/Handle.h"
 #include "recorder/RecordingFiles.h"
+#include "win/Handle.h"
 
 #include <algorithm>
 #include <array>

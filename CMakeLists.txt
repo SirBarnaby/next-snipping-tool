@@ -64,7 +64,7 @@ if(WIN32)
 endif()
 
 # What needs Windows but no window of its own: handles, the graphics chip and the screen.
-if(WIN32)
+if(MSVC)
   add_library(snip_screen STATIC
     src/capture/Duplication.cpp
     src/capture/GdiPicture.cpp

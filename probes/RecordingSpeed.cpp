@@ -9,12 +9,12 @@
 
 #include "Timing.h"
 
-#include "core/Handle.h"
 #include "core/Image.h"
 #include "recorder/PictureStore.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/RecordingPipeline.h"
 #include "recorder/gif/EncodingThreads.h"
+#include "win/Handle.h"
 
 #include <array>
 #include <cstddef>

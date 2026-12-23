@@ -1,8 +1,8 @@
 #pragma once
 
-#include "core/Handle.h"
 #include "recorder/PictureStore.h"
 #include "recorder/gif/GifEncoder.h"
+#include "win/Handle.h"
 
 #include <atomic>
 #include <cstddef>
