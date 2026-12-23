@@ -1,0 +1,21 @@
+#pragma once
+
+#include <initializer_list>
+#include <string>
+#include <string_view>
+
+namespace snip {
+
+// Names for everything the app shows. The words are in English.inc.
+enum class Text {
+#define SNIP_TEXT(name, words) name,
+#include "text/English.inc"
+#undef SNIP_TEXT
+};
+
+[[nodiscard]] std::wstring_view text(Text name) noexcept;
+
+// Puts values in for {0}, {1} and so on.
+[[nodiscard]] std::wstring text(Text name, std::initializer_list<std::wstring_view> values);
+
+}  // namespace snip

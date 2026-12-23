@@ -21,7 +21,9 @@ target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA
 
 add_library(snip_core STATIC
   src/core/Image.cpp
-  src/core/SnipKeys.cpp)
+  src/core/SnipKeys.cpp
+  src/text/Text.cpp
+  src/theme/AccentLine.cpp)
 target_include_directories(snip_core PUBLIC src)
 target_link_libraries(snip_core PUBLIC snip_options)
 

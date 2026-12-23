@@ -1,0 +1,63 @@
+// Every word the app shows, in US English. Read it aloud from top to bottom before a stage ends.
+//
+// {0} and {1} are values put in when it is shown. They may stand anywhere, so a translation can
+// change their order. Never join two rows into a sentence. One and Other are for 1 and for more.
+// Buttons and labels have no full stop, sentences do.
+
+// Toolbar, as tooltips and for Narrator
+SNIP_TEXT(RectangleSnip, L"Rectangular snip")
+SNIP_TEXT(FreeformSnip, L"Freeform snip")
+SNIP_TEXT(WindowSnip, L"Window snip")
+SNIP_TEXT(FullScreenSnip, L"Full screen snip")
+SNIP_TEXT(PanelButton, L"Panel")
+SNIP_TEXT(DelayButton, L"Delay")
+SNIP_TEXT(WhereSnipsGo, L"Where snips go: {0}")
+SNIP_TEXT(TooltipWithShortcut, L"{0} ({1})")
+
+// Where snips go
+SNIP_TEXT(ClipboardOnly, L"Clipboard only")
+SNIP_TEXT(ExplorerFolder, L"Folder open in Explorer")
+SNIP_TEXT(ChooseFolderMenu, L"Choose a folder...")
+
+// Preview, first line
+SNIP_TEXT(Copied, L"Copied")
+SNIP_TEXT(SavedOne, L"Saved to {0}")
+SNIP_TEXT(SavedOther, L"{0} saved to {1}")
+SNIP_TEXT(SavingStopped, L"Saving stopped")
+SNIP_TEXT(CopiedSavingOff, L"Copied. Saving is off.")
+SNIP_TEXT(CouldNotSave, L"Couldn't save to {0}.")
+SNIP_TEXT(CouldNotCopy, L"Couldn't copy. Another app is using the clipboard.")
+SNIP_TEXT(WaitingOne, L"1 snip not saved yet")
+SNIP_TEXT(WaitingOther, L"{0} snips not saved yet")
+
+// Preview, second line when saving failed
+SNIP_TEXT(FolderGone, L"The folder was moved or deleted.")
+SNIP_TEXT(DiskFull, L"The disk is full.")
+SNIP_TEXT(NoPermission, L"You don't have permission to save there.")
+SNIP_TEXT(DriveGone, L"Drive {0} isn't connected.")
+SNIP_TEXT(NetworkGone, L"The network folder isn't available.")
+
+// Preview, buttons
+SNIP_TEXT(SaveTo, L"Save to {0}")
+SNIP_TEXT(StopSaving, L"Stop saving")
+SNIP_TEXT(SaveThisToo, L"Save this too")
+SNIP_TEXT(SaveTheseToo, L"Save these {0} too")
+SNIP_TEXT(ChooseFolder, L"Choose a folder")
+SNIP_TEXT(OpenFolder, L"Open folder")
+SNIP_TEXT(Pin, L"Pin")
+SNIP_TEXT(Draw, L"Draw")
+SNIP_TEXT(Move, L"Move")
+SNIP_TEXT(Undo, L"Undo")
+
+// Everywhere
+SNIP_TEXT(Copy, L"Copy")
+SNIP_TEXT(Delete, L"Delete")
+SNIP_TEXT(Save, L"Save")
+SNIP_TEXT(Cancel, L"Cancel")
+SNIP_TEXT(Close, L"Close")
+SNIP_TEXT(Settings, L"Settings")
+
+// Notification area
+SNIP_TEXT(NewSnip, L"New snip")
+SNIP_TEXT(SavingTo, L"Saving to {0}")
+SNIP_TEXT(Exit, L"Exit")
