@@ -73,10 +73,11 @@ if(MSVC)
     src/capture/ScreenCapture.cpp
     src/capture/ScreenPicture.cpp
     src/graphics/Device.cpp
+    src/view/ScreenLayers.cpp
     src/view/SnipPicture.cpp
     src/win/OutOfPictures.cpp
     src/win/SnipWindows.cpp)
-  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dwmapi dxgi gdi32 user32 winmm)
+  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dcomp dwmapi dxgi gdi32 user32 winmm)
 
   # What the user has chosen, in the app and in Windows.
   add_library(snip_settings STATIC
