@@ -66,6 +66,9 @@ SNIP_TEXT(Cancel, L"Cancel")
 SNIP_TEXT(Close, L"Close")
 SNIP_TEXT(Settings, L"Settings")
 
+// The app's name. It stands here and nowhere else, so it can still change.
+SNIP_TEXT(AppName, L"Snipping")
+
 // Notification area
 SNIP_TEXT(NewSnip, L"New snip")
 SNIP_TEXT(SavingTo, L"Saving to {0}")

@@ -1,0 +1,109 @@
+// The parts of the main program that need Windows but show nothing.
+
+#include "Check.h"
+#include "app/Inbox.h"
+#include "app/TrayIcon.h"
+
+#include <objbase.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+using namespace snip;
+using namespace snip::app;
+
+namespace {
+
+template <typename Holds>
+bool waitFor(Holds holds) {
+    const ULONGLONG end = GetTickCount64() + 5000;
+    while (!holds()) {
+        if (GetTickCount64() > end) {
+            return false;
+        }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            DispatchMessageW(&message);
+        }
+    }
+    return true;
+}
+
+void doesWorkInOrder() {
+    Inbox inbox;
+    const DWORD here = GetCurrentThreadId();
+    std::vector<int> done;
+    bool alwaysHere = true;
+    std::thread other([&] {
+        for (int i = 0; i < 500; ++i) {
+            inbox.add([&, i] {
+                alwaysHere = alwaysHere && GetCurrentThreadId() == here;
+                done.push_back(i);
+                if (i == 100) {
+                    throw std::runtime_error("one that fails");
+                }
+                if (i == 200) {
+                    inbox.add([&] { done.push_back(1000); });  // work may bring more work
+                }
+            });
+        }
+    });
+    CHECK(waitFor([&] { return done.size() == 501; }));
+    other.join();
+    CHECK(alwaysHere);
+    std::erase(done, 1000);
+    CHECK(done.size() == 500 && std::ranges::is_sorted(done));
+}
+
+std::vector<std::uint32_t> pixelsOf(HICON icon, int size) {
+    ICONINFO info{};
+    CHECK(GetIconInfo(icon, &info));
+    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(size) * static_cast<std::size_t>(size));
+    BITMAPINFO format{};
+    format.bmiHeader = {sizeof(BITMAPINFOHEADER), size, -size, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    HDC memory = CreateCompatibleDC(nullptr);
+    CHECK(GetDIBits(memory, info.hbmColor, 0, static_cast<UINT>(size), pixels.data(), &format, DIB_RGB_COLORS) == size);
+    DeleteDC(memory);
+    DeleteObject(info.hbmColor);
+    DeleteObject(info.hbmMask);
+    return pixels;
+}
+
+void drawsTheIcon() {
+    WindowsLook look;
+    look.windows = look::Dark;
+    look.accent = look::rgb(0x0078D7);
+    for (const int size : {16, 20, 24, 32, 48}) {
+        const auto plain = pixelsOf(drawTrayIcon(size, look, false).get(), size);
+        const auto marked = pixelsOf(drawTrayIcon(size, look, true).get(), size);
+        const auto seen = std::ranges::count_if(plain, [](std::uint32_t pixel) { return pixel >> 24 > 128; });
+        CHECK(seen > size);                                        // there is something
+        CHECK(seen < static_cast<std::ptrdiff_t>(plain.size()) / 2);  // and it is lines, not a block
+        CHECK(marked.back() == 0xFF0078D7u && plain.back() != marked.back());
+        CHECK(plain.front() >> 24 == marked.front() >> 24);
+    }
+    look.windows = look::Light;
+    const auto onLight = pixelsOf(drawTrayIcon(32, look, false).get(), 32);
+    CHECK(std::ranges::any_of(onLight, [](std::uint32_t pixel) { return pixel == 0xFF000000u; }));
+}
+
+void keepsTheAmpersand() {
+    CHECK(menuWords(L"R&D") == L"R&&D");
+    CHECK(menuWords(L"Client work") == L"Client work");
+}
+
+}  // namespace
+
+int main() {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+        return 1;
+    }
+    doesWorkInOrder();
+    drawsTheIcon();
+    keepsTheAmpersand();
+    return snip::test::checkResult();
+}
