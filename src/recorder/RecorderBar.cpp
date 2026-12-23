@@ -1,0 +1,380 @@
+#include "recorder/RecorderBar.h"
+
+#include "recorder/BarPaint.h"
+#include "recorder/ForbiddenWindows.h"
+#include "recorder/LineLayout.h"
+#include "text/Text.h"
+#include "win/Handle.h"
+#include "win/OutOfPictures.h"
+
+#include <commctrl.h>
+#include <dwmapi.h>
+#include <windowsx.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <exception>
+#include <string_view>
+#include <utility>
+
+namespace snip::recorder {
+namespace {
+
+constexpr UINT_PTR WakeTimer = 1;
+
+RECT toWindows(const Rect& rect) { return {rect.left, rect.top, rect.right, rect.bottom}; }
+
+// A window without a frame, above all others, that never gets the keyboard and is on no list of
+// windows. Hidden at first.
+HWND makeFloating(const wchar_t* name, WNDPROC procedure, const Rect& place, DWORD more, void* self) {
+    WNDCLASSEXW description{};
+    description.cbSize = sizeof description;
+    description.lpfnWndProc = procedure;
+    description.hInstance = GetModuleHandleW(nullptr);
+    description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    description.lpszClassName = name;
+    // Fails if it is there already, which is fine.
+    RegisterClassExW(&description);
+    const HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | more,
+                                        name, L"", WS_POPUP, place.left, place.top, place.width(), place.height(),
+                                        nullptr, nullptr, description.hInstance, nullptr);
+    if (!window) {
+        throwLastError("a window of the recorder");
+    }
+    SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
+    const BOOL still = TRUE;
+    DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, &still, sizeof still);
+    return window;
+}
+
+void destroy(HWND window) {
+    if (window) {
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        DestroyWindow(window);
+    }
+}
+
+void place(HWND window, const Rect& rect) {
+    SetWindowPos(window, nullptr, rect.left, rect.top, rect.width(), rect.height(),
+                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+}
+
+class Painting {
+public:
+    explicit Painting(HWND window) : window_(window), dc_(BeginPaint(window, &details_)) {}
+    ~Painting() { EndPaint(window_, &details_); }
+    Painting(const Painting&) = delete;
+    Painting& operator=(const Painting&) = delete;
+
+    [[nodiscard]] HDC dc() const noexcept { return dc_; }
+
+private:
+    HWND window_;
+    PAINTSTRUCT details_{};
+    HDC dc_;
+};
+
+// When the message that is being handled was made. The clock of messages is only good to about
+// 16 ms, but a busy thread can be far behind.
+Time messageTime() {
+    const DWORD late = GetTickCount() - static_cast<DWORD>(GetMessageTime());
+    constexpr DWORD Longest = 10'000;  // more than that is no message from now
+    return now() - std::chrono::milliseconds(late < Longest ? late : 0);
+}
+
+}  // namespace
+
+struct RecorderBar::LineWindow {
+    explicit LineWindow(LineSide side)
+        : layout(std::move(side)),
+          window(makeFloating(L"SnipRecordingLine", procedure, layout.window, WS_EX_TRANSPARENT, this)) {
+        keepOutOfPictures(window);
+    }
+    ~LineWindow() { destroy(window); }
+    LineWindow(const LineWindow&) = delete;
+    LineWindow& operator=(const LineWindow&) = delete;
+
+    static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM first, LPARAM second) noexcept {
+        const auto* const self = reinterpret_cast<const LineWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (self && message == WM_PAINT) {
+            const Painting painting(window);
+            for (const LineSide::Strip& strip : self->layout.strips) {
+                const RECT where = toWindows(strip.place);
+                SetDCBrushColor(painting.dc(), RGB(strip.color.red, strip.color.green, strip.color.blue));
+                FillRect(painting.dc(), &where, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            }
+            return 0;
+        }
+        return DefWindowProcW(window, message, first, second);
+    }
+
+    LineSide layout;
+    HWND window;
+};
+
+RecorderBar::RecorderBar(const Place& where, Look look, ui::Fonts& fonts, std::function<Facts()> facts, Actions actions)
+    : place_(where),
+      look_(std::move(look)),
+      fonts_(fonts),
+      facts_(std::move(facts)),
+      actions_(std::make_shared<const Actions>(std::move(actions))),
+      side_(BarSide::Below),
+      control_(where.area == where.screen, now()) {
+    require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory_.GetAddressOf()), "D2D1CreateFactory");
+    bar_ = makeFloating(L"SnipRecordingBar", procedure, {0, 0, 1, 1}, 0, this);
+    try {
+        keepOutOfPictures(bar_);
+        INITCOMMONCONTROLSEX controls{.dwSize = sizeof controls, .dwICC = ICC_BAR_CLASSES};
+        InitCommonControlsEx(&controls);
+        // Shown although the bar is never the active window.
+        tooltip_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, TOOLTIPS_CLASSW,
+                                   nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0, bar_, nullptr,
+                                   GetModuleHandleW(nullptr), nullptr);
+        if (tooltip_) {
+            SetLayeredWindowAttributes(tooltip_, 0, 255, LWA_ALPHA);
+            keepOutOfPictures(tooltip_);
+        }
+        changeLook(std::move(look_));
+    } catch (...) {
+        destroy(tooltip_);
+        destroy(bar_);
+        throw;
+    }
+}
+
+RecorderBar::~RecorderBar() {
+    destroy(tooltip_);
+    destroy(bar_);
+}
+
+void RecorderBar::show() {
+    isShown_ = true;
+    for (const auto& side : line_) {
+        ShowWindow(side->window, SW_SHOWNOACTIVATE);
+    }
+    ShowWindow(bar_, SW_SHOWNOACTIVATE);
+    checkEverything();
+}
+
+void RecorderBar::changeLook(Look look) {
+    look_ = std::move(look);
+    // The side for the bar at its tallest, so that a message never moves it to another one.
+    const auto measure = [this](std::wstring_view words, int size, int width) { return fonts_.measure(words, size, width); };
+    const BarLayout tallest = layOutBar({.cannotRecordWindow = true},
+                                        {.dpi = place_.dpi, .textPercent = look_.textPercent}, measure);
+    side_ = sideOfBar(place_.area, tallest.size.height, place_.workArea, place_.dpi);
+    makeLine();
+    target_.Reset();
+    layout_ = {};  // so that everything is drawn anew
+    refresh();
+}
+
+void RecorderBar::makeLine() {
+    line_.clear();
+    for (LineSide& side : layOutLine(place_.area, place_.screen, place_.dpi, look_.colors.accent)) {
+        line_.push_back(std::make_unique<LineWindow>(std::move(side)));
+        if (isShown_) {
+            ShowWindow(line_.back()->window, SW_SHOWNOACTIVATE);
+        }
+    }
+}
+
+void RecorderBar::update() { checkEverything(); }
+
+// Once a second, and whenever something happens to the bar.
+void RecorderBar::checkEverything() {
+    if (!facts_().paused) {
+        control_.sayCannotRecordWindow(hasForbiddenWindow(place_.area), now());
+    }
+    refresh();
+}
+
+// Draws only if something in the bar is different.
+void RecorderBar::refresh() {
+    const Facts facts = facts_();
+    if (facts.paused != wasPaused_) {
+        wasPaused_ = facts.paused;
+        facts.paused ? control_.pause() : control_.resume();
+    }
+    const auto measure = [this](std::wstring_view words, int size, int width) { return fonts_.measure(words, size, width); };
+    BarLayout next = layOutBar({.length = facts.length,
+                                .bytes = facts.bytes,
+                                .paused = facts.paused,
+                                .cannotRecordWindow = control_.cannotRecordWindow()},
+                               {.dpi = place_.dpi,
+                                .textPercent = look_.textPercent,
+                                .decimalPoint = look_.decimalPoint,
+                                .growsUp = side_ != BarSide::Below},
+                               measure);
+    const bool resized = next.size.width != layout_.size.width || next.size.height != layout_.size.height;
+    const bool renamed = next.detailName != layout_.detailName;
+    const bool differs = resized || renamed || next.timeWords != layout_.timeWords || next.detailWords != layout_.detailWords;
+    layout_ = std::move(next);
+    if (resized) {
+        place(bar_, placeBar(side_, place_.area, layout_.size, place_.workArea, place_.dpi));
+    }
+    if (resized || renamed) {
+        updateTooltips();
+    }
+    if (differs) {
+        InvalidateRect(bar_, nullptr, FALSE);
+    }
+    setCloaked(!control_.isVisible(now()));
+    schedule();
+}
+
+void RecorderBar::schedule() {
+    const Time time = now();
+    const std::optional<Time> wake = isShown_ ? control_.nextWake(time, facts_().length) : std::nullopt;
+    if (wake) {
+        const auto wait = std::chrono::ceil<std::chrono::milliseconds>(*wake - time).count();
+        SetTimer(bar_, WakeTimer, static_cast<UINT>(std::max<long long>(wait, 1)), nullptr);
+    } else {
+        KillTimer(bar_, WakeTimer);
+    }
+}
+
+// Not with SW_HIDE, after which some windows leave a black area in pictures.
+void RecorderBar::setCloaked(bool cloaked) {
+    if (cloaked != isCloaked_) {
+        isCloaked_ = cloaked;
+        const BOOL value = cloaked ? TRUE : FALSE;
+        DwmSetWindowAttribute(bar_, DWMWA_CLOAK, &value, sizeof value);
+    }
+}
+
+void RecorderBar::updateTooltips() {
+    if (!tooltip_) {
+        return;
+    }
+    struct Tip {
+        Rect place;
+        std::wstring words;
+    };
+    const auto wordsOf = [this](Text words, const std::wstring& shortcut = {}) {
+        return shortcut.empty() ? std::wstring(text(words)) : text(Text::TooltipWithShortcut, {text(words), shortcut});
+    };
+    std::array<Tip, 4> tips{Tip{layout_.buttons[0].place, wordsOf(wasPaused_ ? Text::Resume : Text::Pause)},
+                            Tip{layout_.buttons[1].place, wordsOf(Text::Stop, look_.stopShortcut)},
+                            Tip{layout_.buttons[2].place, wordsOf(Text::Cancel)},
+                            Tip{layout_.detail, layout_.detailName}};
+    for (std::size_t i = 0; i < tips.size(); ++i) {
+        TOOLINFOW tool{};
+        tool.cbSize = sizeof tool;
+        tool.uFlags = TTF_SUBCLASS;
+        tool.hwnd = bar_;
+        tool.uId = i;
+        SendMessageW(tooltip_, TTM_DELTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+        tool.rect = toWindows(tips[i].place);
+        tool.lpszText = tips[i].words.data();
+        SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+    }
+}
+
+void RecorderBar::draw() {
+    const Painting painting(bar_);
+    if (!target_) {
+        const auto properties = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+        require(factory_->CreateDCRenderTarget(&properties, &target_), "CreateDCRenderTarget");
+    }
+    const RECT whole{0, 0, layout_.size.width, layout_.size.height};
+    require(target_->BindDC(painting.dc(), &whole), "BindDC");
+    target_->BeginDraw();
+    paint(ui::Canvas(*target_.Get(), fonts_), layout_, look_.colors, pointed_);
+    if (target_->EndDraw() == D2DERR_RECREATE_TARGET) {
+        target_.Reset();
+        InvalidateRect(bar_, nullptr, FALSE);
+    }
+}
+
+std::optional<std::size_t> RecorderBar::buttonAt(LPARAM where) const {
+    const Point point{GET_X_LPARAM(where), GET_Y_LPARAM(where)};
+    const auto found = std::ranges::find_if(
+        layout_.buttons, [&](const BarLayout::ButtonPlace& button) { return button.place.contains(point); });
+    return found == layout_.buttons.end() ? std::nullopt
+                                          : std::optional(static_cast<std::size_t>(found - layout_.buttons.begin()));
+}
+
+void RecorderBar::setPointed(std::optional<std::size_t> button) {
+    if (pointed_.button != button) {
+        pointed_.button = button;
+        InvalidateRect(bar_, nullptr, FALSE);
+    }
+}
+
+LRESULT RecorderBar::handle(UINT message, WPARAM first, LPARAM second) {
+    switch (message) {
+        case WM_PAINT:
+            draw();
+            return 0;
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_MOUSEACTIVATE:
+            return MA_NOACTIVATE;
+        case WM_TIMER:
+            if (first == WakeTimer) {
+                checkEverything();
+            }
+            return 0;
+        case WM_MOUSEMOVE: {
+            TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = bar_};
+            TrackMouseEvent(&leave);
+            control_.point(true, now());
+            // While a button is held down, no other one reacts.
+            const auto under = buttonAt(second);
+            setPointed(pointed_.pressed && under != pointed_.button ? pointed_.button : under);
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            control_.point(false, now());
+            setPointed(std::nullopt);
+            refresh();
+            return 0;
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+            pressedAt_ = messageTime();
+            setPointed(buttonAt(second));
+            pointed_.pressed = pointed_.button.has_value();
+            SetCapture(bar_);
+            InvalidateRect(bar_, nullptr, FALSE);
+            return 0;
+        case WM_CAPTURECHANGED:
+            pointed_.pressed = false;
+            InvalidateRect(bar_, nullptr, FALSE);
+            return 0;
+        case WM_LBUTTONUP:
+            release(second);
+            return 0;  // the bar may be gone
+        default:
+            return DefWindowProcW(bar_, message, first, second);
+    }
+}
+
+void RecorderBar::release(LPARAM where) {
+    const std::optional<std::size_t> pressed = pointed_.pressed ? pointed_.button : std::nullopt;
+    const Time when = pressedAt_;
+    ReleaseCapture();
+    if (pressed && buttonAt(where) == pressed) {
+        const auto actions = actions_;  // stays, whatever becomes of the bar in there
+        actions->press(layout_.buttons[*pressed].button, when);
+    }
+}
+
+LRESULT CALLBACK RecorderBar::procedure(HWND window, UINT message, WPARAM first, LPARAM second) noexcept {
+    auto* const self = reinterpret_cast<RecorderBar*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (self) {
+        try {
+            return self->handle(message, first, second);
+        } catch (const std::exception&) {
+            // A bar that couldn't be drawn or measured is no reason to end a recording. The next
+            // second tries again.
+            return 0;
+        }
+    }
+    return DefWindowProcW(window, message, first, second);
+}
+
+}  // namespace snip::recorder

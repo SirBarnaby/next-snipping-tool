@@ -53,6 +53,7 @@ add_library(snip_recorder STATIC
   src/recorder/EditHistory.cpp
   src/recorder/FrameClock.cpp
   src/recorder/FrameRenderer.cpp
+  src/recorder/LineLayout.cpp
   src/recorder/Mask.cpp
   src/recorder/PictureStore.cpp
   src/recorder/PixelPacker.cpp
@@ -103,12 +104,14 @@ if(MSVC)
   # The recorder with its files and the screen.
   target_sources(snip_recorder PRIVATE
     src/recorder/BarPaint.cpp
+    src/recorder/ForbiddenWindows.cpp
     src/recorder/KeepAwake.cpp
     src/recorder/NoticeWindow.cpp
+    src/recorder/RecorderBar.cpp
     src/recorder/RecordingFiles.cpp
     src/recorder/RecordingSession.cpp
     src/recorder/ScreenFollower.cpp)
-  target_link_libraries(snip_recorder PUBLIC snip_screen snip_ui wtsapi32)
+  target_link_libraries(snip_recorder PUBLIC snip_screen snip_ui comctl32 dwmapi wtsapi32)
 endif()
 
 enable_testing()

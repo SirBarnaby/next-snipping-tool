@@ -1,0 +1,104 @@
+#pragma once
+
+#include "core/Rect.h"
+#include "recorder/BarControl.h"
+#include "recorder/BarLayout.h"
+#include "ui/Canvas.h"
+#include "ui/Paint.h"
+#include "win/Clock.h"
+#include "win/Com.h"
+
+#include <windows.h>
+
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace snip::recorder {
+
+// The bar beside a recording and the line around its area. They are missing from every picture,
+// never take the keyboard, and exist only while something is recorded. For a thread with a
+// message loop.
+class RecorderBar {
+public:
+    struct Place {
+        Rect area;
+        Rect screen;    // that the area is on
+        Rect workArea;  // the same without the taskbar
+        unsigned dpi = 96;
+    };
+    // What depends on Windows' settings.
+    struct Look {
+        ui::Colors colors;
+        int textPercent = 100;
+        wchar_t decimalPoint = L'.';
+        std::wstring stopShortcut;  // for the tooltip, empty if there is none
+    };
+    struct Facts {
+        Hundredths length{0};
+        std::uint64_t bytes = 0;  // of the GIF so far
+        bool paused = false;
+    };
+    // The bar may be destroyed in there. They must not throw. `pressed` is when the button went
+    // down, because that is the moment the person means.
+    struct Actions {
+        std::function<void(BarButton button, Time pressed)> press;
+    };
+
+    // Shows nothing until show(). `facts` is asked whenever something may have changed.
+    RecorderBar(const Place& place, Look look, ui::Fonts& fonts, std::function<Facts()> facts, Actions actions);
+    ~RecorderBar();
+    RecorderBar(const RecorderBar&) = delete;
+    RecorderBar& operator=(const RecorderBar&) = delete;
+
+    void show();
+    // After a pause or resume that didn't come from the bar, such as one from the tray menu.
+    void update();
+    // When Windows' settings have changed.
+    void changeLook(Look look);
+
+    [[nodiscard]] HWND window() const noexcept { return bar_; }
+    [[nodiscard]] const BarLayout& layout() const noexcept { return layout_; }
+
+private:
+    struct LineWindow;
+
+    static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM first, LPARAM second) noexcept;
+    [[nodiscard]] LRESULT handle(UINT message, WPARAM first, LPARAM second);
+
+    void makeLine();
+    void checkEverything();
+    void refresh();
+    void schedule();
+    void setCloaked(bool cloaked);
+    void draw();
+    void setPointed(std::optional<std::size_t> button);
+    [[nodiscard]] std::optional<std::size_t> buttonAt(LPARAM place) const;
+    void release(LPARAM place);
+    void updateTooltips();
+
+    Place place_;
+    Look look_;
+    ui::Fonts& fonts_;
+    std::function<Facts()> facts_;
+    std::shared_ptr<const Actions> actions_;
+    BarSide side_;
+    BarControl control_;
+    bool wasPaused_ = false;
+    BarLayout layout_;
+    ui::Pointed pointed_;
+    Time pressedAt_{};
+    bool isShown_ = false;
+    bool isCloaked_ = false;
+
+    ComPtr<ID2D1Factory> factory_;
+    ComPtr<ID2D1DCRenderTarget> target_;
+    HWND bar_ = nullptr;
+    HWND tooltip_ = nullptr;
+    std::vector<std::unique_ptr<LineWindow>> line_;
+};
+
+}  // namespace snip::recorder
