@@ -3,6 +3,7 @@
 #include <objbase.h>
 
 #include <array>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,6 +37,14 @@ std::filesystem::path unusedName(const std::filesystem::path& folder) {
 
 }  // namespace
 
+Handle copyForReading(HANDLE handle, DWORD access) {
+    HANDLE copy = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), handle, GetCurrentProcess(), &copy, access, TRUE, 0)) {
+        throwLastError("DuplicateHandle");
+    }
+    return Handle(copy);
+}
+
 void FileBlocks::Unmapper::operator()(void* view) const noexcept { UnmapViewOfFile(view); }
 
 FileBlocks::FileBlocks(const std::filesystem::path& folder)
@@ -59,6 +68,16 @@ std::span<std::byte> FileBlocks::newBlock() {
     views_.push_back(std::move(view));
     size_ = end;
     return block;
+}
+
+std::uint64_t FileBlocks::placeOf(const std::byte* inBlock) const {
+    for (std::size_t i = 0; i < views_.size(); ++i) {
+        const auto* const block = static_cast<const std::byte*>(views_[i].get());
+        if (inBlock >= block && inBlock < block + BlockSize) {
+            return std::uint64_t{i} * BlockSize + static_cast<std::uint64_t>(inBlock - block);
+        }
+    }
+    throw std::invalid_argument("Not a place in the file");
 }
 
 std::filesystem::path unfinishedGifIn(const std::filesystem::path& folder) {
