@@ -648,9 +648,15 @@ void editsWithTheMouse(Journey& journey) {
     tapWith({VK_LMENU}, VK_F4);
     expect(editor.has(UIA_TextControlTypeId, L"Do you want to save changes to this GIF?"), "closing asks about the changes");
     journey.picture(L"question");
+    // The one in the question, which lies in the middle, and not the one behind it.
     const auto answers = journey.reader.all(editor.window, UIA_ButtonControlTypeId, L"Save");
-    if (!answers.empty()) {
-        clickAt(middleOf(answers.back().place));  // the one in the question, not the one behind it
+    const Point center = middleOf(placeOf(editor.window));
+    const auto answer = std::ranges::min_element(answers, {}, [&](const Reader::Part& part) {
+        const Point at = middleOf(part.place);
+        return std::hypot(at.x - center.x, at.y - center.y);
+    });
+    if (answer != answers.end()) {
+        clickAt(middleOf(answer->place));
     }
     expect(waitUntil([&] { return !IsWindow(editor.window) || !IsWindowVisible(editor.window); }), "the window goes at once");
     expect(isSaved(left - 1), "and the GIF is saved");
@@ -689,8 +695,9 @@ void worksWithTheKeyboard(Journey& journey) {
         say(" [%ls]", each.c_str());
     }
     say("\n");
-    expect(places.contains(L"Crop") && places.contains(L"Save") && places.contains(L"Shown for (seconds)") && places.contains(L"Play"),
-           "Tab gets to the commands, the times and Save");
+    // Save is off as long as nothing has changed.
+    expect(places.contains(L"Crop") && places.contains(L"Copy") && places.contains(L"Shown for (seconds)") && places.contains(L"Play"),
+           "Tab gets to the commands, to Copy and to the time");
     journey.picture(L"where the keyboard is");
     // Back to where the arrow keys go through the frames.
     for (int i = 0; i < 40 && !journey.reader.focused().starts_with(L"Frame "); ++i) {

@@ -729,8 +729,9 @@ int main(int argc, char** argv) {
         }
         const snip::Handle moving = startClip(isUnseen ? L"clip-unseen" : L"clip");
         HWND window = nullptr;
-        for (int i = 0; i < 1000 && !(window = FindWindowW(probe::ClipWindow, nullptr)); ++i) {
+        for (int i = 0; i < 1000 && !window; ++i) {
             Sleep(10);
+            window = FindWindowW(probe::ClipWindow, nullptr);
         }
         RECT place{};
         if (!window || !GetWindowRect(window, &place)) {

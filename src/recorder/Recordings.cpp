@@ -423,9 +423,13 @@ void Recordings::endSession(Entry& entry) {
     }
 }
 
-void Recordings::inBackground(std::function<void()> work) {
+void Recordings::inBackground(const std::function<void()>& work) {
     std::erase_if(work_, [](const std::future<void>& each) { return each.wait_for(0s) == std::future_status::ready; });
-    work_.push_back(std::async(std::launch::async, std::move(work)));
+    try {
+        work_.push_back(std::async(std::launch::async, work));
+    } catch (const std::exception&) {
+        work();  // Windows has no thread to give. The app stands still for a moment, but no GIF is lost
+    }
 }
 
 // ---- Its editor ----
@@ -484,7 +488,12 @@ bool Recordings::keep(std::uint64_t number) {
 
 void Recordings::findLeftBehind() {
     // Looked for at once, before there are new ones that only look like these.
-    std::vector<std::filesystem::path> files = leftBehindIn(setup_.folder);
+    std::vector<std::filesystem::path> files;
+    try {
+        files = leftBehindIn(setup_.folder);
+    } catch (const std::system_error&) {
+        return;  // the folder can't be read now. Perhaps the next start can
+    }
     if (files.empty()) {
         return;
     }

@@ -138,7 +138,7 @@ private:
     void repair(std::uint64_t number, std::filesystem::path file);
     void giveUp(std::uint64_t number, Entry& entry, NoGif what, const std::exception_ptr& why);
     void endSession(Entry& entry);
-    void inBackground(std::function<void()> work);
+    void inBackground(const std::function<void()>& work);
     void checkDone();
 
     Setup setup_;
