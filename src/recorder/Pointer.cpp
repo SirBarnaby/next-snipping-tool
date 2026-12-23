@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace snip::recorder {
 namespace {
@@ -65,6 +66,12 @@ PointerShape PointerShape::fromMonochrome(std::uint32_t width, std::uint32_t hei
                             .cover = static_cast<std::uint8_t>(keeps ? 0 : 255),
                             .turnsColors = keeps && turns};
     }
+    return shape;
+}
+
+PointerShape PointerShape::fromPixels(std::uint32_t width, std::vector<Pixel> pixels) {
+    PointerShape shape(width, 0);
+    shape.pixels_ = std::move(pixels);
     return shape;
 }
 

@@ -76,6 +76,11 @@ public:
     [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
     [[nodiscard]] Area area() const noexcept { return {.right = width_, .bottom = height_}; }
     [[nodiscard]] std::uint64_t bytesUsed() const noexcept { return bytesUsed_; }
+    [[nodiscard]] const BlockSource& blocks() const noexcept { return *blocks_; }
+
+    // How a picture is cut into tiles.
+    [[nodiscard]] static std::size_t tilesIn(std::uint32_t width, std::uint32_t height) noexcept;
+    [[nodiscard]] std::size_t pixelsInTile(std::size_t tile) const noexcept;
 
 private:
     static constexpr std::uint32_t TileSide = 64;

@@ -3,6 +3,7 @@
 #include "core/Image.h"
 #include "recorder/Color.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <utility>
@@ -82,6 +83,27 @@ void packPixels(std::span<const std::byte> pixels, std::vector<std::byte>& out) 
         previous = color;
     }
     putRun(out, run);
+}
+
+bool holdsPixels(std::span<const std::byte> packed, std::size_t pixels) noexcept {
+    std::size_t at = 0;
+    while (pixels > 0) {
+        if (at >= packed.size()) {
+            return false;
+        }
+        const int code = std::to_integer<int>(packed[at]);
+        std::size_t covers = 1;
+        if (code == WholeColor) {
+            at += 4;
+        } else if ((code & Kind) == LargerStepKind) {
+            at += 2;
+        } else {
+            covers += (code & Kind) == RunKind ? static_cast<std::size_t>(code & Payload) : 0;
+            ++at;
+        }
+        pixels -= std::min(pixels, covers);
+    }
+    return at <= packed.size();
 }
 
 void unpackPixels(const std::byte* packed, std::span<std::byte> pixels) {

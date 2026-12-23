@@ -56,6 +56,15 @@ PictureStore::PictureStore(std::uint32_t width, std::uint32_t height,
 std::uint32_t PictureStore::across() const noexcept { return (width_ - 1) / TileSide + 1; }
 std::uint32_t PictureStore::down() const noexcept { return (height_ - 1) / TileSide + 1; }
 
+std::size_t PictureStore::tilesIn(std::uint32_t width, std::uint32_t height) noexcept {
+    return (std::size_t{width - 1} / TileSide + 1) * (std::size_t{height - 1} / TileSide + 1);
+}
+
+std::size_t PictureStore::pixelsInTile(std::size_t tile) const noexcept {
+    const Area area = areaOf(tile);
+    return std::size_t{area.width()} * area.height();
+}
+
 Area PictureStore::areaOf(std::size_t tile) const noexcept {
     const auto left = static_cast<std::uint32_t>(tile % across()) * TileSide;
     const auto top = static_cast<std::uint32_t>(tile / across()) * TileSide;

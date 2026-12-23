@@ -21,6 +21,7 @@ add_library(snip_recorder STATIC
   editor/CropFrame.cpp
   editor/EditorModel.cpp
   editor/FinishedGif.cpp
+  editor/HandOver.cpp
   editor/Player.cpp
   gif/ColorCounter.cpp
   gif/ColorReducer.cpp

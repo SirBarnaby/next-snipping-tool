@@ -12,7 +12,12 @@ namespace snip::recorder {
 // Replaces what is in `out` with the packed BGRA pixels.
 void packPixels(std::span<const std::byte> pixels, std::vector<std::byte>& out);
 
-// Fills whole BGRA pixels, with an opaque alpha, from as many that were packed.
+// Fills whole BGRA pixels, with an opaque alpha, from as many that were packed. Whatever is
+// there, it writes only into `pixels`, and reads at most MostBytesPerPixel for each of them.
 void unpackPixels(const std::byte* packed, std::span<std::byte> pixels);
+inline constexpr std::size_t MostBytesPerPixel = 4;
+
+// Whether so many pixels can be unpacked from there without reading past the end.
+[[nodiscard]] bool holdsPixels(std::span<const std::byte> packed, std::size_t pixels) noexcept;
 
 }  // namespace snip::recorder

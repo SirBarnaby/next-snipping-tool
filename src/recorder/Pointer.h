@@ -27,6 +27,17 @@ public:
     static PointerShape fromMonochrome(std::uint32_t width, std::uint32_t height,
                                        std::span<const std::byte> bits, std::size_t stride);
 
+    struct Pixel {
+        Rgb color = 0;
+        std::uint8_t cover = 0;  // how much of the picture it hides, up to 255
+        bool turnsColors = false;
+
+        friend bool operator==(const Pixel&, const Pixel&) = default;
+    };
+    // The same shape from what pixels() gave, in whole rows.
+    static PointerShape fromPixels(std::uint32_t width, std::vector<Pixel> pixels);
+    [[nodiscard]] std::span<const Pixel> pixels() const noexcept { return pixels_; }
+
     // Draws it with its upper left corner there. Whatever is outside the image is left out.
     void draw(Image& image, int left, int top) const;
 
@@ -36,12 +47,6 @@ public:
     }
 
 private:
-    struct Pixel {
-        Rgb color = 0;
-        std::uint8_t cover = 0;  // how much of the picture it hides, up to 255
-        bool turnsColors = false;
-    };
-
     PointerShape(std::uint32_t width, std::uint32_t height);
 
     std::uint32_t width_;
