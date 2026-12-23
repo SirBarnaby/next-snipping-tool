@@ -15,11 +15,13 @@ EncodingThreads::EncodingThreads(std::size_t count, const std::function<void()>&
     const std::size_t atLeastOne = mostWorking_;
     threads_.reserve(atLeastOne);
     for (std::size_t i = 0; i < atLeastOne; ++i) {
-        threads_.emplace_back([this, prepareThread](const std::stop_token& stop) {
+        // Made here, so that whoever starts a recording hears it if there is no memory left.
+        auto encoder = std::make_unique<FrameEncoder>();
+        threads_.emplace_back([this, prepareThread, encoder = std::move(encoder)](const std::stop_token& stop) {
             if (prepareThread) {
                 prepareThread();
             }
-            run(stop);
+            run(*encoder, stop);
         });
     }
 }
@@ -43,8 +45,7 @@ void EncodingThreads::leaveRoom(bool leaves) {
     changed_.notify_all();
 }
 
-void EncodingThreads::run(const std::stop_token& stop) {
-    const auto encoder = std::make_unique<FrameEncoder>();
+void EncodingThreads::run(FrameEncoder& encoder, const std::stop_token& stop) {
     while (true) {
         Task task;
         {
@@ -56,7 +57,7 @@ void EncodingThreads::run(const std::stop_token& stop) {
             tasks_.pop();
             ++working_;
         }
-        task(*encoder);
+        task(encoder);
         const std::scoped_lock lock(mutex_);
         --working_;  // and on to the next one, so nobody else has to be woken
     }

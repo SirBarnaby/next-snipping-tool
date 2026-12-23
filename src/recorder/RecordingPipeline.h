@@ -32,7 +32,8 @@ struct CapturedFrame {
 // there. `failure` is null if all went well.
 struct RecordingEvents {
     // Right after stop(). The clip ends where keeping frames failed, and has no frames if
-    // nothing was captured.
+    // nothing was captured. If this throws, it is called once more with that failure instead of
+    // the clip.
     std::function<void(Clip clip, std::exception_ptr failure)> kept;
     // The file is complete, or can't be. That can be long before stop(). The clip is whole all
     // the same, and can be written again somewhere else.
@@ -65,6 +66,9 @@ public:
 
     // No frames come after this. `length` is how long the GIF is.
     void stop(Hundredths length);
+
+    // Whether no frame has been kept.
+    [[nodiscard]] bool isEmpty();
 
     // Something went wrong, so it makes no sense to go on recording.
     [[nodiscard]] bool hasFailed() const noexcept { return failed_; }

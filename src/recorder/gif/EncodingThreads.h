@@ -35,7 +35,7 @@ public:
 private:
     using Task = std::packaged_task<Bytes(FrameEncoder&)>;
 
-    void run(const std::stop_token& stop);
+    void run(FrameEncoder& encoder, const std::stop_token& stop);
 
     std::mutex mutex_;
     std::condition_variable_any changed_;

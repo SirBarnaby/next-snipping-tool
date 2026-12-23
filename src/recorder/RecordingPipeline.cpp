@@ -75,6 +75,11 @@ Image RecordingPipeline::spareImage() {
     return {clip_.store->width(), clip_.store->height()};
 }
 
+bool RecordingPipeline::isEmpty() {
+    const std::lock_guard lock(mutex_);
+    return starts_.empty();
+}
+
 void RecordingPipeline::stop(Hundredths length) {
     {
         const std::lock_guard lock(mutex_);
@@ -113,7 +118,11 @@ void RecordingPipeline::keepFrames(const std::stop_token& stop) {
     allKept_ = true;
     lock.unlock();
     changed_.notify_all();
-    events_.kept(clip_, failure);
+    try {
+        events_.kept(clip_, failure);
+    } catch (...) {  // no memory for a copy of so many frames
+        events_.kept({}, std::current_exception());
+    }
 }
 
 std::optional<CapturedFrame> RecordingPipeline::nextCaptured(const std::stop_token& stop) {
@@ -150,8 +159,9 @@ void RecordingPipeline::keep(CapturedFrame captured) {
             }
             last.delay = captured.start - starts_.back();
         }
+        // The GIF starts with the first frame that is kept, also when an earlier one was left out.
+        starts_.push_back(frames.empty() ? Hundredths{0} : captured.start);
         frames.push_back(std::move(frame));
-        starts_.push_back(captured.start);
     }
     changed_.notify_all();
 }

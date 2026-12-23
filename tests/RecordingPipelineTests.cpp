@@ -270,6 +270,28 @@ void finishesTheFileWhenMemoryIsFull() {
     checkFile(sink.file, result.clip);
 }
 
+// The report of a long recording takes memory itself. Without any the app must not end.
+void reportsAlsoWithoutMemory() {
+    MemorySink sink;
+    EncodingThreads threads(2);
+    std::promise<std::exception_ptr> kept;
+    int calls = 0;
+    RecordingPipeline pipeline(std::make_shared<PictureStore>(Width, Height), true, sink, threads,
+                               {.kept =
+                                    [&](const Clip& clip, const std::exception_ptr& failure) {
+                                        if (++calls == 1) {
+                                            throw std::bad_alloc();
+                                        }
+                                        CHECK(clip.frames.empty());
+                                        kept.set_value(failure);
+                                    },
+                                .written = [](const std::exception_ptr&) {}});
+    pipeline.add({.picture = squareAt(0), .pointer = {}, .start = Hundredths{0}});
+    pipeline.stop(Hundredths{10});
+    const std::exception_ptr failure = kept.get_future().get();
+    CHECK(throws<std::bad_alloc>([&] { std::rethrow_exception(failure); }));
+}
+
 // More threads work after the last frame than before. That must not show.
 void writesTheSameWithAnyNumberOfThreads() {
     const auto record = [](std::size_t threadCount) {
@@ -348,6 +370,7 @@ int main() {
     writesWhileNothingMoves();
     keepsTheClipWhenTheDiskIsFull();
     finishesTheFileWhenMemoryIsFull();
+    reportsAlsoWithoutMemory();
     writesTheSameWithAnyNumberOfThreads();
     canBeThrownAway();
     writesAnEditedClip();

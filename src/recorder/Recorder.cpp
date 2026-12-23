@@ -140,7 +140,7 @@ Recorder::Rescue Recorder::rescue(std::chrono::milliseconds longest) {
     if (!control_.isCanceled()) {
         changed_.wait_until(lock, until, [this] { return isWhole_ || goes_; });
         result = isWhole_.value_or(false) ? Rescue::Complete : Rescue::Unfinished;
-        if (isWhole_ && effort_.frames == 0) {
+        if (isWhole_ && pipeline_.isEmpty()) {
             result = Rescue::Nothing;
         }
     }

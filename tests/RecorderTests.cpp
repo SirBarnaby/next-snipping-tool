@@ -54,8 +54,9 @@ struct Result {
 
 // A recorder in front of a made-up screen, on a clock that only goes when it is told to.
 struct Desk {
-    explicit Desk(GifSink& sink)
-        : recorder({.store = std::make_shared<PictureStore>(Width, Height),
+    explicit Desk(GifSink& sink, std::unique_ptr<snip::recorder::BlockSource> blocks =
+                                     std::make_unique<snip::recorder::HeapBlocks>())
+        : recorder({.store = std::make_shared<PictureStore>(Width, Height, std::move(blocks)),
                     .step = Hundredths{5},
                     .redraw = 1ms,
                     .now = [this] { return Recorder::Moment{.time = time, .asleep = asleep}; },
@@ -193,6 +194,24 @@ void keepsTheNewestWhenReadingIsSlow() {
     CHECK(colorOf(result.clip, 2) == 4);
     CHECK(result.clip.frames[2].pointer.shape != nullptr);
     CHECK(desk.recorder.effort().leftOut == 2);
+}
+
+// The first look has the time 0. If another one takes its place, the GIF still starts with that.
+void startsAtZeroWithoutTheFirstLook() {
+    for (int round = 0; round < 40; ++round) {
+        MemorySink sink;
+        Desk desk(sink);
+        desk.look(49ms, 0x000001);  // at once followed by others, so that some are left out
+        desk.look(50ms, 0x000002);
+        desk.look(100ms, 0x000003);
+        desk.look(1000ms, 0x000004);
+        desk.recorder.stop(Start + 1030ms);
+        const Result result = desk.finished();
+        CHECK(!result.keepingFailed && !result.writingFailed);
+        CHECK(result.clip.length() == Hundredths{103});
+        CHECK(colorOf(result.clip, result.clip.frames.size() - 1) == 4);
+        CHECK(readGif(sink.file).frames.size() == result.clip.frames.size());
+    }
 }
 
 // Undo has to give exactly what Stop would have given.
@@ -374,6 +393,11 @@ void rescuesWhatWasStoppedBefore() {
     CHECK(!desk.finished().ended);
 }
 
+class NoRoom final : public snip::recorder::BlockSource {
+public:
+    std::span<std::byte> newBlock() override { throw std::bad_alloc(); }
+};
+
 void rescuesNothingAfterACancel() {
     MemorySink sink;
     Desk desk(sink);
@@ -386,6 +410,13 @@ void rescuesNothingAfterACancel() {
     MemorySink empty;
     Desk withoutFrame(empty);
     CHECK(rescueElsewhere(withoutFrame.recorder, 20s) == Recorder::Rescue::Nothing);
+
+    // There was a frame, but no room for it.
+    MemorySink stillEmpty;
+    Desk withoutRoom(stillEmpty, std::make_unique<NoRoom>());
+    withoutRoom.show(0ms, 0x102030);
+    CHECK(rescueElsewhere(withoutRoom.recorder, 20s) == Recorder::Rescue::Nothing);
+    CHECK(stillEmpty.file.empty());
 }
 
 // A disk that takes a while for everything after the start of the file.
@@ -556,6 +587,7 @@ int main() {
     recordsWhatItIsShown();
     waitsForTheLastLook();
     keepsTheNewestWhenReadingIsSlow();
+    startsAtZeroWithoutTheFirstLook();
     finishesACanceledRecording();
     saysWhyItEndedByItself();
     leavesSleepOut();
