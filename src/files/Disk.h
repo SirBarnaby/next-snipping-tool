@@ -1,0 +1,57 @@
+#pragma once
+
+#include "core/FileNames.h"
+#include "core/Saving.h"
+
+#include <windows.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace snip::files {
+
+// When something was taken, for the file's own time and for its name.
+struct Moment {
+    std::uint64_t fileTime = 0;  // as Windows keeps it, in steps of 100 ns
+    WallTime wall;
+
+    [[nodiscard]] static Moment now() noexcept;
+};
+
+// Puts bytes into a new file and closes it. Returns Windows' error, or 0. A test can put
+// something else in its place, such as a full disk.
+using WriteNew = std::function<DWORD(const std::wstring& path, std::span<const std::byte> bytes)>;
+[[nodiscard]] DWORD writeNew(const std::wstring& path, std::span<const std::byte> bytes) noexcept;
+
+// Nothing if it can't be read.
+[[nodiscard]] std::optional<std::vector<std::byte>> readWhole(const std::wstring& path);
+
+struct Written {
+    DWORD error = ERROR_SUCCESS;
+    std::wstring path;  // the name it got, if it worked
+};
+// Puts bytes into a folder under the wanted name or, if that is taken, the next free one. The
+// file shows up whole or not at all, and none that is there is ever touched.
+[[nodiscard]] Written writeInto(const std::wstring& folder, const std::wstring& stem, const std::wstring& ending,
+                                std::span<const std::byte> bytes, std::uint64_t fileTime, const WriteNew& write);
+// Puts bytes in the place of a file. If anything goes wrong, also with the power, one of the two
+// is there and whole.
+[[nodiscard]] Written writeOver(const std::wstring& path, std::span<const std::byte> bytes, std::uint64_t fileTime,
+                                const WriteNew& write);
+
+// When a file was last written, or 0 if there is none.
+[[nodiscard]] std::uint64_t stampOf(const std::wstring& path) noexcept;
+[[nodiscard]] std::uint64_t sizeOf(const std::wstring& path) noexcept;
+
+// What an error means to a person who wants to save there.
+[[nodiscard]] SaveFailure reasonFor(DWORD error, const std::wstring& folder) noexcept;
+
+// Every file we are still writing has this ending. OneDrive and others leave such files alone.
+inline constexpr wchar_t UnfinishedEnding[] = L".tmp";
+
+}  // namespace snip::files

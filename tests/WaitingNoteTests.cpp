@@ -1,0 +1,52 @@
+#include "Check.h"
+#include "core/FileNames.h"
+#include "core/WaitingNote.h"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+using namespace snip;
+
+namespace {
+
+void namesKeepTheirOrder() {
+    FileNames names;
+    const WallTime time{2026, 12, 22, 21, 15, 29};
+    std::vector<std::wstring> all;
+    for (int i = 0; i < 20; ++i) {
+        all.push_back(names.next(FileKind::Snip, time));
+    }
+    CHECK(all[0] == L"Screenshot 2026-12-22 211529");
+    CHECK(all[1] == L"Screenshot 2026-12-22 211529_2" && all[19] == L"Screenshot 2026-12-22 211529_20");
+    CHECK(names.next(FileKind::Gif, time) == L"Recording 2026-12-22 211529");
+    CHECK(names.next(FileKind::Snip, {2026, 1, 2, 3, 4, 5}) == L"Screenshot 2026-01-02 030405");
+
+    CHECK(nextName(L"Screenshot 2026-12-22 211529") == L"Screenshot 2026-12-22 211529_2");
+    CHECK(nextName(L"Screenshot 2026-12-22 211529_9") == L"Screenshot 2026-12-22 211529_10");
+    CHECK(nextName(L"my_file") == L"my_file_2");
+    CHECK(nextName(L"a_") == L"a__2" && nextName(L"a_007") == L"a_007_2" && nextName(L"") == L"_2");
+    CHECK(nextName(L"a_99999999999999999999") == L"a_99999999999999999999_2");
+}
+
+void notesComeBack() {
+    const WaitingNote note{.folder = {.path = std::wstring(L"D:\\") + wchar_t{0x00D5} + L"ue", .name = L"R&D"},
+                           .stem = L"Screenshot 2026-12-22 211529_2",
+                           .fileTime = 134'000'000'000'000'000ull};
+    const auto back = readNote(write(note));
+    CHECK(back == note && back->folder.name == note.folder.name);
+    const std::wstring whole = write(note);
+    for (std::size_t length = 0; length < whole.size(); ++length) {
+        CHECK(!readNote(whole.substr(0, length)));  // cut off anywhere
+    }
+    CHECK(!readNote(whole + L"\nmore"));
+    CHECK(!readNote(std::wstring(200, L'\0')));
+}
+
+}  // namespace
+
+int main() {
+    namesKeepTheirOrder();
+    notesComeBack();
+    return snip::test::checkResult();
+}
