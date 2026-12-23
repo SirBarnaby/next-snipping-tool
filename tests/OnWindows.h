@@ -89,6 +89,17 @@ inline Handle startAgain(const std::wstring& program, const std::wstring& words)
     return Handle(started.hProcess);
 }
 
+// Whatever this test starts ends with it, also if it fails.
+inline bool endAllWithThis() {
+    // Never closed here, because closing it would also end this test, before it can say how it
+    // went. Windows closes it after the test has ended.
+    HANDLE const job = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    return SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits) &&
+           AssignProcessToJobObject(job, GetCurrentProcess());
+}
+
 inline DWORD exitCodeOf(const Handle& process) {
     DWORD code = STILL_ACTIVE;
     GetExitCodeProcess(process.get(), &code);

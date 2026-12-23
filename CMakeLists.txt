@@ -135,7 +135,7 @@ if(MSVC)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/text/English.inc)
   configure_file(src/app/App.rc.in App.rc @ONLY)
   add_executable(Snipping WIN32 src/app/Main.cpp ${CMAKE_CURRENT_BINARY_DIR}/App.rc)
-  target_link_libraries(Snipping PRIVATE snip_app)
+  target_link_libraries(Snipping PRIVATE snip_app snip_editor)
   snip_use_controls(Snipping)
 endif()
 

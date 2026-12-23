@@ -15,7 +15,10 @@ struct StartOrder {
         Editor,    // the editor for one recording
     };
     As as = As::App;
-    std::uint64_t recording = 0;  // for the editor
+    // For the editor: which recording it is, and two handles by which it gets that
+    std::uint64_t recording = 0;
+    std::wstring pictures;
+    std::wstring list;
     // Signing in and starting again after a fault are nobody's wish to see something. Anyone who
     // starts the app by hand, as from Start, wants its settings.
     bool isQuiet = false;

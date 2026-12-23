@@ -4,6 +4,7 @@
 
 #include "Check.h"
 #include "GifReader.h"
+#include "OnWindows.h"
 #include "EditorSamples.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/AppLink.h"
@@ -48,21 +49,9 @@ std::wstring thisProgram() {
     return name.data();
 }
 
-// Handles messages until something holds. False if it doesn't in time.
 template <typename Holds>
 bool waitFor(Holds holds, snip::Time longest = 20s) {
-    const snip::Time end = snip::now() + longest;
-    while (!holds()) {
-        if (snip::now() > end) {
-            return false;
-        }
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_ALLINPUT);
-        MSG message;
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            DispatchMessageW(&message);
-        }
-    }
-    return true;
+    return snip::test::waitFor(holds, handleMessages, static_cast<DWORD>(longest / 1ms));
 }
 
 struct TestFolder {
@@ -133,7 +122,10 @@ struct Desk {
                   later([this, message] { desk.hear(message, snip::now()); });
                   return true;
               },
-              {thisProgram(), L"app", mood, folder.path.wstring(), apart}, apart),
+              [this, mood] {
+                  (void)startAgain(thisProgram(), commandLine({L"app", mood, folder.path.wstring(), apart}));
+              },
+              apart),
           gif(clip, 777, [this] { return std::make_shared<EditedGif>(folder.path); }, threads, [] {}, 1ms),
           desk({.recording = Number,
                 .recorded = clip,
@@ -300,7 +292,7 @@ int playEditor(const std::vector<std::wstring>& arguments) {
             forward += message.what == What::ShowEditor ? 1 : 0;
             return true;
         },
-        {thisProgram()}, arguments[2]);
+        [] {}, arguments[2]);
     std::ofstream(folder / ("open " + std::to_string(recording.number))) << "x";
     const bool wasCalled = waitFor([&] { return forward > 0 || std::filesystem::exists(folder / "close"); });
     return wasCalled ? 10 + forward : 1;
@@ -309,8 +301,9 @@ int playEditor(const std::vector<std::wstring>& arguments) {
 void opensOneEditorForEachRecording() {
     const TestFolder folder;
     const std::wstring apart = L" of editors " + std::to_wstring(GetCurrentProcessId());
-    const Link app(Role::App, [](const Message&, HWND) { return true; }, apart);
-    Editors editors(thisProgram(), {L"editor", apart}, folder.path, apart);
+    const auto open = [&](const Recording& recording) {
+        return openEditor(recording, thisProgram(), {L"editor", apart, folder.path.wstring()}, apart);
+    };
     Recording first{.clip = recorded(), .number = 1};
     first.clip.store = std::make_shared<PictureStore>(20, 20, std::make_unique<FileBlocks>(folder.path));
     for (ClipFrame& frame : first.clip.frames) {
@@ -319,15 +312,16 @@ void opensOneEditorForEachRecording() {
     Recording second = first;
     second.number = 2;
 
-    editors.open(first, app);
-    editors.open(first, app);  // pressed twice, before the first one is there
-    editors.open(second, app);
-    CHECK(editors.count() == 2);
+    CHECK(!showEditor(1, apart));
+    const Handle one = open(first);
+    const Handle two = open(second);
+    CHECK(one && two);
     CHECK(waitFor([&] { return std::filesystem::exists(folder.path / "open 1") && std::filesystem::exists(folder.path / "open 2"); }));
-    editors.open(first, app);  // comes forward, and in this test ends by that
-    CHECK(waitFor([&] { return editors.count() == 1; }));
+    CHECK(!open(first));  // comes forward, and in this test ends by that
+    const auto isOver = [](const Handle& process) { return WaitForSingleObject(process.get(), 0) == WAIT_OBJECT_0; };
+    CHECK(waitFor([&] { return isOver(one); }) && exitCodeOf(one) == 11 && !isOver(two));
     std::ofstream(folder.path / "close") << "x";
-    CHECK(waitFor([&] { return editors.count() == 0; }));
+    CHECK(waitFor([&] { return isOver(two); }));
 }
 
 }  // namespace

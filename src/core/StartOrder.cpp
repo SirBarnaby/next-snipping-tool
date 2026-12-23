@@ -16,6 +16,10 @@ StartOrder readStartOrder(std::span<const std::wstring> words) {
                 order.as = StartOrder::As::Editor;
                 order.recording = recording;
                 ++i;
+                if (i + 2 < words.size()) {
+                    order.pictures = words[++i];
+                    order.list = words[++i];
+                }
             }
         } else if (words[i] == FolderWord && i + 1 < words.size() && !words[i + 1].empty()) {
             order.folder = words[++i];

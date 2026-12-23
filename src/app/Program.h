@@ -16,6 +16,9 @@ struct Setup {
     std::wstring signIn;   // see SignIn
     std::wstring classes;  // see ExplorerMenu
     std::function<Handle(const std::wstring& words)> startSelf;
+    // Is the GIF editor, until that is closed. It comes with the recorder, which this part of the
+    // program doesn't know.
+    std::function<int(const StartOrder& order, const Setup& setup)> edit;
 };
 [[nodiscard]] Setup usualSetup();
 

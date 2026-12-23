@@ -60,8 +60,10 @@ if(MSVC)
 
   # The editor's window. A program with it also needs snip_use_controls().
   add_library(snip_editor STATIC
+    editor/window/Edit.cpp
     editor/window/EditorWindow.cpp
     editor/window/FrameStrip.cpp
     editor/window/PictureView.cpp)
   target_link_libraries(snip_editor PUBLIC snip_recorder snip_controls snip_app)
+  target_precompile_headers(snip_editor PRIVATE ../controls/Xaml.h)
 endif()

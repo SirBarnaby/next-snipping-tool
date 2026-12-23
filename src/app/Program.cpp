@@ -220,7 +220,7 @@ int run(const StartOrder& order, const Setup& setup) {
     switch (order.as) {
         case StartOrder::As::App: return runApp(order, setup);
         case StartOrder::As::Settings: return runSettings(setup);
-        default: return 0;  // the recorder brings the editor
+        default: return setup.edit ? setup.edit(order, setup) : 0;
     }
 }
 

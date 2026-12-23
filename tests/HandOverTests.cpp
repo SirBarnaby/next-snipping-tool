@@ -1,7 +1,9 @@
 #include "Check.h"
 #include "GifSamples.h"
+#include "core/Number.h"
 #include "recorder/FrameRenderer.h"
 #include "recorder/PixelPacker.h"
+#include "recorder/RecordingNumber.h"
 #include "recorder/editor/HandOver.h"
 
 #include <algorithm>
@@ -10,6 +12,7 @@
 #include <cstring>
 #include <memory>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -204,9 +207,19 @@ void neverReadsPastTheEndOfTheFile() {
     }
 }
 
+// The editor is started with the number in its words.
+void numbersCanBeWrittenAndRead() {
+    std::set<std::uint64_t> seen;
+    for (int i = 0; i < 1000; ++i) {
+        const std::uint64_t number = newRecordingNumber();
+        CHECK(snip::readNumber(std::to_wstring(number)) == number && seen.insert(number).second);
+    }
+}
+
 }  // namespace
 
 int main() {
+    numbersCanBeWrittenAndRead();
     arrivesAsItWas();
     refusesACutOffList();
     standsAnyDamage();

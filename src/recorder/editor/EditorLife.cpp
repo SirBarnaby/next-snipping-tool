@@ -105,6 +105,13 @@ void EditorLife::hear(const link::Message& message, Time now) {
     }
 }
 
+void EditorLife::windowsEnds() {
+    if (std::exchange(state_, State::Ended) != State::Ended) {
+        desk_.leaveWhatIsFinished();
+        window_.end();
+    }
+}
+
 void EditorLife::hear(const SaveDesk::Outcome& outcome) {
     if (outcome.task == Task::Complain) {
         if (outcome.failure) {

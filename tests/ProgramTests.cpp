@@ -38,17 +38,6 @@ Setup setupFor(const std::wstring& name) {
             .startSelf = [name](const std::wstring& words) { return startSelf(name + L" " + words); }};
 }
 
-// Whatever this test starts ends with it, also if it fails.
-void endAllWithThis() {
-    // Never closed here, because closing it would also end this test, before it can say how it
-    // went. Windows closes it after the test has ended.
-    HANDLE const job = CreateJobObjectW(nullptr, nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    CHECK(SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits));
-    CHECK(AssignProcessToJobObject(job, GetCurrentProcess()));
-}
-
 template <typename Holds>
 bool waitFor(Holds holds) {
     return test::waitFor(holds, test::sleepBriefly);
@@ -201,7 +190,7 @@ int wmain(int argc, wchar_t** argv) {
         const std::vector<std::wstring> words(argv + 2, argv + argc);
         return run(readStartOrder(words), setupFor(argv[1]));
     }
-    endAllWithThis();
+    CHECK(test::endAllWithThis());
     const std::wstring name = test::ownName(L"Program");
     const test::OwnFolder folder(L"Program");
     const test::OwnKey key(L"Program");

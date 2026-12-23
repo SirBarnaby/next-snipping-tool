@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -40,42 +39,27 @@ private:
 // The app, through the link between our processes.
 class AppLink final : public SaveDesk::App {
 public:
-    // What it takes to start the app. The first one is the program.
-    using Command = std::vector<std::wstring>;
-
     // `heard` gets what the app says to the editor of that recording, on this thread and while
     // the app waits, so it may only note what to do. `apart` is for tests.
-    AppLink(std::uint64_t recording, std::function<bool(const link::Message&)> heard, Command app,
+    AppLink(std::uint64_t recording, std::function<bool(const link::Message&)> heard, std::function<void()> startApp,
             const std::wstring& apart = {});
 
     [[nodiscard]] bool isThere() override;
     [[nodiscard]] bool send(const link::Message& message) override;
-    void start() override;
+    void start() override { startApp_(); }
 
 private:
     link::Link link_;
-    Command app_;
+    std::function<void()> startApp_;
     std::wstring apart_;
 };
 
-// For the app: the editors that are open, one for each recording.
-class Editors {
-public:
-    // `program` is started with `arguments`, the folder for new files, and the recording.
-    Editors(std::filesystem::path program, std::vector<std::wstring> arguments, std::filesystem::path folder,
-            std::wstring apart = {});
+// Shows the editor of that recording and brings it to the front, unless there is none.
+[[nodiscard]] bool showEditor(std::uint64_t recording, const std::wstring& apart = {});
 
-    // Opens the editor, or brings the one forward that is open already.
-    void open(const Recording& recording, const link::Link& app);
-    [[nodiscard]] std::size_t count();
-
-private:
-    void forgetClosed();
-
-    std::filesystem::path program_;
-    std::vector<std::wstring> arguments_;
-    std::wstring apart_;
-    std::map<std::uint64_t, Handle> open_;  // their processes
-};
+// For the app: starts `program` with these words as the editor of the recording, and hands that
+// over. Null if there is an editor for it already, which comes to the front then.
+[[nodiscard]] Handle openEditor(const Recording& recording, const std::filesystem::path& program,
+                                const std::vector<std::wstring>& words, const std::wstring& apart = {});
 
 }  // namespace snip::recorder::editor

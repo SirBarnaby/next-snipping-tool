@@ -61,6 +61,12 @@ bool SaveDesk::isAllHandedOver() const noexcept {
            (jobs_.size() == 1 && jobs_.front().task == Task::Save && jobs_.front().state == State::Waiting);
 }
 
+void SaveDesk::leaveWhatIsFinished() noexcept {
+    if (!jobs_.empty() && jobs_.front().task == Task::Save && jobs_.front().file) {
+        std::exchange(jobs_.front().file, nullptr)->giveAway();
+    }
+}
+
 void SaveDesk::begin(Job& job, Time now) {
     if (job.task == Task::Complain || (job.task == Task::Copy && job.clip == appHas_)) {
         job.state = State::Reaching;

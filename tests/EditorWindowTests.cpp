@@ -4,13 +4,11 @@
 
 #include "Check.h"
 #include "EditorSamples.h"
+#include "Narrator.h"
 #include "recorder/FrameRenderer.h"
 #include "recorder/editor/window/EditorWindow.h"
 #include "win/Clock.h"
 #include "win/Handle.h"
-
-#include <uiautomation.h>
-#include <wrl/client.h>
 
 #include <array>
 #include <chrono>
@@ -27,7 +25,6 @@ using namespace std::chrono_literals;
 using namespace snip::test;
 using namespace snip::recorder;
 using namespace snip::recorder::editor;
-using Microsoft::WRL::ComPtr;
 using snip::Image;
 using snip::SaveFailure;
 using winrt::Windows::System::VirtualKey;
@@ -49,97 +46,6 @@ Clip recordedFrames(std::uint32_t count, std::uint32_t width = 320, std::uint32_
     clip.view.crop = {.left = 0, .top = 0, .right = width, .bottom = height};
     return clip;
 }
-
-// ---- Narrator's side, on a thread of its own ----
-
-class Reader {
-public:
-    explicit Reader(HWND window) {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        // Asked from the outer window it doesn't get to the controls while that is cloaked.
-        const HWND inside = FindWindowExW(window, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
-        CHECK(SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation8, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation_))));
-        CHECK(automation_ && SUCCEEDED(automation_->ElementFromHandle(inside, &root_)));
-    }
-    ~Reader() {
-        root_.Reset();
-        automation_.Reset();
-        CoUninitialize();
-    }
-    Reader(const Reader&) = delete;
-    Reader& operator=(const Reader&) = delete;
-
-    // Null if there is none, or it is hidden. Waits for it, because the controls make their parts
-    // a little later.
-    [[nodiscard]] ComPtr<IUIAutomationElement> find(const std::wstring& name, CONTROLTYPEID type) const {
-        ComPtr<IUIAutomationElement> found = findNow(name, type);
-        for (int i = 0; i < 100 && !found; ++i) {
-            std::this_thread::sleep_for(20ms);
-            found = findNow(name, type);
-        }
-        return found;
-    }
-    [[nodiscard]] ComPtr<IUIAutomationElement> findNow(const std::wstring& name, CONTROLTYPEID type) const {
-        VARIANT words{};
-        words.vt = VT_BSTR;
-        words.bstrVal = SysAllocString(name.c_str());
-        VARIANT kind{};
-        kind.vt = VT_I4;
-        kind.lVal = type;
-        ComPtr<IUIAutomationCondition> isNamed;
-        ComPtr<IUIAutomationCondition> isKind;
-        ComPtr<IUIAutomationCondition> both;
-        automation_->CreatePropertyCondition(UIA_NamePropertyId, words, &isNamed);
-        automation_->CreatePropertyCondition(UIA_ControlTypePropertyId, kind, &isKind);
-        automation_->CreateAndCondition(isNamed.Get(), isKind.Get(), &both);
-        ComPtr<IUIAutomationElement> found;
-        root_->FindFirst(TreeScope_Descendants, both.Get(), &found);
-        SysFreeString(words.bstrVal);
-        return found;
-    }
-    [[nodiscard]] bool has(const std::wstring& name, CONTROLTYPEID type) const { return find(name, type) != nullptr; }
-    [[nodiscard]] bool hasNo(const std::wstring& name, CONTROLTYPEID type) const {
-        for (int i = 0; i < 100 && findNow(name, type); ++i) {
-            std::this_thread::sleep_for(20ms);
-        }
-        return !findNow(name, type);
-    }
-    [[nodiscard]] bool isOn(const std::wstring& name) const {
-        BOOL on = FALSE;
-        const auto button = find(name, UIA_ButtonControlTypeId);
-        return button && SUCCEEDED(button->get_CurrentIsEnabled(&on)) && on;
-    }
-
-    template <typename Pattern, typename Act>
-    bool use(const ComPtr<IUIAutomationElement>& element, PATTERNID id, Act act) const {
-        ComPtr<Pattern> pattern;
-        return element && SUCCEEDED(element->GetCurrentPatternAs(id, IID_PPV_ARGS(&pattern))) && pattern && SUCCEEDED(act(*pattern.Get()));
-    }
-    bool press(const std::wstring& name) const {
-        return use<IUIAutomationInvokePattern>(find(name, UIA_ButtonControlTypeId), UIA_InvokePatternId,
-                                               [](auto& button) { return button.Invoke(); });
-    }
-    bool toggle(const std::wstring& name) const {
-        return use<IUIAutomationTogglePattern>(find(name, UIA_ButtonControlTypeId), UIA_TogglePatternId,
-                                               [](auto& button) { return button.Toggle(); });
-    }
-    bool choose(const std::wstring& frame, bool adds = false) const {
-        return use<IUIAutomationSelectionItemPattern>(find(frame, UIA_ListItemControlTypeId), UIA_SelectionItemPatternId,
-                                                      [adds](auto& item) { return adds ? item.AddToSelection() : item.Select(); });
-    }
-    bool write(const std::wstring& box, const std::wstring& words) const {
-        return use<IUIAutomationValuePattern>(find(box, UIA_EditControlTypeId), UIA_ValuePatternId, [&](auto& value) {
-            const BSTR copy = SysAllocString(words.c_str());
-            const HRESULT result = value.SetValue(copy);
-            SysFreeString(copy);
-            return result;
-        });
-    }
-
-private:
-    ComPtr<IUIAutomation> automation_;
-    ComPtr<IUIAutomationElement> root_;
-};
 
 struct Editor {
     explicit Editor(const Clip& clip)

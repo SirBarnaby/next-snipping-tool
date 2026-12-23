@@ -49,6 +49,8 @@ public:
     // ---- The app ----
 
     void hear(const link::Message& message, Time now);
+    // Windows shuts down, and nothing may hold it up.
+    void windowsEnds();
 
     // Goes on with what is waiting. Call it again at the time it returns, if any.
     std::optional<Time> goOn(Time now);

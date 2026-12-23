@@ -81,6 +81,10 @@ public:
     // whatever it answers.
     [[nodiscard]] bool isAllHandedOver() const noexcept;
 
+    // Windows is shutting down. A GIF that is finished but not taken yet stays for the next start
+    // of the app.
+    void leaveWhatIsFinished() noexcept;
+
 private:
     enum class State { New, Writing, Reaching, Waiting };
     struct Job {

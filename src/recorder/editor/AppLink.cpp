@@ -41,14 +41,14 @@ void EditedGif::giveAway() noexcept {
     guard_.reset();
 }
 
-AppLink::AppLink(std::uint64_t recording, std::function<bool(const link::Message&)> heard, Command app,
+AppLink::AppLink(std::uint64_t recording, std::function<bool(const link::Message&)> heard, std::function<void()> startApp,
                  const std::wstring& apart)
     : link_(link::Role::Editor,
             [recording, heard = std::move(heard)](const link::Message& message, HWND) {
                 return message.recording == recording && heard(message);
             },
             nameOf(recording, apart)),
-      app_(std::move(app)),
+      startApp_(std::move(startApp)),
       apart_(apart) {}
 
 bool AppLink::isThere() { return link::Link::find(link::Role::App, apart_) != nullptr; }
@@ -58,45 +58,18 @@ bool AppLink::send(const link::Message& message) {
     return app && link_.send(app, message);
 }
 
-void AppLink::start() {
-    std::wstring command = commandLine(app_);
-    STARTUPINFOW startup{.cb = sizeof startup};
-    PROCESS_INFORMATION started{};
-    // If this fails, the app doesn't come, and that is noticed anyway.
-    if (CreateProcessW(app_.front().c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup,
-                       &started)) {
-        const Handle thread(started.hThread);
-        const Handle process(started.hProcess);
+bool showEditor(std::uint64_t recording, const std::wstring& apart) {
+    const HWND editor = link::Link::find(link::Role::Editor, nameOf(recording, apart));
+    if (!editor) {
+        return false;
     }
+    link::Link::letComeForward(editor);
+    return link::Link::tell(editor, {.what = link::Message::What::ShowEditor, .recording = recording});
 }
 
-Editors::Editors(std::filesystem::path program, std::vector<std::wstring> arguments, std::filesystem::path folder,
-                 std::wstring apart)
-    : program_(std::move(program)), arguments_(std::move(arguments)), apart_(std::move(apart)) {
-    arguments_.push_back(folder.wstring());
-}
-
-void Editors::open(const Recording& recording, const link::Link& app) {
-    forgetClosed();
-    const auto known = open_.find(recording.number);
-    if (known == open_.end()) {
-        open_.emplace(recording.number, startWith(share(recording), program_, arguments_));
-        return;
-    }
-    // If it can't be reached yet, it is about to appear.
-    if (const HWND editor = link::Link::find(link::Role::Editor, nameOf(recording.number, apart_))) {
-        link::Link::letComeForward(editor);
-        (void)app.send(editor, {.what = link::Message::What::ShowEditor, .recording = recording.number});
-    }
-}
-
-std::size_t Editors::count() {
-    forgetClosed();
-    return open_.size();
-}
-
-void Editors::forgetClosed() {
-    std::erase_if(open_, [](const auto& each) { return WaitForSingleObject(each.second.get(), 0) == WAIT_OBJECT_0; });
+Handle openEditor(const Recording& recording, const std::filesystem::path& program,
+                  const std::vector<std::wstring>& words, const std::wstring& apart) {
+    return showEditor(recording.number, apart) ? Handle{} : startWith(share(recording), program, words);
 }
 
 }  // namespace snip::recorder::editor
