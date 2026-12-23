@@ -86,7 +86,6 @@ struct Tested {
                                        opened.push_back(L"draw");
                                        drawing = snip;
                                    },
-                               .pin = [this](SnipNumber snip) { opened.push_back(L"pin " + std::to_wstring(snip)); },
                                .end = [this] { app.close(); }}) {}
 
     template <typename Holds>
@@ -111,10 +110,10 @@ struct Tested {
         }
         return came;
     }
-    void snip() {
+    SnipNumber snip() {
         Image image(80, 60);
         std::ranges::fill(image.pixels(), std::byte{0xFF});
-        app.snipTaken(std::make_shared<const Image>(std::move(image)), {0, 0, 80, 60});
+        return app.snipTaken(std::make_shared<const Image>(std::move(image)), {0, 0, 80, 60});
     }
 
     std::optional<Folder> picked;
@@ -159,7 +158,7 @@ void aSeriesAndThePrivateSnip() {
         CHECK(later.shown() == L"Copied [Save to Client work] [Pin] [Draw]");
         later.app.pressed(Button::Pin);
         later.app.pressed(Button::Draw);
-        CHECK(later.waitFor([&] { return later.opened.back() == L"draw"; }) && later.opened[1].starts_with(L"pin "));
+        CHECK(later.waitFor([&] { return later.opened.back() == L"draw"; }) && later.app.pins().count() == 1);
     }
     CHECK(place.count(L"Client work") == 20);
     CHECK(!Tested(place).app.saving().chosen());
@@ -459,6 +458,40 @@ void anOlderVersionDoesntComeBack() {
     }
 }
 
+void pinsSnips() {
+    const Place place(L"pins");
+    Tested tested(place);
+    Editor window(place.name());
+    const SnipNumber first = tested.snip();
+    tested.app.pressed(Button::Pin);
+    tested.app.pressed(Button::Pin);  // once is enough
+    CHECK(tested.app.pins().count() == 1 && tested.app.pins().find(first));
+    const SnipNumber second = tested.snip();
+    tested.app.pressed(Button::Pin);
+    CHECK(tested.app.pins().count() == 2);
+
+    // Drawn on, it looks like that on its pin too.
+    tested.wanted = L"Draw";
+    tested.app.openPinMenu(second, {});
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    const Rect before = tested.app.pins().find(second)->shape().area();
+    CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true,
+                                        .file = drawnFile(place, 0x90)}));
+    CHECK(tested.waitFor([&] { return window.heard.size() == 1; }));
+    const Rect after = tested.app.pins().find(second)->shape().area();
+    CHECK(after.left == before.left && after.width() == 30 && after.height() == 20);  // the size of that file
+
+    SendMessageW(tested.app.pins().find(second)->window(), WM_LBUTTONDBLCLK, 0, 0);
+    CHECK(tested.waitFor([&] { return tested.app.pins().count() == 1; }) && !tested.app.pins().find(second));
+    tested.wanted = L"Close all pins";
+    tested.app.openPinMenu(first, {});  // there is only one
+    tested.app.gifTaken(9, place.gif("a"), std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
+    tested.app.pressed(Button::Pin);
+    CHECK(tested.app.pins().count() == 2);
+    tested.app.openPinMenu(first, {});
+    CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }));
+}
+
 void looksAfterASavedSnip() {
     const Place place(L"menu");
     Tested tested(place);
@@ -522,6 +555,7 @@ int main() {
     worksWhileAFolderIsChosen();
     savesWhatWasDrawnOnASnip();
     anOlderVersionDoesntComeBack();
+    pinsSnips();
     looksAfterASavedSnip();
     followsFileExplorer();
     return test::checkResult();

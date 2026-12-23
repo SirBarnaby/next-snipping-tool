@@ -15,23 +15,15 @@ namespace {
 
 constexpr D2D1_PIXEL_FORMAT Format{DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED};
 
-// Only the outside of a freeform snip is see-through, so mostly nothing changes here.
-template <typename Change>
-void changeColors(Image& image, Change change) {
-    auto* const bytes = reinterpret_cast<std::uint8_t*>(image.pixels().data());
-    for (std::size_t i = 0; i < image.pixels().size(); i += Image::BytesPerPixel) {
-        if (const unsigned alpha = bytes[i + 3]; alpha != 255) {
-            for (std::size_t color = i; color < i + 3; ++color) {
-                bytes[color] = static_cast<std::uint8_t>(change(bytes[color], alpha));
-            }
+void divideByAlpha(Image& image) {
+    const auto pixels = image.pixels();
+    for (std::size_t i = 0; i < pixels.size(); i += Image::BytesPerPixel) {
+        const auto alpha = std::to_integer<unsigned>(pixels[i + 3]);
+        for (std::size_t color = i; alpha != 255 && color < i + 3; ++color) {
+            const auto value = std::to_integer<unsigned>(pixels[color]);
+            pixels[color] = static_cast<std::byte>(alpha == 0 ? 0 : std::min(255u, (value * 255 + alpha / 2) / alpha));
         }
     }
-}
-
-void divideByAlpha(Image& image) {
-    changeColors(image, [](unsigned color, unsigned alpha) {
-        return alpha == 0 ? 0 : std::min(255u, (color * 255 + alpha / 2) / alpha);
-    });
 }
 
 ComPtr<ID2D1DeviceContext> makeContext() {
@@ -62,11 +54,6 @@ ComPtr<ID2D1Bitmap1> makeBitmap(ID2D1DeviceContext& context, D2D1_SIZE_U size, D
 }
 
 }  // namespace
-
-Image multipliedByAlpha(Image picture) {
-    changeColors(picture, [](unsigned color, unsigned alpha) { return (color * alpha + 127) / 255; });
-    return picture;
-}
 
 Image withInk(const Image& picture, const Strokes& strokes, const Rect& crop) {
     const Image source = multipliedByAlpha(picture);

@@ -1,6 +1,7 @@
 #include "Check.h"
 #include "core/Image.h"
 
+#include <algorithm>
 #include <array>
 #include <stdexcept>
 #include <utility>
@@ -49,9 +50,22 @@ void movesLeaveNothingBehind() {
     CHECK(second.empty() && second.height() == 0);
 }
 
+void knowsWhatIsSeeThrough() {
+    Image image(2, 1);
+    CHECK(!image.isOpaque());
+    std::ranges::fill(image.pixels(), std::byte{0xFF});
+    CHECK(image.isOpaque());
+    image.pixels()[3] = std::byte{0x80};
+    image.pixels()[1] = std::byte{0x40};
+    const Image shown = multipliedByAlpha(image);
+    CHECK(!image.isOpaque() && shown.pixels()[0] == std::byte{0x80} && shown.pixels()[1] == std::byte{0x20});
+    CHECK(shown.pixels()[3] == std::byte{0x80} && shown.pixels()[4] == std::byte{0xFF});
+}
+
 }  // namespace
 
 int main() {
+    knowsWhatIsSeeThrough();
     copiesPaddedRows();
     refusesBadSizes();
     startsEmpty();

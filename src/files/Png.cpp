@@ -9,20 +9,6 @@
 
 namespace snip::files {
 
-namespace {
-
-bool isOpaque(const Image& image) {
-    const auto pixels = image.pixels();
-    for (std::size_t i = 3; i < pixels.size(); i += Image::BytesPerPixel) {
-        if (pixels[i] != std::byte{0xFF}) {
-            return false;
-        }
-    }
-    return true;
-}
-
-}  // namespace
-
 std::vector<std::byte> toPng(const Image& image) {
     ComPtr<IWICImagingFactory> factory;
     require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "WIC");
@@ -44,8 +30,8 @@ std::vector<std::byte> toPng(const Image& image) {
     require(options->Write(1, &name, &value), "PNG filter");
     require(frame->Initialize(options.Get()), "PNG frame set-up");
     require(frame->SetSize(image.width(), image.height()), "PNG size");
-    // Only a freeform snip has anything to see through. The others are smaller without it.
-    const bool opaque = isOpaque(image);
+    // Smaller without what nobody needs.
+    const bool opaque = image.isOpaque();
     WICPixelFormatGUID format = opaque ? GUID_WICPixelFormat24bppBGR : GUID_WICPixelFormat32bppBGRA;
     require(frame->SetPixelFormat(&format), "PNG format");
     ComPtr<IWICBitmap> source;

@@ -70,6 +70,10 @@ SNIP_TEXT(Cancel, L"Cancel")
 SNIP_TEXT(Close, L"Close")
 SNIP_TEXT(Settings, L"Settings")
 
+// Pins, right-click menu
+SNIP_TEXT(ActualSize, L"Actual size")
+SNIP_TEXT(CloseAllPins, L"Close all pins")
+
 // Drawing on a snip. "Snip" is what Narrator calls the picture
 SNIP_TEXT(SnipName, L"Snip")
 SNIP_TEXT(Redo, L"Redo")

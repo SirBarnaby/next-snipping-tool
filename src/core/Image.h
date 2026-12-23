@@ -36,11 +36,17 @@ public:
     [[nodiscard]] std::span<std::byte> pixels() noexcept { return pixels_; }
     [[nodiscard]] std::span<const std::byte> pixels() const noexcept { return pixels_; }
     [[nodiscard]] std::span<const std::byte> row(std::uint32_t y) const;
+    // Only a freeform snip has anything to see through.
+    [[nodiscard]] bool isOpaque() const noexcept;
 
 private:
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
     std::vector<std::byte> pixels_;
 };
+
+// Colors multiplied by their alpha, as Windows' own drawing wants them. Files, and all pictures
+// here, have them without.
+[[nodiscard]] Image multipliedByAlpha(Image picture);
 
 }  // namespace snip

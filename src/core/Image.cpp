@@ -49,4 +49,24 @@ std::span<const std::byte> Image::row(std::uint32_t y) const {
     return pixels().subspan(y * stride(), stride());
 }
 
+bool Image::isOpaque() const noexcept {
+    for (std::size_t i = 3; i < pixels_.size(); i += BytesPerPixel) {
+        if (pixels_[i] != std::byte{0xFF}) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Image multipliedByAlpha(Image picture) {
+    const auto pixels = picture.pixels();
+    for (std::size_t i = 0; i < pixels.size(); i += Image::BytesPerPixel) {
+        const auto alpha = std::to_integer<unsigned>(pixels[i + 3]);
+        for (std::size_t color = i; alpha != 255 && color < i + 3; ++color) {
+            pixels[color] = static_cast<std::byte>((std::to_integer<unsigned>(pixels[color]) * alpha + 127) / 255);
+        }
+    }
+    return picture;
+}
+
 }  // namespace snip

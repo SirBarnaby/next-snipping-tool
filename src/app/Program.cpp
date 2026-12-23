@@ -165,7 +165,6 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                editors.add(snip.taken, true, setup.startSelf(wordsFor(snip)));
                            }
                        },
-                   .pin = [](SnipNumber) {},
                    .end = [&app] { app->close(); }});
     session = std::make_unique<Session>(
         Session::Events{.away = [&app](bool away) { app->setAway(away); }, .ending = [&app] { app->finish(); }},

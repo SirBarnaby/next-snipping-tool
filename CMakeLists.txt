@@ -41,6 +41,7 @@ add_library(snip_core STATIC
   src/core/Freeform.cpp
   src/core/Image.cpp
   src/core/Panel.cpp
+  src/core/PinShape.cpp
   src/core/PreviewMenu.cpp
   src/core/PreviewStay.cpp
   src/core/Saving.cpp
@@ -96,7 +97,7 @@ if(MSVC)
   target_link_libraries(snip_link PUBLIC snip_core user32)
 
   # What the app draws.
-  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp)
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/PinWindow.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp)
   target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite ole32 shcore windowscodecs)
 
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
@@ -129,6 +130,7 @@ if(MSVC)
     src/app/App.cpp
     src/app/Inbox.cpp
     src/app/Menu.cpp
+    src/app/Pins.cpp
     src/app/Program.cpp
     src/app/Session.cpp
     src/app/Shell.cpp

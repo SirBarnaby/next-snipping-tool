@@ -31,7 +31,11 @@ App::App(Places places, Doors doors)
                     },
                 .menuWanted = [this](POINT at) { openMenu(at); },
                 .closed = [this] { cardClosed(); }},
-               {.unseen = places_.isTest}) {
+               {.unseen = places_.isTest}),
+      pins_({.openMenu = [this](SnipNumber snip, POINT at) { openPinMenu(snip, at); },
+             .copy = [this](SnipNumber snip) { copyAgain(snip); },
+             .later = [this](std::function<void()> work) { inbox_.add(std::move(work)); }},
+            places_.isTest) {
     if (!places_.isTest) {
         clipboard_ = std::make_unique<clipboard::Clipboard>(
             [this](SnipNumber snip, bool worked) { inbox_.add([this, snip, worked] { copied(snip, worked); }); });
@@ -101,10 +105,9 @@ SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& wher
     const SnipNumber snip = shown_ = next_++;
     const files::Moment taken = files::Moment::now();
     const std::wstring stem = names_.next(FileKind::Snip, taken.wall);
-    known_[snip] = {.taken = taken.fileTime, .stem = stem};
+    known_[snip] = {.taken = taken.fileTime, .stem = stem, .place = where};
     notCopied_.reset();
     latestPicture_ = picture;
-    latestPlace_ = where;
     const auto job = saving_.snipTaken(snip);
     // The person sees it first. Everything else happens elsewhere meanwhile, or right after.
     refreshCard(picture, where);
@@ -121,8 +124,8 @@ SnipNumber App::gifTaken(std::uint64_t recording, std::wstring file, std::shared
     const SnipNumber snip = shown_ = next_++;
     const files::Moment taken = files::Moment::now();
     const std::wstring stem = names_.next(FileKind::Gif, taken.wall);
-    known_[snip] = {.recording = recording, .stem = stem, .mustCopy = true};
-    latestPicture_.reset();  // of a snip that nobody can copy again now
+    known_[snip] = {.recording = recording, .stem = stem, .place = where, .mustCopy = true};
+    latestPicture_ = still;
     const auto job = saving_.snipTaken(snip);
     refreshCard(std::move(still), where);
     files_->addFile(snip, recording, std::move(file), stem, taken,
@@ -159,8 +162,11 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile) {
         if (snip == shown_ && picture) {
             latestPicture_ = picture;
             if (preview_.isVisible()) {
-                refreshCard(picture, latestPlace_);
+                refreshCard(picture, known.place);
             }
+        }
+        if (picture) {
+            pins_.setPicture(snip, picture);
         }
         if (clipboard_ && isOnClipboard && picture) {
             clipboard_->copy(snip, picture);
@@ -345,6 +351,45 @@ void App::draw(SnipNumber snip) {
     doors_.draw({.taken = known.taken, .file = known.ownFile, .saved = known.saved});
 }
 
+void App::pin(SnipNumber snip) {
+    const Known& known = known_[snip];
+    const auto picture = known.recording != 0 && snip == shown_ ? latestPicture_ : pictureOf(snip);
+    if (!picture) {
+        return;  // it is neither here nor on disk, which only a full disk can bring about
+    }
+    Rect where = known.place;
+    if (where.empty()) {
+        // From before the app was started again. Nobody knows where it was, so it goes to the middle.
+        const int width = static_cast<int>(picture->width());
+        const int height = static_cast<int>(picture->height());
+        const int left = std::max(0, (GetSystemMetrics(SM_CXSCREEN) - width) / 2);
+        const int top = std::max(0, (GetSystemMetrics(SM_CYSCREEN) - height) / 2);
+        where = {left, top, left + width, top + height};
+    }
+    pins_.add(snip, picture, where, known.stem);
+}
+
+void App::openPinMenu(SnipNumber snip, POINT at) {
+    using Do = PinItem::Do;
+    const ui::PinWindow* const window = pins_.find(snip);
+    if (!window) {
+        return;
+    }
+    const auto items = pinMenu(known_[snip].recording == 0, window->shape().isRealSize(), pins_.count());
+    const auto chosen = doors_.showMenu(at, linesOf(items));
+    if (!chosen) {
+        return;
+    }
+    switch (items[*chosen].what) {
+        case Do::Copy: copyAgain(snip); return;
+        case Do::Draw: draw(snip); return;
+        case Do::ActualSize: pins_.toRealSize(snip); return;
+        // Not at once, because this comes from inside a message to the pin.
+        case Do::Close: inbox_.add([this, snip] { pins_.close(snip); }); return;
+        default: inbox_.add([this] { pins_.closeAll(); }); return;
+    }
+}
+
 // Mostly there already. Of an older one, or one that was drawn on, there is only the file.
 std::shared_ptr<const Image> App::pictureOf(SnipNumber snip) const {
     const auto known = known_.find(snip);
@@ -406,6 +451,8 @@ void App::refreshCard(std::shared_ptr<const Image> picture, const Rect& where) {
 
 void App::showLook() {
     preview_.setLook(look_.look(), lookOf(settings_) == Look::LikeWindows);
+    pins_.setLook(look_.look());
+    pins_.setOnEveryDesktop(settings_.pinOnEveryDesktop);
 }
 
 void App::pressed(Button button) {
@@ -430,7 +477,7 @@ void App::pressed(Button button) {
                 }
             }
             break;
-        case Button::Pin: doors_.pin(shown_); return;
+        case Button::Pin: pin(shown_); return;
         case Button::Draw:
             if (const auto known = known_.find(shown_); known != known_.end()) {
                 const std::uint64_t recording = known->second.recording;

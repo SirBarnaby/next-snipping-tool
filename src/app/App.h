@@ -2,6 +2,7 @@
 
 #include "app/Inbox.h"
 #include "app/Menu.h"
+#include "app/Pins.h"
 #include "app/TrayIcon.h"
 #include "clipboard/Clipboard.h"
 #include "core/FileNames.h"
@@ -39,7 +40,6 @@ public:
         std::function<void()> startSnip;
         std::function<void(std::uint64_t recording)> openEditor;
         std::function<void(const StartOrder::Snip& snip)> draw;
-        std::function<void(SnipNumber snip)> pin;
         std::function<void()> end;
     };
     struct Places {
@@ -87,6 +87,8 @@ public:
     void pressed(Card::Button button);
     void cardClosed();
     void openMenu(POINT at);  // on the preview
+    void openPinMenu(SnipNumber snip, POINT at);
+    [[nodiscard]] const Pins& pins() const noexcept { return pins_; }
 
 private:
     // What the clipboard, the files and the editor know a snip by.
@@ -96,6 +98,7 @@ private:
         std::wstring stem;            // its name without the ending
         std::wstring ownFile;
         SavedFile saved;
+        Rect place;                // where on the desktop it was snipped
         HWND editor = nullptr;     // waits to hear what became of it
         bool isCopyOnly = false;   // the editor asked for the clipboard, not for a file
         bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
@@ -124,6 +127,7 @@ private:
     [[nodiscard]] SnipNumber numberFor(const link::Message& message);
     [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
     void draw(SnipNumber snip);
+    void pin(SnipNumber snip);
     [[nodiscard]] std::shared_ptr<const Image> pictureOf(SnipNumber snip) const;
 
     void save(const std::vector<SaveJob>& jobs);
@@ -153,12 +157,12 @@ private:
     SnipNumber next_ = 1;
     SnipNumber shown_ = 0;  // the one that the card is about
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
-    std::shared_ptr<const Image> latestPicture_;  // of shown_, if that is a snip
-    Rect latestPlace_;                            // where it was snipped
+    std::shared_ptr<const Image> latestPicture_;  // of shown_. For a GIF one picture of it
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
     std::optional<EditorTrouble> trouble_;
 
     ui::PreviewWindow preview_;
+    Pins pins_;
     std::unique_ptr<TrayIcon> tray_;
     std::unique_ptr<clipboard::Clipboard> clipboard_;
     std::unique_ptr<files::SnipFiles> files_;  // the last to report, so the first to go
