@@ -14,11 +14,19 @@ public:
     [[nodiscard]] Time asleep() const noexcept { return sinceStart() - atFirst_; }
 
 private:
-    // One of these clocks goes on while the PC sleeps, the other one stands still.
+    // One of these clocks goes on while the PC sleeps, the other one stands still. A thread that
+    // is held up between reading them would take that for sleep, so then it reads them again.
     [[nodiscard]] static Time sinceStart() noexcept {
+        constexpr ULONGLONG OneTick = 16;
+        ULONGLONG before = 0;
+        ULONGLONG after = 0;
         ULONGLONG awake = 0;  // in units of 100 ns
-        QueryUnbiasedInterruptTime(&awake);
-        return std::chrono::milliseconds(GetTickCount64()) - Time(awake * 100);
+        do {
+            before = GetTickCount64();
+            QueryUnbiasedInterruptTime(&awake);
+            after = GetTickCount64();
+        } while (after - before > OneTick);
+        return std::chrono::milliseconds(after) - Time(awake * 100);
     }
 
     Time atFirst_ = sinceStart();

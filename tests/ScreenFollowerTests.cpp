@@ -10,6 +10,7 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -64,7 +65,8 @@ struct Desk {
                        CHECK(part == Part);
                        ++reads;
                        return plain(40, 30, static_cast<Rgb>((picture.appeared - Start) / 1ms));
-                   }) {}
+                   },
+                   [this] { return isLocked.load(); }) {}
 
     void show(Time at, std::initializer_list<Rect> changed, const Pointer& pointer = {}, const Rect& where = Screen) {
         time = Start + at;
@@ -89,6 +91,7 @@ struct Desk {
 
     std::atomic<Time> time = Start;
     std::atomic<int> reads = 0;
+    std::atomic<bool> isLocked = false;
     Result result;
     std::promise<void> written;
     MemorySink sink;
@@ -177,6 +180,71 @@ void goesOnAfterAnAdminPrompt() {
     CHECK(result.clip.frames.front().delay == Hundredths{300});
 }
 
+// The lock screen can be captured, and can be there before Windows says that the PC is locked.
+void neverRecordsTheLockScreen() {
+    Desk desk;
+    desk.show(0ms, {Whole});
+    desk.time = Start + 1s;
+    desk.follower.lost(Loss::Screen);
+    desk.isLocked = true;
+    desk.show(1s + 200ms, {Whole});
+    const Result result = desk.finished();
+    CHECK(desk.reads == 1);
+    CHECK(result.ended == RecordingEnd::Locked);
+    CHECK(result.clip.length() == Hundredths{100});
+
+    Desk fromTheStart;
+    fromTheStart.isLocked = true;
+    fromTheStart.show(0ms, {Whole});
+    CHECK(fromTheStart.finished().ended == RecordingEnd::Locked);
+    CHECK(fromTheStart.reads == 0 && fromTheStart.sink.file.empty());
+}
+
+// The session goes while a picture is being read.
+void canGoBeforeTheRecorder() {
+    MemorySink sink;
+    EncodingThreads threads(2);
+    std::promise<void> reading;
+    std::promise<void> go;
+    Recorder recorder({.store = std::make_shared<PictureStore>(40, 30),
+                       .step = Hundredths{5},
+                       .redraw = 1ms,
+                       .now = [] { return Recorder::Moment{.time = Start}; },
+                       .prepareWriting = {}},
+                      sink, threads,
+                      {.ended = [](RecordingEnd) {},
+                       .kept = [](const Clip&, const std::exception_ptr&) {},
+                       .written = [](const std::exception_ptr&) {}});
+    int reads = 0;
+    auto follower = std::make_unique<ScreenFollower>(
+        recorder, Part, Screen,
+        [&, text = std::vector<int>(1000, 7)](const ScreenPicture&, const Rect& part, Image) {
+            if (++reads == 1) {
+                reading.set_value();
+                go.get_future().wait();
+            }
+            CHECK(part == Part && text.size() == 1000 && text.back() == 7);
+            return plain(40, 30, 1);
+        },
+        [] { return false; });
+    const auto show = [&] {
+        const Rect whole = Whole;
+        follower->take({.picture = std::make_shared<const ScreenPicture>(ScreenPicture{.texture = nullptr, .screen = Screen}),
+                        .pictureChanged = true,
+                        .changed = std::span(&whole, 1),
+                        .pointer = Pointer{}});
+    };
+    show();
+    reading.get_future().wait();
+    show();  // read only when the follower is gone
+    follower.reset();
+    go.set_value();
+    while (recorder.effort().frames < 2) {
+        std::this_thread::sleep_for(1ms);
+    }
+    CHECK(reads == 2);
+}
+
 void endsWhenTheGraphicsChipIsReset() {
     Desk desk;
     desk.show(0ms, {Whole});
@@ -194,6 +262,8 @@ int main() {
     recordsAStillScreen();
     endsWithTheScreenItBeganOn();
     goesOnAfterAnAdminPrompt();
+    neverRecordsTheLockScreen();
+    canGoBeforeTheRecorder();
     endsWhenTheGraphicsChipIsReset();
     return checkResult();
 }

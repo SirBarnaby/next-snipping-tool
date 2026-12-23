@@ -10,6 +10,7 @@
 #include "Desktop.h"
 
 #include "capture/ScreenCapture.h"
+#include "recorder/NoticeWindow.h"
 #include "recorder/Recorder.h"
 #include "recorder/ScreenFollower.h"
 #include "recorder/gif/EncodingThreads.h"
@@ -103,7 +104,7 @@ void record(const char* what, ScreenCapture& capture, const snip::graphics::Devi
             firstPicture = end;
         }
         return image;
-    });
+    }, snip::recorder::isPcLocked);
 
     const Time started = snip::now();
     {

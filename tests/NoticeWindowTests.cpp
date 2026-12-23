@@ -10,6 +10,7 @@
 #include <wtsapi32.h>
 
 #include <chrono>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -95,6 +96,12 @@ void canGoWhileItIsHeard() {
     CHECK(findWindow() == nullptr);
 }
 
+// Only that Windows answers. The PC may be locked while this runs.
+void asksWhetherThePcIsLocked() {
+    const bool first = snip::recorder::isPcLocked();
+    std::printf("the PC is %s\n", first ? "locked" : "not locked");
+}
+
 void knowsThatThePcIsAwake() {
     const SleepClock clock;
     for (int i = 0; i < 20; ++i) {
@@ -118,6 +125,7 @@ int main() {
     hearsOtherThreads();
     hearsWhatWindowsSays();
     canGoWhileItIsHeard();
+    asksWhetherThePcIsLocked();
     knowsThatThePcIsAwake();
     givesTheWakefulnessBack();
     return checkResult();

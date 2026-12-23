@@ -55,8 +55,12 @@ RecordingSession::RecordingSession(capture::ScreenCapture& capture, graphics::De
                        });
                    },
                .kept =
-                   [this](const Clip& clip, const std::exception_ptr& failure) {
-                       report([events = events_, clip, failure] { events->kept(clip, failure); });
+                   [this](Clip clip, const std::exception_ptr& failure) {
+                       // Shared, because a long recording has a long list of frames.
+                       auto shared = std::make_shared<Clip>(std::move(clip));
+                       report([events = events_, shared = std::move(shared), failure] {
+                           events->kept(std::move(*shared), failure);
+                       });
                    },
                .written =
                    [this](const std::exception_ptr& failure) {
@@ -66,7 +70,8 @@ RecordingSession::RecordingSession(capture::ScreenCapture& capture, graphics::De
         *recorder_, part, screen_.area,
         [this](const capture::ScreenPicture& picture, const Rect& what, Image reuse) {
             return pictures_.read(picture, what, std::move(reuse));
-        });
+        },
+        isPcLocked);
     watchScreen();
 }
 
@@ -103,12 +108,21 @@ void RecordingSession::stop(Time pressed) {
     leaveScreen();
 }
 
+// Whatever happens to the app before the card with Undo goes, nothing of it may turn up later.
 void RecordingSession::cancel(Time pressed) {
     recorder_->cancel(pressed);
     leaveScreen();
+    if (recorder_->isCanceled()) {
+        gif_.file->goWithTheApp(true);
+    }
 }
 
-void RecordingSession::takeBackCancel() { recorder_->takeBackCancel(); }
+void RecordingSession::takeBackCancel() {
+    if (recorder_->isCanceled()) {
+        gif_.file->goWithTheApp(false);
+        recorder_->takeBackCancel();
+    }
+}
 
 Recorder::Rescue RecordingSession::rescue(std::chrono::milliseconds longest) { return recorder_->rescue(longest); }
 

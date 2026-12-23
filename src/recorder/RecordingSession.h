@@ -94,12 +94,12 @@ private:
     std::deque<std::function<void()>> reports_;  // on their way to the thread of the session
 
     // They go from the last to the first: nothing comes from the screen any more, then the
-    // recorder ends, and after it what the recorder uses.
+    // recorder ends, and after it what its threads use.
     NoticeWindow window_;
     gif::EncodingThreads threads_;
     OwnGif gif_;
-    std::unique_ptr<Recorder> recorder_;
     std::unique_ptr<ScreenFollower> follower_;
+    std::unique_ptr<Recorder> recorder_;
     std::optional<KeepAwake> awake_;
     std::optional<capture::ScreenCapture::Following> following_;
 };

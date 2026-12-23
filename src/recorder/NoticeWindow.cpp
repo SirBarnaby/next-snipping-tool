@@ -34,6 +34,18 @@ std::optional<Notice> noticeOf(UINT message, WPARAM what) noexcept {
 
 }  // namespace
 
+bool isPcLocked() noexcept {
+    WTSINFOEXW* session = nullptr;
+    DWORD size = 0;
+    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx,
+                                     reinterpret_cast<LPWSTR*>(&session), &size)) {
+        return false;
+    }
+    const bool locked = session->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
+    WTSFreeMemory(session);
+    return locked;
+}
+
 NoticeWindow::NoticeWindow(std::function<void(Notice)> hear)
     : hear_(std::make_shared<const std::function<void(Notice)>>(std::move(hear))) {
     WNDCLASSEXW description{};
@@ -52,9 +64,14 @@ NoticeWindow::NoticeWindow(std::function<void(Notice)> hear)
     SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     // Without this a lock looks like an admin prompt, and the last picture stays.
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);
+    // PCs with Modern Standby only tell windows that ask.
+    sleep_ = RegisterSuspendResumeNotification(window_, DEVICE_NOTIFY_WINDOW_HANDLE);
 }
 
 NoticeWindow::~NoticeWindow() {
+    if (sleep_) {
+        UnregisterSuspendResumeNotification(sleep_);
+    }
     WTSUnRegisterSessionNotification(window_);
     SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
     DestroyWindow(window_);
