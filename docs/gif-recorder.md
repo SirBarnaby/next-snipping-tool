@@ -2,7 +2,7 @@
 
 A mode of the snipping tool, opened with Win+Shift+G or the toolbar's record button. It records a part of the screen to a GIF, lets the person fix the frames, and hands the result over exactly like a snip.
 
-Goal: the best GIF capture there is, inspired by GifCam, inside an app that looks like Windows 10.
+It should be a better GIF recorder than GifCam, whose best ideas it keeps, and look like a part of Windows 10.
 
 ## What GifCam does, and where we can beat it
 
@@ -270,7 +270,7 @@ The newest frame is held back, because a GIF states a frame's delay before its p
 
 ## Measured
 
-Made in the cloud on 2026-12-22, on six clips of 800 by 600 pixels, 33 frames a second. Sizes in bytes. To be repeated on the test PC against GifCam and ScreenToGif.
+Made on six clips of 800 by 600 pixels, 33 frames a second. Sizes in bytes. To be repeated on the test PC against GifCam and ScreenToGif.
 
 | Clip | ffmpeg, no dithering | gifski, quality 100 | gifski, quality 80 | Ours |
 |---|---|---|---|---|
@@ -299,7 +299,7 @@ Recording in real time, with the clips side by side to fill the larger picture:
 
 No frame was left out, except for the photo that fills the whole screen: 85 of 250. Storing such a frame takes longer than the 20 ms there are for it.
 
-Measured again on the test PC (i7-9700, 8 cores) with the probe `RecordingSpeed`: 250 pictures of 1920 by 1080 made in memory, 50 a second, stored in a file, with four threads for the GIF. Where two runs differ, both are given.
+Measured again on the test PC (8 cores) with the probe `RecordingSpeed`: 250 pictures of 1920 by 1080 made in memory, 50 a second, stored in a file, with four threads for the GIF. Where two runs differ, both are given.
 
 | Clip | Packs to | Storing one, median | Slowest 1 in 100 | Pictures replaced | GIF ready after Stop |
 |---|---|---|---|---|---|
