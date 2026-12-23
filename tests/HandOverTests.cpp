@@ -70,8 +70,8 @@ Handed handOver() {
     clip.view = {.crop = {.left = 3, .top = 5, .right = 95, .bottom = 66}, .percent = 75, .showsPointer = true};
     clip.playsBackAndForth = true;
     handed.recording.gifBytes = 123'456'789'012;
-    handed.recording.gifPath = L"C:\\Client work\\Recording 2026-12-22 211529.gif";
-    handed.recording.appAddress = L"\\\\.\\pipe\\somewhere";
+    handed.recording.number = 42;
+    handed.recording.saved = {.place = L"C:\\Client work\\Recording 2026-12-22 211529.gif", .stamp = 1234567890123};
     handed.list = packRecording(handed.recording, [&](const std::byte* tile) {
         return static_cast<std::uint64_t>(tile - handed.file.data());
     });
@@ -86,8 +86,7 @@ void arrivesAsItWas() {
     const Handed handed = handOver();
     const Clip& sent = handed.recording.clip;
     Recording got = unpack(handed.list, handed.file);
-    CHECK(got.gifBytes == handed.recording.gifBytes && got.gifPath == handed.recording.gifPath &&
-          got.appAddress == handed.recording.appAddress);
+    CHECK(got.gifBytes == handed.recording.gifBytes && got.number == 42 && got.saved == handed.recording.saved);
     CHECK(got.clip.view == sent.view && got.clip.playsBackAndForth && got.clip.frames.size() == sent.frames.size());
     FrameRenderer before(sent);
     FrameRenderer after(got.clip);

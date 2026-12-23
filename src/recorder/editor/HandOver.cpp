@@ -230,8 +230,9 @@ std::vector<std::byte> packRecording(const Recording& recording, const PlaceOf& 
     out.put(static_cast<std::uint8_t>(clip.view.showsPointer));
     out.put(static_cast<std::uint8_t>(clip.playsBackAndForth));
     out.put(recording.gifBytes);
-    out.put(recording.gifPath);
-    out.put(recording.appAddress);
+    out.put(recording.number);
+    out.put(recording.saved.place);
+    out.put(recording.saved.stamp);
     out.put(Mark);
     return out.done();
 }
@@ -282,8 +283,9 @@ Recording unpackRecording(std::span<const std::byte> list, std::span<const std::
     clip.view = getView(in, *clip.store);
     clip.playsBackAndForth = in.get<std::uint8_t>() != 0;
     recording.gifBytes = in.get<std::uint64_t>();
-    recording.gifPath = in.getWords();
-    recording.appAddress = in.getWords();
+    recording.number = in.get<std::uint64_t>();
+    recording.saved.place = in.getWords();
+    recording.saved.stamp = in.get<std::uint64_t>();
     require(in.get<std::uint32_t>() == Mark && in.atEnd(), "The list doesn't end where it should");
     return recording;
 }

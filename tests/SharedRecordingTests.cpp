@@ -91,7 +91,7 @@ Recording record(const std::filesystem::path& folder) {
              .delay = Hundredths{5}});
     }
     recording.clip.view.crop = {.left = 0, .top = 0, .right = Width, .bottom = Height};
-    recording.gifPath = L"C:\\a \"folder\"\\";
+    recording.saved.place = L"C:\\a folder\\a.gif";
     return recording;
 }
 
@@ -157,7 +157,7 @@ DWORD edit(const std::vector<std::wstring>& arguments) {
     if (what == L"die") {
         TerminateProcess(GetCurrentProcess(), Killed);
     }
-    if (!isWhole(recording.clip) || recording.gifPath != L"C:\\a \"folder\"\\") {
+    if (!isWhole(recording.clip) || recording.saved.place != L"C:\\a folder\\a.gif") {
         return WrongPictures;
     }
     snip::recorder::Mask mask(Width, Height);

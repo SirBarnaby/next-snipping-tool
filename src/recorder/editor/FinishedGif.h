@@ -18,13 +18,20 @@
 
 namespace snip::recorder::editor {
 
+// A new GIF in the app's own folder. It is deleted with its last owner, unless it was given away.
+class NewGif : public gif::GifSink {
+public:
+    // Nothing is written any more. Returns where it is.
+    [[nodiscard]] virtual std::wstring close() = 0;
+    virtual void giveAway() noexcept = 0;
+};
+
 // The GIF of a clip that is being edited. It is really written, in the background and a moment
 // after the last change, so its size is known and saving it takes no time. Until something is
 // changed the recorded GIF is right, and nothing is written.
 class FinishedGif {
 public:
-    // Makes a place for a new GIF. It is thrown away with its last owner.
-    using NewFile = std::function<std::shared_ptr<gif::GifSink>()>;
+    using NewFile = std::function<std::shared_ptr<NewGif>()>;
 
     struct Size {
         std::uint64_t bytes = 0;
@@ -32,7 +39,7 @@ public:
     };
     struct Result {
         Clip clip;
-        std::shared_ptr<gif::GifSink> file;  // null if the recorded GIF is right, or it failed
+        std::shared_ptr<NewGif> file;  // null if the recorded GIF is right, or it failed
         std::uint64_t bytes = 0;
         std::exception_ptr failure;
     };
@@ -51,9 +58,12 @@ public:
     void follow(const Clip& clip);
     [[nodiscard]] Size size();
 
-    // Calls back with the GIF of the clip as it is now, at once or when it is written. Later
-    // changes don't matter to it. On whatever thread that happens, and never after this is gone.
-    void whenFinished(std::function<void(const Result&)> tell);
+    // Calls back with the GIF of that clip, at once or when it is written. The file belongs to
+    // whoever asked, so asking again writes another one. Changes don't matter to it. On whatever
+    // thread that happens, and never after this is gone.
+    void whenFinished(const Clip& clip, std::function<void(const Result&)> tell);
+    // The recorded GIF is no longer to be had, because an edited one took its place.
+    void recordedIsReplaced();
 
 private:
     struct Request {
@@ -61,8 +71,8 @@ private:
         std::function<void(const Result&)> tell;
     };
 
-    [[nodiscard]] bool isFinished(const Clip& clip) const;
-    [[nodiscard]] Result resultFor(const Clip& clip) const;
+    [[nodiscard]] bool isKnown(const Clip& clip) const;  // its size
+    [[nodiscard]] std::optional<Result> takeFinished(const Clip& clip);
     [[nodiscard]] bool isRequested(const Clip& clip) const;
     void work(const std::stop_token& stop);
     [[nodiscard]] std::optional<Clip> nextClip(std::unique_lock<std::mutex>& lock, const std::stop_token& stop);
@@ -79,7 +89,8 @@ private:
     std::condition_variable_any wake_;
     Clip latest_;
     std::uint64_t changes_ = 0;
-    std::optional<Result> finished_;
+    std::optional<Result> finished_;  // the latest. Its file is null once somebody has it
+    bool isReplaced_ = false;
     std::uint64_t lastBytes_;
     std::vector<Request> requests_;
     std::optional<Clip> writing_;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "link/Message.h"
 #include "recorder/Clip.h"
 #include "recorder/PictureStore.h"
 
@@ -19,8 +20,8 @@ namespace snip::recorder::editor {
 struct Recording {
     Clip clip;                 // as it is saved
     std::uint64_t gifBytes = 0;
-    std::wstring gifPath;      // empty if it is only on the clipboard
-    std::wstring appAddress;   // where the app listens
+    std::uint64_t number = 0;  // which one it is, in the app
+    link::Message::Saved saved;
 };
 
 // The list makes no sense. It comes from the app itself, so this should never happen, but the

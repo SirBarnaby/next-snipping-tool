@@ -10,6 +10,7 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -18,8 +19,8 @@ using namespace std::chrono_literals;
 using namespace snip::test;
 using namespace snip::recorder;
 using snip::recorder::editor::FinishedGif;
+using snip::recorder::editor::NewGif;
 using snip::recorder::gif::EncodingThreads;
-using snip::recorder::gif::GifSink;
 
 namespace {
 
@@ -44,7 +45,7 @@ Clip withDelay(Clip clip, int delay) {
 
 // A file that can be slow or fail, and counts how many there are.
 struct Files {
-    class File final : public GifSink {
+    class File final : public NewGif {
     public:
         explicit File(Files& all) : all_(all) { ++all_.alive; }
         ~File() override { --all_.alive; }
@@ -56,6 +57,8 @@ struct Files {
             memory.append(bytes);
         }
         void replaceStart(std::span<const std::byte> bytes) override { memory.replaceStart(bytes); }
+        std::wstring close() override { return L"somewhere"; }
+        void giveAway() noexcept override {}
 
         MemorySink memory;
 
@@ -89,11 +92,17 @@ struct Desk {
     [[nodiscard]] std::future<FinishedGif::Result> request() {
         auto promise = std::make_shared<std::promise<FinishedGif::Result>>();
         auto result = promise->get_future();
-        gif.whenFinished([promise](const FinishedGif::Result& finished) { promise->set_value(finished); });
+        gif.whenFinished(latest, [promise](const FinishedGif::Result& finished) { promise->set_value(finished); });
         return result;
     }
 
+    void follow(const Clip& next) {
+        latest = next;
+        gif.follow(next);
+    }
+
     Clip clip;
+    Clip latest = clip;
     Files files;
     EncodingThreads threads{2};
     std::atomic<int> changes = 0;
@@ -112,24 +121,30 @@ void writesNothingUntilSomethingChanges() {
     const auto same = desk.request().get();
     CHECK(!same.file && !same.failure && same.bytes == RecordedBytes);
 
-    desk.gif.follow(withDelay(desk.clip, 9));
+    desk.follow(withDelay(desk.clip, 9));
     CHECK(desk.gif.size().isOld && desk.gif.size().bytes == RecordedBytes);
     desk.waitForSize();
     CHECK(desk.files.made == 1 && desk.gif.size().bytes != RecordedBytes);
     const auto changed = desk.request().get();
     CHECK(read(changed).frames.at(0).delay == 9 && changed.bytes == desk.gif.size().bytes);
     CHECK(desk.files.made == 1);  // that was the same file
+    CHECK(read(desk.request().get()).frames.at(0).delay == 9);
+    CHECK(desk.files.made == 2);  // the first one belongs to who asked for it
+    CHECK(!desk.gif.size().isOld);
 
-    desk.gif.follow(desk.clip);  // everything undone
+    desk.follow(desk.clip);  // everything undone
     CHECK(desk.gif.size().bytes == RecordedBytes && !desk.gif.size().isOld);
     CHECK(!desk.request().get().file);
-    CHECK(desk.files.made == 1);
+    CHECK(desk.files.made == 2);
+    desk.gif.recordedIsReplaced();  // the edited one was saved over it
+    CHECK(desk.gif.size().bytes == RecordedBytes && !desk.gif.size().isOld);
+    CHECK(read(desk.request().get()).frames.at(0).delay == 4);
 }
 
 void waitsForAMomentOfRest() {
     Desk desk(recorded(4), 100ms);
     for (int delay = 10; delay < 40; ++delay) {
-        desk.gif.follow(withDelay(desk.clip, delay));
+        desk.follow(withDelay(desk.clip, delay));
         std::this_thread::sleep_for(1ms);
     }
     desk.waitForSize();
@@ -140,31 +155,31 @@ void waitsForAMomentOfRest() {
 void leavesAnOldOneUnfinished() {
     Desk desk(recorded(60), 1ms);
     desk.files.slowness = 10ms;  // more than half a second for all of it
-    desk.gif.follow(withDelay(desk.clip, 10));
+    desk.follow(withDelay(desk.clip, 10));
     while (desk.files.made == 0) {
         std::this_thread::sleep_for(1ms);
     }
     desk.files.slowness = 0ms;
-    desk.gif.follow(withDelay(desk.clip, 11));
+    desk.follow(withDelay(desk.clip, 11));
     desk.waitForSize();
     CHECK(desk.files.made == 2);
     CHECK(read(desk.request().get()).frames.at(0).delay == 11);
-    CHECK(desk.files.alive == 1);  // the unfinished one is gone
+    CHECK(desk.files.alive == 0);  // the unfinished one is gone, and so is what nobody kept
 }
 
 // What is saved is the clip at that moment. Editing goes on meanwhile.
 void finishesWhatIsToBeSaved() {
     Desk desk(recorded(30), 1ms);
     desk.files.slowness = 3ms;
-    desk.gif.follow(withDelay(desk.clip, 10));
+    desk.follow(withDelay(desk.clip, 10));
     auto first = desk.request();
     auto again = desk.request();
     for (int delay = 11; delay < 20; ++delay) {
-        desk.gif.follow(withDelay(desk.clip, delay));
+        desk.follow(withDelay(desk.clip, delay));
         std::this_thread::sleep_for(4ms);
     }
     auto second = desk.request();
-    desk.gif.follow(withDelay(desk.clip, 50));
+    desk.follow(withDelay(desk.clip, 50));
     CHECK(read(first.get()).frames.at(0).delay == 10);
     CHECK(read(again.get()).frames.at(0).delay == 10);
     CHECK(read(second.get()).frames.at(0).delay == 19);
@@ -175,7 +190,7 @@ void finishesWhatIsToBeSaved() {
 void saysWhenItFails() {
     Desk desk(recorded(3), 1ms);
     desk.files.fails = true;
-    desk.gif.follow(withDelay(desk.clip, 10));
+    desk.follow(withDelay(desk.clip, 10));
     CHECK(desk.request().get().failure != nullptr);
     CHECK(desk.gif.size().isOld && desk.gif.size().bytes == RecordedBytes);
     std::this_thread::sleep_for(30ms);
@@ -197,7 +212,7 @@ void canGoAnyTime() {
             files.slowness = 2ms;
             gif.follow(withDelay(clip, 10));
             if (round % 2 == 0) {
-                gif.whenFinished([&](const FinishedGif::Result&) { ++told; });
+                gif.whenFinished(withDelay(clip, 10), [&](const FinishedGif::Result&) { ++told; });
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(round % 5));
         }

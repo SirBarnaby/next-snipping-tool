@@ -69,20 +69,23 @@ FinishedGif::Size FinishedGif::size() {
     if (latest_ == recorded_) {
         return {.bytes = recordedBytes_};
     }
-    const bool isKnown = isFinished(latest_) && !finished_->failure;
-    return {.bytes = isKnown ? finished_->bytes : lastBytes_, .isOld = !isKnown};
+    const bool isRight = isKnown(latest_) && !finished_->failure;
+    return {.bytes = isRight ? finished_->bytes : lastBytes_, .isOld = !isRight};
 }
 
-void FinishedGif::whenFinished(std::function<void(const Result&)> tell) {
+void FinishedGif::recordedIsReplaced() {
+    const std::scoped_lock lock(mutex_);
+    isReplaced_ = true;
+}
+
+void FinishedGif::whenFinished(const Clip& clip, std::function<void(const Result&)> tell) {
     std::optional<Result> result;
     {
         const std::scoped_lock lock(mutex_);
-        // One that failed is tried again, because the disk may have room by now.
-        if (isFinished(latest_) && (latest_ == recorded_ || !finished_->failure)) {
-            result = resultFor(latest_);
-        } else {
-            requests_.push_back({.clip = latest_, .tell = std::move(tell)});
-            if (writing_ && *writing_ != latest_ && !isRequested(*writing_)) {
+        result = takeFinished(clip);
+        if (!result) {
+            requests_.push_back({.clip = clip, .tell = std::move(tell)});
+            if (writing_ && *writing_ != clip && !isRequested(*writing_)) {
                 stopWriting_.request_stop();
             }
         }
@@ -94,13 +97,22 @@ void FinishedGif::whenFinished(std::function<void(const Result&)> tell) {
     }
 }
 
-bool FinishedGif::isFinished(const Clip& clip) const {
+bool FinishedGif::isKnown(const Clip& clip) const {
     return clip == recorded_ || (finished_ && finished_->clip == clip);
 }
 
-FinishedGif::Result FinishedGif::resultFor(const Clip& clip) const {
-    return clip == recorded_ ? Result{.clip = clip, .file = nullptr, .bytes = recordedBytes_, .failure = nullptr}
-                             : *finished_;
+// Nothing if it must be written. One that failed is tried again, because the disk may have room
+// by now.
+std::optional<FinishedGif::Result> FinishedGif::takeFinished(const Clip& clip) {
+    if (clip == recorded_ && !isReplaced_) {
+        return Result{.clip = clip, .file = nullptr, .bytes = recordedBytes_, .failure = nullptr};
+    }
+    if (!finished_ || finished_->clip != clip || !finished_->file) {
+        return std::nullopt;
+    }
+    Result result = *finished_;
+    finished_->file.reset();
+    return result;
 }
 
 bool FinishedGif::isRequested(const Clip& clip) const {
@@ -124,18 +136,18 @@ void FinishedGif::work(const std::stop_token& stop) {
             lastBytes_ = result->bytes;
         }
         finished_ = std::move(result);
+        // The first one who asked gets the file.
+        const auto asked = std::ranges::find(requests_, finished_->clip, &Request::clip);
+        std::function<void(const Result&)> tell;
         const Result told = *finished_;
-        std::vector<Request> answered;
-        std::erase_if(requests_, [&](Request& request) {
-            const bool isAnswered = request.clip == told.clip;
-            if (isAnswered) {
-                answered.push_back(std::move(request));
-            }
-            return isAnswered;
-        });
+        if (asked != requests_.end()) {
+            tell = std::move(asked->tell);
+            requests_.erase(asked);
+            finished_->file.reset();
+        }
         lock.unlock();
-        for (const Request& request : answered) {
-            request.tell(told);
+        if (tell) {
+            tell(told);
         }
         changed_();
         lock.lock();
@@ -145,7 +157,7 @@ void FinishedGif::work(const std::stop_token& stop) {
 // What is to be saved comes first, and at once. Otherwise the clip as it is now, after a moment
 // without a change. Nothing at the end.
 std::optional<Clip> FinishedGif::nextClip(std::unique_lock<std::mutex>& lock, const std::stop_token& stop) {
-    while (wake_.wait(lock, stop, [this] { return !requests_.empty() || !isFinished(latest_); }) &&
+    while (wake_.wait(lock, stop, [this] { return !requests_.empty() || !isKnown(latest_); }) &&
            !stop.stop_requested()) {
         if (!requests_.empty()) {
             return requests_.front().clip;
@@ -163,7 +175,7 @@ std::optional<Clip> FinishedGif::nextClip(std::unique_lock<std::mutex>& lock, co
 std::optional<FinishedGif::Result> FinishedGif::write(const Clip& clip, const std::stop_token& stop) {
     Result result{.clip = clip, .file = nullptr, .bytes = 0, .failure = nullptr};
     try {
-        std::shared_ptr<gif::GifSink> file = newFile_();
+        std::shared_ptr<NewGif> file = newFile_();
         Counted counted(*file);
         if (!writeGif(clip, counted, threads_, stop)) {
             return std::nullopt;
