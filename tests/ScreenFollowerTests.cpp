@@ -78,7 +78,7 @@ struct Desk {
         const bool concernsUs = !isLocked && std::ranges::any_of(areas, [](const Rect& each) { return !each.intersected(Part).empty(); });
         follower.take({.picture = picture, .pictureChanged = !areas.empty(), .changed = areas, .pointer = pointer});
         // Lets the recorder catch up, so that no look takes the place of another.
-        for (int i = 0; i < 5 || (i < 5000 && concernsUs && !result.ended && recorder.effort().frames == before); ++i) {
+        for (int i = 0; i < 5 || (i < 60000 && concernsUs && !result.ended && recorder.effort().frames == before); ++i) {
             std::this_thread::sleep_for(1ms);
         }
     }

@@ -94,7 +94,7 @@ public:
                 }
             }
             Sleep(60);
-            (void)waitFor([&] { return !isRecording || read_ > before; }, sleepBriefly, 2000);
+            (void)waitFor([&] { return !isRecording || read_ > before; }, sleepBriefly);
         }
     }
 

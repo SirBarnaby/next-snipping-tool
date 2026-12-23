@@ -48,7 +48,7 @@ public:
 
     // Each stays until the recorder has asked for it, because on a busy PC the next one would take
     // its place.
-    void show(std::initializer_list<Rgb> colors) {
+    void show(std::initializer_list<Rgb> colors, DWORD longestMs = Patience) {
         for (const Rgb color : colors) {
             const int before = asked_;
             const bool isWatched = isFollowed();
@@ -64,7 +64,7 @@ public:
                 }
             }
             Sleep(OneFrame);
-            (void)waitFor([&] { return !isWatched || asked_ > before; }, sleepBriefly, 2000);
+            (void)waitFor([&] { return !isWatched || asked_ > before; }, sleepBriefly, longestMs);
         }
     }
     // Nobody can read a picture as long as this exists, so no GIF gets finished.

@@ -377,7 +377,8 @@ void keepsWhatCouldBeWritten(const std::filesystem::path& folder) {
     CHECK(blocker && GetFileSizeEx(blocker.get(), &size) && size.QuadPart > 0);
     from.Offset = size.LowPart + 4;
     CHECK(LockFileEx(blocker.get(), LOCKFILE_EXCLUSIVE_LOCK, 0, 1 << 20, 0, &from));
-    screen.show({Red, Green});  // the recorder has noticed by now, and this thread not yet
+    // The recorder has noticed after this, and this thread not yet. From then on nobody asks for more.
+    screen.show({Red, Green}, 2000);
     blocker.reset();  // a locked part can't be read either, unlike a full disk
     CHECK(app.hears("finished"));
     CHECK(app.story() == "stopped finished" && app.last("stopped").reason == RecordingEnd::Failed);
