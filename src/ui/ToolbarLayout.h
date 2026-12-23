@@ -1,0 +1,63 @@
+#pragma once
+
+#include "core/Rect.h"
+#include "ui/Measure.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace snip {
+struct Settings;
+}
+
+namespace snip::ui {
+
+enum class ToolbarButton { Rectangle, Freeform, Window, FullScreen, Gif, Folder, Panel, Delay, Close };
+
+// The buttons to show, in order. Those of Windows' own tool are always there, the others as set.
+// The folder button also shows whenever a folder is chosen, whatever the look.
+[[nodiscard]] std::vector<ToolbarButton> toolbarButtons(const Settings& settings, bool folderChosen);
+
+struct ToolbarState {
+    ToolbarButton chosen = ToolbarButton::Rectangle;
+    std::optional<std::wstring> folder;  // its name, or nothing for the clipboard only
+};
+
+// Two ways to draw the same toolbar: the look the user picked, and Windows' own.
+struct ToolbarStyle {
+    int button;
+    int icon;
+    bool fillsChosen;  // with the accent color, instead of a line below
+};
+[[nodiscard]] ToolbarStyle pickedStyle() noexcept;
+[[nodiscard]] ToolbarStyle windowsStyle() noexcept;
+
+struct ToolbarLayout {
+    struct ButtonPlace {
+        ToolbarButton button{};
+        Rect place;
+        Rect icon;
+        wchar_t glyph = 0;
+        Rect underline;  // empty if it has none
+        bool isChosen = false;
+        // Only the folder button has words
+        std::wstring words;
+        Rect wordsPlace;
+        Rect arrow;
+    };
+
+    Size size;
+    int iconSize = 0;
+    int arrowSize = 0;
+    int fontSize = 0;
+    bool fillsChosen = false;
+    std::vector<ButtonPlace> buttons;
+    std::vector<Rect> separators;
+};
+
+[[nodiscard]] ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const ToolbarState& state,
+                                          const ToolbarStyle& style, unsigned dpi, int textPercent,
+                                          const MeasureWords& measure);
+
+}  // namespace snip::ui

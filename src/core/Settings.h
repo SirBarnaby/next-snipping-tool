@@ -36,6 +36,10 @@ struct Settings {
     bool previewDraw = true;
     bool previewMove = true;
 
+    // Shows anyway while a GIF is recorded or a snip waits to be saved.
+    bool trayIcon = true;
+    bool explorerMenu = true;  // "Save snips here"
+
     bool pinOnEveryDesktop = true;
     bool keepSnipsForADay = true;
     bool takeShortcut = true;  // Win+Shift+S

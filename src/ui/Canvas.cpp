@@ -1,0 +1,101 @@
+#include "ui/Canvas.h"
+
+#include <cmath>
+
+namespace snip::ui {
+
+namespace {
+
+D2D1_RECT_F toF(const Rect& rect) {
+    return {static_cast<float>(rect.left), static_cast<float>(rect.top), static_cast<float>(rect.right),
+            static_cast<float>(rect.bottom)};
+}
+
+D2D1_COLOR_F toF(look::Color color) {
+    return {static_cast<float>(color.red) / 255, static_cast<float>(color.green) / 255,
+            static_cast<float>(color.blue) / 255, static_cast<float>(color.alpha) / 255};
+}
+
+}  // namespace
+
+Fonts::Fonts() {
+    require(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), &factory_), "DWriteCreateFactory");
+}
+
+IDWriteTextFormat* Fonts::get(Font font, int size, Align align, Lines lines) {
+    ComPtr<IDWriteTextFormat>& format = formats_[{font, size, align, lines}];
+    if (!format) {
+        ComPtr<IDWriteTextFormat> made;
+        require(factory_->CreateTextFormat(font == Font::Icons ? look::font::Icons : look::font::Words, nullptr,
+                                           DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                           DWRITE_FONT_STRETCH_NORMAL, static_cast<float>(size), L"en-us", &made),
+                "CreateTextFormat");
+        if (align == Align::Center) {
+            require(made->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER), "SetTextAlignment");
+        }
+        if (lines == Lines::OneWithDots) {
+            ComPtr<IDWriteInlineObject> dots;
+            require(factory_->CreateEllipsisTrimmingSign(made.Get(), &dots), "CreateEllipsisTrimmingSign");
+            const DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+            require(made->SetTrimming(&trimming, dots.Get()), "SetTrimming");
+            require(made->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP), "SetWordWrapping");
+        } else {
+            // Between words if it can, inside a long name if it must.
+            require(made->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK), "SetWordWrapping");
+        }
+        if (align == Align::Center || lines == Lines::OneWithDots) {
+            require(made->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER), "SetParagraphAlignment");
+        }
+        format = std::move(made);
+    }
+    return format.Get();
+}
+
+Size Fonts::measure(std::wstring_view words, int size, int width) {
+    ComPtr<IDWriteTextLayout> layout;
+    require(factory_->CreateTextLayout(words.data(), static_cast<UINT32>(words.size()),
+                                       get(Font::Words, size, Align::Left, Lines::Break), static_cast<float>(width),
+                                       10000.0f, &layout),
+            "CreateTextLayout");
+    DWRITE_TEXT_METRICS metrics{};
+    require(layout->GetMetrics(&metrics), "GetMetrics");
+    return {static_cast<int>(std::ceil(metrics.width)), static_cast<int>(std::ceil(metrics.height))};
+}
+
+Canvas::Canvas(ID2D1RenderTarget& target, Fonts& fonts) : target_(target), fonts_(fonts) {
+    require(target.CreateSolidColorBrush(D2D1_COLOR_F{}, &brush_), "CreateSolidColorBrush");
+}
+
+void Canvas::clear(look::Color color) const {
+    target_.Clear(toF(color));
+}
+
+void Canvas::fill(const Rect& place, look::Color color) const {
+    if (!place.empty()) {
+        brush_->SetColor(toF(color));
+        target_.FillRectangle(toF(place), brush_.Get());
+    }
+}
+
+void Canvas::picture(const Rect& place, ID2D1Bitmap* bitmap) const {
+    if (bitmap && !place.empty()) {
+        target_.DrawBitmap(bitmap, toF(place), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    }
+}
+
+void Canvas::words(const Rect& place, std::wstring_view words, int size, look::Color color, Align align,
+                   Lines lines) const {
+    write(place, words, fonts_.get(Font::Words, size, align, lines), color);
+}
+
+void Canvas::icon(const Rect& place, wchar_t icon, int size, look::Color color) const {
+    write(place, {&icon, 1}, fonts_.get(Font::Icons, size, Align::Center, Lines::Break), color);
+}
+
+void Canvas::write(const Rect& place, std::wstring_view words, IDWriteTextFormat* format, look::Color color) const {
+    brush_->SetColor(toF(color));
+    target_.DrawText(words.data(), static_cast<UINT32>(words.size()), format, toF(place), brush_.Get(),
+                     D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+}  // namespace snip::ui

@@ -1,0 +1,31 @@
+#pragma once
+
+#include "theme/Look.h"
+#include "ui/Canvas.h"
+#include "ui/PanelLayout.h"
+#include "ui/PreviewLayout.h"
+#include "ui/ToolbarLayout.h"
+
+#include <cstddef>
+#include <optional>
+
+namespace snip::ui {
+
+// The colors that depend on Windows' own settings.
+struct Colors {
+    look::Palette palette;
+    look::Color accent;
+};
+
+// The button under the pointer, and whether it is held down.
+struct Pointed {
+    std::optional<std::size_t> button;
+    bool pressed = false;
+};
+
+void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colors, ID2D1Bitmap* snip,
+           const Pointed& pointed = {});
+void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colors, const Pointed& pointed = {});
+void paint(const Canvas& canvas, const PanelLayout& layout, const Colors& colors);
+
+}  // namespace snip::ui

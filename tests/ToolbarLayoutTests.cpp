@@ -1,0 +1,108 @@
+#include "Check.h"
+#include "core/Settings.h"
+#include "theme/Look.h"
+#include "ui/PanelLayout.h"
+#include "ui/ToolbarLayout.h"
+
+#include <algorithm>
+#include <string>
+
+using namespace snip;
+using namespace snip::ui;
+using Button = ToolbarButton;
+
+namespace {
+
+Size measure(std::wstring_view words, int fontSize, int width) {
+    return {std::min(width, static_cast<int>(words.size()) * fontSize / 2), fontSize * 4 / 3};
+}
+
+Settings with(Look look) {
+    Settings settings;
+    applyLook(settings, look);
+    return settings;
+}
+
+void showsExactlyWindowsOwnFive() {
+    const std::vector five{Button::Rectangle, Button::Freeform, Button::Window, Button::FullScreen, Button::Close};
+    CHECK(toolbarButtons(with(Look::LikeWindows), false) == five);
+
+    // As wide as Windows' own, which is 243 with its clear edge of 1 pixel on each side.
+    const auto layout = layOutToolbar(five, {}, windowsStyle(), 96, 100, measure);
+    CHECK(layout.size.width == 241 && layout.size.height == 48);
+    CHECK(layout.separators.size() == 1 && layout.separators[0] == (Rect{192, 14, 193, 34}));
+}
+
+void alwaysShowsWhereSnipsGo() {
+    const auto buttons = toolbarButtons(with(Look::LikeWindows), true);
+    CHECK(buttons.size() == 6 && std::ranges::count(buttons, Button::Folder) == 1);
+    const auto layout = layOutToolbar(buttons, {.folder = L"Client work"}, windowsStyle(), 96, 100, measure);
+    const auto folder = std::ranges::find(layout.buttons, Button::Folder, &ToolbarLayout::ButtonPlace::button);
+    CHECK(folder->words == L"Client work" && !folder->underline.empty());
+
+    const auto off = layOutToolbar(toolbarButtons({}, false), {}, pickedStyle(), 96, 100, measure);
+    const auto clipboard = std::ranges::find(off.buttons, Button::Folder, &ToolbarLayout::ButtonPlace::button);
+    CHECK(clipboard->words == L"Clipboard only" && clipboard->underline.empty());
+    CHECK(clipboard->glyph != folder->glyph);
+}
+
+void leavesNoGaps() {
+    for (const unsigned dpi : {96u, 120u, 144u, 192u, 288u}) {
+        for (const int percent : {100, 225}) {
+            for (const ToolbarStyle& style : {pickedStyle(), windowsStyle()}) {
+                const auto layout = layOutToolbar(toolbarButtons({}, true), {.folder = std::wstring(200, L'x')}, style,
+                                                  dpi, percent, measure);
+                int x = 0;
+                std::size_t separator = 0;
+                for (const auto& button : layout.buttons) {
+                    if (separator < layout.separators.size() && layout.separators[separator].left == x) {
+                        x = layout.separators[separator++].right;
+                    }
+                    CHECK(button.place.left == x);
+                    CHECK(button.icon.intersected(button.place) == button.icon);
+                    CHECK(button.arrow.empty() || button.arrow.intersected(button.place) == button.arrow);
+                    x = button.place.right;
+                }
+                CHECK(separator == layout.separators.size() && x == layout.size.width);
+            }
+        }
+    }
+}
+
+void thePanelStaysStill() {
+    PanelFacts facts;
+    facts.position = {5, 7};
+    const auto before = layOutPanel({}, facts, 96, 100, measure);
+    facts.position = {-1204, 1079};
+    facts.area = Size{1920, 1080};
+    const auto after = layOutPanel({}, facts, 96, 100, measure);
+    CHECK(before.size.width == after.size.width && before.size.height == after.size.height);
+    CHECK(after.rows.size() == 4 && after.cells.size() == 81 && after.middle.size() == 4);
+    CHECK(after.rows[0].valueWords == L"-1204, 1079");
+    CHECK(before.rows[1].valueWords.empty() && after.rows[1].valueWords == L"1920 x 1080");
+    CHECK(after.rows[2].valueWords == L"#000000" && !after.rows[2].swatch.empty());
+    CHECK(after.rows[3].valueWords == L"Clipboard only");
+}
+
+void eachPartOfThePanelCanGo() {
+    Settings settings;
+    settings.panelMagnifier = settings.panelColor = false;
+    const auto some = layOutPanel(settings, {}, 96, 100, measure);
+    CHECK(some.cells.empty() && some.middle.empty() && some.rows.size() == 3);
+    settings.panelPosition = settings.panelSize = settings.panelFolder = false;
+    CHECK(layOutPanel(settings, {}, 96, 100, measure).size.width == 0);
+    settings.panelMagnifier = true;
+    const auto only = layOutPanel(settings, {}, 96, 100, measure);
+    CHECK(only.size.width == only.size.height && only.rows.empty());
+}
+
+}  // namespace
+
+int main() {
+    showsExactlyWindowsOwnFive();
+    alwaysShowsWhereSnipsGo();
+    leavesNoGaps();
+    thePanelStaysStill();
+    eachPartOfThePanelCanGo();
+    return snip::test::checkResult();
+}

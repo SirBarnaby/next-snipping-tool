@@ -1,0 +1,114 @@
+#include "ui/ToolbarLayout.h"
+
+#include "core/Settings.h"
+#include "text/Text.h"
+#include "theme/Look.h"
+
+#include <algorithm>
+
+namespace snip::ui {
+
+namespace {
+
+namespace sizes = look::toolbar;
+
+wchar_t glyphOf(ToolbarButton button, bool folderChosen) {
+    switch (button) {
+        case ToolbarButton::Rectangle: return 0xF407;
+        case ToolbarButton::Freeform: return 0xF408;
+        case ToolbarButton::Window: return 0xF7ED;
+        case ToolbarButton::FullScreen: return 0xE9A6;
+        case ToolbarButton::Gif: return 0xF4A9;
+        case ToolbarButton::Folder: return folderChosen ? 0xF12B : 0xE77F;
+        case ToolbarButton::Panel: return 0xF272;
+        case ToolbarButton::Delay: return 0xE916;
+        default: return 0xEDAE;
+    }
+}
+
+// Buttons of one kind stand together, with a line between the kinds.
+int kindOf(ToolbarButton button) {
+    return button <= ToolbarButton::Gif ? 0 : button == ToolbarButton::Folder ? 1 : 2;
+}
+
+Rect middleOf(const Rect& place, int size) {
+    const int left = place.left + (place.width() - size) / 2;
+    const int top = place.top + (place.height() - size) / 2;
+    return {left, top, left + size, top + size};
+}
+
+}  // namespace
+
+std::vector<ToolbarButton> toolbarButtons(const Settings& settings, bool folderChosen) {
+    std::vector<ToolbarButton> buttons{ToolbarButton::Rectangle, ToolbarButton::Freeform, ToolbarButton::Window,
+                                       ToolbarButton::FullScreen};
+    const auto add = [&](bool wanted, ToolbarButton button) {
+        if (wanted) {
+            buttons.push_back(button);
+        }
+    };
+    add(settings.gifButton, ToolbarButton::Gif);
+    add(settings.folderButton || folderChosen, ToolbarButton::Folder);
+    add(settings.panelButton, ToolbarButton::Panel);
+    add(settings.delayButton, ToolbarButton::Delay);
+    add(true, ToolbarButton::Close);
+    return buttons;
+}
+
+ToolbarStyle pickedStyle() noexcept {
+    return {.button = sizes::Button, .icon = sizes::Icon, .fillsChosen = false};
+}
+
+ToolbarStyle windowsStyle() noexcept {
+    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .fillsChosen = true};
+}
+
+ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const ToolbarState& state,
+                            const ToolbarStyle& style, unsigned dpi, int textPercent, const MeasureWords& measure) {
+    const auto px = [&](int size) { return look::scaled(size, dpi); };
+    const int button = px(style.button);
+    const int line = px(look::LineWidth);
+    const int underline = px(sizes::ChosenUnderline);
+
+    ToolbarLayout layout;
+    layout.iconSize = px(style.icon);
+    layout.arrowSize = px(sizes::Arrow);
+    layout.fontSize = look::scaled(look::font::Body, dpi * static_cast<unsigned>(textPercent) / 100);
+    layout.fillsChosen = style.fillsChosen;
+
+    int x = 0;
+    for (const ToolbarButton each : buttons) {
+        if (!layout.buttons.empty() && kindOf(layout.buttons.back().button) != kindOf(each)) {
+            const int half = px(sizes::SeparatorHeight) / 2;
+            layout.separators.push_back({x, button / 2 - half, x + line, button / 2 + half});
+            x += line;
+        }
+        ToolbarLayout::ButtonPlace place{.button = each,
+                                         .place = {x, 0, x + button, button},
+                                         .glyph = glyphOf(each, state.folder.has_value()),
+                                         .isChosen = each == state.chosen};
+        place.icon = middleOf(place.place, layout.iconSize);
+        if (each == ToolbarButton::Folder) {
+            place.words = state.folder.value_or(std::wstring(text(Text::ClipboardOnly)));
+            const int gap = px(sizes::BesideWords);
+            const int most = px(sizes::MostWords);
+            const int width = std::min(most, measure(place.words, layout.fontSize, most).width + gap / 2);
+            place.wordsPlace = {place.icon.right + gap, 0, place.icon.right + gap + width, button};
+            const int arrow = place.wordsPlace.right + gap;
+            place.arrow = {arrow, (button - layout.arrowSize) / 2, arrow + layout.arrowSize,
+                           (button + layout.arrowSize) / 2};
+            // As much room after the arrow as before the icon.
+            place.place.right = place.arrow.right + place.icon.left - x;
+        }
+        const bool savesHere = each == ToolbarButton::Folder && state.folder;
+        if (savesHere || (place.isChosen && !style.fillsChosen)) {
+            place.underline = {x, button - underline, place.place.right, button};
+        }
+        x = place.place.right;
+        layout.buttons.push_back(std::move(place));
+    }
+    layout.size = {x, button};
+    return layout;
+}
+
+}  // namespace snip::ui

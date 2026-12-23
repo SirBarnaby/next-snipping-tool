@@ -14,6 +14,13 @@ SNIP_TEXT(DelayButton, L"Delay")
 SNIP_TEXT(WhereSnipsGo, L"Where snips go: {0}")
 SNIP_TEXT(TooltipWithShortcut, L"{0} ({1})")
 
+// Panel
+SNIP_TEXT(PanelPosition, L"Position")
+SNIP_TEXT(PanelSize, L"Size")
+SNIP_TEXT(PanelColor, L"Color")
+SNIP_TEXT(PanelFolder, L"Folder")
+SNIP_TEXT(AreaSize, L"{0} x {1}")
+
 // Where snips go
 SNIP_TEXT(ClipboardOnly, L"Clipboard only")
 SNIP_TEXT(ExplorerFolder, L"Folder open in Explorer")

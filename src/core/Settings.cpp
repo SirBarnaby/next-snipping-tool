@@ -29,6 +29,8 @@ constexpr Switch Switches[] = {
     {L"DelayButton", &Settings::delayButton, Page::General, true},
     {L"PanelButton", &Settings::panelButton, Page::General, true},
     {L"FolderButton", &Settings::folderButton, Page::General, true},
+    {L"TrayIcon", &Settings::trayIcon, Page::General, true},
+    {L"ExplorerMenu", &Settings::explorerMenu, Page::Folders, true},
     {L"GuideLines", &Settings::guideLines, Page::Panel, true},
     {L"Panel", &Settings::showPanel, Page::Panel, true},
     {L"PanelMagnifier", &Settings::panelMagnifier, Page::Panel, true, &Settings::showPanel},
