@@ -114,10 +114,14 @@ void ControlsWindow::run() {
 }
 
 bool ControlsWindow::step(DWORD longestWaitMs) {
-    HANDLE changed = watch_.changed();
-    if (window_ && MsgWaitForMultipleObjectsEx(1, &changed, longestWaitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE) ==
-                       WAIT_OBJECT_0) {
+    const HANDLE events[] = {watch_.changed(), event_};
+    const DWORD got = window_ ? MsgWaitForMultipleObjectsEx(event_ ? 2 : 1, events, longestWaitMs, QS_ALLINPUT,
+                                                            MWMO_INPUTAVAILABLE)
+                              : WAIT_FAILED;
+    if (got == WAIT_OBJECT_0) {
         lookAgain();
+    } else if (event_ && got == WAIT_OBJECT_0 + 1) {
+        eventHappened_();
     }
     MSG message;
     while (window_ && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -177,6 +181,9 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             const RECT& place = *reinterpret_cast<const RECT*>(data);
             SetWindowPos(window, nullptr, place.left, place.top, place.right - place.left, place.bottom - place.top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
+            if (lookChanged_) {
+                lookChanged_(look_);
+            }
             return 0;
         }
         case WM_CLOSE:

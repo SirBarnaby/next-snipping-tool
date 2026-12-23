@@ -44,6 +44,7 @@ add_library(snip_core STATIC
   src/core/TrayMenu.cpp
   src/core/WaitingNote.cpp
   src/link/Message.cpp
+  src/settings/PageRows.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
   src/ui/PanelLayout.cpp
@@ -85,8 +86,8 @@ if(MSVC)
   target_link_libraries(snip_link PUBLIC snip_core user32)
 
   # What the app draws.
-  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/PreviewWindow.cpp)
-  target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite shcore)
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp)
+  target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite ole32 shcore windowscodecs)
 
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
   add_library(snip_controls STATIC src/controls/ControlsWindow.cpp)
@@ -95,6 +96,10 @@ if(MSVC)
     target_link_libraries(${target} PRIVATE snip_controls)
     target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/controls/Controls.manifest)
   endfunction()
+
+  # The settings window. It runs in a process of its own.
+  add_library(snip_settings_window STATIC src/settings/SettingsWindow.cpp)
+  target_link_libraries(snip_settings_window PUBLIC snip_controls snip_ui)
 
   # The shortcut and the keys while an area is chosen.
   add_library(snip_keys STATIC src/keys/KeyListener.cpp)

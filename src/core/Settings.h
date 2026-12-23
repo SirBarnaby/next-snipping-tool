@@ -5,12 +5,14 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace snip {
 
-// The pages of the settings window that have something to store here.
-enum class SettingsPage { General, Folders, Panel, Preview, Pins, Gif, Shortcuts };
+// The pages of the settings window, in their order.
+enum class SettingsPage { General, Folders, Panel, Preview, Pins, Gif, Shortcuts, About };
+inline constexpr std::size_t SettingsPages = 8;
 
 // What can be switched and chosen, with the values of a new install. Settings.cpp has the one
 // table that names each of them; loading, saving, looks and resetting all follow it.
@@ -49,6 +51,17 @@ struct Settings {
 
     friend bool operator==(const Settings&, const Settings&) = default;
 };
+
+struct SettingSwitch {
+    const wchar_t* name;  // as it is stored. Never used again for something else
+    bool Settings::* value;
+    SettingsPage page;
+    bool isExtra = false;                 // Windows' own tool doesn't have it
+    bool Settings::* onlyWith = nullptr;  // means nothing while this one is off
+};
+[[nodiscard]] std::span<const SettingSwitch> settingSwitches() noexcept;
+// The rates that fit GIF's hundredths of a second evenly.
+[[nodiscard]] std::span<const int> gifRates() noexcept;
 
 enum class Look { LikeWindows, WithExtras, Custom };
 

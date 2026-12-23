@@ -69,6 +69,68 @@ SNIP_TEXT(Cancel, L"Cancel")
 SNIP_TEXT(Close, L"Close")
 SNIP_TEXT(Settings, L"Settings")
 
+// Settings: pages
+SNIP_TEXT(SettingsTitle, L"{0} settings")
+SNIP_TEXT(PageGeneral, L"General")
+SNIP_TEXT(PageFolders, L"Folders")
+SNIP_TEXT(PagePanel, L"Crosshair panel")
+SNIP_TEXT(PagePreview, L"Preview")
+SNIP_TEXT(PagePins, L"Pins")
+SNIP_TEXT(PageGif, L"GIF")
+SNIP_TEXT(PageShortcuts, L"Shortcuts")
+SNIP_TEXT(PageAbout, L"About")
+SNIP_TEXT(ResetPage, L"Reset this page")
+SNIP_TEXT(On, L"On")
+SNIP_TEXT(Off, L"Off")
+
+// Settings: General
+SNIP_TEXT(StartAtSignIn, L"Start when I sign in")
+SNIP_TEXT(LookGroup, L"Look")
+SNIP_TEXT(LookLikeWindows, L"Like Windows")
+SNIP_TEXT(LookWithExtras, L"With extras")
+SNIP_TEXT(LookCustom, L"Custom")
+SNIP_TEXT(ToolbarGroup, L"Toolbar buttons")
+SNIP_TEXT(GifButton, L"Record a GIF")
+SNIP_TEXT(FolderButton, L"Folder")
+SNIP_TEXT(TrayGroup, L"Notification area")
+SNIP_TEXT(ShowTrayIcon, L"Show icon in the notification area")
+
+// Settings: Folders
+SNIP_TEXT(FoldersHelp, L"Press a number while you snip to choose its folder.")
+SNIP_TEXT(AddFolder, L"Add a folder")
+SNIP_TEXT(RemoveFolder, L"Remove")
+SNIP_TEXT(RemoveNamed, L"Remove {0}")
+SNIP_TEXT(NumberNamed, L"Number for {0}")
+SNIP_TEXT(FolderInUse, L"In use")
+SNIP_TEXT(ExplorerMenu, L"Show \"Save snips here\" when I right-click a folder")
+SNIP_TEXT(KeepSnips, L"Keep copied snips for a day")
+SNIP_TEXT(KeepSnipsHelp, L"You can still save them, or paste them into File Explorer as files.")
+
+// Settings: Crosshair panel
+SNIP_TEXT(ShowPanel, L"Show panel")
+SNIP_TEXT(ShowPanelHelp, L"Tab turns it on and off while you snip.")
+SNIP_TEXT(InPanelGroup, L"Show in panel")
+SNIP_TEXT(Magnifier, L"Magnifier")
+SNIP_TEXT(PanelPlaceGroup, L"Panel location")
+SNIP_TEXT(BesidePointer, L"Next to the pointer")
+SNIP_TEXT(InCorner, L"Top corner")
+SNIP_TEXT(LinesGroup, L"Lines")
+SNIP_TEXT(GuideLines, L"Guide lines")
+SNIP_TEXT(UseAccent, L"Use accent color")
+SNIP_TEXT(UseAccentHelp, L"When off, lines are white.")
+
+// Settings: Preview, Pins, GIF, Shortcuts, About
+SNIP_TEXT(ButtonsGroup, L"Buttons")
+SNIP_TEXT(PinEverywhere, L"Show on every desktop")
+SNIP_TEXT(PinsHelp, L"Scroll to zoom. Ctrl+scroll to fade. Double-click to close.")
+SNIP_TEXT(GifPointer, L"Show pointer")
+SNIP_TEXT(GifRate, L"Frames per second")
+SNIP_TEXT(TakeShortcut, L"Use for Win+Shift+S")
+SNIP_TEXT(TakeShortcutHelp, L"Off gives the shortcut back to Windows.")
+SNIP_TEXT(Version, L"Version {0}")
+SNIP_TEXT(CopyDetails, L"Copy details for support")
+SNIP_TEXT(DetailsCopied, L"Details copied")
+
 // The app's name. It stands here and nowhere else, so it can still change.
 SNIP_TEXT(AppName, L"Snipping")
 

@@ -1,15 +1,12 @@
 #include "app/TrayIcon.h"
 
-#include "ui/Canvas.h"
-#include "win/Com.h"
+#include "ui/Sample.h"
 #include "win/Handle.h"
 
 #include <shellapi.h>
-#include <wincodec.h>
 #include <windowsx.h>
 
 #include <algorithm>
-#include <cstdint>
 #include <utility>
 
 namespace snip::app {
@@ -41,37 +38,19 @@ struct MenuDeleter {
 }  // namespace
 
 Icon drawTrayIcon(int size, const WindowsLook& look, bool hasMark) {
-    ComPtr<IWICImagingFactory> pictures;
-    require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pictures)), "WIC");
-    const auto side = static_cast<UINT>(size);
-    ComPtr<IWICBitmap> drawn;
-    require(pictures->CreateBitmap(side, side, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &drawn), "a bitmap");
-    ComPtr<ID2D1Factory> factory;
-    require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()), "D2D1CreateFactory");
-    ComPtr<ID2D1RenderTarget> target;
-    require(factory->CreateWicBitmapRenderTarget(drawn.Get(), D2D1::RenderTargetProperties(), &target), "a target");
-    // Smooth in shades of gray, because what is behind the icon isn't known.
-    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     ui::Fonts fonts;
-    target->BeginDraw();
-    {
-        const ui::Canvas canvas(*target.Get(), fonts);
+    const Image drawn = ui::drawImage({size, size}, fonts, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
         canvas.clear({0, 0, 0, 0});
         canvas.icon({0, 0, size, size}, Glyph, size, look.windows.text);
         if (hasMark) {
             const int mark = std::max(4, size * 3 / 8);
             canvas.fill({size - mark, size - mark, size, size}, look.accent);
         }
-    }
-    require(target->EndDraw(), "drawing the icon");
-
-    std::vector<std::uint32_t> pixels(std::size_t{side} * side);
-    require(drawn->CopyPixels(nullptr, side * 4, static_cast<UINT>(pixels.size() * 4),
-                              reinterpret_cast<BYTE*>(pixels.data())),
-            "reading the icon");
-    const Bitmap color(CreateBitmap(size, size, 1, 32, pixels.data()));
+    });
+    const Bitmap color(CreateBitmap(size, size, 1, 32, drawn.pixels().data()));
     // The alpha says it all, but an icon must have a mask.
-    const std::vector<BYTE> nothing(((side + 15) / 16 * 2) * std::size_t{side});
+    const auto side = static_cast<std::size_t>(size);
+    const std::vector<BYTE> nothing((side + 15) / 16 * 2 * side);
     const Bitmap mask(CreateBitmap(size, size, 1, 1, nothing.data()));
     ICONINFO info{.fIcon = TRUE, .xHotspot = 0, .yHotspot = 0, .hbmMask = mask.get(), .hbmColor = color.get()};
     Icon icon(CreateIconIndirect(&info));

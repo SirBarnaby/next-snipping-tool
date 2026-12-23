@@ -1,0 +1,525 @@
+#include "settings/SettingsWindow.h"
+
+#include "core/Saving.h"
+#include "text/Text.h"
+#include "ui/Paint.h"
+#include "ui/Sample.h"
+
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
+
+#include <algorithm>
+#include <cstring>
+#include <utility>
+
+namespace snip {
+
+namespace {
+
+namespace xaml = controls::xaml;
+using xaml::Controls::Button;
+using xaml::Controls::ComboBox;
+using xaml::Controls::NavigationViewItem;
+using xaml::Controls::Orientation;
+using xaml::Controls::RadioButton;
+using xaml::Controls::StackPanel;
+using xaml::Controls::TextBlock;
+using xaml::Controls::ToggleSwitch;
+
+constexpr wchar_t Icons[SettingsPages] = {0xE713, 0xF12B, 0xF272, 0xE8A7, 0xE718, 0xF4A9, 0xE765, 0xE946};
+
+winrt::hstring words(Text name) {
+    return winrt::hstring(text(name));
+}
+
+TextBlock write(const winrt::hstring& what, double size, bool quiet = false) {
+    TextBlock block;
+    block.Text(what);
+    block.FontSize(size);
+    block.TextWrapping(xaml::TextWrapping::Wrap);
+    if (quiet) {
+        block.Opacity(0.6);
+    }
+    return block;
+}
+
+// "D:\\Client work" as people call it, and what is wrong with it if it isn't there.
+std::wstring lastPart(const std::wstring& path) {
+    const std::size_t end = path.find_last_not_of(L'\\');
+    const std::size_t line = end == std::wstring::npos ? end : path.rfind(L'\\', end);
+    return line == std::wstring::npos || path[end] == L':' ? path : path.substr(line + 1, end - line);
+}
+
+bool isGone(const std::wstring& path) {
+    // Asking a network folder can take a minute when it isn't there, so nobody asks.
+    const bool isNetwork = path.starts_with(L"\\\\") || GetDriveTypeW(path.substr(0, 3).c_str()) == DRIVE_REMOTE;
+    return !isNetwork && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES;
+}
+
+xaml::Media::Imaging::WriteableBitmap toBitmap(const Image& image) {
+    xaml::Media::Imaging::WriteableBitmap bitmap(static_cast<int>(image.width()), static_cast<int>(image.height()));
+    std::memcpy(bitmap.PixelBuffer().data(), image.pixels().data(), image.pixels().size());
+    bitmap.Invalidate();
+    return bitmap;
+}
+
+}  // namespace
+
+std::wstring supportDetails() {
+    // What Windows says about itself here is only true for programs with a manifest, as this one.
+    DWORD build = 0;
+    DWORD update = 0;
+    DWORD size = sizeof update;
+    wchar_t number[16]{};
+    DWORD numberSize = sizeof number;
+    constexpr wchar_t Place[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, Place, L"CurrentBuild", RRF_RT_REG_SZ, nullptr, number, &numberSize) == ERROR_SUCCESS) {
+        build = static_cast<DWORD>(_wtoi(number));
+    }
+    RegGetValueW(HKEY_LOCAL_MACHINE, Place, L"UBR", RRF_RT_REG_DWORD, nullptr, &update, &size);
+    std::wstring details(text(Text::AppName));
+    details += L" " + std::wstring(AppVersion) + L"\r\nWindows " + std::to_wstring(build) + L"." + std::to_wstring(update);
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR screen, HDC, LPRECT, LPARAM data) -> BOOL {
+            MONITORINFOEXW about{};
+            about.cbSize = sizeof about;
+            DEVMODEW mode{};
+            mode.dmSize = sizeof mode;
+            if (GetMonitorInfoW(screen, &about) && EnumDisplaySettingsW(about.szDevice, ENUM_CURRENT_SETTINGS, &mode)) {
+                *reinterpret_cast<std::wstring*>(data) += L"\r\nScreen " + std::to_wstring(mode.dmPelsWidth) + L" x " +
+                                                          std::to_wstring(mode.dmPelsHeight) + L", " +
+                                                          std::to_wstring(mode.dmDisplayFrequency) + L" Hz";
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&details));
+    return details + L"\r\nScaling " + std::to_wstring(GetDpiForSystem() * 100 / 96) + L"%, text " +
+           std::to_wstring(readWindowsLook().textPercent) + L"%";
+}
+
+SettingsWindow::SettingsWindow(Doors doors, const std::wstring& registry, const controls::ControlsWindow::Options& options)
+    : doors_(std::move(doors)),
+      store_(registry),
+      lastCustom_(registry + L"\\Custom"),
+      settings_(store_.load()),
+      folders_(store_.loadFolders()),
+      window_(options) {
+    window_.setTitle(text(Text::SettingsTitle, {text(Text::AppName)}));
+    window_.onEvent(store_.watch().changed(), [this] { readAgain(); });
+    window_.onLookChanged([this](const WindowsLook&) { refresh(); });
+
+    view_ = xaml::Controls::NavigationView();
+    view_.PaneDisplayMode(xaml::Controls::NavigationViewPaneDisplayMode::Left);
+    view_.IsBackButtonVisible(xaml::Controls::NavigationViewBackButtonVisible::Collapsed);
+    view_.IsPaneToggleButtonVisible(false);
+    view_.IsSettingsVisible(false);
+    view_.OpenPaneLength(280);
+    for (std::size_t i = 0; i < SettingsPages; ++i) {
+        NavigationViewItem item;
+        xaml::Controls::FontIcon icon;
+        icon.FontFamily(xaml::Media::FontFamily(look::font::Icons));
+        icon.Glyph(winrt::hstring(&Icons[i], 1));
+        item.Icon(icon);
+        item.Content(winrt::box_value(words(titleOf(static_cast<SettingsPage>(i)))));
+        view_.MenuItems().Append(item);
+    }
+    view_.SelectionChanged([this](const auto& view, const auto&) {
+        std::uint32_t place = 0;
+        if (view.MenuItems().IndexOf(view.SelectedItem(), place) && static_cast<SettingsPage>(place) != page_) {
+            showPage(static_cast<SettingsPage>(place));
+        }
+    });
+    window_.setContent(view_);
+    showPage(SettingsPage::General);
+}
+
+void SettingsWindow::showPage(SettingsPage page) {
+    page_ = page;
+    refreshers_.clear();
+    switches_.clear();
+    looks_.clear();
+    buttons_.clear();
+    lists_.clear();
+
+    StackPanel content;
+    content.Margin({24, 19, 24, 24});
+    content.Spacing(16);
+    content.MaxWidth(720);
+    content.HorizontalAlignment(xaml::HorizontalAlignment::Left);
+    TextBlock title = write(words(titleOf(page)), 28);
+    title.FontWeight(winrt::Windows::UI::Text::FontWeights::Light());
+    xaml::Automation::AutomationProperties::SetHeadingLevel(title, xaml::Automation::Peers::AutomationHeadingLevel::Level1);
+    content.Children().Append(title);
+    if (page == SettingsPage::Gif && doors_.gifPage) {
+        content.Children().Append(doors_.gifPage());
+    } else {
+        for (const PageRow& row : rowsOf(page)) {
+            add(content, row);
+        }
+    }
+    if (page != SettingsPage::About) {
+        Button reset = addButton(content, std::wstring(text(Text::ResetPage)), [this] {
+            change([this](Settings& settings) { resetPage(settings, page_); });
+        });
+        reset.Margin({0, 16, 0, 0});
+    }
+    xaml::Controls::ScrollViewer scroll;
+    scroll.Content(content);
+    view_.Content(scroll);
+    view_.SelectedItem(view_.MenuItems().GetAt(static_cast<std::uint32_t>(page)));
+    refresh();
+}
+
+void SettingsWindow::add(const Panel& page, const PageRow& row) {
+    using Kind = PageRow::Kind;
+    switch (row.kind) {
+        case Kind::Heading: {
+            TextBlock heading = write(words(row.label), 20);
+            heading.Margin({0, 12, 0, 0});
+            xaml::Automation::AutomationProperties::SetHeadingLevel(heading,
+                                                                    xaml::Automation::Peers::AutomationHeadingLevel::Level2);
+            page.Children().Append(heading);
+            break;
+        }
+        case Kind::Help: page.Children().Append(write(words(row.label), 14, true)); break;
+        case Kind::Switch: addSwitch(page, row); break;
+        case Kind::TwoChoices: addTwoChoices(page, row); break;
+        case Kind::Look: addLooks(page); break;
+        case Kind::GifRate: addGifRate(page, row); break;
+        case Kind::StartAtSignIn: {
+            ToggleSwitch toggle;
+            toggle.Header(winrt::box_value(words(row.label)));
+            toggle.OnContent(winrt::box_value(words(Text::On)));
+            toggle.OffContent(winrt::box_value(words(Text::Off)));
+            toggle.IsOn(doors_.startsAtSignIn());
+            toggle.Toggled([this](const auto& sender, const auto&) {
+                const bool on = sender.template as<ToggleSwitch>().IsOn();
+                if (on != doors_.startsAtSignIn()) {
+                    doors_.startAtSignIn(on);
+                }
+            });
+            page.Children().Append(toggle);
+            break;
+        }
+        case Kind::Folders: addFolders(page); break;
+        case Kind::LivePanel: addLive(page, false); break;
+        case Kind::LivePreview: addLive(page, true); break;
+        case Kind::About: addAbout(page); break;
+    }
+}
+
+void SettingsWindow::addSwitch(const Panel& page, const PageRow& row) {
+    StackPanel both;
+    both.Spacing(4);
+    ToggleSwitch toggle;
+    toggle.Header(winrt::box_value(words(row.label)));
+    toggle.OnContent(winrt::box_value(words(Text::On)));
+    toggle.OffContent(winrt::box_value(words(Text::Off)));
+    toggle.IsOn(settings_.*row.value);
+    both.Children().Append(toggle);
+    if (row.help) {
+        both.Children().Append(write(words(*row.help), 12, true));
+        xaml::Automation::AutomationProperties::SetHelpText(toggle, words(*row.help));
+    }
+    page.Children().Append(both);
+
+    const auto value = row.value;
+    toggle.Toggled([this, value](const auto& sender, const auto&) {
+        const bool on = sender.template as<ToggleSwitch>().IsOn();
+        // Also called when the window itself has set it, and then there is nothing to do.
+        if (settings_.*value != on) {
+            change([&](Settings& settings) { settings.*value = on; });
+        }
+    });
+    const auto known = std::ranges::find(settingSwitches(), value, &SettingSwitch::value);
+    const auto onlyWith = known == settingSwitches().end() ? nullptr : known->onlyWith;
+    refreshers_.push_back([this, toggle, value, onlyWith] {
+        toggle.IsOn(settings_.*value);
+        toggle.IsEnabled(!onlyWith || settings_.*onlyWith);
+    });
+    switches_.emplace_back(value, toggle);
+}
+
+void SettingsWindow::addTwoChoices(const Panel& page, const PageRow& row) {
+    StackPanel both;
+    const auto value = row.value;
+    for (const bool on : {false, true}) {
+        RadioButton choice;
+        choice.Content(winrt::box_value(words(on ? row.other : row.label)));
+        choice.GroupName(words(row.label));
+        choice.Checked([this, value, on](const auto&, const auto&) {
+            if (settings_.*value != on) {
+                change([&](Settings& settings) { settings.*value = on; });
+            }
+        });
+        refreshers_.push_back([this, choice, value, on] { choice.IsChecked(settings_.*value == on); });
+        both.Children().Append(choice);
+    }
+    page.Children().Append(both);
+}
+
+void SettingsWindow::addLooks(const Panel& page) {
+    StackPanel all;
+    constexpr std::pair<Look, Text> Looks[] = {
+        {Look::LikeWindows, Text::LookLikeWindows}, {Look::WithExtras, Text::LookWithExtras}, {Look::Custom, Text::LookCustom}};
+    for (const auto& [look, name] : Looks) {
+        RadioButton choice;
+        choice.Content(winrt::box_value(words(name)));
+        choice.GroupName(L"Look");
+        choice.Checked([this, look = look](const auto&, const auto&) { chooseLook(look); });
+        refreshers_.push_back([this, choice, look = look] { choice.IsChecked(lookOf(settings_) == look); });
+        all.Children().Append(choice);
+        looks_.push_back(choice);
+    }
+    page.Children().Append(all);
+}
+
+void SettingsWindow::chooseLook(Look look) {
+    const Look before = lookOf(settings_);
+    if (look == before) {
+        return;
+    }
+    if (before == Look::Custom) {
+        // Kept, or one click would throw away what someone has put together.
+        lastCustom_.save(settings_, lastCustom_.load());
+    }
+    if (look == Look::Custom) {
+        const Settings custom = lastCustom_.load();
+        if (lookOf(custom) == Look::Custom) {
+            change([&](Settings& settings) {
+                for (const SettingSwitch& each : settingSwitches()) {
+                    if (each.isExtra) {
+                        settings.*each.value = custom.*each.value;
+                    }
+                }
+            });
+        } else {
+            refresh();  // there never was one. It becomes Custom with the first switch that is changed
+        }
+        return;
+    }
+    change([&](Settings& settings) { applyLook(settings, look); });
+}
+
+void SettingsWindow::addGifRate(const Panel& page, const PageRow& row) {
+    ComboBox list;
+    list.Header(winrt::box_value(words(row.label)));
+    list.MinWidth(120);
+    for (const int rate : gifRates()) {
+        list.Items().Append(winrt::box_value(winrt::to_hstring(rate)));
+    }
+    list.SelectionChanged([this](const auto& sender, const auto&) {
+        const int place = sender.template as<ComboBox>().SelectedIndex();
+        if (place >= 0 && gifRates()[static_cast<std::size_t>(place)] != settings_.gifFramesPerSecond) {
+            change([&](Settings& settings) { settings.gifFramesPerSecond = gifRates()[static_cast<std::size_t>(place)]; });
+        }
+    });
+    refreshers_.push_back([this, list] {
+        const auto found = std::ranges::find(gifRates(), settings_.gifFramesPerSecond);
+        list.SelectedIndex(static_cast<int>(found - gifRates().begin()));
+    });
+    page.Children().Append(list);
+    lists_.push_back(list);
+}
+
+Button SettingsWindow::addButton(const Panel& page, const std::wstring& label, std::function<void()> pressed) {
+    Button button;
+    button.Content(winrt::box_value(winrt::hstring(label)));
+    button.Click([pressed = std::move(pressed)](const auto&, const auto&) { pressed(); });
+    page.Children().Append(button);
+    buttons_.push_back(button);
+    return button;
+}
+
+void SettingsWindow::addFolders(const Panel& page) {
+    StackPanel list;
+    list.Spacing(12);
+    page.Children().Append(list);
+    Button add = addButton(page, std::wstring(text(Text::AddFolder)), [this] {
+        const auto free = std::ranges::find_if(folders_.numbered, &std::wstring::empty);
+        const auto picked = free == folders_.numbered.end() ? std::nullopt : doors_.pickFolder();
+        if (picked && std::ranges::find(folders_.numbered, *picked) == folders_.numbered.end()) {
+            const auto place = static_cast<std::size_t>(free - folders_.numbered.begin());
+            changeFolders([&](FolderSettings& folders) { folders.numbered[place] = *picked; });
+        }
+    });
+    refreshers_.push_back([this, list, add] {
+        listFolders(list);
+        // There are nine number keys, so there is no tenth folder.
+        add.IsEnabled(std::ranges::any_of(folders_.numbered, &std::wstring::empty));
+    });
+}
+
+void SettingsWindow::listFolders(const Panel& list) {
+    list.Children().Clear();
+    lists_.clear();
+    buttons_.erase(std::ranges::remove_if(buttons_, [](const Button& button) { return button.Tag() != nullptr; }).begin(),
+                   buttons_.end());
+    for (std::size_t i = 0; i < FolderSettings::Most; ++i) {
+        const std::wstring& path = folders_.numbered[i];
+        if (path.empty()) {
+            continue;
+        }
+        const std::wstring name = lastPart(path);
+        StackPanel row;
+        row.Orientation(Orientation::Horizontal);
+        row.Spacing(12);
+
+        ComboBox number;
+        for (std::size_t n = 1; n <= FolderSettings::Most; ++n) {
+            number.Items().Append(winrt::box_value(winrt::to_hstring(static_cast<std::uint32_t>(n))));
+        }
+        number.SelectedIndex(static_cast<int>(i));
+        xaml::Automation::AutomationProperties::SetName(number, winrt::hstring(text(Text::NumberNamed, {name})));
+        number.SelectionChanged([this, i](const auto& sender, const auto&) {
+            const int place = sender.template as<ComboBox>().SelectedIndex();
+            if (place >= 0 && static_cast<std::size_t>(place) != i) {
+                // The one that has that number gets this one's, so none is ever lost.
+                changeFolders([&](FolderSettings& folders) {
+                    std::swap(folders.numbered[i], folders.numbered[static_cast<std::size_t>(place)]);
+                });
+            }
+        });
+        row.Children().Append(number);
+        lists_.push_back(number);
+
+        StackPanel about;
+        about.Width(380);
+        TextBlock title = write(winrt::hstring(path == folders_.chosen ? name + L"  \u2022  " + std::wstring(text(Text::FolderInUse)) : name), 14);
+        title.TextWrapping(xaml::TextWrapping::NoWrap);
+        title.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
+        about.Children().Append(title);
+        TextBlock where = write(isGone(path) ? words(Text::FolderGone) : winrt::hstring(path), 12, true);
+        where.TextWrapping(xaml::TextWrapping::NoWrap);
+        where.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
+        about.Children().Append(where);
+        xaml::Controls::ToolTipService::SetToolTip(about, winrt::box_value(winrt::hstring(path)));
+        row.Children().Append(about);
+
+        Button remove = addButton(row, std::wstring(text(Text::RemoveFolder)), [this, i] {
+            // Only from this list. If it is in use, snips go on going there, because a silent stop
+            // would cost some.
+            changeFolders([&](FolderSettings& folders) { folders.numbered[i].clear(); });
+        });
+        remove.Tag(winrt::box_value(true));
+        xaml::Automation::AutomationProperties::SetName(remove, winrt::hstring(text(Text::RemoveNamed, {name})));
+        list.Children().Append(row);
+    }
+}
+
+// The card after a snip that was only copied, with every button that the page can take away.
+Card SettingsWindow::sampleCard() {
+    Saving saving({.path = L"C:\\", .name = {}});
+    (void)saving.snipTaken(1);
+    return saving.card().value();
+}
+
+void SettingsWindow::addLive(const Panel& page, bool preview) {
+    xaml::Controls::Image picture;
+    picture.HorizontalAlignment(xaml::HorizontalAlignment::Left);
+    picture.VerticalAlignment(xaml::VerticalAlignment::Top);
+    xaml::Controls::Border room;  // as high as it can get, so that the switches below stay in place
+    room.Child(picture);
+    page.Children().Append(room);
+    refreshers_.push_back([this, picture, room, preview] {
+        const unsigned dpi = GetDpiForWindow(window_.window());
+        const int textPercent = window_.look().textPercent;
+        const ui::Colors colors{.palette = window_.look().windows, .accent = window_.look().accent};
+        const ui::MeasureWords measure = [this](std::wstring_view what, int size, int width) {
+            return fonts_.measure(what, size, width);
+        };
+        std::optional<Image> drawn;
+        int most = 0;
+        if (preview) {
+            const Image page = ui::samplePage(1280, 720);
+            const ui::PreviewSettings how{
+                .dpi = dpi, .textPercent = textPercent, .sizeOfWindowsOwn = lookOf(settings_) == Look::LikeWindows};
+            Card card = sampleCard();
+            for (const bool sizeOfWindowsOwn : {false, true}) {
+                most = std::max(most, ui::layOutPreview(card, {1280, 720}, {dpi, textPercent, sizeOfWindowsOwn}, measure).size.height);
+            }
+            keepWantedButtons(card, settings_);
+            const auto layout = ui::layOutPreview(card, {1280, 720}, how, measure);
+            drawn = ui::drawImage(layout.size, fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget& target) {
+                ui::paint(canvas, layout, colors, ui::toBitmap(target, page).Get());
+            });
+        } else {
+            ui::PanelFacts facts = ui::samplePanel();
+            facts.folder = text(Text::PageFolders);
+            Settings all = settings_;
+            for (const SettingSwitch& each : settingSwitches()) {
+                if (each.onlyWith == &Settings::showPanel) {
+                    all.*each.value = true;
+                }
+            }
+            most = ui::layOutPanel(all, facts, dpi, textPercent, measure).size.height;
+            const auto layout = ui::layOutPanel(settings_, facts, dpi, textPercent, measure);
+            if (settings_.showPanel && layout.size.width > 0) {
+                drawn = ui::drawImage(layout.size, fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
+                    ui::paint(canvas, layout, colors);
+                });
+            }
+        }
+        // One pixel of the picture is one of the screen, whatever the scaling.
+        const double scale = dpi / 96.0;
+        room.MinHeight(most / scale);
+        picture.Source(drawn ? toBitmap(*drawn) : nullptr);
+        picture.Width(drawn ? drawn->width() / scale : 0);
+        picture.Height(drawn ? drawn->height() / scale : 0);
+    });
+}
+
+void SettingsWindow::addAbout(const Panel& page) {
+    page.Children().Append(write(words(Text::AppName), 20));
+    page.Children().Append(write(winrt::hstring(text(Text::Version, {AppVersion})), 14));
+    TextBlock done = write(words(Text::DetailsCopied), 14, true);
+    done.Visibility(xaml::Visibility::Collapsed);
+    xaml::Automation::AutomationProperties::SetLiveSetting(done, xaml::Automation::Peers::AutomationLiveSetting::Polite);
+    (void)addButton(page, std::wstring(text(Text::CopyDetails)), [this, done] {
+        doors_.copyDetails(supportDetails());
+        done.Visibility(xaml::Visibility::Visible);
+    });
+    page.Children().Append(done);
+}
+
+void SettingsWindow::change(const std::function<void(Settings&)>& how) {
+    Settings after = settings_;
+    how(after);
+    store_.save(after, settings_);
+    settings_ = after;
+    refresh();
+}
+
+void SettingsWindow::changeFolders(const std::function<void(FolderSettings&)>& how) {
+    FolderSettings after = folders_;
+    how(after);
+    store_.saveFolders(after, folders_);
+    folders_ = after;
+    refresh();
+}
+
+void SettingsWindow::readAgain() {
+    store_.watch().listenAgain();
+    const Settings settings = store_.load();
+    const FolderSettings folders = store_.loadFolders();
+    // Mostly it is our own change that comes back, and then nothing may move under the pointer.
+    if (settings != settings_ || folders != folders_) {
+        settings_ = settings;
+        folders_ = folders;
+        refresh();
+    }
+}
+
+void SettingsWindow::refresh() {
+    for (const auto& each : refreshers_) {
+        each();
+    }
+}
+
+ToggleSwitch SettingsWindow::switchOf(bool Settings::* value) const {
+    const auto found = std::ranges::find(switches_, value, &decltype(switches_)::value_type::first);
+    return found == switches_.end() ? ToggleSwitch{nullptr} : found->second;
+}
+
+}  // namespace snip

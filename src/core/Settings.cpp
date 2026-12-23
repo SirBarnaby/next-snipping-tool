@@ -9,14 +9,6 @@ namespace {
 
 using Page = SettingsPage;
 
-struct Switch {
-    const wchar_t* name;  // never used again for something else
-    bool Settings::* value;
-    Page page;
-    bool isExtra = false;                 // Windows' own tool doesn't have it
-    bool Settings::* onlyWith = nullptr;  // means nothing while this one is off
-};
-
 struct Choice {
     const wchar_t* name;
     int Settings::* value;
@@ -24,7 +16,7 @@ struct Choice {
     std::span<const int> allowed;
 };
 
-constexpr Switch Switches[] = {
+constexpr SettingSwitch Switches[] = {
     {L"GifButton", &Settings::gifButton, Page::General, true},
     {L"DelayButton", &Settings::delayButton, Page::General, true},
     {L"PanelButton", &Settings::panelButton, Page::General, true},
@@ -60,14 +52,22 @@ constexpr Settings NewInstall{};
 // Whether a test holds for everything that Windows' own tool doesn't have.
 template <typename Test>
 bool allExtras(Test test) noexcept {
-    return std::ranges::all_of(Switches, [&](const Switch& each) { return !each.isExtra || test(each); });
+    return std::ranges::all_of(Switches, [&](const SettingSwitch& each) { return !each.isExtra || test(each); });
 }
 
 }  // namespace
 
+std::span<const SettingSwitch> settingSwitches() noexcept {
+    return Switches;
+}
+
+std::span<const int> gifRates() noexcept {
+    return GifRates;
+}
+
 Look lookOf(const Settings& settings) noexcept {
-    const auto isOn = [&](const Switch& each) { return settings.*each.value; };
-    const auto showsNothing = [&](const Switch& each) {
+    const auto isOn = [&](const SettingSwitch& each) { return settings.*each.value; };
+    const auto showsNothing = [&](const SettingSwitch& each) {
         return !isOn(each) || (each.onlyWith && !(settings.*each.onlyWith));
     };
     if (allExtras(showsNothing)) {
@@ -80,7 +80,7 @@ void applyLook(Settings& settings, Look look) noexcept {
     if (look == Look::Custom) {
         return;
     }
-    for (const Switch& each : Switches) {
+    for (const SettingSwitch& each : Switches) {
         if (each.isExtra) {
             settings.*each.value = look == Look::WithExtras;
         }
@@ -89,7 +89,7 @@ void applyLook(Settings& settings, Look look) noexcept {
 
 void resetPage(Settings& settings, SettingsPage page) noexcept {
     const bool likeWindows = lookOf(settings) == Look::LikeWindows;
-    for (const Switch& each : Switches) {
+    for (const SettingSwitch& each : Switches) {
         if (each.page == page) {
             settings.*each.value = NewInstall.*each.value && !(likeWindows && each.isExtra);
         }
@@ -103,7 +103,7 @@ void resetPage(Settings& settings, SettingsPage page) noexcept {
 
 Settings loadSettings(const ReadValue& read) {
     Settings settings;
-    for (const Switch& each : Switches) {
+    for (const SettingSwitch& each : Switches) {
         if (const auto value = read(each.name); value && *value <= 1) {
             settings.*each.value = *value == 1;
         }
@@ -120,7 +120,7 @@ Settings loadSettings(const ReadValue& read) {
 }
 
 void saveSettings(const Settings& settings, const Settings& before, const WriteValue& write) {
-    for (const Switch& each : Switches) {
+    for (const SettingSwitch& each : Switches) {
         if (settings.*each.value != before.*each.value) {
             write(each.name, settings.*each.value ? 1 : 0);
         }

@@ -69,7 +69,7 @@ void usesNoForbiddenWords() {
 }
 
 void isPlainlyWritten() {
-    const std::set<std::wstring> names{L"GIF", L"Explorer", L"Windows", L"PC", L"I", L"Win+Shift+S", L"Narrator"};
+    const std::set<std::wstring> names{L"GIF", L"Explorer", L"Windows", L"PC", L"I", L"Win+Shift+S", L"Narrator", L"File", L"Ctrl+scroll"};
     for (const auto& [name, id] : All) {
         const std::wstring_view line = text(id);
         CHECK(!line.empty());
@@ -85,7 +85,8 @@ void isPlainlyWritten() {
         std::size_t place = 0;
         for (const std::wstring& word : wordsOf(line)) {
             place = line.find(word, place);
-            starts = place == 0 || (place >= 2 && line[place - 2] == L'.');
+            // Or right after a quotation mark, where the name of a command stands.
+            starts = place == 0 || line[place - 1] == L'"' || (place >= 2 && line[place - 2] == L'.');
             if (!starts && std::iswupper(word.front()) && !names.contains(word)) {
                 complain(name, "has a capital inside a sentence");
             }
