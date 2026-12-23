@@ -96,6 +96,20 @@ void eachPartOfThePanelCanGo() {
     CHECK(only.size.width == only.size.height && only.rows.empty());
 }
 
+void givesTheFolderItsWholeName() {
+    // Words that are too long for a line go on in the next one, as Windows measures them.
+    const auto breaking = [](std::wstring_view words, int size, int width) {
+        const int whole = static_cast<int>(words.size()) * size / 2;
+        return Size{std::min(whole, width * 2 / 3), whole > width ? 2 * size : size};
+    };
+    const std::vector<ToolbarButton> buttons{ToolbarButton::Folder, ToolbarButton::Close};
+    const std::wstring name = L"Holiday pictures and documents 2026";
+    const auto normal = layOutToolbar(buttons, {.folder = name}, pickedStyle(), 96, 100, breaking);
+    CHECK(normal.buttons[0].wordsPlace.width() == 180);
+    const auto large = layOutToolbar(buttons, {.folder = L"Clipboard"}, pickedStyle(), 96, 225, breaking);
+    CHECK(large.buttons[0].wordsPlace.width() > 9 * large.fontSize / 2);
+}
+
 }  // namespace
 
 int main() {
@@ -104,5 +118,6 @@ int main() {
     leavesNoGaps();
     thePanelStaysStill();
     eachPartOfThePanelCanGo();
+    givesTheFolderItsWholeName();
     return snip::test::checkResult();
 }

@@ -114,6 +114,11 @@ public:
     void showPanel(bool shown);  // as chosen while an area is, and it is remembered
     void pinLast();  // the snip or GIF that the last card was about, whether that still shows or not
     void setSnipping(bool snipping);
+    // An area for a recording was chosen. The card from before doesn't come back, unless somebody has
+    // to see it.
+    void recordingComes();
+    // Where the bar of a recording is. An empty place once it is gone.
+    void setRecordingBar(const Rect& place) { preview_.keepClearOf(place); }
     void setAway(bool away);
     void setScreenOff(bool isOff) { rest(Pins::Rest::ScreenIsOff, isOff); }
     // The process of an editor is gone. One that ended by a fault has lost what was changed.

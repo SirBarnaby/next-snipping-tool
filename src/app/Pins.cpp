@@ -14,7 +14,13 @@ void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture,
     Pin pin;
     pin.window = std::make_unique<ui::PinWindow>(
         painter_,
-        ui::PinWindow::Events{.closed = [this, snip] { doors_.later([this, snip] { close(snip); }); },
+        ui::PinWindow::Events{.closed =
+                                  [this, snip] {
+                                      doors_.later([this, snip] {
+                                          close(snip);
+                                          doors_.closed();
+                                      });
+                                  },
                               .menuWanted = [this, snip](POINT at) { doors_.openMenu(snip, at); },
                               .copyWanted = [this, snip] { doors_.copy(snip); },
                               .clicked = [this, snip] { playOrPause(snip); }},

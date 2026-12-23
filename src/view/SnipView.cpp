@@ -16,6 +16,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <stdexcept>
 #include <utility>
 
 namespace snip::view {
@@ -151,7 +152,7 @@ private:
             case WM_LBUTTONDBLCLK:
             case WM_LBUTTONUP:
             case WM_RBUTTONUP:
-                view_.mouse(message, {GET_X_LPARAM(data) + area_.left, GET_Y_LPARAM(data) + area_.top});
+                view_.attempt([&] { view_.mouse(message, {GET_X_LPARAM(data) + area_.left, GET_Y_LPARAM(data) + area_.top}); });
                 return 0;
             case WM_SETCURSOR: {
                 const bool isArrow = !view_.open_ || view_.open_->scene.hasArrowPointer();
@@ -159,7 +160,7 @@ private:
                 return TRUE;
             }
             case WM_GETOBJECT: return automation ? automation->answer(wide, data) : 0;
-            case PressMessage: view_.pressed(wide); return 0;
+            case PressMessage: view_.attempt([&] { view_.pressed(wide); }); return 0;
             case WM_CAPTURECHANGED:
                 // Something else has taken the mouse, such as a question from Windows. Nobody would
                 // hear where the button is let go.
@@ -253,6 +254,9 @@ void SnipView::loop() {
         while (!isEnding_ && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             DispatchMessageW(&message);
         }
+        if (std::exchange(hasFailed_, false)) {
+            throw std::runtime_error("something of the view failed");
+        }
         const Time time = now();
         if (looksAgainAt_ && time >= *looksAgainAt_) {
             looksAgainAt_.reset();
@@ -283,6 +287,7 @@ void SnipView::setUp() {
 
 void SnipView::takeDown() {
     doors_.ready(false);
+    isInMenu_ = false;
     hide();
     next_.reset();
     handles_.clear();
@@ -295,7 +300,7 @@ void SnipView::takeDown() {
 void SnipView::hear(const KeyAction& action, std::function<void()> done) {
     inbox_->add([this, action, done = std::move(done)]() mutable {
         answer_ = std::move(done);
-        act(action);
+        attempt([&] { act(action); });
         answer();
     });
 }
@@ -307,25 +312,25 @@ void SnipView::answer() {
 }
 
 void SnipView::open(Purpose purpose) {
-    inbox_->add([this, purpose] { start(purpose); });
+    add([this, purpose] { start(purpose); });
 }
 
 void SnipView::openLater(std::chrono::milliseconds wait) {
-    inbox_->add([this, wait] {
+    add([this, wait] {
         hide();
         opensAt_ = now() + wait;
     });
 }
 
 void SnipView::close() {
-    inbox_->add([this] {
+    add([this] {
         opensAt_.reset();
         hide();
     });
 }
 
 void SnipView::know(Known known) {
-    inbox_->add([this, known = std::move(known)] {
+    add([this, known = std::move(known)] {
         if (known == known_) {
             return;
         }
@@ -376,7 +381,7 @@ void SnipView::release() {
 }
 
 std::shared_ptr<Shot> SnipView::makeShot() {
-    return Shot::begin(sights_, *reader_, [this] { inbox_->add([this] { heardNews(); }); });
+    return Shot::begin(sights_, *reader_, [this] { add([this] { heardNews(); }); });
 }
 
 // ---- opening and closing
@@ -430,6 +435,7 @@ void SnipView::hide() {
     open_.reset();
     saidFocus_.reset();
     saidKind_.reset();
+    saidRecording_ = false;
     ReleaseCapture();
     for (const auto& pane : panes_) {
         (void)cloak(pane->window(), true);
@@ -461,6 +467,9 @@ void SnipView::finish() {
         line.assign(scene.line().begin(), scene.line().end());
     }
     auto shot = open_->shot;
+    if (isRecording && !area.empty()) {
+        doors_.recordingComes();
+    }
     hide();
     if (area.empty()) {
         return;
@@ -655,9 +664,14 @@ void SnipView::showNames() {
             speaker.say(ui::nameOf(scene.toolbar().buttons[*focused]));
         }
     }
-    if (scene.kind() != saidKind_) {
+    if (scene.kind() != saidKind_ || scene.isRecording() != saidRecording_) {
         saidKind_ = scene.kind();
-        const auto chosen = std::ranges::find(scene.toolbar().buttons, true, &ui::ToolbarLayout::ButtonPlace::isChosen);
+        saidRecording_ = scene.isRecording();
+        // What becomes of the area counts more than its shape.
+        const auto isMeant = [&](const ui::ToolbarLayout::ButtonPlace& each) {
+            return each.isChosen && (!scene.isRecording() || each.button == ui::ToolbarButton::Gif);
+        };
+        const auto chosen = std::ranges::find_if(scene.toolbar().buttons, isMeant);
         if (chosen != scene.toolbar().buttons.end()) {
             speaker.say(ui::nameOf(*chosen));
         }

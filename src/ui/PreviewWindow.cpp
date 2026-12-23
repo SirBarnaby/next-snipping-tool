@@ -10,6 +10,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <system_error>
 #include <utility>
 
 namespace snip::ui {
@@ -63,12 +64,6 @@ PreviewWindow::PreviewWindow(Events events, const Options& options)
         require(DwmSetWindowAttribute(window_, DWMWA_CLOAK, &yes, sizeof yes), "DWMWA_CLOAK");
     }
     automation_ = std::make_unique<WindowAutomation>(window_, PressMessage, std::wstring(text(Text::PreviewWindow)));
-
-    ComPtr<ID2D1Factory> factory;
-    require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()), "D2D1CreateFactory");
-    const auto format = D2D1::RenderTargetProperties(
-        D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96);
-    require(factory->CreateDCRenderTarget(&format, &target_), "CreateDCRenderTarget");
 }
 
 PreviewWindow::~PreviewWindow() {
@@ -79,7 +74,7 @@ PreviewWindow::~PreviewWindow() {
 
 void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const Rect& snipped) {
     // Its time starts again only if there is something new to read or to see.
-    const bool isNews = picture || !stay_.isVisible() || card.lines != card_.lines || card.staysOpen != card_.staysOpen;
+    const bool isNews = picture || !stay_.isOpen() || card.lines != card_.lines || card.staysOpen != card_.staysOpen;
     if (!isNews && card == card_) {
         return;
     }
@@ -161,6 +156,13 @@ void PreviewWindow::setAway(bool away) {
     refresh();
 }
 
+void PreviewWindow::keepClearOf(const Rect& other) {
+    if (std::exchange(keepClearOf_, other) != other && stay_.isOpen()) {
+        layOut();
+        refresh();
+    }
+}
+
 void PreviewWindow::setLook(const WindowsLook& look, bool sizeOfWindowsOwn) {
     if (look == look_ && sizeOfWindowsOwn == sizeOfWindowsOwn_) {
         return;
@@ -195,7 +197,7 @@ void PreviewWindow::layOut() {
     tellNarrator();
     const RECT& work = about.rcWork;
     place_ = placePreview({work.left, work.top, work.right, work.bottom}, layout_.size.width, layout_.size.height,
-                          look::scaled(look::preview::FromScreenEdge, dpi));
+                          look::scaled(look::preview::FromScreenEdge, dpi), keepClearOf_);
 }
 
 void PreviewWindow::tellNarrator() {
@@ -242,17 +244,34 @@ void PreviewWindow::refresh() {
 void PreviewWindow::paint() {
     PAINTSTRUCT about{};
     HDC device = BeginPaint(window_, &about);
+    // A second time with everything made afresh. More often would help nobody, and the next card or
+    // the next thing that happens to this one tries again.
+    if (!draw(device)) {
+        (void)draw(device);
+    }
+    EndPaint(window_, &about);
+}
+
+bool PreviewWindow::draw(HDC device) {
     RECT area{};
     GetClientRect(window_, &area);
-    if (SUCCEEDED(target_->BindDC(device, &area))) {
+    try {
+        if (!target_) {
+            // Without the graphics chip, which is no quicker for so small a picture (measured). So
+            // there is nothing that could get lost when it is reset or the screens change.
+            ComPtr<ID2D1Factory> factory;
+            require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()), "D2D1CreateFactory");
+            const auto format = D2D1::RenderTargetProperties(
+                D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96);
+            require(factory->CreateDCRenderTarget(&format, &target_), "CreateDCRenderTarget");
+        }
+        require(target_->BindDC(device, &area), "BindDC");
         if (!bitmap_ && picture_) {
             const auto size = D2D1::SizeU(picture_->width(), picture_->height());
             // Seen through parts of a freeform snip show the card behind them.
             const auto kind = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-            if (FAILED(target_->CreateBitmap(size, picture_->pixels().data(), static_cast<UINT32>(picture_->stride()), kind,
-                                             &bitmap_))) {
-                bitmap_.Reset();
-            }
+            require(target_->CreateBitmap(size, picture_->pixels().data(), static_cast<UINT32>(picture_->stride()), kind, &bitmap_),
+                    "CreateBitmap");
         }
         target_->BeginDraw();
         const Canvas canvas(*target_.Get(), fonts_);
@@ -261,12 +280,13 @@ void PreviewWindow::paint() {
             canvas.fill(play_, look::preview::BehindPlay);
             canvas.icon(play_, look::icon::Play, look::scaled(look::preview::PlayIcon, dpi_), look::rgb(0xFFFFFF));
         }
-        if (target_->EndDraw() == D2DERR_RECREATE_TARGET) {
-            bitmap_.Reset();
-            InvalidateRect(window_, nullptr, FALSE);
-        }
+        require(target_->EndDraw(), "EndDraw");
+        return true;
+    } catch (const std::system_error&) {
+        bitmap_.Reset();
+        target_.Reset();
+        return false;
     }
-    EndPaint(window_, &about);
 }
 
 void PreviewWindow::moveTo(int offset) const {

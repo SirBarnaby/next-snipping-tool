@@ -112,8 +112,9 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
         if (each == ToolbarButton::Folder) {
             place.words = state.folder.value_or(std::wstring(text(Text::ClipboardOnly)));
             const int gap = px(sizes::BesideWords);
-            const int most = px(sizes::MostWords);
-            const int width = std::min(most, measure(place.words, layout.fontSize, most).width + gap / 2);
+            const int most = look::scaledText(sizes::MostWords, dpi, textPercent);
+            constexpr int OneLine = 1 << 14;  // never so long that it is broken into two
+            const int width = std::min(most, measure(place.words, layout.fontSize, OneLine).width + gap / 2);
             place.wordsPlace = {place.icon.right + gap, 0, place.icon.right + gap + width, button};
             const int arrow = place.wordsPlace.right + gap;
             place.arrow = {arrow, (button - layout.arrowSize) / 2, arrow + layout.arrowSize,

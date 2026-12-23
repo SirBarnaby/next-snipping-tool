@@ -65,7 +65,8 @@ private:
     Kind kind_ = Kind::Click;
 };
 
-// Lower right in the part of the screen that the taskbar leaves free.
-[[nodiscard]] Rect placePreview(const Rect& workArea, int width, int height, int fromEdge) noexcept;
+// Lower right in the part of the screen that the taskbar leaves free. If `other` is in the way, it
+// goes above that, or beside it where there is no room above.
+[[nodiscard]] Rect placePreview(const Rect& workArea, int width, int height, int fromEdge, const Rect& other = {}) noexcept;
 
 }  // namespace snip

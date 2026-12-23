@@ -4,6 +4,7 @@
 #include "core/FileNames.h"
 #include "core/PreviewMenu.h"
 #include "files/Png.h"
+#include "recorder/gif/GifFrames.h"
 #include "text/Text.h"
 
 #include <algorithm>
@@ -21,6 +22,16 @@ std::shared_ptr<const Image> pictureIn(const std::wstring& file) {
     const auto bytes = files::readWhole(file);
     auto picture = bytes ? files::fromPng(*bytes) : std::nullopt;
     return picture ? std::make_shared<const Image>(std::move(*picture)) : nullptr;
+}
+
+// Null if it can't be read, as when somebody has changed it.
+std::shared_ptr<const Image> firstPictureIn(const std::wstring& gif) {
+    try {
+        recorder::gif::GifFrames frames(gif);
+        return std::make_shared<const Image>(frames.picture(0));
+    } catch (const std::exception&) {
+        return nullptr;
+    }
 }
 
 // For Narrator
@@ -45,13 +56,16 @@ App::App(Places places, Doors doors)
                 .closed = [this] { cardClosed(); },
                 .playWanted =
                     [this] {
-                        cardGif_->setPaused(false);
-                        preview_.setGif(gifWords(cardGif_->length()), false);
+                        if (cardGif_) {
+                            cardGif_->setPaused(false);
+                            preview_.setGif(gifWords(cardGif_->length()), false);
+                        }
                     }},
                {.unseen = places_.isTest}),
       pins_({.openMenu = [this](SnipNumber snip, POINT at) { openPinMenu(snip, at); },
              .copy = [this](SnipNumber snip) { copyAgain(snip); },
-             .later = [this](std::function<void()> work) { inbox_.add(std::move(work)); }},
+             .later = [this](std::function<void()> work) { inbox_.add(std::move(work)); },
+             .closed = [this] { releaseUnneeded(); }},
             places_.isTest) {
     if (!places_.isTest) {
         tray_ = std::make_unique<TrayIcon>([this] { return trayMenu(trayState()); },
@@ -306,6 +320,15 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     }
     if (!isSnip) {
         pins_.play(snip, ownFile);
+        // After an edit it can begin with another picture. After a while nobody has kept one at all.
+        const auto still = version != Version::Taken || !known.still ? firstPictureIn(ownFile) : known.still;
+        if (!known.isReleased) {
+            known.still = still;
+        }
+        if (snip == shown_ && still && latestPicture_ != still) {
+            latestPicture_ = still;
+            refreshCard();
+        }
     }
     // A new version takes the place of the old one on the clipboard, but never that of anything newer.
     const bool wasAsked = version == Version::Copied;
@@ -536,7 +559,10 @@ void App::draw(SnipNumber snip) {
 
 void App::pin(SnipNumber snip) {
     const Known& known = known_[snip];
-    const auto picture = known.recording != 0 && snip == shown_ ? latestPicture_ : pictureOf(snip);
+    auto picture = known.recording != 0 && snip == shown_ ? latestPicture_ : pictureOf(snip);
+    if (!picture && known.recording != 0) {
+        picture = firstPictureIn(known.ownFile);
+    }
     if (!picture) {
         return;  // it is neither here nor on disk, which only a full disk can bring about
     }
@@ -702,7 +728,9 @@ void App::playOnCard() {
     const bool isAboutIt = inPreview_ && troubles_.empty() && !notice_ && known != known_.end() && known->second.recording != 0;
     const std::wstring file = isAboutIt ? known->second.ownFile : std::wstring{};
     if (file.empty()) {
-        cardGif_.reset();
+        if (std::exchange(cardGif_, nullptr)) {
+            preview_.setGif({}, false);  // its last picture stays, and nothing is left to play
+        }
         cardGifFile_.clear();
         return;
     }
@@ -903,6 +931,12 @@ void App::setSnipping(bool snipping) {
     isSnipping_ = snipping;
     preview_.setSnipping(snipping);
     rest(Pins::Rest::Choosing, snipping);
+}
+
+void App::recordingComes() {
+    if (const auto card = this->card(); card && !card->staysOpen) {
+        cardClosed();
+    }
 }
 
 void App::save(const std::vector<SaveJob>& jobs) {

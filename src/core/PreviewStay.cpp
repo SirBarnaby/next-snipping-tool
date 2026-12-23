@@ -40,12 +40,22 @@ int PreviewPress::offset() const noexcept {
     return kind_ == Kind::Swipe ? std::max(0, now_.x - start_.x) : 0;
 }
 
-Rect placePreview(const Rect& workArea, int width, int height, int fromEdge) noexcept {
+Rect placePreview(const Rect& workArea, int width, int height, int fromEdge, const Rect& other) noexcept {
     const int right = workArea.right - fromEdge;
     const int bottom = workArea.bottom - fromEdge;
     // On a screen that is too small its top must show, because that says what happened.
     const int top = std::max(workArea.top, bottom - height);
-    return {right - width, top, right, top + height};
+    const Rect usual{right - width, top, right, top + height};
+    if (other.empty() || usual.intersected(other).empty()) {
+        return usual;
+    }
+    if (const int above = other.top - fromEdge - height; above >= workArea.top) {
+        return {usual.left, above, usual.right, above + height};
+    }
+    if (const int beside = other.left - fromEdge - width; beside >= workArea.left) {
+        return {beside, usual.top, beside + width, usual.bottom};
+    }
+    return usual;
 }
 
 }  // namespace snip

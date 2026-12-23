@@ -46,6 +46,7 @@ public:
         // Whether the keys are for the view. Not while a menu of it is open.
         std::function<void(bool isHearing)> hears;
         std::function<void(Snip snip)> taken;
+        std::function<void()> recordingComes;          // before the view is closed for one
         std::function<void(const Rect& area)> record;  // lies on one screen
         std::function<void(const SnipScene::Wish& wish)> wished;
         // Shows a menu, and comes back once it is closed. `owner` may come to the front for it.
@@ -100,6 +101,18 @@ private:
     void setUp();
     void takeDown();
 
+    // What fails here must not get lost, or the view could stay half open. loop() ends then, and
+    // everything is made once more.
+    template <typename Work>
+    void attempt(Work&& work) noexcept {
+        try {
+            work();
+        } catch (...) {
+            hasFailed_ = true;
+        }
+    }
+    void add(std::function<void()> work) { inbox_->add([this, work = std::move(work)] { attempt(work); }); }
+
     void act(const KeyAction& action);
     void answer();
     void prepare();
@@ -148,6 +161,7 @@ private:
     std::optional<Time> looksAgainAt_;  // after a fault of the graphics chip
     bool isDirty_ = false;
     bool isInMenu_ = false;
+    bool hasFailed_ = false;
     std::function<void()> answer_;  // whoever sent the key waits for it
     bool isEnding_ = false;
 
@@ -160,6 +174,7 @@ private:
     std::optional<Time> panelDue_;
     std::optional<std::size_t> saidFocus_;
     std::optional<SnipKind> saidKind_;
+    bool saidRecording_ = false;
 
     std::thread thread_;
 };

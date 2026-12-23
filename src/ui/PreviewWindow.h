@@ -62,6 +62,8 @@ public:
     void setSnipping(bool snipping);
     void setAway(bool away);
     void setLook(const WindowsLook& look, bool sizeOfWindowsOwn);
+    // Another window of ours that has to stay in reach, or an empty place if there is none.
+    void keepClearOf(const Rect& other);
 
     [[nodiscard]] HWND window() const noexcept { return window_; }
     [[nodiscard]] const PreviewLayout& layout() const noexcept { return layout_; }
@@ -74,6 +76,7 @@ private:
     void tellNarrator();
     void refresh();  // shows, hides and sets the timer as stay_ says
     void paint();
+    [[nodiscard]] bool draw(HDC device);
     void moveTo(int offset) const;
     void close();
 
@@ -100,6 +103,7 @@ private:
     unsigned dpi_ = 96;
     std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;
+    Rect keepClearOf_;
 
     PreviewStay stay_;
     Pointed pointed_;

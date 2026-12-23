@@ -149,18 +149,15 @@ void PinWindow::scroll(int delta, bool fades, Point at) {
     scrolled_ += delta;
     const int steps = scrolled_ / WHEEL_DELTA;
     scrolled_ -= steps * WHEEL_DELTA;
-    if (steps == 0) {
-        return;
-    }
-    if (fades) {
+    if (steps != 0 && fades) {
         shape_.fadeBy(steps);
-        face_->fade(shape_.opacity());
-        return;
+        face_->fade(shape_);
+    } else if (steps != 0) {
+        const Rect before = shape_.area();
+        shape_.zoomBy(steps, at);
+        shape_.keepOn(screens());
+        isDrawn_ = isDrawn_ && shape_.area() == before;
     }
-    const Rect before = shape_.area();
-    shape_.zoomBy(steps, at);
-    shape_.keepOn(screens());
-    isDrawn_ = isDrawn_ && shape_.area() == before;
     // A quick turn of the wheel is drawn once, where it ends.
     MSG more;
     if (!isDrawn_ && !PeekMessageW(&more, window_, WM_MOUSEWHEEL, WM_MOUSEWHEEL, PM_NOREMOVE)) {
@@ -254,6 +251,10 @@ LRESULT PinWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             return 0;
         }
         case WM_CLOSE: events_.closed(); return 0;
+        case WM_PAINT:
+            ValidateRect(window_, nullptr);
+            face_->repair();
+            return 0;
         case WM_DISPLAYCHANGE:
             // The screen that it was on may be gone.
             shape_.keepOn(screens());

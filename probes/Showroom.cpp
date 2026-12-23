@@ -282,7 +282,7 @@ void showView(const Alone& alone, const std::filesystem::path& folder) {
         const std::wstring name = look == Look::LikeWindows ? L"view-like-windows" : L"view";
         view::SnipView view(madeUp,
                             {.ready = [](bool) {}, .open = [](bool) {}, .hears = [](bool) {}, .taken = [](view::SnipView::Snip) {},
-                             .record = [](const Rect&) {}, .wished = [](const view::SnipScene::Wish&) {},
+                             .recordingComes = [] {}, .record = [](const Rect&) {}, .wished = [](const view::SnipScene::Wish&) {},
                              .ask = [](const view::SnipScene::Wish&, HWND) {}, .movePointer = [](Point) {}},
                             {.settings = settings, .folder = look == Look::WithExtras ? std::optional<std::wstring>(L"Client work") : std::nullopt,
                              .look = readWindowsLook()},

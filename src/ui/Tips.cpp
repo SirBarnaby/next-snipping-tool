@@ -31,7 +31,7 @@ void Tips::set(std::vector<Tip> tips) {
         return;
     }
     TOOLINFOW tool{};
-    tool.cbSize = sizeof tool;
+    tool.cbSize = TTTOOLINFOW_V2_SIZE;  // the older common controls refuse a larger one, without a word
     tool.uFlags = TTF_SUBCLASS;
     tool.hwnd = owner_;
     for (std::size_t i = 0; i < tips_.size(); ++i) {

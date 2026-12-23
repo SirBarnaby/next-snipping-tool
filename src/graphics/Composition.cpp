@@ -152,6 +152,11 @@ void Composition::setOpacity(double opacity) {
     isNew_ = true;
 }
 
+bool Composition::isLost() const {
+    BOOL isValid = FALSE;
+    return FAILED(composition_->CheckDeviceState(&isValid)) || !isValid;
+}
+
 void Composition::show() {
     if (std::exchange(isNew_, false)) {
         require(composition_->Commit(), "Commit");

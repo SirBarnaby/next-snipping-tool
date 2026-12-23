@@ -95,6 +95,20 @@ void movesZoomsAndFades() {
     tested.send(WM_MOUSEWHEEL, Tested::wheel(-2 * WHEEL_DELTA, true), 400, 250);
     CHECK(tested.pin.shape().opacity() == 80 && tested.pin.shape().isRealSize());
 
+    // A step that waits for more turns of the wheel, and only a part of a step comes.
+    PostMessageW(tested.pin.window(), WM_MOUSEWHEEL, Tested::wheel(WHEEL_DELTA / 4), MAKELPARAM(400, 250));
+    const int before = tested.window().width();
+    tested.send(WM_MOUSEWHEEL, Tested::wheel(WHEEL_DELTA), 400, 250);
+    CHECK(tested.window().width() == before);
+    MSG last;
+    while (PeekMessageW(&last, tested.pin.window(), WM_MOUSEWHEEL, WM_MOUSEWHEEL, PM_REMOVE)) {
+        DispatchMessageW(&last);
+    }
+    CHECK(tested.window().width() == before + 20);
+    tested.send(WM_MOUSEWHEEL, Tested::wheel(-WHEEL_DELTA / 4), 400, 250);
+    tested.send(WM_MOUSEWHEEL, Tested::wheel(-WHEEL_DELTA), 400, 250);
+    CHECK(tested.pin.shape().isRealSize());
+
     tested.send(WM_KEYDOWN, VK_RIGHT);
     tested.send(WM_KEYDOWN, VK_DOWN);
     CHECK((tested.pin.shape().area() == Rect{401, 251, 601, 351}) && tested.window().left < 401);
@@ -143,6 +157,13 @@ void looksLikeTheSnip() {
     CHECK(before > 0 && atEdge.pin.shape().area().right > 0);
 }
 
+// What is really there, on every kind of machine.
+void isDrawnAtOnce() {
+    const Tested tested(plain(0xFF336699));
+    const Image image = test::printed(tested.pin.window());
+    CHECK((pixelOf(image, static_cast<int>(image.width()) / 2, static_cast<int>(image.height()) / 2) & 0xFFFFFF) == 0x336699);
+}
+
 // The same pin again, put together by the graphics chip.
 void looksTheSameWhenItPlays() {
     Tested tested(plain(0xFF336699), true);
@@ -182,6 +203,10 @@ void looksTheSameWhenItPlays() {
     tested.pin.setPicture(plain(0xFFFFFFFF, 80, 60));
     const std::uint32_t half = pixelOf(test::printed(tested.pin.window()), 40, 30) & 0xFF;
     CHECK(half >= 0x7E && half <= 0x82);
+    // Once more, and this one is paused, so no picture comes. Windows asks for it to be drawn again.
+    Tested::painter.makeAgain();
+    tested.send(WM_PAINT, 0);
+    CHECK((pixelOf(test::printed(tested.pin.window()), 40, 30) & 0xFF) == half);
 }
 
 void saysHowQuickItIs() {
@@ -233,6 +258,7 @@ int main() {
     coversExactlyWhatWasSnipped();
     movesZoomsAndFades();
     looksLikeTheSnip();
+    isDrawnAtOnce();
     looksTheSameWhenItPlays();
     saysHowQuickItIs();
     return test::checkResult();

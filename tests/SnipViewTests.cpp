@@ -54,6 +54,7 @@ struct Tested {
                                                  takenAt = std::chrono::steady_clock::now();
                                              });
                                          },
+                                     .recordingComes = [this] { note([&] { wasOpenBefore = isOpen; }); },
                                      .record = [this](const Rect& area) { note([&] { recorded.push_back(area); }); },
                                      .wished = [this](const SnipScene::Wish& wish) { note([&] { wishes.push_back(wish); }); },
                                      .ask =
@@ -146,6 +147,7 @@ struct Tested {
     std::chrono::steady_clock::time_point takenAt;
     std::chrono::steady_clock::time_point openedAt;
     std::vector<Rect> recorded;
+    bool wasOpenBefore = false;  // when it was told that a recording comes
     std::vector<SnipScene::Wish> wishes;
     std::vector<Point> moved;
     std::function<void()> inMenu;
@@ -334,6 +336,25 @@ void tellsNarratorWhatThereIs(const graphics::Device& device) {
     CHECK(tested.until([&] { return !tested.isOpen; }));
 }
 
+void comesBackAfterAFault(const graphics::Device& device) {
+    Tested tested(device);
+    tested.view->know({.settings = {}, .folder = L"Client work", .look = {}});
+    tested.inMenu = [] { throw std::runtime_error("no window for choosing a folder"); };
+    tested.key(Kind::Snip);
+    CHECK(tested.until([&] { return tested.isOpen; }));
+    tested.key(Kind::Toolbar);
+    for (int i = 0; i < 5; ++i) {
+        tested.key(Kind::Right);
+    }
+    tested.key(Kind::Choose);
+    // The screen is free again at once, and after a moment there is a new view.
+    CHECK(tested.until([&] { return !tested.isOpen && !tested.isReady; }));
+    CHECK(tested.until([&] { return tested.isReady; }));
+    tested.inMenu = {};
+    tested.key(Kind::Snip);
+    CHECK(tested.until([&] { return tested.isOpen && tested.isHearing; }));
+}
+
 void choosesForARecording(const graphics::Device& device) {
     Tested tested(device);
     tested.view->open(Purpose::Recording);
@@ -395,6 +416,7 @@ int main() {
         drawsByHand(device);
         asksWithAMenu(device);
         tellsNarratorWhatThereIs(device);
+        comesBackAfterAFault(device);
         choosesForARecording(device);
         saysHowQuickItIs(device);
     }

@@ -26,6 +26,7 @@ public:
         std::function<void(SnipNumber snip)> copy;
         // Does something once the present message is over. A pin can't go in the middle of one.
         std::function<void(std::function<void()>)> later;
+        std::function<void()> closed;  // by itself, with Esc or a double click
     };
 
     Pins(Doors doors, bool isUnseen) : doors_(std::move(doors)), isUnseen_(isUnseen) {}
