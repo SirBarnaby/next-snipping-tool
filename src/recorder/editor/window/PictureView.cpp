@@ -120,6 +120,8 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
 
 void PictureView::focus() const { whole_.Focus(xaml::FocusState::Programmatic); }
 
+bool PictureView::hasFocus() const { return whole_.FocusState() != xaml::FocusState::Unfocused; }
+
 void PictureView::fit() {
     place_.reset();
     refresh();
@@ -143,16 +145,27 @@ void PictureView::refresh() {
                   .before = before ? std::optional(frames[*before]) : std::nullopt}});
     showLatest();  // it may have been made before
 
-    const auto count = frames.size();
-    AutomationProperties::SetName(
-        whole_, model_.mode() == Mode::Cropping
-                    ? text(Text::CropArea, {std::to_wstring(model_.cropFrame().width()),
-                                            std::to_wstring(model_.cropFrame().height())})
-                    : frameName(model_.current(), count, frames[model_.current()].delay, decimalPoint()));
+    nameIt();
     showCropFrame();
     showStroke();
     if (model_.mode() != Mode::Freezing) {
         showBrush(std::nullopt);
+    }
+}
+
+// Whoever steps through the frames, or moves the crop frame, hears where they are.
+void PictureView::nameIt() {
+    const auto& frames = model_.clip().frames;
+    const std::wstring name =
+        model_.mode() == Mode::Cropping
+            ? text(Text::CropArea, {std::to_wstring(model_.cropFrame().width()), std::to_wstring(model_.cropFrame().height())})
+            : frameName(model_.current(), frames.size(), frames[model_.current()].delay, decimalPoint());
+    if (AutomationProperties::GetName(whole_) == name) {
+        return;
+    }
+    AutomationProperties::SetName(whole_, name);
+    if (hasFocus() && !model_.isPlaying()) {
+        announce(whole_, name);
     }
 }
 

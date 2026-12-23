@@ -73,6 +73,7 @@ private:
 
     void refresh();
     void showButtons();
+    void showSizes();
     void showMode();
     void showTimes();
     void showFinished();

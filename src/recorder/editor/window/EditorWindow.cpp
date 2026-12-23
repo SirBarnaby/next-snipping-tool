@@ -227,23 +227,11 @@ void EditorWindow::bindModes() {
 void EditorWindow::bindSizes() {
     const auto sizes = part<xaml::Controls::MenuFlyout>(content_, L"Sizes");
     sizes.ShouldConstrainToRootBounds(isUnseen_);
-    sizes.Opening([this, sizes](const auto&, const auto&) {
-        sizes.Items().Clear();
-        for (const std::uint32_t percent : EditorModel::Percents) {
-            View view = model_.clip().view;
-            const bool isNow = view.percent == percent;
-            view.percent = percent;
-            const std::wstring number = std::to_wstring(percent);
-            const std::wstring width = std::to_wstring(view.width());
-            const std::wstring height = std::to_wstring(view.height());
-            xaml::Controls::ToggleMenuFlyoutItem item;
-            item.Text(text(Text::ResizeOption, {number, width, height}));
-            AutomationProperties::SetName(item, text(Text::ResizeOptionName, {number, width, height}));
-            item.IsChecked(isNow);
-            item.Click([this, percent](const auto&, const auto&) { edit()([&] { model_.resize(percent); }); });
-            sizes.Items().Append(item);
-        }
-    });
+    for (const std::uint32_t percent : EditorModel::Percents) {
+        xaml::Controls::ToggleMenuFlyoutItem item;
+        item.Click([this, percent](const auto&, const auto&) { edit()([&] { model_.resize(percent); }); });
+        sizes.Items().Append(item);
+    }
 }
 
 void EditorWindow::run(Command command) {
@@ -255,7 +243,11 @@ void EditorWindow::run(Command command) {
         }
         return;
     }
+    const Mode before = model_.mode();
     edit()([&] { model_.run(command, now()); });
+    if (model_.mode() != before) {
+        picture_.focus();  // the button is gone, and the keys are for the picture now
+    }
 }
 
 void EditorWindow::hearKey(const xaml::Input::KeyRoutedEventArgs& key) {
@@ -356,6 +348,7 @@ void EditorWindow::changeDelay(int hundredths) {
 void EditorWindow::refresh() {
     gif_.follow(model_.clip());
     showButtons();
+    showSizes();
     showMode();
     showTimes();
     showFinished();
@@ -383,6 +376,22 @@ void EditorWindow::showButtons() {
         }
     }
     part<xaml::Controls::Button>(content_, L"Play").Content(box_value(model_.isPlaying() ? L"\uE769" : L"\uE768"));
+}
+
+void EditorWindow::showSizes() {
+    const auto items = part<xaml::Controls::MenuFlyout>(content_, L"Sizes").Items();
+    for (std::uint32_t i = 0; i < items.Size(); ++i) {
+        View view = model_.clip().view;
+        const bool isNow = view.percent == EditorModel::Percents[i];
+        view.percent = EditorModel::Percents[i];
+        const std::wstring percent = std::to_wstring(view.percent);
+        const std::wstring width = std::to_wstring(view.width());
+        const std::wstring height = std::to_wstring(view.height());
+        const auto item = items.GetAt(i).as<xaml::Controls::ToggleMenuFlyoutItem>();
+        item.Text(text(Text::ResizeOption, {percent, width, height}));
+        AutomationProperties::SetName(item, text(Text::ResizeOptionName, {percent, width, height}));
+        item.IsChecked(isNow);
+    }
 }
 
 void EditorWindow::showMode() {
@@ -436,13 +445,19 @@ void EditorWindow::showProblem() {
         words = problemWords(*life_.problem(), life_.place());
     }
     part<xaml::UIElement>(content_, L"Problem").Visibility(visibleIf(words.has_value()));
-    if (words) {
-        part<xaml::Controls::TextBlock>(content_, L"ProblemWords")
-            .Text(words->why.empty() ? words->what : words->what + L"\n" + words->why);
+    const auto problem = part<xaml::Controls::TextBlock>(content_, L"ProblemWords");
+    const winrt::hstring all(!words ? L"" : words->why.empty() ? words->what : words->what + L"\n" + words->why);
+    if (problem.Text() != all) {
+        problem.Text(all);
+        announce(content_, all);
     }
     const bool isSaving = life_.isSaving();
-    part<xaml::UIElement>(content_, L"Saving").Visibility(visibleIf(isSaving));
-    part<xaml::Controls::ProgressRing>(content_, L"SavingRing").IsActive(isSaving);
+    const auto ring = part<xaml::Controls::ProgressRing>(content_, L"SavingRing");
+    if (ring.IsActive() != isSaving) {
+        ring.IsActive(isSaving);
+        part<xaml::UIElement>(content_, L"Saving").Visibility(visibleIf(isSaving));
+        announce(content_, isSaving ? text(Text::FinishingGif) : std::wstring_view{});
+    }
 }
 
 void EditorWindow::adaptToWidth() {

@@ -12,6 +12,7 @@
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Input.h>
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
+#include <winrt/Windows.UI.Xaml.Automation.Provider.h>
 #include <winrt/Windows.UI.Xaml.Data.h>
 #include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
@@ -39,6 +40,15 @@ template <typename Type>
 
 [[nodiscard]] inline xaml::Visibility visibleIf(bool condition) noexcept {
     return condition ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+}
+
+// Has Narrator say something that has just changed, without the focus moving there.
+inline void announce(const xaml::FrameworkElement& element, std::wstring_view words) {
+    using namespace xaml::Automation::Peers;
+    if (const auto peer = FrameworkElementAutomationPeer::FromElement(element)) {
+        peer.RaiseNotificationEvent(AutomationNotificationKind::Other, AutomationNotificationProcessing::MostRecent, words,
+                                    L"SnippingEditor");
+    }
 }
 
 // Pixels that are opaque, as a picture for the window. Uses the one that is there if its size is right.

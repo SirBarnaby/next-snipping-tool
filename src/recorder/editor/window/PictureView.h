@@ -23,11 +23,13 @@ public:
     // Its size on the screen has changed, or how large a pixel is.
     void fit();
     void focus() const;
+    [[nodiscard]] bool hasFocus() const;
 
     // What shows at the moment. Null before the first one.
     [[nodiscard]] const PictureMaker::Picture& shown() const noexcept { return shown_; }
 
 private:
+    void nameIt();
     void placePicture();
     void showLatest();
     void showCropFrame();

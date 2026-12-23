@@ -16,6 +16,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="FontFamily" Value="{ThemeResource SymbolThemeFontFamily}"/>
       <Setter Property="FontSize" Value="16"/>
+      <Setter Property="AllowFocusOnInteraction" Value="False"/>
     </Style>
     <Style x:Key="Quiet" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
@@ -56,7 +57,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
     </CommandBar>
     <StackPanel x:Name="Saving" Grid.Column="1" Orientation="Horizontal" Margin="12,0" Visibility="Collapsed">
       <ProgressRing x:Name="SavingRing" Width="16" Height="16" Margin="0,0,8,0"/>
-      <TextBlock x:Name="SavingWords" Style="{StaticResource Quiet}" AutomationProperties.LiveSetting="Polite"/>
+      <TextBlock x:Name="SavingWords" Style="{StaticResource Quiet}"/>
     </StackPanel>
     <CommandBar x:Name="SaveBar" Grid.Column="2" DefaultLabelPosition="Right" Background="Transparent"
                 OverflowButtonVisibility="Collapsed" IsDynamicOverflowEnabled="False" VerticalAlignment="Center">
@@ -97,8 +98,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <ColumnDefinition Width="Auto"/>
     </Grid.ColumnDefinitions>
     <FontIcon Glyph="&#xE783;" FontSize="16" Foreground="{ThemeResource SystemControlErrorTextForegroundBrush}"/>
-    <TextBlock x:Name="ProblemWords" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" TextWrapping="Wrap"
-               AutomationProperties.LiveSetting="Assertive"/>
+    <TextBlock x:Name="ProblemWords" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
     <Button x:Name="CloseProblem" Grid.Column="2" Style="{StaticResource IconButton}" FontSize="12" Content="&#xE711;"/>
   </Grid>
 

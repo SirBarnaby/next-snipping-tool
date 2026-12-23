@@ -83,8 +83,8 @@ public:
         return use<IUIAutomationInvokePattern>(find(name, UIA_ButtonControlTypeId), UIA_InvokePatternId,
                                                [](auto& button) { return button.Invoke(); });
     }
-    bool toggle(const std::wstring& name) const {
-        return use<IUIAutomationTogglePattern>(find(name, UIA_ButtonControlTypeId), UIA_TogglePatternId,
+    bool toggle(const std::wstring& name, CONTROLTYPEID type = UIA_ButtonControlTypeId) const {
+        return use<IUIAutomationTogglePattern>(find(name, type), UIA_TogglePatternId,
                                                [](auto& button) { return button.Toggle(); });
     }
     bool choose(const std::wstring& frame, bool adds = false) const {
