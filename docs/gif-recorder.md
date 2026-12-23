@@ -21,7 +21,7 @@ The green is not a chroma key. It marks pixels that did not change since the fra
 
 gifski is the quality reference for photo-like clips. It is AGPL, so it is used only as a program to compare against. None of its code is read or copied.
 
-The words are in `src/text/English.inc`. Two lines of help for the settings page wait in [gif-recorder-text.md](gif-recorder-text.md).
+The words are in `src/text/English.inc`.
 
 ## Recording, as the person sees it
 
@@ -41,11 +41,12 @@ Rules:
 - A recording keeps the display and the PC awake while it runs, not while it is paused. An admin prompt doesn't end it: the last picture stays until frames come again.
 - The GIF ends at the moment Stop is pressed, not when the click is over.
 - The folder in force at Stop is used. The chosen folder is touched only then: a temporary name first, then a rename.
-- The clipboard is claimed at Stop, as a file, for copying and never for moving. A GIF that finishes late never replaces a newer snip, on the clipboard or on the card. If saving is off, it gets its own card after that one closes: "GIF ready", with Copy, Save to the last used folder and Edit. In the Like Windows look, Edit is left out.
+- The GIF is copied once it is finished, as a file, for copying and never for moving, unless something else was copied since Stop. A GIF that finishes late never replaces a newer snip on the card either. If saving is off, it gets its own card after that one closes: "GIF ready", with Copy, Save to the last used folder and Edit. Edit is there as long as Draw is, which can be left out in the settings.
 - Win+Shift+S works while a recording runs. The dimmed screen, toolbar and preview stay out of the GIF; pins are in it.
 - Windows has each frame of the file as soon as it is packed, so a crash of the app loses nothing before it. At the next start the recording is saved if a folder is chosen; otherwise the preview offers Save. It isn't copied, because the clipboard may hold something newer, and it can't be edited.
 - If the GIF isn't ready one second after Stop, the preview says so until it is.
 - While paused nothing is recorded, so the bar comes back in a full-screen recording and stays until Resume.
+- A screen that is turned, such as an upright one, can't be recorded yet. The card says that the recording couldn't start. Snips of it work.
 - A window that doesn't allow recording comes out black. The bar says so when it happens, and comes back for it in a full-screen recording.
 - The name is `Recording 2026-12-22 211529.gif`, with the time of Stop. A second recording in the same second ends in _2, as in `Recording 2026-12-22 211529_2.gif`, because " (2)" sorts before the first one in Explorer.
 
@@ -99,7 +100,7 @@ The app has one `Recordings`, on its main thread. It keeps the recordings by num
 | Show pointer | on, off | on | `GifPointer` |
 | Frames per second | 10, 20, 33, 50 | 20 | `GifFramesPerSecond` |
 
-These rates are the ones a GIF can store evenly. An unknown stored value means the starting one, is left in the file, and is logged. Quality, colors, dithering and repeating are not settings: the best value is known.
+These rates are the ones a GIF can store evenly. An unknown stored value means the starting one, and is left as it is. Quality, colors, dithering and repeating are not settings: the best value is known.
 
 The page is the app's own, in the settings window, and the recorder needs none besides it. A change reaches the running app at once and counts from the next recording.
 
@@ -141,7 +142,7 @@ The unedited frames are kept as long as the preview card, a pin or the editor ne
 
 The editor is Snipping.exe, started with `--edit`, the number of the recording and two handles. So the memory of Windows' controls is given back when it ends, and a fault in it can't touch the snips.
 
-- The app calls `openEditor()`. The new process gets exactly two handles: the file with the pictures, which it can only read, and a list of the frames. The pictures aren't copied, and the file is gone once the last of both processes is.
+- The app calls `openEditor()`. The new process gets two handles and nothing else that the app has open: the file with the pictures, which it can only read, and a list of the frames. The pictures aren't copied, and the file is gone once the last of both processes is.
 - With each GIF that is to be saved the editor offers two handles of its own: its list, and its file with the pictures that Freeze has made. The app takes copies while the editor waits for the answer, and keeps them once the new GIF is safe. The next editor gets them too. So the app never has a GIF without the edits that belong to it, or the other way around, however an editor ends. A copy for the clipboard offers nothing.
 - The app never looks into such a list. The next editor checks it like any other, and copies the pictures it still needs into its own file, so there are never more than two files.
 - There is one editor for each recording. Edit a second time brings it to the front, also when the first one was still starting.
@@ -205,7 +206,7 @@ The pictures that `EditGif` makes have been looked at: 16 states in light and da
 - Paused is said in words and by the Resume button, never by color alone.
 - Narrator says "Recording started", "Paused" and "Saved to Client work". The running time is never read out. The frame strip is one Tab stop with arrow keys, and a frame is called "Frame 6 of 8, 0.90 seconds".
 - With Windows animations off nothing moves on its own, and the GIF in the preview stands still until it is played.
-- Before the bar and the editor are built, they are compared with Windows' own Capture Status, Snip & Sketch and Photos on the test PC.
+- Still to be done: the bar beside Windows' own Capture Status, and the editor beside Photos.
 
 ## Parts
 
@@ -226,7 +227,7 @@ Portable, no Windows headers, tested anywhere:
 | `Mask`, `Pointer` | The area painted with Freeze, and what the pointer looks like |
 | `FrameRenderer`, `Resizer` | A frame as it goes into the GIF: cropped, with pointer, resized |
 | `ClipWriter` | Writes an edited clip as a GIF, and can be told to stop |
-| `editor/EditorModel`, `editor/Player`, `editor/CropFrame` | What the frame editor knows and does |
+| `editor/EditorModel`, `editor/Player` | What the frame editor knows and does. Dragging the crop frame is the app's `core/CropFrame` |
 | `editor/EditorLife`, `editor/SaveDesk`, `editor/FinishedGif` | When its window hides, comes back and ends; brings finished GIFs to the app; the GIF of the clip as it is now |
 | `editor/HandOver` | A recording as a list of bytes, for the editor's process |
 | `editor/PictureMaker`, `editor/Places`, `editor/EditorWords` | Pictures for the window, where they and the frames are, and what it says about them |
@@ -245,14 +246,14 @@ Windows only:
 | `RecordingFiles` | The GIF on disk, written as each frame is ready, and the temporary file behind `PictureStore` |
 | `RecordingSession` | One recording of the screen: follows the shared capture, keeps the PC awake, and tells the app how it goes |
 | `Recordings` | All recordings of the app: starts, stops and finishes them, opens their editors and forgets them |
-| `PlayingGif`, `gif/GifFrames` | Plays a finished GIF for a pin; reads its frames with Windows' own decoder, one at a time |
+| `PlayingGif`, `gif/GifFrames` | Plays a finished GIF on the card or a pin; reads its frames with Windows' own decoder, one at a time |
 | `ScreenFollower` | Turns what the capture says about the screen into looks at the recorded area |
 | `NoticeWindow`, `SleepClock`, `KeepAwake` | Hears about locks, sleep and screen changes; knows how long the PC slept; keeps it awake |
 | `RecorderBar` | The bar and the line around the area, as windows |
-| `BarPaint`, `BarAutomation` | Draws the bar with the app's canvas; tells Narrator what is in it |
+| `BarPaint` | Draws the bar with the app's canvas. Narrator hears what is in it from the app's `ui/WindowAutomation` |
 | `ForbiddenWindows` | Finds a window in the area that doesn't allow recording |
-| `editor/SharedRecording`, `editor/AppLink` | Hands a recording to the editor's process; the editor's talk with the app |
-| `editor/window/Edit` | The editor as a process, from its start to its end |
+| `editor/SharedRecording`, `editor/AppLink` | Hands a recording to the editor's process, and what that makes of it back; the editor's talk with the app |
+| `editor/window/RunEditor` | The editor as a process, from its start to its end |
 | `editor/window/EditorWindow`, `PictureView`, `FrameStrip` | The window, the large picture and the strip, made of Windows' own controls |
 
 Capture, region picker, toolbar, preview, folders, clipboard, settings window, tray and all text come from the app. The recorder adds its lines to the shared text file and its page to the settings window.
@@ -401,17 +402,17 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 
 ## Targets
 
-| What | Target |
-|---|---|
-| Stop to preview, our part | 8 ms or less |
-| Stop to a finished GIF, when at most two frames wait | 100 ms or less |
-| Encoding | 25 ms or less for an entirely new 1280 by 720 frame |
-| Capture | 0.5 ms or less for each step, and never waits for encoding |
-| Evenness | Frames within 5 ms (root mean square) of when they should show |
-| Length | A one-minute clip is within 20 ms of one minute |
-| Colors | Exact as long as a recording has 255 colors or fewer |
-| Size | Smaller than GifCam and ScreenToGif at the same look, on the same clips |
-| Not recording | No threads, timers or memory of the recorder |
+| What | Target | So far |
+|---|---|---|
+| Stop to preview, our part | 8 ms or less | Not measured |
+| Stop to a finished GIF, when at most two frames wait | 100 ms or less | 78 ms for a whole screen on the test PC |
+| Encoding | 25 ms or less for an entirely new 1280 by 720 frame | Not measured at this size |
+| Capture | 0.5 ms or less for each step, and never waits for encoding | It never waits. The time of a step isn't measured |
+| Evenness | Frames within 5 ms (root mean square) of when they should show | Not measured |
+| Length | A one-minute clip is within 20 ms of one minute | Within 20 ms after 12 seconds. A minute isn't measured |
+| Colors | Exact as long as a recording has 255 colors or fewer | Yes, tested |
+| Size | Smaller than GifCam and ScreenToGif at the same look, on the same clips | Smaller than ScreenToGif. GifCam isn't compared |
+| Not recording | No threads, timers or memory of the recorder | By design: there is no session then |
 
 ## Tests
 
