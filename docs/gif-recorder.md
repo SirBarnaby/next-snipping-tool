@@ -36,7 +36,9 @@ If the area fills the screen there is no line, and the bar goes away after two s
 Rules:
 
 - Every key goes to the recorded app, also Esc. Only the app's own shortcuts are taken. The tray menu has Stop, Pause and Cancel, so the keyboard reaches them.
-- Only Cancel throws a recording away, and the card that says "Recording canceled" has Undo, which finishes it as Stop would. Anything else that ends a recording (sleep, lock, screen change, full disk, a crash) counts as Stop, and the preview says why.
+- Only Cancel throws a recording away, and the card that says "Recording canceled" has Undo, which finishes it as Stop would. Anything else that ends a recording (sleep, lock, screen change, full disk, a crash) counts as Stop, and the preview says why. If it ended while the PC was locked or asleep, the card appears once the person is back, and its 10 seconds start then.
+- If the PC goes to sleep while the GIF is still being finished, finishing goes on after it wakes, and nothing is lost.
+- A recording keeps the display and the PC awake while it runs, not while it is paused. An admin prompt doesn't end it: the last picture stays until frames come again.
 - The GIF ends at the moment Stop is pressed, not when the click is over.
 - The folder in force at Stop is used. The chosen folder is touched only then: a temporary name first, then a rename.
 - The clipboard is claimed at Stop, as a file, for copying and never for moving. A GIF that finishes late never replaces a newer snip, on the clipboard or on the card. If saving is off, it gets its own card after that one closes: "GIF ready", with Copy, Save to the last used folder and Edit. In the Like Windows look, Edit is left out.

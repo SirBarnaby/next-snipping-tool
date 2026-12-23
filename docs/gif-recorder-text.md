@@ -28,12 +28,12 @@ American spelling. "Whole" is a fixed line. "Parts" is a line with values put in
 | editGif | Preview button | Edit | Edit GIF | Whole |
 | gifPictureOne | Preview picture | (not shown) | GIF, 1 second | Whole |
 | gifPictureOther | Preview picture | (not shown) | GIF, {0} seconds | Parts: length, such as 6 or 0.4 |
-| stoppedSleep | Preview, second line | Recording stopped when your PC went to sleep. | | Whole. The first line is Copied or Saved to {0}; same for the next five |
-| stoppedLocked | Preview, second line | Recording stopped when your PC was locked. | | Whole |
-| stoppedScreenChanged | Preview, second line | Recording stopped when the screen changed. | | Whole |
-| stoppedDiskFull | Preview, second line | Recording stopped because the disk is full. | | Whole |
-| stoppedCrash | Preview at the next start, second line | Recording stopped when the app closed unexpectedly. | | Whole |
-| stoppedEarly | Preview, second line | Recording stopped early. | | Whole. Any other cause |
+| stoppedSleep | Preview, second line | Stopped when the PC went to sleep. | | Whole. The first line stays the normal one, such as Saved to Client work. Shown in every look, also Like Windows. Same for the next five |
+| stoppedLocked | Preview, second line | Stopped when the PC was locked. | | Whole |
+| stoppedScreenChanged | Preview, second line | Stopped because the screen changed. | | Whole |
+| stoppedDiskFull | Preview, second line | Stopped because the disk is full. | | Whole |
+| stoppedCrash | Preview at the next start, second line | Stopped when the app closed unexpectedly. | | Whole |
+| stoppedEarly | Preview, second line | Stopped early. | | Whole. Any other cause |
 | recordingFound | Preview at the next start, first line | Recording found | | Whole. When no folder is chosen. Button: Save |
 | play | Editor button; preview picture when Windows animations are off | Play | | Whole |
 | pausePlaying | Editor button, replaces Play | Pause | | Whole |
