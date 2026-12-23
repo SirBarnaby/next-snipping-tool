@@ -230,6 +230,21 @@ void playsOverAndOver(const OwnFolder& folder) {
     CHECK(rounds > 340ms);
 }
 
+void showsTheFirstPictureEvenIfPaused(const OwnFolder& folder) {
+    const Bytes file = join({Screen, control(Keep, 3), frame(0, "RRRR"), control(Keep, 6), frame(1, "G"), End});
+    write(folder / L"paused.gif", file);
+    const Gif expected = readGif(file);
+    Seen seen;
+    PlayingGif playing(folder / L"paused.gif", [&](auto picture) { seen.add(std::move(picture)); }, true);
+    CHECK(waitFor([&] { return seen.count() >= 1; }, sleepBriefly));
+    Sleep(200);
+    CHECK(seen.count() == 1 && same(seen.pictures[0], expected.frames[0].picture));
+    playing.goOn();
+    CHECK(waitFor([&] { return seen.count() >= 2; }, sleepBriefly));
+    const std::lock_guard lock(seen.mutex);
+    CHECK(same(seen.pictures[1], expected.frames[1].picture));
+}
+
 void playsWhateverHappens(const OwnFolder& folder) {
     Seen seen;
     const auto show = [&](std::shared_ptr<const Image> picture) { seen.add(std::move(picture)); };
@@ -273,6 +288,7 @@ int main() {
         staysCalmWithDamagedFiles(folder);
         letsTheFileGo(folder);
         playsOverAndOver(folder);
+        showsTheFirstPictureEvenIfPaused(folder);
         playsWhateverHappens(folder);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

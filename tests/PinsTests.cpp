@@ -81,6 +81,15 @@ struct Tested {
                    test::handleMessages) &&
                seen == colors;
     }
+    // It gets there, and then nothing moves any more.
+    bool staysAt(std::uint32_t wanted) {
+        const bool isThere = test::waitFor([&] { return color() == wanted; }, test::handleMessages);
+        const auto after = watch(300);
+        if (!isThere || after != std::set{wanted}) {
+            std::printf("wanted %06X, and it is %06X at last, after %zu colors\n", wanted, color(), after.size());
+        }
+        return isThere && after == std::set{wanted};
+    }
     void click() const {
         SendMessageW(pins.find(Gif)->window(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(20, 20));
         SendMessageW(pins.find(Gif)->window(), WM_LBUTTONUP, 0, MAKELPARAM(20, 20));
@@ -91,6 +100,7 @@ struct Tested {
 };
 
 const std::set<std::uint32_t> All{0xC02020, 0x20C020, 0x2020C0};
+const std::uint32_t First = *All.begin();
 
 void playsUntilItIsClicked(const test::OwnFolder& folder) {
     const auto file = gifOf(folder / L"a.gif", {All.begin(), All.end()}, 60, 40);
@@ -121,10 +131,8 @@ void playsUntilItIsClicked(const test::OwnFolder& folder) {
     // Changed in the editor, and paused
     tested.click();
     tested.pins.play(Gif, gifOf(folder / L"b.gif", {0x404040, 0xF0F0F0}, 30, 20));
-    CHECK(test::waitFor([&] { return tested.color() == 0x404040; }, test::handleMessages));
+    CHECK(tested.staysAt(0x404040));
     CHECK((tested.pins.find(Gif)->shape().area() == Rect{300, 200, 330, 220}));
-    (void)tested.watch(100);
-    CHECK(tested.watch(300).size() == 1);
     tested.pins.close(Gif);
     CHECK(tested.pins.count() == 0 && !tested.pins.isPlaying(Gif));
     tested.pins.play(Gif, file);  // nobody waits for it any more
@@ -135,9 +143,7 @@ void staysStillIfWindowsDoes(const test::OwnFolder& folder) {
     tested.pin();
     tested.pins.play(Gif, gifOf(folder / L"c.gif", {All.begin(), All.end()}, 60, 40));
     CHECK(tested.pins.isPlaying(Gif) == false);
-    CHECK(test::waitFor([&] { return All.contains(tested.color()); }, test::handleMessages));
-    (void)tested.watch(100);
-    CHECK(tested.watch(400).size() == 1);
+    CHECK(tested.staysAt(First));
     tested.click();
     CHECK(tested.shows(All));
 }

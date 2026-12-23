@@ -28,8 +28,7 @@ void PinnedGif::play(const std::filesystem::path& file) {
     }
     waiting_ = std::make_shared<Waiting>();
     waiting_->gif = this;
-    hasStarted_ = false;
-    gif_ = std::make_unique<recorder::PlayingGif>(file, [waiting = waiting_, later = later_](std::shared_ptr<const Image> picture) {
+    const auto isNew = [waiting = waiting_, later = later_](std::shared_ptr<const Image> picture) {
         const std::scoped_lock lock(waiting->mutex);
         if (!std::exchange(waiting->picture, std::move(picture))) {
             later([waiting] {
@@ -38,7 +37,8 @@ void PinnedGif::play(const std::filesystem::path& file) {
                 }
             });
         }
-    });
+    };
+    gif_ = std::make_unique<recorder::PlayingGif>(file, isNew, !mayMove());
 }
 
 void PinnedGif::show() {
@@ -49,10 +49,6 @@ void PinnedGif::show() {
     }
     window_.setPicture(std::move(picture));
     seen_.look();
-    // Even one that is paused shows its first picture, which can be another than before.
-    if (!std::exchange(hasStarted_, true)) {
-        update();
-    }
 }
 
 void PinnedGif::setPaused(bool paused) {
@@ -66,13 +62,8 @@ void PinnedGif::setResting(bool resting) {
 }
 
 void PinnedGif::update() {
-    if (!gif_ || !hasStarted_) {
-        return;
-    }
-    if (isPaused_ || isResting_ || !seen_.isSeen()) {
-        gif_->pause();
-    } else {
-        gif_->goOn();
+    if (gif_) {
+        mayMove() ? gif_->goOn() : gif_->pause();
     }
 }
 
