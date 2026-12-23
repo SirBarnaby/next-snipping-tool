@@ -207,7 +207,7 @@ void savesAfterTheWindowIsClosed() {
 }
 
 void saysThatTheFileIsInUse() {
-    Journey journey(L"in use");
+    Journey journey(L"busy");
     const Handle editor = journey.open();
     const HWND window = journey.windowOf(editor);
     const Handle user(CreateFileW(journey.recording.saved.place.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
