@@ -73,6 +73,7 @@ The app has one `Recordings`, on its main thread. It keeps the recordings by num
 | `trayLines`, `trayChosen` | For the tray menu, which asks again after `changed` |
 | `undoCancel`, `forgetCanceled` | Undo on the card, and when that card goes |
 | `openEditor`, `canEdit` | Edit on the card or a pin |
+| `takeEdited` | When the editor hands over a new GIF, and what comes back once that is safe |
 | `release`, `keep` | When no card, pin or anything else needs the recording, and when the editor has saved a new GIF of one that was released |
 | `findLeftBehind` | Once at the start |
 | `finishAll`, `finishWithin` | Exit, and when Windows ends |
@@ -114,6 +115,7 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Freeze: paint over a part, and it stays as it was in the frame before. Useful for a blinking clock or a message that popped up. Each stroke counts as soon as the button is let go, and can be undone.
 - Crop shows the whole picture with a frame around the part that stays, and ends with Done or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Undo and redo for everything.
+- Edit goes on where the person left off: the GIF opens as it was last saved, and one Undo brings back all that was recorded. Nothing that was cut is lost while the recording is kept.
 - The size of the finished GIF, always visible. While it is worked out again, the old number stays in gray.
 - Copy, Save. The app alone decides where the GIF goes: over the file it saved before, if that is still the same one, or as with Save on the card.
 - Closing with changes that aren't saved asks first, with Save, Don't save and Cancel. With Save the window goes at once, and the process ends when the app has the new GIF. If it can't be written, the app's card says why and offers Edit, which brings the window back with all changes. If the app can't be reached, the window comes back by itself.
@@ -138,6 +140,8 @@ The unedited frames are kept as long as the preview card, a pin or the editor ne
 The editor is Snipping.exe, started with `--edit`, the number of the recording and two handles. So the memory of Windows' controls is given back when it ends, and a fault in it can't touch the snips.
 
 - The app calls `openEditor()`. The new process gets exactly two handles: the file with the pictures, which it can only read, and a list of the frames. The pictures aren't copied, and the file is gone once the last of both processes is.
+- With each GIF that is to be saved the editor offers two handles of its own: its list, and its file with the pictures that Freeze has made. The app takes copies while the editor waits for the answer, and keeps them once the new GIF is safe. The next editor gets them too. So the app never has a GIF without the edits that belong to it, or the other way around, however an editor ends. A copy for the clipboard offers nothing.
+- The app never looks into such a list. The next editor checks it like any other, and copies the pictures it still needs into its own file, so there are never more than two files.
 - There is one editor for each recording. Edit a second time brings it to the front, also when the first one was still starting.
 - Nothing is written before the first change. After that the new GIF is made in the background, so its real size shows and saving takes no time.
 - An editor that is ended from outside leaves no half GIF behind. One that was finished and is still to be saved is found by the next start of the app.

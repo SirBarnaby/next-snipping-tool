@@ -62,6 +62,10 @@ App::Doors::Recorder recorderDoors(std::function<Recordings*()> recordings,
                 [recordings, opened = std::move(opened)](std::uint64_t number, const SavedFile& saved) {
                     opened(number, recordings()->openEditor(number, saved));
                 },
+            .takeEdited =
+                [recordings](std::uint64_t number, HWND from, const link::Message::Edited& edited) {
+                    return recordings()->takeEdited(number, from, edited);
+                },
             .release = [recordings](std::uint64_t number) { recordings()->release(number); },
             .keep = [recordings](std::uint64_t number) { return recordings()->keep(number); },
             .undoCancel = [recordings](std::uint64_t number) { (void)recordings()->undoCancel(number); },

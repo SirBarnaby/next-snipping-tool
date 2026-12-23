@@ -51,6 +51,9 @@ public:
         struct Recorder {
             std::function<bool(std::uint64_t recording)> canEdit;
             std::function<void(std::uint64_t recording, const SavedFile& saved)> openEditor;
+            // Takes what the editor has made of it. To be called once the GIF of it is safe, or never.
+            std::function<std::function<void()>(std::uint64_t recording, HWND editor, const link::Message::Edited& edited)>
+                takeEdited;
             // Neither a card nor a pin needs it any more, and then one does again. False if it is gone.
             std::function<void(std::uint64_t recording)> release;
             std::function<bool(std::uint64_t recording)> keep;
@@ -150,6 +153,7 @@ private:
         files::Moment stopped;
         std::uint32_t changesAtStop = 0;     // of the clipboard, to tell whether something newer is there
         std::shared_ptr<const Image> still;  // as long as a card may need it
+        std::function<void()> keepEdited;    // once the GIF that an editor has sent is safe, see Doors
         bool isReleased = false;
     };
     // An editor whose window is closed couldn't write the GIF.
@@ -183,7 +187,7 @@ private:
     void remove(SnipNumber snip);
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
-    void saveFromEditor(const link::Message& message, HWND from);
+    void saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited);
     void copyFromEditor(const link::Message& message, HWND from);
     void ask(Known& known, HWND from);
     void answer(Known& known, link::Message message);

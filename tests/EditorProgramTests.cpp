@@ -26,6 +26,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -36,6 +37,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -82,6 +84,7 @@ App::Doors closedDoors() {
             },
             .recorder = {.canEdit = [](std::uint64_t) { return true; },
                          .openEditor = [](std::uint64_t, const SavedFile&) {},
+                         .takeEdited = [](std::uint64_t, HWND, const link::Message::Edited&) { return nullptr; },
                          .release = [](std::uint64_t) {},
                          .keep = [](std::uint64_t) { return true; },
                          .undoCancel = [](std::uint64_t) {},
@@ -211,6 +214,20 @@ struct WholeJourney : Stage {
             return card && std::ranges::find(card->offers, button, &Card::Offer::button) != card->offers.end();
         });
     }
+    // Edit on the card, until the window is there.
+    std::pair<Handle, HWND> edit() {
+        CHECK(offers(Card::Button::Draw));
+        app->pressed(Card::Button::Draw);
+        CHECK(until([&] { return editor != nullptr; }));
+        const HWND window = windowOf(editor);
+        return {std::move(editor), window};
+    }
+    void record() {
+        CHECK(all->start({.area = MadeUpScreen::Area}, screen.source()));
+        screen.show({0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF});
+        CHECK(all->stop(now()));
+        CHECK(says(L"Saved to Client work") && framesSaved() == 4);
+    }
     [[nodiscard]] std::ptrdiff_t gifs() const { return std::distance(fs::directory_iterator(work), {}); }
 
     MadeUpScreen screen;
@@ -331,32 +348,76 @@ void recordsEditsAndSaves() {
     CHECK(journey.app->trayState().recorder.empty());
 
     // Edit on the card, a change, and Save.
-    CHECK(journey.offers(Card::Button::Draw));
-    journey.app->pressed(Card::Button::Draw);
-    CHECK(journey.until([&] { return journey.editor != nullptr; }));
-    const Handle first = std::move(journey.editor);
-    const HWND window = journey.windowOf(first);
+    const auto [first, window] = journey.edit();
     CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
     CHECK(journey.until([&] { return journey.framesSaved() == 3; }) && journey.gifs() == 1);  // the same file
     PostMessageW(window, WM_CLOSE, 0, 0);
     CHECK(journey.hasEnded(first));
 
     // Once more from the card, this time closed with Save.
-    CHECK(journey.offers(Card::Button::Draw));
-    journey.app->pressed(Card::Button::Draw);
-    CHECK(journey.until([&] { return journey.editor != nullptr; }));
-    const Handle second = std::move(journey.editor);
-    const HWND again = journey.windowOf(second);
+    const auto [second, again] = journey.edit();
     CHECK(journey.asNarrator(again, [](const Reader& reader) { return deleteOneFrame(reader) && deleteOneFrame(reader); }));
     PostMessageW(again, WM_CLOSE, 0, 0);
     CHECK(journey.asNarrator(again, [](const Reader& reader) {
         return reader.has(L"Do you want to save changes to this GIF?", UIA_TextControlTypeId) && reader.press(L"Save");
     }));
-    CHECK(journey.hasEnded(second) && journey.until([&] { return journey.framesSaved() == 2; }) && journey.gifs() == 1);
+    // One frame less from the first time and two from now.
+    CHECK(journey.hasEnded(second) && journey.until([&] { return journey.framesSaved() == 1; }) && journey.gifs() == 1);
+
+    // All that was cut can still be had back, with one step.
+    const auto [third, last] = journey.edit();
+    CHECK(journey.asNarrator(last, [](const Reader& reader) {
+        return !reader.isOn(L"Redo") && reader.press(L"Undo") && reader.press(L"Save");
+    }));
+    CHECK(journey.until([&] { return journey.framesSaved() == 4; }));
+    PostMessageW(last, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(third));
 
     // Nobody needs the recording any more when its card goes.
     journey.app->cardClosed();
     CHECK(journey.until([&] { return journey.leftInRecordings() == 0; }));
+}
+
+// Right after the GIF is saved, so it had no time for anything else.
+void goesOnAfterTheEditorIsKilled() {
+    WholeJourney journey(L"killed");
+    journey.record();
+    const auto [first, window] = journey.edit();
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+    CHECK(journey.until([&] { return journey.framesSaved() == 3; }));
+    TerminateProcess(first.get(), 1);
+    const auto [second, again] = journey.edit();
+    CHECK(journey.asNarrator(again, [](const Reader& reader) {
+        return reader.isOn(L"Undo") && deleteOneFrame(reader) && reader.press(L"Save");
+    }));
+    CHECK(journey.until([&] { return journey.framesSaved() == 2; }) && journey.gifs() == 1);
+    PostMessageW(again, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(second));
+}
+
+// Two editors start, one of them ends by itself, and the app hears from the other.
+void goesOnAfterEditWasPressedTwice() {
+    WholeJourney journey(L"pressed twice");
+    journey.record();
+    CHECK(journey.offers(Card::Button::Draw));
+    std::array<Handle, 2> editors;
+    for (Handle& each : editors) {
+        journey.app->pressed(Card::Button::Draw);
+        each = std::move(journey.editor);
+        CHECK(each != nullptr);
+    }
+    const auto isOver = [](const Handle& process) { return WaitForSingleObject(process.get(), 0) == WAIT_OBJECT_0; };
+    CHECK(journey.until([&] { return isOver(editors[0]) != isOver(editors[1]); }));
+    const Handle& stays = isOver(editors[0]) ? editors[1] : editors[0];
+    const HWND window = journey.windowOf(stays);
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+    CHECK(journey.until([&] { return journey.framesSaved() == 3; }));
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(stays));
+    const auto [next, again] = journey.edit();
+    CHECK(journey.asNarrator(again, [](const Reader& reader) { return reader.isOn(L"Undo"); }));
+    PostMessageW(again, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(next));
 }
 
 void cancelsAndTakesItBack() {
@@ -394,6 +455,8 @@ int wmain(int argc, wchar_t** argv) {
     doesNotHoldUpWindows();
     hasWindowsWaitForChanges();
     recordsEditsAndSaves();
+    goesOnAfterTheEditorIsKilled();
+    goesOnAfterEditWasPressedTwice();
     cancelsAndTakesItBack();
     return checkResult();
 }

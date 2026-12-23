@@ -287,6 +287,9 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     known.ownFile = ownFile;
     if (version != Version::Copied) {
         known.unchangedFile = ownFile;
+        if (const auto keepEdited = std::exchange(known.keepEdited, nullptr)) {
+            keepEdited();
+        }
     }
     const bool isSnip = known.recording == 0;
     const auto picture = isSnip && version != Version::Taken ? pictureIn(ownFile) : nullptr;
@@ -345,6 +348,7 @@ void App::refused(SnipNumber snip, SaveFailure why, files::SnipFiles::Version ve
     const bool isCopy = version == files::SnipFiles::Version::Copied;
     if (!isCopy) {
         saving_.takenBack(snip);
+        known_[snip].keepEdited = nullptr;
     }
     answer(known_[snip], {.what = What::GifNotSaved, .why = why, .isCopy = isCopy, .isLost = true});
     update();
@@ -406,7 +410,12 @@ bool App::heard(const link::Message& message, HWND from) {
             if (message.recording == 0 || message.file.empty()) {
                 return false;
             }
-            inbox_.add([this, message, from] { saveFromEditor(message, from); });
+            // Its handles are only sure to be there while it waits.
+            inbox_.add([this, message, from,
+                        keepEdited = message.isSnip ? nullptr
+                                                    : doors_.recorder.takeEdited(message.recording, from, message.edited)] {
+                saveFromEditor(message, from, keepEdited);
+            });
             return true;
         case What::CopyGif:
             if (message.recording == 0) {
@@ -443,9 +452,10 @@ std::wstring App::stemFor(Known& known, const files::Moment& now) {
     return known.stem;
 }
 
-void App::saveFromEditor(const link::Message& message, HWND from) {
+void App::saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited) {
     const SnipNumber snip = numberFor(message);
     Known& known = known_[snip];
+    known.keepEdited = std::move(keepEdited);
     ask(known, from);
     if (known.isReleased) {
         known.isReleased = !doors_.recorder.keep(known.recording);  // its card comes again, with Edit
