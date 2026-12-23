@@ -12,7 +12,7 @@ namespace snip::recorder {
 // Turns the pointer on the screen into the pointer in a recording of one area.
 class PointerTracker {
 public:
-    // `area` is in pixels of the screen, as the pointer's corner is.
+    // `area` is in pixels of the screen's picture, as the pointer's corner is.
     explicit PointerTracker(const Rect& area) : area_(area) {}
 
     // Without a shape if it is hidden or outside the area, so moving it there changes nothing.

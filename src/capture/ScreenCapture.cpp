@@ -52,72 +52,92 @@ ScreenCapture::ScreenCapture(graphics::Device device, Screen screen)
 
 ScreenCapture::Following ScreenCapture::follow(Follower& follower) {
     const std::scoped_lock lock(mutex_);
-    Entry entry{.id = ++latestId_, .follower = &follower, .due = now(), .pictureChanged = latest_ != nullptr,
-                .pointerChanged = true, .lostTold = false, .changed = {}};
+    Entry& entry = followers_.emplace_back(Entry{.follower = &follower, .due = now()});
     entry.changed.add(wholeScreen());
-    followers_.push_back(std::move(entry));
     followersChanged_ = true;
     changed_.notify_all();
-    return {this, latestId_};
+    return {this, &entry};
 }
 
-void ScreenCapture::leave(std::uint64_t id) noexcept {
+void ScreenCapture::leave(const Entry* entry) noexcept {
     const std::scoped_lock lock(mutex_);
-    followers_.remove_if([id](const Entry& entry) { return entry.id == id; });
+    followers_.remove_if([entry](const Entry& known) { return &known == entry; });
     followersChanged_ = true;
     changed_.notify_all();
+}
+
+Screen ScreenCapture::screen() const {
+    const std::scoped_lock lock(mutex_);
+    return screen_;
 }
 
 void ScreenCapture::run(const std::stop_token& stop) {
     Time retry = FirstRetry;
+    bool wasLost = false;
     for (;;) {
         {
             std::unique_lock lock(mutex_);
             latest_.reset();
             pictures_.clear();
-            if (!changed_.wait(lock, stop, [this] { return !followers_.empty(); })) {
-                return;
-            }
+            changed_.wait(lock, stop, [this] { return !followers_.empty(); });
+        }
+        if (stop.stop_requested()) {
+            return;
         }
         try {
-            capture(stop, retry);
+            if (std::exchange(wasLost, false)) {
+                lookAtScreenAgain();
+            }
+            const FineWaits fineWaits;
+            Duplication duplication(device_, screen_);
+            retry = FirstRetry;
+            capture(duplication, stop);
         } catch (const std::exception& error) {
+            wasLost = true;
             tellLost(lossOf(error, device_));
             std::unique_lock lock(mutex_);
-            changed_.wait_for(lock, stop, retry, [this] { return followers_.empty(); });
-            retry = followers_.empty() ? FirstRetry : std::min(retry * 2, LastRetry);
+            // Someone new shouldn't have to wait for a try that was put off long ago.
+            const bool someoneNew = changed_.wait_for(lock, stop, retry, [this] { return followersChanged_; });
+            retry = someoneNew ? FirstRetry : std::min(retry * 2, LastRetry);
         }
     }
 }
 
-void ScreenCapture::capture(const std::stop_token& stop, Time& retry) {
-    const FineWaits fineWaits;
-    Duplication duplication(device_, screen_);
-    retry = FirstRetry;
-    // The picture usually comes within a redraw or two. If it doesn't, GDI is asked, so that a
-    // snip never waits for something to move.
-    const Time patience = now() + std::max<Time>(2 * screen_.redraw, 20ms);
+void ScreenCapture::lookAtScreenAgain() {
+    for (Screen& found : findScreens()) {
+        if (found.name == screen_.name && !found.turned) {
+            const std::scoped_lock lock(mutex_);
+            screen_ = std::move(found);
+            return;
+        }
+    }
+}
+
+void ScreenCapture::capture(Duplication& duplication, const std::stop_token& stop) {
+    // The first picture takes a redraw or two, which is time to make a place for it.
+    (void)freePicture();
+    // If none comes at all, GDI is asked, so that a snip never waits for something to move. Not
+    // too early, because GDI takes longer than the slowest pictures do.
+    const Time patience = now() + std::max<Time>(2 * screen_.redraw, 50ms);
     const Rect whole = wholeScreen();
-    bool havePicture = false;
     bool changesKnown = false;  // from the second picture of the duplication on
 
     while (waitForLook(stop)) {
-        {
-            const auto loan = duplication.next();
-            if (loan && loan->pointerChanged()) {
+        if (const auto loan = duplication.next()) {
+            if (loan->pointerChanged) {
                 const std::scoped_lock lock(mutex_);
                 pointer_ = duplication.pointer();
                 std::ranges::for_each(followers_, [](Entry& entry) { entry.pointerChanged = true; });
             }
-            if (loan && loan->picture()) {
+            if (loan->picture) {
                 auto picture = freePicture();
-                device_.context->CopyResource(picture->texture.Get(), loan->picture());
-                picture->appeared = loan->appeared();
-                keep(std::move(picture), changesKnown ? std::span<const Rect>(loan->changed()) : std::span(&whole, 1));
-                havePicture = changesKnown = true;
+                device_.context->CopyResource(picture->texture.Get(), loan->picture.Get());
+                picture->appeared = loan->appeared;
+                keep(std::move(picture), changesKnown ? std::span<const Rect>(loan->changed) : std::span(&whole, 1));
+                changesKnown = true;
             }
         }
-        if (!havePicture && now() >= patience) {
+        if (!latest_ && now() >= patience) {
             const Time asked = now();
             const Image image = readWithGdi(screen_.area);
             auto picture = freePicture();
@@ -125,23 +145,27 @@ void ScreenCapture::capture(const std::stop_token& stop, Time& retry) {
                                                static_cast<UINT>(image.stride()), 0);
             picture->appeared = asked;
             keep(std::move(picture), std::span(&whole, 1));
-            havePicture = true;
         }
+        const std::scoped_lock lock(mutex_);
+        std::ranges::for_each(followers_, [](Entry& entry) { entry.looked = true; });
     }
 }
 
 bool ScreenCapture::waitForLook(const std::stop_token& stop) {
-    // Often enough to see each picture early in its redraw.
-    const Time step = std::clamp<Time>(screen_.redraw / 4, 1ms, 3ms);
     std::unique_lock lock(mutex_);
+    // Someone waits for the first picture, so each millisecond counts. Later it is enough to see
+    // each picture early in its redraw.
+    const Time step = latest_ ? std::clamp<Time>(screen_.redraw / 4, 1ms, 3ms) : Time(1ms);
     for (bool waited = false;; waited = true) {
         followersChanged_ = false;
+        bool someoneNew = false;
         bool someoneLooks = false;
         Time nextDue = Time::max();
         for (Entry& entry : followers_) {
-            if (latest_ && (entry.pictureChanged || entry.pointerChanged) && entry.due <= now()) {
+            if (latest_ && entry.looked && (entry.pictureChanged || entry.pointerChanged) && entry.due <= now()) {
                 handTo(entry);
             }
+            someoneNew = someoneNew || !entry.looked;
             if (entry.due <= now()) {
                 someoneLooks = true;
             } else {
@@ -151,7 +175,7 @@ bool ScreenCapture::waitForLook(const std::stop_token& stop) {
         if (stop.stop_requested() || followers_.empty()) {
             return false;
         }
-        if (someoneLooks && waited) {
+        if (someoneNew || (someoneLooks && waited)) {
             return true;
         }
         // Until someone is due, Windows puts all changes together by itself.
@@ -159,10 +183,11 @@ bool ScreenCapture::waitForLook(const std::stop_token& stop) {
         changed_.wait_for(lock, stop, wait, [this] { return followersChanged_; });
     }
 }
+
 void ScreenCapture::handTo(Entry& entry) {
     entry.follower->take({.picture = latest_,
                           .pictureChanged = entry.pictureChanged,
-                          .changed = entry.pictureChanged ? entry.changed.areas() : std::span<const Rect>{},
+                          .changed = entry.changed.areas(),
                           .pointer = pointer_});
     entry.pictureChanged = false;
     entry.pointerChanged = false;
@@ -182,11 +207,9 @@ void ScreenCapture::keep(std::shared_ptr<const ScreenPicture> picture, std::span
 
 void ScreenCapture::tellLost(Loss loss) {
     const std::scoped_lock lock(mutex_);
-    latest_.reset();
+    followersChanged_ = false;
     for (Entry& entry : followers_) {
-        entry.pictureChanged = false;
-        entry.pointerChanged = true;
-        entry.changed.clear();
+        entry.changed.clear();  // the next picture names the whole screen
         if (!std::exchange(entry.lostTold, true)) {
             entry.follower->lost(loss);
         }
@@ -194,24 +217,27 @@ void ScreenCapture::tellLost(Loss loss) {
 }
 
 std::shared_ptr<ScreenPicture> ScreenCapture::freePicture() {
-    const auto unused = std::ranges::find_if(pictures_, [](const auto& picture) { return picture.use_count() == 1; });
-    if (unused != pictures_.end()) {
-        return *unused;
+    // One spare is enough. More pile up when a follower was behind for a while.
+    std::shared_ptr<ScreenPicture> free;
+    bool haveSpare = false;
+    std::erase_if(pictures_, [&](const std::shared_ptr<ScreenPicture>& picture) {
+        if (picture.use_count() != 1) {
+            return false;
+        }
+        if (!free) {
+            free = picture;
+            return false;
+        }
+        return std::exchange(haveSpare, true);
+    });
+    if (!free) {
+        free = std::make_shared<ScreenPicture>();
+        free->texture = graphics::makeTexture(device_, static_cast<UINT>(screen_.area.width()),
+                                              static_cast<UINT>(screen_.area.height()), false);
+        free->screen = screen_.area;
+        pictures_.push_back(free);
     }
-    D3D11_TEXTURE2D_DESC desc{};
-    desc.Width = static_cast<UINT>(screen_.area.width());
-    desc.Height = static_cast<UINT>(screen_.area.height());
-    desc.MipLevels = 1;
-    desc.ArraySize = 1;
-    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    desc.SampleDesc = {1, 0};
-    desc.Usage = D3D11_USAGE_DEFAULT;
-    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    auto picture = std::make_shared<ScreenPicture>();
-    require(device_.device->CreateTexture2D(&desc, nullptr, &picture->texture), "a texture for the screen");
-    picture->screen = screen_.area;
-    pictures_.push_back(picture);
-    return picture;
+    return free;
 }
 
 }  // namespace snip::capture

@@ -6,9 +6,9 @@
 #include "recorder/Hundredths.h"
 #include "recorder/KeepAwake.h"
 #include "recorder/NoticeWindow.h"
-#include "recorder/PointerTracker.h"
 #include "recorder/Recorder.h"
 #include "recorder/RecordingFiles.h"
+#include "recorder/ScreenFollower.h"
 #include "recorder/SleepClock.h"
 #include "recorder/gif/EncodingThreads.h"
 
@@ -26,10 +26,10 @@ namespace snip::recorder {
 // it. While nobody records there is none, and so no thread, timer or memory of the recorder.
 //
 // For one thread, which needs a message loop. Only rescue() is for others.
-class RecordingSession final : private capture::Follower {
+class RecordingSession {
 public:
     struct Request {
-        Rect area;  // in pixels of the screen
+        Rect area;  // on the desktop that spans all screens
         Hundredths step{0};
         bool showsPointer = true;
         std::filesystem::path folder;  // for the pictures, and for the GIF while it is made
@@ -40,11 +40,11 @@ public:
     using Events = Recorder::Events;
 
     // The device must be the one that the capture uses. Throws std::system_error if there is no
-    // room for the files.
+    // room for the files, and std::invalid_argument if the area isn't on the capture's screen.
     RecordingSession(capture::ScreenCapture& capture, graphics::Device device, const Request& request,
                      Events events);
     // Doesn't wait for the GIF. That of a canceled recording is deleted.
-    ~RecordingSession() override;
+    ~RecordingSession();
     RecordingSession(const RecordingSession&) = delete;
     RecordingSession& operator=(const RecordingSession&) = delete;
 
@@ -77,10 +77,6 @@ private:
         bool keeps = false;
     };
 
-    void take(const capture::Frame& frame) noexcept override;
-    void lost(capture::Loss loss) noexcept override;
-    [[nodiscard]] Time nextLook(Time now) noexcept override { return recorder_->nextLook(now); }
-
     void watchScreen();
     void leaveScreen() noexcept;
     void hear(NoticeWindow::Notice notice);
@@ -89,11 +85,10 @@ private:
     [[nodiscard]] bool screenIsTheSame() const;
 
     capture::ScreenCapture& capture_;
-    Rect area_;
+    const capture::Screen screen_;  // as it was at the start
     std::shared_ptr<const Events> events_;
     SleepClock sleepClock_;
     capture::PictureReader pictures_;  // only for the thread that reads
-    PointerTracker pointers_;          // only for the capture's thread
 
     std::mutex mutex_;
     std::deque<std::function<void()>> reports_;  // on their way to the thread of the session
@@ -104,6 +99,7 @@ private:
     gif::EncodingThreads threads_;
     OwnGif gif_;
     std::unique_ptr<Recorder> recorder_;
+    std::unique_ptr<ScreenFollower> follower_;
     std::optional<KeepAwake> awake_;
     std::optional<capture::ScreenCapture::Following> following_;
 };

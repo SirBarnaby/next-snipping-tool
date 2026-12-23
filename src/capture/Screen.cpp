@@ -31,8 +31,7 @@ std::vector<Screen> findScreens() {
             require(output.As(&screen.output), "IDXGIOutput1");
             screen.adapter = adapter;
             screen.name = desc.DeviceName;
-            const RECT& area = desc.DesktopCoordinates;
-            screen.area = {area.left, area.top, area.right, area.bottom};
+            screen.area = toRect(desc.DesktopCoordinates);
             screen.redraw = redrawOf(desc.DeviceName);
             screen.turned = desc.Rotation != DXGI_MODE_ROTATION_IDENTITY &&
                             desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED;

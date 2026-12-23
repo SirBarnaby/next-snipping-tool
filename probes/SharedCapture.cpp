@@ -10,13 +10,13 @@
 #include "Desktop.h"
 
 #include "capture/ScreenCapture.h"
+#include "theme/Look.h"
 #include "win/OutOfPictures.h"
 
 #include <dwmapi.h>
 
 #include <chrono>
 #include <condition_variable>
-#include <cstdlib>
 #include <mutex>
 #include <thread>
 
@@ -106,7 +106,7 @@ public:
         window_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED,
                                   description.lpszClassName, L"", WS_POPUP, area.left, area.top, area.width(),
                                   area.height(), nullptr, nullptr, description.hInstance, nullptr);
-        SetLayeredWindowAttributes(window_, 0, 153, LWA_ALPHA);  // 60% black, as Windows dims
+        SetLayeredWindowAttributes(window_, 0, snip::look::Dim.alpha, LWA_ALPHA);
         const BOOL still = TRUE;
         DwmSetWindowAttribute(window_, DWMWA_TRANSITIONS_FORCEDISABLED, &still, sizeof still);
     }
@@ -173,7 +173,6 @@ void recordWhileSnipping(ScreenCapture& capture) {
 }
 
 void dimFirst(ScreenCapture& capture, const snip::graphics::Device& device) {
-    const Rect whole{0, 0, capture.screen().area.width(), capture.screen().area.height()};
     PictureReader reader(device);
     const Dim dim(capture.screen().area);
     for (const bool left : {false, true}) {
@@ -201,7 +200,8 @@ void dimFirst(ScreenCapture& capture, const snip::graphics::Device& device) {
                 (void)later.wait();
             }
             dim.show(false);
-            const auto measure = [&](OneSnip& snip) { return brightness(reader.read(*snip.wait(), whole)); };
+            const auto measure = [&](OneSnip& snip) { const auto picture = snip.wait();
+                return brightness(reader.read(*picture, picture->whole())); };
             std::printf("    brightness before %6.2f, first picture after dimming %6.2f, later %6.2f\n",
                         measure(before), measure(during), measure(later));
             std::this_thread::sleep_for(150ms);

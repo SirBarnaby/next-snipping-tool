@@ -1,0 +1,241 @@
+#include "core/Saving.h"
+
+#include "text/Text.h"
+
+#include <algorithm>
+
+namespace snip {
+
+namespace {
+
+using Button = Card::Button;
+
+std::wstring reason(SaveFailure why, const Folder& folder) {
+    switch (why) {
+        case SaveFailure::DiskFull: return std::wstring(text(Text::DiskFull));
+        case SaveFailure::NoPermission: return std::wstring(text(Text::NoPermission));
+        case SaveFailure::DriveGone: return text(Text::DriveGone, {folder.path.substr(0, 2)});
+        case SaveFailure::NetworkGone: return std::wstring(text(Text::NetworkGone));
+        default: return std::wstring(text(Text::FolderGone));
+    }
+}
+
+void offer(Card& card, Button button, std::wstring words, bool aboutSaving) {
+    card.offers.push_back({.button = button, .words = std::move(words), .aboutSaving = aboutSaving});
+}
+
+void offerPinAndDraw(Card& card) {
+    offer(card, Button::Pin, std::wstring(text(Text::Pin)), false);
+    offer(card, Button::Draw, std::wstring(text(Text::Draw)), false);
+}
+
+}  // namespace
+
+void Saving::choose(std::optional<Folder> folder) {
+    if (chosen_ == folder) {
+        return;
+    }
+    const auto before = std::exchange(chosen_, std::move(folder));
+    if (chosen_) {
+        showing_ = Showing::Nothing;  // the next snip opens a new card
+        return;
+    }
+    showing_ = Showing::Stopped;
+    stopped_ = *before;
+    lastBeforeStopping_ = snips_.empty() ? 0 : snips_.back().number;
+}
+
+std::optional<SaveJob> Saving::snipTaken(SnipNumber number) {
+    // Only snips that something can still happen to are remembered.
+    std::erase_if(snips_, [this](const Snip& snip) {
+        return snip.state == State::Saved || (snip.state == State::Kept && !isSinceStopping(snip));
+    });
+    snips_.push_back({.number = number, .state = State::Kept, .folder = {}});
+    if (chosen_) {
+        if (showing_ != Showing::Counting || countFolder_ != *chosen_) {
+            startCount(*chosen_);
+        }
+        return save(snips_.back(), *chosen_);
+    }
+    if (showing_ != Showing::Stopped) {
+        showing_ = Showing::Copied;
+    }
+    return std::nullopt;
+}
+
+void Saving::undoStop() {
+    if (showing_ == Showing::Stopped) {
+        chosen_ = stopped_;
+        showing_ = Showing::Nothing;
+    }
+}
+
+std::vector<SaveJob> Saving::saveTheseToo() {
+    std::vector<SaveJob> jobs;
+    for (Snip& snip : snips_) {
+        if (isSinceStopping(snip)) {
+            jobs.push_back(save(snip, stopped_));
+        }
+    }
+    if (!jobs.empty()) {
+        startCount(stopped_);
+    }
+    return jobs;
+}
+
+std::optional<SaveJob> Saving::saveLast() {
+    // One that is saved, or on its way, gets no second file.
+    if (snips_.empty() || snips_.back().state != State::Kept) {
+        return std::nullopt;
+    }
+    startCount(lastUsed_);
+    return save(snips_.back(), lastUsed_);
+}
+
+void Saving::movedLast(const Folder& folder) {
+    lastUsed_ = folder;
+    if (!snips_.empty() && snips_.back().state == State::Saved) {
+        snips_.back().folder = folder;
+        startCount(folder);
+        count_ = 1;
+    }
+}
+
+std::vector<SaveJob> Saving::chooseForWaiting(const Folder& folder) {
+    std::vector<SaveJob> jobs;
+    for (Snip& snip : snips_) {
+        if (snip.state == State::Waiting) {
+            if (chosen_ == snip.folder) {
+                chosen_ = folder;  // or the next snip would fail the same way
+            }
+            jobs.push_back(save(snip, folder));
+        }
+    }
+    failureOpen_ = false;
+    startCount(folder);
+    return jobs;
+}
+
+void Saving::saved(SnipNumber number) {
+    Snip* const snip = find(number);
+    if (!snip || snip->state == State::Saved) {
+        return;
+    }
+    snip->state = State::Saved;
+    const auto isCounted = [&] { return showing_ == Showing::Counting && countFolder_ == snip->folder; };
+    // A snip that had waited is safe now, which is worth a card of its own.
+    if (!isCounted() && (showing_ == Showing::Nothing || (failureOpen_ && showing_ != Showing::Stopped))) {
+        startCount(snip->folder);
+    }
+    if (isCounted()) {
+        ++count_;
+    }
+    failureOpen_ = failureOpen_ && waiting() > 0;
+}
+
+void Saving::failed(SnipNumber number, SaveFailure why) {
+    if (Snip* const snip = find(number)) {
+        // One that fails again was told about before.
+        failureOpen_ = failureOpen_ || snip->state != State::Waiting;
+        snip->state = State::Waiting;
+        snip->why = why;
+    }
+}
+
+std::vector<SaveJob> Saving::tryAgain(const Folder& folder) const {
+    std::vector<SaveJob> jobs;
+    for (const Snip& snip : snips_) {
+        if (snip.state == State::Waiting && snip.folder == folder) {
+            jobs.push_back({.snip = snip.number, .folder = snip.folder});
+        }
+    }
+    return jobs;
+}
+
+std::size_t Saving::waiting() const noexcept {
+    return static_cast<std::size_t>(std::ranges::count(snips_, State::Waiting, &Snip::state));
+}
+
+void Saving::cardClosed() {
+    // If saving was stopped under a failure card, nobody has seen that yet, nor its Undo.
+    if (std::exchange(failureOpen_, false) && showing_ == Showing::Stopped) {
+        return;
+    }
+    showing_ = Showing::Nothing;
+}
+
+std::optional<Card> Saving::card() const {
+    if (failureOpen_) {
+        return failureCard();
+    }
+    Card card;
+    switch (showing_) {
+        case Showing::Nothing: return std::nullopt;
+        case Showing::Copied:
+            card.lines.emplace_back(text(Text::Copied));
+            offer(card, Button::SaveTo, text(Text::SaveTo, {lastUsed_.name}), true);
+            offerPinAndDraw(card);
+            break;
+        case Showing::Counting:
+            if (count_ > 0) {
+                card.lines.push_back(countedText(count_, Text::SavedOne, Text::SavedOther, countFolder_.name));
+            }
+            card.hasMark = chosen_.has_value();
+            if (chosen_) {
+                offer(card, Button::StopSaving, std::wstring(text(Text::StopSaving)), true);
+            }
+            offerPinAndDraw(card);
+            offer(card, Button::Move, std::wstring(text(Text::Move)), false);
+            break;
+        case Showing::Stopped: {
+            const auto since = static_cast<std::size_t>(
+                std::ranges::count_if(snips_, [this](const Snip& snip) { return isSinceStopping(snip); }));
+            if (since == 0) {
+                card.lines.emplace_back(text(Text::SavingStopped));
+                offer(card, Button::Undo, std::wstring(text(Text::Undo)), true);
+                offer(card, Button::OpenFolder, std::wstring(text(Text::OpenFolder)), true);
+            } else {
+                card.lines.emplace_back(text(Text::CopiedSavingOff));
+                offer(card, Button::SaveTheseToo, countedText(since, Text::SaveThisToo, Text::SaveTheseToo), true);
+                offerPinAndDraw(card);
+            }
+            break;
+        }
+    }
+    return card;
+}
+
+Card Saving::failureCard() const {
+    // It is only open while a snip waits.
+    const Snip& last = *std::ranges::find(snips_.rbegin(), snips_.rend(), State::Waiting, &Snip::state);
+    Card card{.lines = {text(Text::CouldNotSave, {last.folder.name}), reason(last.why, last.folder)}, .staysOpen = true};
+    if (waiting() > 1) {
+        card.lines.push_back(countedText(waiting(), Text::WaitingOne, Text::WaitingOther));
+    }
+    offer(card, Button::ChooseFolder, std::wstring(text(Text::ChooseFolder)), true);
+    return card;
+}
+
+Saving::Snip* Saving::find(SnipNumber number) noexcept {
+    const auto found = std::ranges::find(snips_, number, &Snip::number);
+    return found == snips_.end() ? nullptr : &*found;
+}
+
+SaveJob Saving::save(Snip& snip, const Folder& folder) {
+    snip.state = State::Writing;
+    snip.folder = folder;
+    lastUsed_ = folder;
+    return {.snip = snip.number, .folder = folder};
+}
+
+void Saving::startCount(const Folder& folder) {
+    showing_ = Showing::Counting;
+    countFolder_ = folder;
+    count_ = 0;
+}
+
+bool Saving::isSinceStopping(const Snip& snip) const noexcept {
+    return showing_ == Showing::Stopped && snip.state == State::Kept && snip.number > lastBeforeStopping_;
+}
+
+}  // namespace snip

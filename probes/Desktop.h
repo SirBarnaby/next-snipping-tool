@@ -72,8 +72,10 @@ inline void requireVisibleDesktop() {
 }
 
 // The first attached output, with a device on the adapter that drives it.
-inline Screen openScreen() {
-    requireVisibleDesktop();
+inline Screen openScreen(bool evenIfUnseen = false) {
+    if (!evenIfUnseen) {
+        requireVisibleDesktop();
+    }
     ComPtr<IDXGIFactory1> factory;
     require(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
     ComPtr<IDXGIAdapter1> adapter;

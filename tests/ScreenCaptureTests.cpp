@@ -33,7 +33,7 @@ public:
         if (!first_) {
             first_ = frame.picture;
             firstIsWhole_ = frame.pictureChanged && std::ranges::any_of(frame.changed, [&](const Rect& area) {
-                return area == Rect{0, 0, frame.picture->screen.width(), frame.picture->screen.height()};
+                return area == frame.picture->whole();
             });
         }
         ++frames_;
@@ -102,6 +102,16 @@ void sharesOneScreen(ScreenCapture& capture, const snip::graphics::Device& devic
     CHECK(snip::test::throws<std::invalid_argument>([&] { (void)reader.read(*snip.first(), outside); }));
 }
 
+// Two screens side by side, the left one at negative coordinates. The PC has only one, where a
+// forgotten shift would never show.
+void knowsItsPartOfTheDesktop() {
+    const ScreenPicture left{.texture = {}, .screen = {-1920, 100, 0, 1180}};
+    CHECK((left.whole() == Rect{0, 0, 1920, 1080}));
+    CHECK((left.part({-1900, 120, -1800, 220}) == Rect{20, 20, 120, 120}));
+    CHECK((left.part({-100, 1100, 300, 1300}) == Rect{1820, 1000, 1920, 1080}));  // only what it shows
+    CHECK(left.part({0, 100, 50, 150}).empty());
+}
+
 void followersComeAndGo(ScreenCapture& capture) {
     Listener staying;
     const auto stays = capture.follow(staying);
@@ -116,10 +126,11 @@ void followersComeAndGo(ScreenCapture& capture) {
 }  // namespace
 
 int main() {
+    knowsItsPartOfTheDesktop();
     const auto screens = findScreens();
     if (screens.empty()) {
-        std::puts("no screen, nothing tested");
-        return 0;
+        std::puts("no screen, so nothing else was tested");
+        return snip::test::checkResult();
     }
     const Screen& screen = screens.front();
     CHECK(!screen.area.empty());

@@ -20,6 +20,10 @@ struct Screen {
     ComPtr<IDXGIOutput1> output;
 };
 
+[[nodiscard]] constexpr Rect toRect(const RECT& rect) noexcept {
+    return {rect.left, rect.top, rect.right, rect.bottom};
+}
+
 // The screens in use now. Look again after WM_DISPLAYCHANGE.
 [[nodiscard]] std::vector<Screen> findScreens();
 

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <exception>
-#include <stdexcept>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -30,21 +29,21 @@ RecordingSession::OwnGif::~OwnGif() {
 RecordingSession::RecordingSession(capture::ScreenCapture& capture, graphics::Device device, const Request& request,
                                    Events events)
     : capture_(capture),
-      area_(request.area),
+      screen_(capture.screen()),
       events_(std::make_shared<const Events>(std::move(events))),
       pictures_(std::move(device)),
-      pointers_(request.area),
       window_([this](NoticeWindow::Notice notice) { hear(notice); }),
       threads_(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), workInTheBackground),
       gif_(request.folder) {
-    auto store = std::make_shared<PictureStore>(static_cast<std::uint32_t>(area_.width()),
-                                                static_cast<std::uint32_t>(area_.height()),
+    const Rect part = partOfPicture(request.area, screen_.area);
+    auto store = std::make_shared<PictureStore>(static_cast<std::uint32_t>(part.width()),
+                                                static_cast<std::uint32_t>(part.height()),
                                                 std::make_unique<FileBlocks>(request.folder));
     recorder_ = std::make_unique<Recorder>(
         Recorder::Setup{.store = std::move(store),
                         .showsPointer = request.showsPointer,
                         .step = request.step,
-                        .redraw = capture.screen().redraw,
+                        .redraw = screen_.redraw,
                         .now = [this] { return Recorder::Moment{.time = now(), .asleep = sleepClock_.asleep()}; },
                         .prepareWriting = workInTheBackground},
         *gif_.file, threads_,
@@ -63,6 +62,11 @@ RecordingSession::RecordingSession(capture::ScreenCapture& capture, graphics::De
                    [this](const std::exception_ptr& failure) {
                        report([events = events_, failure] { events->written(failure); });
                    }});
+    follower_ = std::make_unique<ScreenFollower>(
+        *recorder_, part, screen_.area,
+        [this](const capture::ScreenPicture& picture, const Rect& what, Image reuse) {
+            return pictures_.read(picture, what, std::move(reuse));
+        });
     watchScreen();
 }
 
@@ -73,7 +77,7 @@ RecordingSession::~RecordingSession() {
 
 void RecordingSession::watchScreen() {
     awake_.emplace();
-    following_.emplace(capture_.follow(*this));
+    following_.emplace(capture_.follow(*follower_));
 }
 
 void RecordingSession::leaveScreen() noexcept {
@@ -108,33 +112,6 @@ void RecordingSession::takeBackCancel() { recorder_->takeBackCancel(); }
 
 Recorder::Rescue RecordingSession::rescue(std::chrono::milliseconds longest) { return recorder_->rescue(longest); }
 
-void RecordingSession::take(const capture::Frame& frame) noexcept {
-    try {
-        const bool changed = frame.pictureChanged && std::ranges::any_of(frame.changed, [this](const Rect& where) {
-            return !where.intersected(area_).empty();
-        });
-        std::optional<Time> appeared;
-        Recorder::ReadPicture read;
-        if (changed) {
-            appeared = frame.picture->appeared;
-            read = [this, picture = frame.picture](Image reuse) {
-                return pictures_.read(*picture, area_, std::move(reuse));
-            };
-        }
-        recorder_->look(appeared, pointers_.placeOf(frame.pointer), std::move(read));
-    } catch (...) {  // no memory
-        recorder_->fail(std::current_exception());
-    }
-}
-
-void RecordingSession::lost(capture::Loss loss) noexcept {
-    if (loss == capture::Loss::Graphics) {
-        recorder_->fail(std::make_exception_ptr(std::runtime_error("the graphics chip was reset")));
-    } else {
-        recorder_->lose();
-    }
-}
-
 void RecordingSession::hear(NoticeWindow::Notice notice) {
     using Notice = NoticeWindow::Notice;
     switch (notice) {
@@ -155,12 +132,12 @@ void RecordingSession::hear(NoticeWindow::Notice notice) {
     }
 }
 
-// The capture can't go on with another size, and in another place the area shows something else.
+// The follower sees another size or place too, but not that the screen is gone, and nothing while
+// the recording is paused.
 bool RecordingSession::screenIsTheSame() const {
-    const capture::Screen& before = capture_.screen();
     try {
-        return std::ranges::any_of(capture::findScreens(), [&](const capture::Screen& screen) {
-            return screen.name == before.name && screen.area == before.area && screen.turned == before.turned;
+        return std::ranges::any_of(capture::findScreens(), [this](const capture::Screen& screen) {
+            return screen.name == screen_.name && screen.area == screen_.area && screen.turned == screen_.turned;
         });
     } catch (const std::exception&) {
         return false;

@@ -6,8 +6,9 @@
 #include "graphics/Device.h"
 #include "win/Clock.h"
 
+#include <cstddef>
+#include <memory>
 #include <optional>
-#include <utility>
 #include <vector>
 
 namespace snip::capture {
@@ -16,37 +17,20 @@ namespace snip::capture {
 // so only ScreenCapture makes them.
 class Duplication {
 public:
+    struct GiveBack {
+        void operator()(IDXGIOutputDuplication* from) const noexcept { from->ReleaseFrame(); }
+    };
     // What Windows lends. It must go before the next one is asked for.
-    class Loan {
-    public:
-        Loan(Loan&& other) noexcept
-            : from_(std::exchange(other.from_, nullptr)), picture_(std::move(other.picture_)),
-              appeared_(other.appeared_), changed_(std::move(other.changed_)), pointerChanged_(other.pointerChanged_) {}
-        Loan& operator=(Loan&&) = delete;
-        ~Loan() {
-            picture_.Reset();
-            if (from_) {
-                from_->ReleaseFrame();
-            }
-        }
-
+    struct Loan {
+        std::unique_ptr<IDXGIOutputDuplication, GiveBack> from;  // first, so it goes last
         // Null if the picture is the same as before, which includes the empty one that nearly
         // every new duplication starts with.
-        [[nodiscard]] ID3D11Texture2D* picture() const noexcept { return picture_.Get(); }
-        [[nodiscard]] Time appeared() const noexcept { return appeared_; }
-        [[nodiscard]] const std::vector<Rect>& changed() const noexcept { return changed_; }
-        [[nodiscard]] bool pointerChanged() const noexcept { return pointerChanged_; }
-
-    private:
-        friend class Duplication;
-        explicit Loan(IDXGIOutputDuplication* from) noexcept : from_(from) {}
-
-        IDXGIOutputDuplication* from_;
-        ComPtr<ID3D11Texture2D> picture_;
-        Time appeared_{};
-        std::vector<Rect> changed_;
-        bool pointerChanged_ = false;
+        ComPtr<ID3D11Texture2D> picture;
+        Time appeared{};
+        std::vector<Rect> changed;
+        bool pointerChanged = false;
     };
+
     // Throws std::system_error if Windows refuses, as it does while the PC is locked.
     Duplication(const graphics::Device& device, const Screen& screen);
 

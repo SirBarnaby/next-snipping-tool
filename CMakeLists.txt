@@ -29,7 +29,15 @@ else()
     $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
 endif()
 
-add_library(snip_core STATIC src/core/Image.cpp)
+add_library(snip_core STATIC
+  src/core/Card.cpp
+  src/core/Image.cpp
+  src/core/Saving.cpp
+  src/core/Settings.cpp
+  src/core/SnipKeys.cpp
+  src/text/Text.cpp
+  src/theme/AccentLine.cpp
+  src/ui/PreviewLayout.cpp)
 target_include_directories(snip_core PUBLIC src)
 target_link_libraries(snip_core PUBLIC snip_options)
 
@@ -64,8 +72,8 @@ add_library(snip_recorder STATIC
   src/recorder/gif/Picture.cpp)
 target_link_libraries(snip_recorder PUBLIC snip_core Threads::Threads)
 
-# What needs Windows but no window of its own: handles, the graphics chip and the screen.
 if(MSVC)
+  # What needs Windows but no window of its own: handles, the graphics chip and the screen.
   add_library(snip_screen STATIC
     src/capture/Duplication.cpp
     src/capture/GdiPicture.cpp
@@ -76,11 +84,25 @@ if(MSVC)
     src/win/OutOfPictures.cpp)
   target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
 
+  # What the user has chosen, kept in the registry.
+  add_library(snip_settings STATIC src/settings/SettingsStore.cpp)
+  target_link_libraries(snip_settings PUBLIC snip_core advapi32)
+
+  # What the app draws.
+  add_library(snip_ui STATIC src/ui/PreviewPainter.cpp)
+  target_link_libraries(snip_ui PUBLIC snip_core d2d1 dwrite)
+
+  # The shortcut and the keys while an area is chosen.
+  add_library(snip_keys STATIC src/keys/KeyListener.cpp)
+  target_link_libraries(snip_keys PUBLIC snip_core user32)
+
+  # The recorder with its files and the screen.
   target_sources(snip_recorder PRIVATE
     src/recorder/KeepAwake.cpp
     src/recorder/NoticeWindow.cpp
     src/recorder/RecordingFiles.cpp
-    src/recorder/RecordingSession.cpp)
+    src/recorder/RecordingSession.cpp
+    src/recorder/ScreenFollower.cpp)
   target_link_libraries(snip_recorder PUBLIC snip_screen wtsapi32)
 endif()
 

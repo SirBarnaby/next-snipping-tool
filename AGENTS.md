@@ -21,8 +21,9 @@ One product, two lines of work:
 - Calls come on the capture's thread. Be quick, and don't follow or leave from inside one.
 - A frame's picture is on the graphics chip and yours to keep. `PictureReader` brings part of it into an `Image`.
 - `nextLook()` says when you want the next frame. Changes until then are put together in `changed`.
+- Pictures have pixels of their own, from 0, 0. `ScreenPicture::part()` turns an area of the desktop into them. This PC has one screen, where a forgotten shift would not show.
 - The pointer is never in the picture. It comes beside it, with its shape as Windows gives it.
-- After `lost(Loss::Screen)` frames come again by themselves. After `lost(Loss::Graphics)` make the device and the capture again.
+- After `lost(Loss::Screen)` frames come again by themselves, also when the screen has another size or place. Each picture says which. After `lost(Loss::Graphics)` make the device and the capture again.
 - Our own windows use `keepOutOfPictures()` (`src/win/OutOfPictures.h`), on layered windows only. They are missing from snips and recordings alike.
 - Times come from `snip::now()` (`src/win/Clock.h`).
 

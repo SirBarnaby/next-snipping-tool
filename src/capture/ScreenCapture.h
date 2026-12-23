@@ -8,7 +8,6 @@
 #include "win/Clock.h"
 
 #include <condition_variable>
-#include <cstdint>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -20,6 +19,8 @@
 
 namespace snip::capture {
 
+class Duplication;
+
 // What a follower gets. Keep the picture as long as you like; the rest is only lent.
 struct Frame {
     std::shared_ptr<const ScreenPicture> picture;
@@ -29,12 +30,15 @@ struct Frame {
 };
 
 enum class Loss {
-    Screen,    // locked, an admin prompt, another resolution. Capture goes on by itself afterwards
-    Graphics,  // the graphics chip was reset. Everything on it is gone and must be made again
+    // Locked, an admin prompt, another resolution. Capture goes on by itself afterwards. The
+    // screen may then have another size or place, which each picture says.
+    Screen,
+    // The graphics chip was reset. Everything on it is gone and must be made again.
+    Graphics,
 };
 
 // Someone who wants pictures of a screen. All calls come on the capture's own thread and must
-// be quick, because everyone else waits for them.
+// be quick, because everyone else waits for them. So keep the picture and read it elsewhere.
 class Follower {
 public:
     virtual ~Follower() = default;
@@ -51,24 +55,27 @@ public:
 // duplication for each screen, so this owns it and shares what it gets. Without followers it
 // does nothing at all.
 class ScreenCapture {
+    struct Entry;
+
 public:
     // Ends the following when it goes. Waits for a call that is still running, so it must not
     // go inside one.
     class Following {
     public:
-        Following(Following&& other) noexcept : from_(std::exchange(other.from_, nullptr)), id_(other.id_) {}
+        Following(Following&& other) noexcept
+            : from_(std::exchange(other.from_, nullptr)), entry_(other.entry_) {}
         Following& operator=(Following&&) = delete;
         ~Following() {
             if (from_) {
-                from_->leave(id_);
+                from_->leave(entry_);
             }
         }
 
     private:
         friend class ScreenCapture;
-        Following(ScreenCapture* from, std::uint64_t id) noexcept : from_(from), id_(id) {}
+        Following(ScreenCapture* from, const Entry* entry) noexcept : from_(from), entry_(entry) {}
         ScreenCapture* from_;
-        std::uint64_t id_;
+        const Entry* entry_;
     };
 
     // The device must be on the screen's own adapter.
@@ -77,22 +84,24 @@ public:
     // Whoever comes while others follow gets the current picture at once.
     [[nodiscard]] Following follow(Follower& follower);
 
-    [[nodiscard]] const Screen& screen() const noexcept { return screen_; }
+    // As it was when last looked at. It can change while the PC runs.
+    [[nodiscard]] Screen screen() const;
 
 private:
     struct Entry {
-        std::uint64_t id;
         Follower* follower;
         Time due;
-        bool pictureChanged;
-        bool pointerChanged;
-        bool lostTold;
+        bool looked = false;  // whether Windows was asked since it came, so nothing old is new to it
+        bool pictureChanged = true;
+        bool pointerChanged = false;
+        bool lostTold = false;
         ChangedAreas changed;
     };
 
-    void leave(std::uint64_t id) noexcept;
+    void leave(const Entry* entry) noexcept;
     void run(const std::stop_token& stop);
-    void capture(const std::stop_token& stop, Time& retry);
+    void capture(Duplication& duplication, const std::stop_token& stop);
+    void lookAtScreenAgain();
     // Hands out what is new and waits until it is time to look at the screen again. False if
     // nobody follows any more.
     [[nodiscard]] bool waitForLook(const std::stop_token& stop);
@@ -106,10 +115,9 @@ private:
     Screen screen_;
     std::vector<std::shared_ptr<ScreenPicture>> pictures_;  // used again once nobody keeps them
 
-    std::mutex mutex_;  // for everything below
+    mutable std::mutex mutex_;  // for everything below, and for changing the screen
     std::condition_variable_any changed_;
-    std::list<Entry> followers_;
-    std::uint64_t latestId_ = 0;
+    std::list<Entry> followers_;  // each stays where it is in memory
     bool followersChanged_ = false;
     std::shared_ptr<const ScreenPicture> latest_;
     Pointer pointer_;
