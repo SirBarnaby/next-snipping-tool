@@ -7,11 +7,13 @@
 
 namespace snip::recorder {
 
-FrameRenderer::FrameRenderer(const Clip& clip)
+FrameRenderer::FrameRenderer(const Clip& clip) : FrameRenderer(clip, clip.view.width(), clip.view.height()) {}
+
+FrameRenderer::FrameRenderer(const Clip& clip, std::uint32_t width, std::uint32_t height)
     : store_(clip.store), view_(clip.view), recorded_(view_.crop.width(), view_.crop.height()) {
-    if (view_.percent != 100) {
-        resizer_.emplace(view_.crop.width(), view_.crop.height(), view_.width(), view_.height());
-        resized_ = Image(view_.width(), view_.height());
+    if (width != recorded_.width() || height != recorded_.height()) {
+        resizer_.emplace(recorded_.width(), recorded_.height(), width, height);
+        resized_ = Image(width, height);
     }
 }
 

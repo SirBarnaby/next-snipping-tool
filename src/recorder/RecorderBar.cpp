@@ -2,6 +2,7 @@
 
 #include "capture/Screen.h"
 #include "recorder/BarPaint.h"
+#include "recorder/DecimalPoint.h"
 #include "recorder/ForbiddenWindows.h"
 #include "recorder/LineLayout.h"
 #include "text/Text.h"
@@ -66,14 +67,6 @@ void destroy(HWND window) {
 void place(HWND window, const Rect& rect) {
     SetWindowPos(window, nullptr, rect.left, rect.top, rect.width(), rect.height(),
                  SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
-}
-
-// As the person has set it in Windows, for the size of the GIF.
-wchar_t decimalPoint() noexcept {
-    std::array<wchar_t, 4> point{};
-    return GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SDECIMAL, point.data(), static_cast<int>(point.size())) > 1
-               ? point.front()
-               : L'.';
 }
 
 class Painting {

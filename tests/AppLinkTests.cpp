@@ -4,7 +4,7 @@
 
 #include "Check.h"
 #include "GifReader.h"
-#include "GifSamples.h"
+#include "EditorSamples.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/AppLink.h"
 #include "win/Clock.h"
@@ -125,23 +125,6 @@ int playApp(const std::wstring& mood, const std::filesystem::path& folder, const
 
 // ---- The editor ----
 
-Clip recorded() {
-    Clip clip;
-    clip.store = std::make_shared<PictureStore>(20, 20);
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(clip.store->add(plain(20, 20, i + 1))),
-                               .pointer = {},
-                               .delay = Hundredths{4}});
-    }
-    clip.view.crop = {.left = 0, .top = 0, .right = 20, .bottom = 20};
-    return clip;
-}
-
-Clip withDelay(Clip clip, int delay) {
-    clip.setDelay({.first = 0}, Hundredths{delay});
-    return clip;
-}
-
 struct Desk {
     explicit Desk(const std::wstring& mood)
         : link(
@@ -209,17 +192,17 @@ void savesWithARealApp() {
     Desk desk(L"takes");  // it isn't running yet, so this also starts it
     const std::filesystem::path saved = desk.folder.path / "saved.gif";
     desk.desk.ask(Task::Save, withDelay(desk.clip, 9), snip::now());
-    CHECK(desk.untilTold(1) && desk.told[0].isDone);
+    CHECK(desk.untilTold(1) && !desk.told[0].failure);
     CHECK(delayIn(saved) == 9);
     desk.desk.ask(Task::Save, withDelay(desk.clip, 10), snip::now());
     desk.desk.ask(Task::Copy, withDelay(desk.clip, 10), snip::now());
-    CHECK(desk.untilTold(3) && desk.told[1].isDone && desk.told[2].isDone);
+    CHECK(desk.untilTold(3) && !desk.told[1].failure && !desk.told[2].failure);
     CHECK(delayIn(saved) == 10);
     CHECK(desk.folder.files() == 1);  // nothing of ours is left
 
     const Handle user(CreateFileW(saved.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
     desk.desk.ask(Task::Save, withDelay(desk.clip, 11), snip::now());
-    CHECK(desk.untilTold(4) && !desk.told[3].isDone && desk.told[3].why == SaveFailure::FileInUse);
+    CHECK(desk.untilTold(4) && desk.told[3].failure && desk.told[3].why == SaveFailure::FileInUse);
 }
 
 void keepsTheFileIfTheAppRefuses() {
@@ -228,7 +211,7 @@ void keepsTheFileIfTheAppRefuses() {
     desk.link.start();
     CHECK(waitFor([&] { return desk.link.isThere(); }));
     desk.desk.ask(Task::Save, withDelay(desk.clip, 9), snip::now());
-    CHECK(desk.untilTold(1) && !desk.told[0].isDone);
+    CHECK(desk.untilTold(1) && desk.told[0].failure);
     CHECK(desk.folder.files() == 0);  // the edits are still in the window, so the file isn't needed
     // A new app in a better mood takes it.
     for (HWND app = nullptr; (app = Link::find(Role::App, desk.apart)) != nullptr;) {
@@ -244,7 +227,7 @@ void keepsTheFileIfTheAppRefuses() {
 void noticesAnAppThatDies() {
     Desk desk(L"dies");
     desk.desk.ask(Task::Save, withDelay(desk.clip, 9), snip::now());
-    CHECK(desk.untilTold(1) && !desk.told[0].isDone && !desk.told[0].why);
+    CHECK(desk.untilTold(1) && desk.told[0].failure && !desk.told[0].why);
     // The app had taken it, so it stays for its next start.
     const auto left = leftBehindIn(desk.folder.path);
     CHECK(left.size() == 1 && delayIn(left.front()) == 9);
@@ -253,7 +236,7 @@ void noticesAnAppThatDies() {
 void waitsForAnAppThatIsSilent() {
     Desk desk(L"silent");
     desk.desk.ask(Task::Save, withDelay(desk.clip, 9), snip::now());
-    CHECK(!desk.untilTold(1, 2s) && desk.desk.isBusy());  // up to a minute, see SaveDeskTests
+    CHECK(!desk.untilTold(1, 2s) && desk.desk.isSaving());  // up to a minute, see SaveDeskTests
 }
 
 // While the editor still has a finished file, an app that starts must not take it for a leftover.
@@ -278,6 +261,31 @@ void guardsWhatIsNotTakenYet() {
     CHECK(leftBehindIn(folder.path) == std::vector{path});
 }
 
+// Windows ends an editor that is still writing one GIF, and has another one ready to be saved.
+int writeAndDie(const std::filesystem::path& folder) {
+    EditedGif ready(folder);
+    ready.append(std::as_bytes(std::span("GIF", 3)));
+    (void)ready.close();
+    EditedGif half(folder);
+    half.append(std::as_bytes(std::span("GIF", 3)));
+    TerminateProcess(GetCurrentProcess(), 3);
+    return 0;
+}
+
+void leavesNoHalfGif() {
+    const TestFolder folder;
+    std::wstring command = commandLine({thisProgram(), L"write", folder.path.wstring()});
+    STARTUPINFOW startup{.cb = sizeof startup};
+    PROCESS_INFORMATION started{};
+    CHECK(CreateProcessW(thisProgram().c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup,
+                         &started) != FALSE);
+    const Handle thread(started.hThread);
+    const Handle process(started.hProcess);
+    DWORD code = 0;
+    CHECK(WaitForSingleObject(process.get(), 20'000) == WAIT_OBJECT_0 && GetExitCodeProcess(process.get(), &code));
+    CHECK(code == 3 && leftBehindIn(folder.path).size() == 1 && folder.files() == 1);
+}
+
 // ---- The app opens editors ----
 
 int playEditor(const std::vector<std::wstring>& arguments) {
@@ -289,7 +297,7 @@ int playEditor(const std::vector<std::wstring>& arguments) {
     AppLink link(
         recording.number,
         [&](const Message& message) {
-            forward += message.what == What::ComeForward ? 1 : 0;
+            forward += message.what == What::ShowEditor ? 1 : 0;
             return true;
         },
         {thisProgram()}, arguments[2]);
@@ -332,7 +340,11 @@ int wmain(int count, wchar_t* given[]) {
     if (count == 6 && arguments[1] == L"editor") {
         return playEditor(arguments);
     }
+    if (count == 3 && arguments[1] == L"write") {
+        return writeAndDie(arguments[2]);
+    }
     guardsWhatIsNotTakenYet();
+    leavesNoHalfGif();
     savesWithARealApp();
     keepsTheFileIfTheAppRefuses();
     noticesAnAppThatDies();

@@ -37,6 +37,8 @@ struct View {
 struct FrameRange {
     std::size_t first = 0;
     std::size_t count = 1;
+
+    friend bool operator==(const FrameRange&, const FrameRange&) = default;
 };
 
 // A recording as the person has edited it so far. The pictures never change, so a copy is small

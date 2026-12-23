@@ -15,8 +15,9 @@
 
 namespace snip::recorder::editor {
 
-// A GIF that the editor writes into the app's own folder. If the editor ends before the app has
-// it, and it is finished, it stays there and the next start of the app finds it, as after a crash.
+// A GIF that the editor writes into the app's own folder. One that is closed is to be saved, so if
+// the editor is ended before the app has it, the next start of the app finds it, as after a crash.
+// Before that it goes with the editor, however that ends.
 class EditedGif final : public NewGif {
 public:
     explicit EditedGif(const std::filesystem::path& folder);
@@ -74,7 +75,7 @@ private:
     std::filesystem::path program_;
     std::vector<std::wstring> arguments_;
     std::wstring apart_;
-    std::map<std::uint64_t, Process> open_;
+    std::map<std::uint64_t, Handle> open_;  // their processes
 };
 
 }  // namespace snip::recorder::editor

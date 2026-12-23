@@ -30,6 +30,9 @@ struct SaveJob {
 
 enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkGone, FileInUse };
 
+// Why something couldn't be saved there, as a sentence of its own.
+[[nodiscard]] std::wstring reasonWords(SaveFailure why, const Folder& folder);
+
 // Where snips go, and what the preview says about it. There is one choice: a folder, or the
 // clipboard only. The clipboard gets every snip in both cases, which is not decided here.
 class Saving {

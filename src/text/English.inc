@@ -147,6 +147,8 @@ SNIP_TEXT(FinishedGifName, L"Finished GIF, {0} by {1} pixels, {2}, {3}")
 // Frame editor: closing and saving
 SNIP_TEXT(SaveChangesQuestion, L"Do you want to save changes to this GIF?")
 SNIP_TEXT(DontSave, L"Don't save")
+SNIP_TEXT(CouldNotSaveChanges, L"Couldn't save the changes.")
+SNIP_TEXT(CouldNotCopyGif, L"Couldn't copy the GIF. Try again.")
 SNIP_TEXT(GifInUse, L"Couldn't save. Another app is using this file. Close it there and save again.")
 
 // Everywhere

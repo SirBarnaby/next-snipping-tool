@@ -12,6 +12,8 @@ enum class CropGrip { Whole, Left, Right, Top, Bottom, TopLeft, TopRight, Bottom
 struct Extent {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+
+    friend bool operator==(const Extent&, const Extent&) = default;
 };
 
 // The frame after it was dragged that far from where it was. It stays in the picture and never

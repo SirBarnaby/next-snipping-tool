@@ -1,0 +1,151 @@
+#include "recorder/editor/EditorLife.h"
+
+#include <algorithm>
+#include <chrono>
+#include <utility>
+
+namespace snip::recorder::editor {
+namespace {
+
+using What = link::Message::What;
+using Task = SaveDesk::Task;
+using Failure = SaveDesk::Failure;
+
+// How often to look whether the app is still there, while only its card leads back to us.
+constexpr EditorLife::Time BetweenLooks = std::chrono::seconds(2);
+
+}  // namespace
+
+EditorLife::EditorLife(EditorModel& model, SaveDesk::Setup setup, FinishedGif& gif, SaveDesk::App& app, Window& window)
+    : model_(model),
+      app_(app),
+      window_(window),
+      desk_(
+          [&] {
+              setup.tell = [this](const SaveDesk::Outcome& outcome) { hear(outcome); };
+              return std::move(setup);
+          }(),
+          gif, app) {}
+
+void EditorLife::save(Time now) {
+    desk_.ask(Task::Save, model_.clip(), now);
+    window_.tellAboutSaving();
+}
+
+void EditorLife::copy(Time now) { desk_.ask(Task::Copy, model_.clip(), now); }
+
+void EditorLife::close() {
+    if (state_ != State::Shown) {
+        return;
+    }
+    if (model_.hasUnsavedChanges() && !desk_.isSaving(model_.clip())) {
+        state_ = State::Asking;
+        window_.askToSave();
+    } else {
+        leave();
+    }
+}
+
+void EditorLife::answered(Answer answer, Time now) {
+    if (state_ != State::Asking) {
+        return;
+    }
+    state_ = State::Shown;
+    if (answer == Answer::Cancel) {
+        return;
+    }
+    if (answer == Answer::Save) {
+        save(now);
+    }
+    leave();
+}
+
+void EditorLife::forgetProblem() {
+    problem_.reset();
+    window_.tellAboutSaving();
+}
+
+void EditorLife::leave() {
+    state_ = State::Finishing;
+    if (!desk_.isAllHandedOver()) {
+        window_.hide();
+    }
+    endIfDone();
+}
+
+void EditorLife::endIfDone() {
+    if (state_ == State::Finishing && desk_.isAllHandedOver()) {
+        state_ = State::Ended;
+        window_.end();
+    }
+}
+
+void EditorLife::comeBack() {
+    if (state_ == State::Ended) {
+        return;
+    }
+    if (state_ != State::Asking) {
+        state_ = State::Shown;
+    }
+    window_.show();
+}
+
+void EditorLife::hear(const link::Message& message, Time now) {
+    if (message.what == What::ShowEditor || message.what == What::ComeForward) {
+        comeBack();
+    } else if (message.what == What::EndEditor) {
+        // In any other state it belongs to a card from before, and there are changes to lose.
+        if (state_ == State::Waiting) {
+            state_ = State::Ended;
+            window_.end();
+        }
+    } else {
+        desk_.hear(message, now);
+        endIfDone();
+    }
+}
+
+void EditorLife::hear(const SaveDesk::Outcome& outcome) {
+    if (outcome.task == Task::Complain) {
+        if (outcome.failure) {
+            comeBack();
+        }
+        return;
+    }
+    if (outcome.failure) {
+        problem_ = {.task = outcome.task, .why = outcome.why};
+    } else if (problem_ && problem_->task == outcome.task) {
+        problem_.reset();
+    }
+    if (outcome.task == Task::Save && !outcome.failure) {
+        model_.markSaved(outcome.clip);
+    }
+    window_.tellAboutSaving();
+
+    // Only the last one counts, and what the app has is its own to talk about.
+    const bool isLost = outcome.task == Task::Save && outcome.failure && *outcome.failure != Failure::Saving;
+    if (state_ != State::Finishing || !isLost || desk_.isSaving()) {
+        return;
+    }
+    if (*outcome.failure == Failure::Writing && outcome.why) {
+        state_ = State::Waiting;
+        desk_.ask(Task::Complain, outcome.clip, Time{0}, outcome.why);
+    } else {
+        comeBack();
+    }
+}
+
+std::optional<EditorLife::Time> EditorLife::goOn(Time now) {
+    const std::optional<Time> next = desk_.goOn(now);
+    endIfDone();
+    if (state_ != State::Waiting || next) {
+        return next;
+    }
+    if (!app_.isThere()) {
+        comeBack();
+        return std::nullopt;
+    }
+    return now + BetweenLooks;
+}
+
+}  // namespace snip::recorder::editor

@@ -1,21 +1,13 @@
 #include "Check.h"
-#include "GifSamples.h"
+#include "EditorSamples.h"
 #include "recorder/editor/SaveDesk.h"
 
-#include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <deque>
 #include <functional>
 #include <memory>
-#include <mutex>
-#include <optional>
-#include <span>
 #include <string>
-#include <system_error>
-#include <thread>
-#include <utility>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -27,126 +19,25 @@ using snip::link::Message;
 using snip::recorder::gif::EncodingThreads;
 using What = Message::What;
 using Task = SaveDesk::Task;
+using Failure = SaveDesk::Failure;
 using Time = SaveDesk::Time;
 
 namespace {
 
-Clip recorded() {
-    Clip clip;
-    clip.store = std::make_shared<PictureStore>(20, 20);
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(clip.store->add(plain(20, 20, i + 1))),
-                               .pointer = {},
-                               .delay = Hundredths{4}});
-    }
-    clip.view.crop = {.left = 0, .top = 0, .right = 20, .bottom = 20};
-    return clip;
-}
-
-Clip withDelay(Clip clip, int delay) {
-    clip.setDelay({.first = 0}, Hundredths{delay});
-    return clip;
-}
-
-// Files that only have a name, and know what became of them.
-struct Files {
-    struct Kept {
-        std::atomic<int> deleted = 0;
-        std::atomic<int> given = 0;
-        std::atomic<int> made = 0;
-        std::atomic<bool> full = false;
-    };
-    class File final : public NewGif {
-    public:
-        File(std::shared_ptr<Kept> kept, int number) : kept_(std::move(kept)), number_(number) {}
-        ~File() override { ++(isGiven_ ? kept_->given : kept_->deleted); }
-        void append(std::span<const std::byte>) override {
-            if (kept_->full) {
-                throw std::system_error(std::make_error_code(std::errc::no_space_on_device));
-            }
-        }
-        void replaceStart(std::span<const std::byte>) override {}
-        std::wstring close() override { return L"gif " + std::to_wstring(number_); }
-        void giveAway() noexcept override { isGiven_ = true; }
-
-    private:
-        std::shared_ptr<Kept> kept_;
-        int number_;
-        bool isGiven_ = false;
-    };
-};
-
-// The app in every mood.
-class FakeApp final : public SaveDesk::App {
-public:
-    bool isThere() override { return there; }
-    bool send(const Message& message) override {
-        if (!takes) {
-            ++refused;
-            return false;
-        }
-        sent.push_back(message);
-        return true;
-    }
-    void start() override {
-        ++started;
-        there = startsWell;
-    }
-
-    bool there = true;
-    bool takes = true;
-    bool startsWell = true;
-    int started = 0;
-    int refused = 0;
-    std::vector<Message> sent;
-};
-
 struct Desk {
-    Desk()
+    explicit Desk(const std::wstring& place = L"first.gif")
         : gif(clip, 777,
               [this] { return std::make_shared<Files::File>(files, ++files->made); }, threads, [] {}, 1ms),
           desk({.recording = 42,
                 .recorded = clip,
-                .saved = {.place = L"first.gif", .stamp = 1},
-                .later =
-                    [this](std::function<void()> what) {
-                        const std::scoped_lock lock(mutex);
-                        waiting.push_back(std::move(what));
-                        changed.notify_all();
-                    },
+                .saved = {.place = place, .stamp = 1},
+                .later = clock.later(),
                 .tell = [this](const SaveDesk::Outcome& outcome) { told.push_back(outcome); }},
                gif, app) {}
 
-    // Lets the clock go on until something holds.
     template <typename Holds>
-    bool until(Holds holds, Time longest = 100s) {
-        const Time end = now + longest;
-        while (!holds()) {
-            std::deque<std::function<void()>> next;
-            {
-                std::unique_lock lock(mutex);
-                next.swap(waiting);
-            }
-            for (const auto& each : next) {
-                each();
-            }
-            const std::optional<Time> again = desk.goOn(now);
-            if (holds()) {
-                break;
-            }
-            if (now >= end) {
-                return false;
-            }
-            if (again) {
-                now = std::max(*again, now + 1ms);
-            } else {
-                std::unique_lock lock(mutex);
-                if (!changed.wait_for(lock, 2s, [this] { return !waiting.empty(); })) {
-                    return false;
-                }
-            }
-        }
-        return true;
+    bool until(Holds holds) {
+        return clock.until([this](Time time) { return desk.goOn(time); }, holds);
     }
     bool untilSent(std::size_t count) {
         return until([&] { return app.sent.size() >= count; });
@@ -161,12 +52,10 @@ struct Desk {
     Clip clip = recorded();
     std::shared_ptr<Files::Kept> files = std::make_shared<Files::Kept>();
     EncodingThreads threads{2};
-    std::mutex mutex;
-    std::condition_variable changed;
-    std::deque<std::function<void()>> waiting;
+    TestClock clock;
+    Time& now = clock.now;
     FakeApp app;
     std::vector<SaveDesk::Outcome> told;
-    Time now = 100s;
     FinishedGif gif;
     SaveDesk desk;
 };
@@ -176,18 +65,18 @@ void savesThroughTheApp() {
     const Clip edited = withDelay(desk.clip, 9);
     desk.desk.ask(Task::Save, edited, desk.now);
     desk.desk.ask(Task::Save, edited, desk.now);  // pressed twice
-    CHECK(desk.untilSent(1) && desk.told.empty() && desk.desk.isBusy());
+    CHECK(desk.untilSent(1) && desk.told.empty() && desk.desk.isSaving(edited));
     CHECK((desk.app.sent[0] == Message{.what = What::SaveGif, .recording = 42, .file = L"gif 1",
                                        .saved = {.place = L"first.gif", .stamp = 1}}));
     CHECK(desk.files->given == 1 || desk.files->deleted == 0);
     desk.desk.hear({.what = What::GifSaved, .recording = 7}, desk.now);  // another recording
     CHECK(desk.told.empty());
     desk.answer(What::GifSaved, L"moved.gif");
-    CHECK(desk.told.size() == 1 && desk.told[0].isDone && desk.told[0].clip == edited && !desk.desk.isBusy());
+    CHECK(desk.told.size() == 1 && !desk.told[0].failure && desk.told[0].clip == edited && desk.desk.isAllHandedOver());
 
     // The next time it says where the app has put it, and an unchanged one isn't saved again.
     desk.desk.ask(Task::Save, edited, desk.now);
-    CHECK(desk.told.size() == 2 && desk.told[1].isDone && desk.app.sent.size() == 1);
+    CHECK(desk.told.size() == 2 && !desk.told[1].failure && desk.app.sent.size() == 1);
     desk.desk.ask(Task::Save, desk.clip, desk.now);  // everything undone, but the edited one is in its place
     CHECK(desk.untilSent(2) && desk.app.sent[1].saved.place == L"moved.gif" && desk.app.sent[1].saved.stamp == 7);
     CHECK(desk.app.sent[1].file == L"gif 2");
@@ -199,7 +88,7 @@ void copiesWhatTheAppHas() {
     CHECK(desk.untilSent(1));
     CHECK(desk.app.sent[0].what == What::CopyGif && desk.app.sent[0].file.empty() && desk.files->made == 0);
     desk.answer(What::GifCopied);
-    CHECK(desk.told.size() == 1 && desk.told[0].isDone && desk.told[0].task == Task::Copy);
+    CHECK(desk.told.size() == 1 && !desk.told[0].failure && desk.told[0].task == Task::Copy);
 
     const Clip edited = withDelay(desk.clip, 9);
     desk.desk.ask(Task::Save, edited, desk.now);
@@ -217,17 +106,17 @@ void saysWhyItWasNotSaved() {
     desk.desk.ask(Task::Save, edited, desk.now);
     CHECK(desk.untilSent(1));
     desk.answer(What::GifNotSaved, {}, SaveFailure::FileInUse);
-    CHECK(desk.told.size() == 1 && !desk.told[0].isDone && desk.told[0].why == SaveFailure::FileInUse);
-    CHECK(!desk.desk.isBusy());
+    CHECK(desk.told.size() == 1 && desk.told[0].failure && desk.told[0].why == SaveFailure::FileInUse);
+    CHECK(desk.desk.isAllHandedOver());
     // The app tries again by itself. When it works, the clip is saved after all.
     desk.answer(What::GifSaved, L"later.gif");
-    CHECK(desk.told.size() == 2 && desk.told[1].isDone && desk.told[1].clip == edited);
+    CHECK(desk.told.size() == 2 && !desk.told[1].failure && desk.told[1].clip == edited);
     desk.answer(What::GifSaved, L"later.gif");
     CHECK(desk.told.size() == 2);
 
     desk.files->full = true;
     desk.desk.ask(Task::Save, withDelay(desk.clip, 10), desk.now);
-    CHECK(desk.untilTold(3) && !desk.told[2].isDone && desk.told[2].why == SaveFailure::DiskFull);
+    CHECK(desk.untilTold(3) && desk.told[2].failure && desk.told[2].why == SaveFailure::DiskFull);
     CHECK(desk.app.sent.size() == 1);
 }
 
@@ -237,36 +126,80 @@ void startsTheAppIfItIsGone() {
     desk.desk.ask(Task::Save, withDelay(desk.clip, 9), desk.now);
     CHECK(desk.untilSent(1) && desk.app.started == 1);
     desk.answer(What::GifSaved, L"first.gif");
-    CHECK(desk.told.size() == 1 && desk.told[0].isDone);
+    CHECK(desk.told.size() == 1 && !desk.told[0].failure);
 
     Desk without;
     without.app.there = without.app.startsWell = false;
     const Time start = without.now;
     without.desk.ask(Task::Save, withDelay(without.clip, 9), without.now);
-    CHECK(without.untilTold(1) && !without.told[0].isDone && !without.told[0].why);
+    CHECK(without.untilTold(1) && without.told[0].failure && !without.told[0].why);
     CHECK(without.now - start >= 10s && without.now - start < 12s && without.app.started == 1);
     CHECK(without.files->given == 0);  // it is still ours
 }
 
-void leavesItForTheNextStart() {
+// The window is hidden, so the app has to say it.
+void complainsToTheApp() {
     Desk desk;
+    desk.app.there = false;
+    desk.desk.ask(Task::Complain, desk.clip, desk.now, SaveFailure::DiskFull);
+    CHECK(desk.untilTold(1) && !desk.told[0].failure && desk.app.started == 1 && desk.files->made == 0);
+    CHECK((desk.app.sent.at(0) == Message{.what = What::GifNotSaved, .recording = 42, .why = SaveFailure::DiskFull,
+                                          .saved = {.place = L"first.gif", .stamp = 1}}));
+
     desk.app.there = desk.app.startsWell = false;
-    desk.desk.ask(Task::Save, withDelay(desk.clip, 9), desk.now);
-    desk.desk.ask(Task::Copy, withDelay(desk.clip, 10), desk.now);
-    desk.desk.keepWhatIsLeft();  // the window was closed
-    CHECK(desk.untilTold(2) && !desk.told[0].isDone && !desk.told[1].isDone);
-    // The thread that wrote them can hold on to them a little longer.
-    for (int i = 0; i < 2000 && desk.files->given + desk.files->deleted < 2; ++i) {
-        std::this_thread::sleep_for(1ms);
-    }
-    CHECK(desk.files->given == 1 && desk.files->deleted >= 1);
+    desk.desk.ask(Task::Complain, desk.clip, desk.now, SaveFailure::DiskFull);
+    CHECK(desk.untilTold(2) && desk.told[1].failure == Failure::Reaching && desk.desk.isAllHandedOver());
+}
+
+// The app is to copy the GIF it has, but somebody has moved that file.
+void writesWhatTheAppHasNoMore() {
+    Desk desk;
+    desk.desk.ask(Task::Copy, desk.clip, desk.now);
+    CHECK(desk.untilSent(1) && desk.app.sent[0].file.empty());
+    desk.answer(What::GifNotSaved, {}, SaveFailure::FolderGone);
+    CHECK(desk.told.empty() && desk.untilSent(2));
+    CHECK(desk.app.sent[1].what == What::CopyGif && desk.app.sent[1].file == L"gif 1");
+    desk.answer(What::GifCopied);
+    CHECK(desk.told.size() == 1 && !desk.told[0].failure);
+    desk.desk.ask(Task::Save, desk.clip, desk.now);  // nothing was changed, but it isn't there either
+    CHECK(desk.untilSent(3) && desk.app.sent[2].what == What::SaveGif && !desk.app.sent[2].file.empty());
+
+    desk.answer(What::GifSaved, L"new.gif");
+    desk.desk.ask(Task::Copy, withDelay(desk.clip, 9), desk.now);
+    CHECK(desk.untilSent(4));
+    desk.answer(What::GifNotSaved);  // with a file of its own there is nothing left to try
+    CHECK(desk.told.size() == 3 && desk.told[2].failure == Failure::Saving);
+}
+
+void savesAnUnchangedGifThatHasNoFile() {
+    Desk desk{L""};
+    desk.desk.ask(Task::Save, desk.clip, desk.now);
+    CHECK(desk.untilSent(1) && desk.app.sent[0].file == L"gif 1");
+    desk.answer(What::GifSaved, L"first.gif");
+    desk.desk.ask(Task::Save, desk.clip, desk.now);
+    CHECK(desk.told.size() == 2 && desk.app.sent.size() == 1);
+}
+
+void knowsWhenItIsNotNeededAnyMore() {
+    Desk desk;
+    const Clip edited = withDelay(desk.clip, 9);
+    CHECK(desk.desk.isAllHandedOver() && !desk.desk.isSaving());
+    desk.desk.ask(Task::Save, edited, desk.now);
+    CHECK(desk.desk.isSaving(edited) && !desk.desk.isSaving(desk.clip) && !desk.desk.isAllHandedOver());
+    CHECK(desk.untilSent(1) && desk.desk.isAllHandedOver() && desk.desk.isSaving());  // the app has the file
+    desk.desk.ask(Task::Copy, edited, desk.now);
+    CHECK(!desk.desk.isAllHandedOver() && desk.desk.isSaving(edited));
+    desk.answer(What::GifSaved, L"first.gif");
+    CHECK(desk.untilSent(2) && !desk.desk.isAllHandedOver() && !desk.desk.isSaving());
+    desk.answer(What::GifCopied);
+    CHECK(desk.desk.isAllHandedOver());
 }
 
 void givesUpOnAnAppThatRefuses() {
     Desk desk;
     desk.app.takes = false;
     desk.desk.ask(Task::Save, withDelay(desk.clip, 9), desk.now);
-    CHECK(desk.untilTold(1) && !desk.told[0].isDone && desk.app.refused == 3 && desk.app.started == 0);
+    CHECK(desk.untilTold(1) && desk.told[0].failure && desk.app.refused == 3 && desk.app.started == 0);
     CHECK(desk.files->given == 0);
     desk.app.takes = true;  // the next try is a new one
     desk.desk.ask(Task::Save, withDelay(desk.clip, 9), desk.now);
@@ -278,13 +211,13 @@ void givesUpOnAnAppThatNeverAnswers() {
     desk.desk.ask(Task::Save, withDelay(desk.clip, 9), desk.now);
     CHECK(desk.untilSent(1));
     const Time sent = desk.now;
-    CHECK(desk.untilTold(1) && !desk.told[0].isDone && desk.now - sent >= 60s);
+    CHECK(desk.untilTold(1) && desk.told[0].failure && desk.now - sent >= 60s);
 
     desk.desk.ask(Task::Save, withDelay(desk.clip, 10), desk.now);
     CHECK(desk.untilSent(2));
     const Time again = desk.now;
     desk.app.there = false;  // it dies after it has taken the file
-    CHECK(desk.untilTold(2) && !desk.told[1].isDone && desk.now - again < 1s);
+    CHECK(desk.untilTold(2) && desk.told[1].failure && desk.now - again < 1s);
     CHECK(desk.app.started == 0);
 }
 
@@ -298,7 +231,7 @@ void doesOneAfterTheOther() {
         desk.answer(What::GifSaved, L"a.gif");
         CHECK(desk.told.size() == i + 1 && desk.told[i].clip == withDelay(desk.clip, 10 + static_cast<int>(i)));
     }
-    CHECK(!desk.desk.isBusy());
+    CHECK(desk.desk.isAllHandedOver());
 }
 
 void canGoWhileAGifIsWritten() {
@@ -308,9 +241,7 @@ void canGoWhileAGifIsWritten() {
             Desk desk;
             desk.desk.ask(Task::Save, withDelay(desk.clip, 9), desk.now);
             if (round % 2 == 0) {
-                std::unique_lock lock(desk.mutex);
-                desk.changed.wait_for(lock, 2s, [&] { return !desk.waiting.empty(); });
-                left.swap(desk.waiting);
+                left = desk.clock.waitForWork();
             }
         }
         for (const auto& each : left) {
@@ -326,7 +257,10 @@ int main() {
     copiesWhatTheAppHas();
     saysWhyItWasNotSaved();
     startsTheAppIfItIsGone();
-    leavesItForTheNextStart();
+    complainsToTheApp();
+    writesWhatTheAppHasNoMore();
+    savesAnUnchangedGifThatHasNoFile();
+    knowsWhenItIsNotNeededAnyMore();
     givesUpOnAnAppThatRefuses();
     givesUpOnAnAppThatNeverAnswers();
     doesOneAfterTheOther();

@@ -20,7 +20,7 @@ namespace snip::recorder::editor {
 struct Recording {
     Clip clip;                 // as it is saved
     std::uint64_t gifBytes = 0;
-    std::uint64_t number = 0;  // which one it is, in the app
+    std::uint64_t number = 0;  // see newRecordingNumber()
     link::Message::Saved saved;
 };
 

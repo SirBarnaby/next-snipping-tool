@@ -10,17 +10,6 @@ namespace {
 
 using Button = Card::Button;
 
-std::wstring reason(SaveFailure why, const Folder& folder) {
-    switch (why) {
-        case SaveFailure::DiskFull: return std::wstring(text(Text::DiskFull));
-        case SaveFailure::NoPermission: return std::wstring(text(Text::NoPermission));
-        case SaveFailure::DriveGone: return text(Text::DriveGone, {folder.path.substr(0, 2)});
-        case SaveFailure::NetworkGone: return std::wstring(text(Text::NetworkGone));
-        case SaveFailure::FileInUse: return std::wstring(text(Text::FileInUse));
-        default: return std::wstring(text(Text::FolderGone));
-    }
-}
-
 void offer(Card& card, Button button, std::wstring words, bool aboutSaving) {
     card.offers.push_back({.button = button, .words = std::move(words), .aboutSaving = aboutSaving});
 }
@@ -31,6 +20,17 @@ void offerPinAndDraw(Card& card) {
 }
 
 }  // namespace
+
+std::wstring reasonWords(SaveFailure why, const Folder& folder) {
+    switch (why) {
+        case SaveFailure::DiskFull: return std::wstring(text(Text::DiskFull));
+        case SaveFailure::NoPermission: return std::wstring(text(Text::NoPermission));
+        case SaveFailure::DriveGone: return text(Text::DriveGone, {folder.path.substr(0, 2)});
+        case SaveFailure::NetworkGone: return std::wstring(text(Text::NetworkGone));
+        case SaveFailure::FileInUse: return std::wstring(text(Text::FileInUse));
+        default: return std::wstring(text(Text::FolderGone));
+    }
+}
 
 void Saving::choose(std::optional<Folder> folder) {
     if (chosen_ == folder) {
@@ -209,7 +209,7 @@ std::optional<Card> Saving::card() const {
 Card Saving::failureCard() const {
     // It is only open while a snip waits.
     const Snip& last = *std::ranges::find(snips_.rbegin(), snips_.rend(), State::Waiting, &Snip::state);
-    Card card{.lines = {text(Text::CouldNotSave, {last.folder.name}), reason(last.why, last.folder)}, .staysOpen = true};
+    Card card{.lines = {text(Text::CouldNotSave, {last.folder.name}), reasonWords(last.why, last.folder)}, .staysOpen = true};
     if (waiting() > 1) {
         card.lines.push_back(countedText(waiting(), Text::WaitingOne, Text::WaitingOther));
     }

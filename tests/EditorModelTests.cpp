@@ -55,7 +55,7 @@ std::vector<Rgb> colorsOf(const EditorModel& model) {
 
 bool isOn(const EditorModel& model, Command command) { return model.look(command).isOn; }
 bool isSelected(const EditorModel& model, std::size_t first, std::size_t count) {
-    return model.selection().first == first && model.selection().count == count;
+    return model.selection() == std::vector{FrameRange{.first = first, .count = count}};
 }
 
 void selectsFrames() {
@@ -75,6 +75,36 @@ void selectsFrames() {
     CHECK(isSelected(model, 4, 1));
     model.selectAll();
     CHECK(isSelected(model, 0, 6) && !isOn(model, Command::Delete));
+}
+
+void editsFramesThatAreApart() {
+    EditorModel model(recorded(8));
+    model.choose({{.first = 6, .count = 5}, {.first = 1}, {.first = 2}, {.first = 20}, {.first = 4}}, 4);
+    CHECK((model.selection() == std::vector<FrameRange>{{.first = 1, .count = 2}, {.first = 4}, {.first = 6, .count = 2}}));
+    CHECK(model.current() == 4 && model.selectedCount() == 5);
+    CHECK(model.look(Command::Delete).words == L"Delete 5 frames" && !model.delay());
+
+    model.setDelay(Hundredths{30});
+    CHECK(model.delay() == Hundredths{30} && model.clip().frames[3].delay == Hundredths{5} &&
+          model.clip().frames[7].delay == Hundredths{30});
+    model.run(Command::Freeze, Now);
+    model.beginStroke({5, 5});
+    model.endStroke(true);
+    model.run(Command::Done, Now);
+    CHECK(colorsOf(model) == std::vector<Rgb>({1, 1, 1, 4, 4, 6, 6, 6}));  // each as the one before its own
+    model.run(Command::Undo, Now);
+    CHECK(model.selection().size() == 3);
+    model.run(Command::Delete, Now);
+    CHECK(colorsOf(model) == std::vector<Rgb>({1, 4, 6}) && isSelected(model, 1, 1));
+
+    model.run(Command::Undo, Now);
+    model.choose({{.first = 2}, {.first = 5, .count = 3}}, 5);
+    model.run(Command::Redo, Now);  // only three are left, and the third is one of them
+    CHECK(isSelected(model, 2, 1) && model.current() == 2);
+    model.choose({}, 1);
+    CHECK(isSelected(model, 1, 1));
+    model.choose({{.first = 0, .count = 3}}, 1);
+    CHECK(!isOn(model, Command::Delete));
 }
 
 void deletesFrames() {
@@ -177,6 +207,8 @@ void trimsBothEnds() {
 void crops() {
     EditorModel model(recorded(3));
     model.resize(50);
+    model.resize(33);  // not one of the choices
+    CHECK(model.clip().view.percent == 50);
     model.run(Command::Crop, Now);
     CHECK(model.mode() == Mode::Cropping && model.look(Command::Crop).isChecked);
     CHECK(model.shownView().percent == 100 && model.shownView().crop.width() == Width);
@@ -262,18 +294,6 @@ void freezesStrokeByStroke() {
     CHECK(colorOf(model, 1, 30, 20) == 1 && isOn(model, Command::Undo));
 }
 
-void findsPlacesInACroppedPicture() {
-    EditorModel model(recorded(2));
-    model.run(Command::Crop, Now);
-    model.setCropFrame({20, 10, 100, 70});
-    model.run(Command::Done, Now);
-    model.resize(50);
-    const auto place = model.toRecorded({10, 5});
-    CHECK(place.x == 40 && place.y == 20);
-    model.resize(33);  // not one of the choices
-    CHECK(model.clip().view.percent == 50);
-}
-
 void showsWhatChanged() {
     EditorModel model(recorded(3));
     CHECK(!model.comparedWith());
@@ -324,7 +344,7 @@ void standsAnyOrder() {
         Time time = Now;
         for (int i = 0; i < 200; ++i) {
             time += std::chrono::milliseconds(below(60));
-            switch (below(9)) {
+            switch (below(10)) {
                 case 0: model.select(static_cast<std::size_t>(below(14)), below(2) == 0); break;
                 case 1: model.setDelay(Hundredths{below(100)}); break;
                 case 2: model.dragTrim(below(2) == 0 ? TrimEnd::Start : TrimEnd::End, static_cast<std::size_t>(below(14))); break;
@@ -333,12 +353,21 @@ void standsAnyOrder() {
                 case 5: model.beginStroke({static_cast<double>(below(140)), static_cast<double>(below(90))}); break;
                 case 6: model.endStroke(below(4) != 0); break;
                 case 7: (void)model.play(time); break;
+                case 8:
+                    model.choose({{.first = static_cast<std::size_t>(below(14)), .count = static_cast<std::size_t>(below(3))},
+                                  {.first = static_cast<std::size_t>(below(14))}},
+                                 static_cast<std::size_t>(below(14)));
+                    break;
                 default: model.run(static_cast<Command>(below(17)), time); break;
             }
             const Clip& clip = model.clip();
             CHECK(!clip.frames.empty() && model.current() < clip.frames.size());
-            const FrameRange chosen = model.selection();
-            CHECK(chosen.count > 0 && chosen.first + chosen.count <= clip.frames.size());
+            std::size_t end = 0;
+            for (const FrameRange& chosen : model.selection()) {
+                CHECK(chosen.count > 0 && (end == 0 || chosen.first > end));
+                end = chosen.first + chosen.count;
+            }
+            CHECK(end > 0 && end <= clip.frames.size());
             CHECK(model.kept().first + model.kept().count <= clip.frames.size());
             CHECK(!clip.view.crop.empty() && clip.view.crop.right <= Width && clip.view.crop.bottom <= Height);
         }
@@ -354,6 +383,7 @@ void standsAnyOrder() {
 
 int main() {
     selectsFrames();
+    editsFramesThatAreApart();
     deletesFrames();
     changesHowLongFramesShow();
     playsAtTheRightTimes();
@@ -361,7 +391,6 @@ int main() {
     crops();
     neverLosesTheCropFrame();
     freezesStrokeByStroke();
-    findsPlacesInACroppedPicture();
     showsWhatChanged();
     knowsWhatIsNotSaved();
     staysCalmWithOneFrame();

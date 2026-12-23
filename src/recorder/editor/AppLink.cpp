@@ -14,7 +14,9 @@ std::wstring nameOf(std::uint64_t recording, const std::wstring& apart) {
 }  // namespace
 
 EditedGif::EditedGif(const std::filesystem::path& folder)
-    : path_(unfinishedGifIn(folder)), file_(std::in_place, path_) {}
+    : path_(unfinishedGifIn(folder)), file_(std::in_place, path_) {
+    file_->goWithTheApp(true);
+}
 
 EditedGif::~EditedGif() {
     if (!isGiven_) {
@@ -26,6 +28,7 @@ EditedGif::~EditedGif() {
 }
 
 std::wstring EditedGif::close() {
+    file_->goWithTheApp(false);
     file_.reset();
     // Others can read and move it, but nobody can write, which is how leftovers are told apart.
     guard_.reset(CreateFileW(path_.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -82,8 +85,8 @@ void Editors::open(const Recording& recording, const link::Link& app) {
     }
     // If it can't be reached yet, it is about to appear.
     if (const HWND editor = link::Link::find(link::Role::Editor, nameOf(recording.number, apart_))) {
-        AllowSetForegroundWindow(known->second.id);
-        (void)app.send(editor, {.what = link::Message::What::ComeForward, .recording = recording.number});
+        link::Link::letComeForward(editor);
+        (void)app.send(editor, {.what = link::Message::What::ShowEditor, .recording = recording.number});
     }
 }
 
@@ -93,7 +96,7 @@ std::size_t Editors::count() {
 }
 
 void Editors::forgetClosed() {
-    std::erase_if(open_, [](const auto& each) { return WaitForSingleObject(each.second.handle.get(), 0) == WAIT_OBJECT_0; });
+    std::erase_if(open_, [](const auto& each) { return WaitForSingleObject(each.second.get(), 0) == WAIT_OBJECT_0; });
 }
 
 }  // namespace snip::recorder::editor

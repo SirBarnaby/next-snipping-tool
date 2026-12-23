@@ -199,8 +199,8 @@ struct Secret {
     Handle handle{CreateEventW(&inheritable, TRUE, TRUE, name.c_str())};
 };
 
-Process startEditor(const Recording& recording, const std::filesystem::path& folder, const wchar_t* what,
-                    const Secret& secret) {
+Handle startEditor(const Recording& recording, const std::filesystem::path& folder, const wchar_t* what,
+                   const Secret& secret) {
     return startWith(share(recording), thisProgram(), {what, folder.wstring(), secret.asArgument()});
 }
 
@@ -208,8 +208,8 @@ Process startEditor(const Recording& recording, const std::filesystem::path& fol
 DWORD recordAndDie(const std::filesystem::path& folder) {
     const Secret secret;
     const Recording recording = record(folder);
-    const Process editor = startEditor(recording, folder, L"outlive", secret);
-    std::ofstream(folder / "editor") << editor.id;
+    const Handle editor = startEditor(recording, folder, L"outlive", secret);
+    std::ofstream(folder / "editor") << GetProcessId(editor.get());
     waitForFile(folder / "ready");
     TerminateProcess(GetCurrentProcess(), Killed);
     return Fine;
@@ -238,11 +238,11 @@ void editsInAnotherProcess() {
     const Secret secret;
     {
         const Recording recording = record(folder.path);
-        CHECK(endOf(startEditor(recording, folder.path, L"edit", secret).handle) == Fine);
+        CHECK(endOf(startEditor(recording, folder.path, L"edit", secret)) == Fine);
         CHECK(isWhole(recording.clip));  // the editor changed nothing here
         const auto first = startEditor(recording, folder.path, L"edit", secret);
         const auto second = startEditor(recording, folder.path, L"edit", secret);
-        CHECK(endOf(first.handle) == Fine && endOf(second.handle) == Fine);
+        CHECK(endOf(first) == Fine && endOf(second) == Fine);
     }
     CHECK(folder.files() == 0);
 }
@@ -252,7 +252,7 @@ void survivesTheDeathOfTheEditor() {
     const Secret secret;
     {
         const Recording recording = record(folder.path);
-        CHECK(endOf(startEditor(recording, folder.path, L"die", secret).handle) == Killed);
+        CHECK(endOf(startEditor(recording, folder.path, L"die", secret)) == Killed);
         CHECK(isWhole(recording.clip));
         CHECK(std::distance(std::filesystem::directory_iterator(folder.path), {}) == 1);  // ours
     }
@@ -263,14 +263,14 @@ void survivesTheDeathOfTheEditor() {
 void survivesTheAppLettingGo() {
     const TestFolder folder;
     const Secret secret;
-    Process editor;
+    Handle editor;
     {
         const Recording recording = record(folder.path);
         editor = startEditor(recording, folder.path, L"outlive", secret);
     }
     waitForFile(folder.path / "ready");
     std::ofstream(folder.path / "app is gone") << "x";
-    CHECK(endOf(editor.handle) == Fine);
+    CHECK(endOf(editor) == Fine);
     std::filesystem::remove(folder.path / "ready");
     std::filesystem::remove(folder.path / "app is gone");
     CHECK(folder.files() == 0);

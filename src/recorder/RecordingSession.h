@@ -8,11 +8,13 @@
 #include "recorder/NoticeWindow.h"
 #include "recorder/Recorder.h"
 #include "recorder/RecordingFiles.h"
+#include "recorder/RecordingNumber.h"
 #include "recorder/ScreenFollower.h"
 #include "recorder/SleepClock.h"
 #include "recorder/gif/EncodingThreads.h"
 
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -62,6 +64,8 @@ public:
     // Where the GIF is made. Once `kept` and `written` have come and the session is gone, it can
     // be renamed.
     [[nodiscard]] const std::filesystem::path& file() const noexcept { return gif_.path; }
+    // Which recording it is, for its editor.
+    [[nodiscard]] std::uint64_t number() const noexcept { return number_; }
     [[nodiscard]] Recorder::Effort effort() { return recorder_->effort(); }
 
 private:
@@ -84,6 +88,7 @@ private:
     void tellNext();
     [[nodiscard]] bool screenIsTheSame() const;
 
+    const std::uint64_t number_ = newRecordingNumber();
     capture::ScreenCapture& capture_;
     const capture::Screen screen_;  // as it was at the start
     std::shared_ptr<const Events> events_;

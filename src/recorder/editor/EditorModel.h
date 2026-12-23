@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace snip::recorder::editor {
 
@@ -71,9 +72,13 @@ public:
     // ---- Frames ----
 
     [[nodiscard]] std::size_t current() const noexcept { return current_; }  // the one that shows
-    [[nodiscard]] FrameRange selection() const noexcept;                     // the current one is at one of its ends
+    // In order, with a gap between any two. Never empty.
+    [[nodiscard]] const std::vector<FrameRange>& selection() const noexcept { return selection_; }
+    [[nodiscard]] std::size_t selectedCount() const noexcept;
     // With `extends` everything from where the selection began, as with Shift.
     void select(std::size_t frame, bool extends = false);
+    // Any frames, as with Ctrl. `current` counts if there are none.
+    void choose(std::vector<FrameRange> frames, std::size_t current);
     void selectAll();
 
     // How long each chosen frame shows, or nothing if they differ.
@@ -116,8 +121,6 @@ public:
     [[nodiscard]] View shownView() const;
     // The frame to compare with while changes are shown, if there is one.
     [[nodiscard]] std::optional<std::size_t> comparedWith() const noexcept;
-    // A place in the shown picture as one in the recorded picture.
-    [[nodiscard]] Mask::Point toRecorded(Mask::Point shown) const;
 
     // ---- Saving ----
 
@@ -144,7 +147,8 @@ private:
     Mode mode_ = Mode::Usual;
     Player player_;
     std::size_t current_ = 0;
-    std::size_t anchor_ = 0;  // the other end of the selection
+    std::size_t anchor_ = 0;  // where the selection began
+    std::vector<FrameRange> selection_{FrameRange{}};
     bool showsChanges_ = false;
     std::optional<FrameRange> trim_;
 

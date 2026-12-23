@@ -17,6 +17,8 @@ class FrameRenderer {
 public:
     // For the frames of `clip`, as its view is now.
     explicit FrameRenderer(const Clip& clip);
+    // The same in another size, which must not be larger than the crop.
+    FrameRenderer(const Clip& clip, std::uint32_t width, std::uint32_t height);
 
     // Valid until the next call.
     const Image& render(const ClipFrame& frame);

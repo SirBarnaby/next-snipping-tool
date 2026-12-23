@@ -50,7 +50,7 @@ CommandLook EditorModel::look(Command command) const {
                      .isOn = isOn(command),
                      .isChecked = isChecked(command)};
     if (command == Command::Delete) {
-        look.words = look.name = countedText(selection().count, Text::DeleteFrameOne, Text::DeleteFrameOther);
+        look.words = look.name = countedText(selectedCount(), Text::DeleteFrameOne, Text::DeleteFrameOther);
     }
     return look;
 }
@@ -61,7 +61,7 @@ bool EditorModel::isOn(Command command) const {
     switch (command) {
         case Command::Undo: return usual ? history_.canUndo() : strokes_ > 0;
         case Command::Redo: return usual ? history_.canRedo() : strokesUndone_ > 0;
-        case Command::Delete: return usual && selection().count < frames;
+        case Command::Delete: return usual && selectedCount() < frames;
         case Command::Crop:
         case Command::Resize:
         case Command::Freeze: return usual;
@@ -118,9 +118,13 @@ void EditorModel::run(Command command, Time now) {
             keepSelectionInside();
             break;
         case Command::Delete: {
-            const FrameRange gone = selection();
-            change([&](Clip& clip) { clip.remove(gone); });
-            select(std::min(gone.first, clip().frames.size() - 1));
+            const std::size_t first = selection_.front().first;
+            change([this](Clip& clip) {
+                for (std::size_t i = selection_.size(); i-- > 0;) {  // the last ones first, so the places stay right
+                    clip.remove(selection_[i]);
+                }
+            });
+            select(first);
             break;
         }
         case Command::Crop:
@@ -194,9 +198,12 @@ void EditorModel::change(const Edit& edit) {
     keepSelectionInside();
 }
 
-FrameRange EditorModel::selection() const noexcept {
-    const auto [first, last] = std::minmax(current_, anchor_);
-    return {.first = first, .count = last - first + 1};
+std::size_t EditorModel::selectedCount() const noexcept {
+    std::size_t count = 0;
+    for (const FrameRange& range : selection_) {
+        count += range.count;
+    }
+    return count;
 }
 
 void EditorModel::select(std::size_t frame, bool extends) {
@@ -205,38 +212,68 @@ void EditorModel::select(std::size_t frame, bool extends) {
     if (!extends) {
         anchor_ = current_;
     }
+    const auto [first, last] = std::minmax(current_, anchor_);
+    selection_ = {{.first = first, .count = last - first + 1}};
+}
+
+void EditorModel::choose(std::vector<FrameRange> frames, std::size_t current) {
+    select(current);
+    std::ranges::sort(frames, {}, &FrameRange::first);
+    std::vector<FrameRange> chosen;
+    for (const FrameRange& range : frames) {
+        const std::size_t end = std::min(range.first + range.count, clip().frames.size());
+        if (range.first >= end) {
+            continue;
+        }
+        if (chosen.empty() || range.first > chosen.back().first + chosen.back().count) {
+            chosen.push_back({.first = range.first, .count = end - range.first});
+        } else {
+            chosen.back().count = std::max(chosen.back().count, end - chosen.back().first);
+        }
+    }
+    if (!chosen.empty()) {
+        selection_ = std::move(chosen);
+    }
 }
 
 void EditorModel::selectAll() {
-    player_.stop();
-    anchor_ = 0;
-    current_ = clip().frames.size() - 1;
+    select(0);
+    select(clip().frames.size() - 1, true);
 }
 
 void EditorModel::step(std::ptrdiff_t by) { select(current_ + static_cast<std::size_t>(by)); }
 
 void EditorModel::keepSelectionInside() noexcept {
-    const std::size_t last = clip().frames.size() - 1;
-    current_ = std::min(current_, last);
-    anchor_ = std::min(anchor_, last);
+    const std::size_t count = clip().frames.size();
+    current_ = std::min(current_, count - 1);
+    anchor_ = std::min(anchor_, count - 1);
+    std::erase_if(selection_, [count](const FrameRange& range) { return range.first >= count; });
+    if (selection_.empty()) {
+        selection_ = {{.first = current_}};
+    }
+    FrameRange& last = selection_.back();
+    last.count = std::min(last.count, count - last.first);
 }
 
 std::optional<Hundredths> EditorModel::delay() const {
-    const FrameRange chosen = selection();
     const auto& frames = clip().frames;
-    const Hundredths first = frames[chosen.first].delay;
-    for (std::size_t i = chosen.first; i < chosen.first + chosen.count; ++i) {
-        if (frames[i].delay != first) {
-            return std::nullopt;
-        }
-    }
-    return first;
+    const Hundredths first = frames[selection_.front().first].delay;
+    const bool isSame = std::ranges::all_of(selection_, [&](const FrameRange& range) {
+        const auto begin = frames.begin() + static_cast<std::ptrdiff_t>(range.first);
+        return std::all_of(begin, begin + static_cast<std::ptrdiff_t>(range.count),
+                           [first](const ClipFrame& frame) { return frame.delay == first; });
+    });
+    return isSame ? std::optional(first) : std::nullopt;
 }
 
 void EditorModel::setDelay(Hundredths delay) {
     if (mode_ == Mode::Usual) {
         const Hundredths possible = std::clamp(delay, ShortestDelay, gif::LongestDelay);
-        change([&](Clip& clip) { clip.setDelay(selection(), possible); });
+        change([&](Clip& clip) {
+            for (const FrameRange& range : selection_) {
+                clip.setDelay(range, possible);
+            }
+        });
     }
 }
 
@@ -245,6 +282,7 @@ std::optional<EditorModel::Time> EditorModel::play(Time now) {
         return std::nullopt;
     }
     current_ = anchor_ = player_.frameAt(now);
+    selection_ = {{.first = current_}};
     return player_.nextFrame();
 }
 
@@ -262,7 +300,7 @@ void EditorModel::dragTrim(TrimEnd end, std::size_t frame) {
         last = std::clamp(frame, first, clip().frames.size() - 1);
     }
     trim_ = {.first = first, .count = last - first + 1};
-    current_ = anchor_ = end == TrimEnd::Start ? first : last;  // what the end will look like
+    select(end == TrimEnd::Start ? first : last);  // what the end will look like
 }
 
 void EditorModel::endTrim(bool counts) {
@@ -315,7 +353,11 @@ void EditorModel::endStroke(bool counts) {
         return;
     }
     const Clip before = clip();
-    change([&](Clip& clip) { clip.freeze(selection(), *painted); });
+    change([&](Clip& clip) {
+        for (const FrameRange& range : selection_) {
+            clip.freeze(range, *painted);
+        }
+    });
     if (clip() != before) {
         ++strokes_;
         strokesUndone_ = 0;
@@ -354,13 +396,6 @@ View EditorModel::shownView() const {
 std::optional<std::size_t> EditorModel::comparedWith() const noexcept {
     const bool compares = showsChanges_ && mode_ != Mode::Cropping && current_ > 0;
     return compares ? std::optional(current_ - 1) : std::nullopt;
-}
-
-Mask::Point EditorModel::toRecorded(Mask::Point shown) const {
-    const View view = shownView();
-    const double across = static_cast<double>(view.crop.width()) / view.width();
-    const double along = static_cast<double>(view.crop.height()) / view.height();
-    return {.x = view.crop.left + shown.x * across, .y = view.crop.top + shown.y * along};
 }
 
 }  // namespace snip::recorder::editor

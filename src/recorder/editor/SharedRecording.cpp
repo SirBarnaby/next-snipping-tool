@@ -156,8 +156,8 @@ std::wstring commandLine(const std::vector<std::wstring>& command) {
     return line;
 }
 
-Process startWith(const SharedRecording& recording, const std::filesystem::path& program,
-                  const std::vector<std::wstring>& arguments) {
+Handle startWith(const SharedRecording& recording, const std::filesystem::path& program,
+                 const std::vector<std::wstring>& arguments) {
     std::vector<std::wstring> all{program.wstring()};
     all.insert(all.end(), arguments.begin(), arguments.end());
     std::wstring command = commandLine(all);
@@ -175,7 +175,7 @@ Process startWith(const SharedRecording& recording, const std::filesystem::path&
         throwLastError("CreateProcess");
     }
     const Handle thread(started.hThread);
-    return {.handle = Handle(started.hProcess), .id = started.dwProcessId};
+    return Handle(started.hProcess);
 }
 
 Handle handleFrom(const std::wstring& number) noexcept {

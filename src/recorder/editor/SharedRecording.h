@@ -24,15 +24,10 @@ struct SharedRecording {
 // std::system_error. The handles aren't needed any more after this.
 [[nodiscard]] Recording openShared(HANDLE pictures, HANDLE list, const std::filesystem::path& folder);
 
-struct Process {
-    Handle handle;
-    DWORD id = 0;
-};
-
 // Starts a program that inherits these two handles and no other one, whatever else this process
-// has open. It gets them as numbers after `arguments`.
-[[nodiscard]] Process startWith(const SharedRecording& recording, const std::filesystem::path& program,
-                                const std::vector<std::wstring>& arguments);
+// has open. It gets them as numbers after `arguments`. Returns the process.
+[[nodiscard]] Handle startWith(const SharedRecording& recording, const std::filesystem::path& program,
+                               const std::vector<std::wstring>& arguments);
 
 // A program and its arguments as one line, which it takes apart into the same again.
 [[nodiscard]] std::wstring commandLine(const std::vector<std::wstring>& command);
