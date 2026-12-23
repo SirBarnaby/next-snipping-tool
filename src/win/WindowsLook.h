@@ -1,0 +1,34 @@
+#pragma once
+
+#include "theme/Look.h"
+#include "win/Registry.h"
+
+#include <cstdint>
+
+namespace snip {
+
+// What the user has chosen in Windows about how things look.
+struct WindowsLook {
+    look::Palette apps = look::Light;    // for settings, drawing and the GIF editor
+    look::Palette windows = look::Dark;  // for the toolbar, the recording bar, the preview and menus
+    look::Color accent = look::rgb(0x0078D7);
+    int textPercent = 100;  // 100 to 225, apart from the scaling of the screen
+    bool highContrast = false;
+    bool animations = true;
+
+    friend bool operator==(const WindowsLook&, const WindowsLook&) = default;
+};
+
+[[nodiscard]] WindowsLook readWindowsLook() noexcept;
+
+// Tells when any of it changes. Reading it again shows whether that matters, since other things
+// are kept in the same places.
+[[nodiscard]] RegistryWatch watchWindowsLook();
+
+// Windows keeps the accent color with blue first.
+[[nodiscard]] constexpr look::Color fromBlueFirst(std::uint32_t value) noexcept {
+    return {static_cast<std::uint8_t>(value & 0xFF), static_cast<std::uint8_t>(value >> 8 & 0xFF),
+            static_cast<std::uint8_t>(value >> 16 & 0xFF)};
+}
+
+}  // namespace snip

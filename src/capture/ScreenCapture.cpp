@@ -17,11 +17,6 @@ using namespace std::chrono_literals;
 
 namespace {
 
-// After a refusal the next tries come further and further apart. While the display is off,
-// trying in a loop could wake it.
-constexpr Time FirstRetry = 200ms;
-constexpr Time LastRetry = 3200ms;
-
 // Windows rounds short waits up to 16 ms unless a program asks for better. Only while someone
 // follows, since it costs power.
 class FineWaits {
@@ -32,9 +27,12 @@ public:
     FineWaits& operator=(const FineWaits&) = delete;
 };
 
-Loss lossOf(const std::exception& error, const graphics::Device& device) {
+HRESULT codeOf(const std::exception& error) {
     const auto* const system = dynamic_cast<const std::system_error*>(&error);
-    const HRESULT code = system ? system->code().value() : E_FAIL;
+    return system ? system->code().value() : E_FAIL;
+}
+
+Loss lossOf(HRESULT code, const graphics::Device& device) {
     const bool reset = code == DXGI_ERROR_DEVICE_REMOVED || code == DXGI_ERROR_DEVICE_RESET ||
                        FAILED(device.device->GetDeviceRemovedReason());
     return reset ? Loss::Graphics : Loss::Screen;
@@ -94,11 +92,12 @@ void ScreenCapture::run(const std::stop_token& stop) {
             capture(duplication, stop);
         } catch (const std::exception& error) {
             wasLost = true;
-            tellLost(lossOf(error, device_));
+            const HRESULT code = codeOf(error);
+            tellLost(lossOf(code, device_));
             std::unique_lock lock(mutex_);
             // Someone new shouldn't have to wait for a try that was put off long ago.
             const bool someoneNew = changed_.wait_for(lock, stop, retry, [this] { return followersChanged_; });
-            retry = someoneNew ? FirstRetry : std::min(retry * 2, LastRetry);
+            retry = someoneNew ? FirstRetry : nextRetry(retry, code == E_ACCESSDENIED);
         }
     }
 }
@@ -193,7 +192,7 @@ void ScreenCapture::handTo(Entry& entry) {
     entry.pointerChanged = false;
     entry.changed.clear();
     entry.due = entry.follower->nextLook(now());
-    entry.lostTold = false;
+    entry.lostTold.reset();
 }
 
 void ScreenCapture::keep(std::shared_ptr<const ScreenPicture> picture, std::span<const Rect> changed) {
@@ -210,7 +209,8 @@ void ScreenCapture::tellLost(Loss loss) {
     followersChanged_ = false;
     for (Entry& entry : followers_) {
         entry.changed.clear();  // the next picture names the whole screen
-        if (!std::exchange(entry.lostTold, true)) {
+        if (isNews(entry.lostTold, loss)) {
+            entry.lostTold = loss;
             entry.follower->lost(loss);
         }
     }

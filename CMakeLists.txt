@@ -43,40 +43,6 @@ add_library(snip_core STATIC
 target_include_directories(snip_core PUBLIC src)
 target_link_libraries(snip_core PUBLIC snip_options)
 
-# The recorder without its windows: what turns pictures into a GIF.
-find_package(Threads REQUIRED)
-add_library(snip_recorder STATIC
-  src/recorder/BarControl.cpp
-  src/recorder/BarLayout.cpp
-  src/recorder/Clip.cpp
-  src/recorder/ClipWriter.cpp
-  src/recorder/EditHistory.cpp
-  src/recorder/FrameClock.cpp
-  src/recorder/FrameRenderer.cpp
-  src/recorder/LineLayout.cpp
-  src/recorder/Mask.cpp
-  src/recorder/PictureStore.cpp
-  src/recorder/PixelPacker.cpp
-  src/recorder/Pointer.cpp
-  src/recorder/PointerTracker.cpp
-  src/recorder/Recorder.cpp
-  src/recorder/RecordingControl.cpp
-  src/recorder/RecordingPipeline.cpp
-  src/recorder/Resizer.cpp
-  src/recorder/gif/ColorCounter.cpp
-  src/recorder/gif/ColorReducer.cpp
-  src/recorder/gif/ColorTable.cpp
-  src/recorder/gif/EncodingThreads.cpp
-  src/recorder/gif/FrameEncoder.cpp
-  src/recorder/gif/FramePainter.cpp
-  src/recorder/gif/GifEncoder.cpp
-  src/recorder/gif/GifFormat.cpp
-  src/recorder/gif/GifRepair.cpp
-  src/recorder/gif/LzwPacker.cpp
-  src/recorder/gif/NearestColors.cpp
-  src/recorder/gif/Picture.cpp)
-target_link_libraries(snip_recorder PUBLIC snip_core Threads::Threads)
-
 if(MSVC)
   # What needs Windows but no window of its own: handles, the graphics chip and the screen.
   add_library(snip_screen STATIC
@@ -89,9 +55,12 @@ if(MSVC)
     src/win/OutOfPictures.cpp)
   target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
 
-  # What the user has chosen, kept in the registry.
-  add_library(snip_settings STATIC src/settings/SettingsStore.cpp)
-  target_link_libraries(snip_settings PUBLIC snip_core advapi32)
+  # What the user has chosen, in the app and in Windows.
+  add_library(snip_settings STATIC
+    src/settings/SettingsStore.cpp
+    src/win/Registry.cpp
+    src/win/WindowsLook.cpp)
+  target_link_libraries(snip_settings PUBLIC snip_core advapi32 user32)
 
   # What the app draws.
   add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp)
@@ -100,19 +69,9 @@ if(MSVC)
   # The shortcut and the keys while an area is chosen.
   add_library(snip_keys STATIC src/keys/KeyListener.cpp)
   target_link_libraries(snip_keys PUBLIC snip_core user32)
-
-  # The recorder with its files and the screen.
-  target_sources(snip_recorder PRIVATE
-    src/recorder/BarPaint.cpp
-    src/recorder/ForbiddenWindows.cpp
-    src/recorder/KeepAwake.cpp
-    src/recorder/NoticeWindow.cpp
-    src/recorder/RecorderBar.cpp
-    src/recorder/RecordingFiles.cpp
-    src/recorder/RecordingSession.cpp
-    src/recorder/ScreenFollower.cpp)
-  target_link_libraries(snip_recorder PUBLIC snip_screen snip_ui comctl32 dwmapi wtsapi32)
 endif()
+
+add_subdirectory(src/recorder)
 
 enable_testing()
 add_subdirectory(tests)

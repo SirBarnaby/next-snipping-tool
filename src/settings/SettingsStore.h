@@ -1,11 +1,8 @@
 #pragma once
 
 #include "core/Settings.h"
-#include "win/Handle.h"
+#include "win/Registry.h"
 
-#include <windows.h>
-
-#include <memory>
 #include <string>
 
 namespace snip {
@@ -22,24 +19,15 @@ public:
     [[nodiscard]] FolderSettings loadFolders() const;
     void saveFolders(const FolderSettings& folders, const FolderSettings& before) const;
 
-    // Set when anything here changes, also from another process. Call listenAgain() after each
-    // time and before loading, so that no change slips through in between.
-    [[nodiscard]] HANDLE changed() const noexcept { return changed_.get(); }
-    void listenAgain() const;
+    // Tells when anything here changes, also from another process.
+    [[nodiscard]] RegistryWatch& watch() noexcept { return watch_; }
 
 private:
-    struct KeyCloser {
-        using pointer = HKEY;
-        void operator()(HKEY key) const noexcept { RegCloseKey(key); }
-    };
-    using Key = std::unique_ptr<HKEY, KeyCloser>;
-
-    [[nodiscard]] static Key open(HKEY parent, const std::wstring& place);
     [[nodiscard]] std::wstring readPath(const wchar_t* name) const;
 
-    Key settings_;
-    Key folders_;
-    Handle changed_;
+    RegistryKey settings_;
+    RegistryKey folders_;
+    RegistryWatch watch_;
 };
 
 }  // namespace snip

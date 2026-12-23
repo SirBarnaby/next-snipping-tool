@@ -251,6 +251,17 @@ void endsWhenTheGraphicsChipIsReset() {
     desk.time = Start + 1s;
     desk.follower.lost(Loss::Graphics);
     CHECK(desk.finished().ended == RecordingEnd::Failed);
+
+    // Often the screen is lost first, and then the capture finds out why.
+    Desk later;
+    later.show(0ms, {Whole});
+    later.time = Start + 1s;
+    later.follower.lost(Loss::Screen);
+    later.time = Start + 1s + 200ms;
+    later.follower.lost(Loss::Graphics);
+    const Result result = later.finished();
+    CHECK(result.ended == RecordingEnd::Failed);
+    CHECK(result.clip.frames.size() == 1 && result.clip.length() == Hundredths{120});
 }
 
 }  // namespace

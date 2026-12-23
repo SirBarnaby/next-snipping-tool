@@ -28,10 +28,6 @@ namespace {
 constexpr Rect Screen{0, 0, 1920, 1080};
 constexpr Rect WorkArea{0, 0, 1920, 1040};
 
-RecorderBar::Look darkLook() {
-    return {.colors = {snip::look::Dark, snip::look::rgb(0x0078D7)}, .stopShortcut = L"Win+Shift+G"};
-}
-
 struct Click {
     BarButton button;
     Time pressed;
@@ -40,14 +36,16 @@ struct Click {
 struct Desk {
     explicit Desk(const Rect& area = {500, 300, 900, 700})
         : bar(std::make_unique<RecorderBar>(
-              RecorderBar::Place{.area = area, .screen = Screen, .workArea = WorkArea}, darkLook(), fonts,
+              RecorderBar::Place{.area = area, .screen = Screen, .workArea = WorkArea}, L"Win+Shift+G", fonts,
               [this] { return facts; },
               RecorderBar::Actions{.press = [this](BarButton button, Time pressed) {
                   clicks.push_back({button, pressed});
                   if (goesOnClick) {
                       bar.reset();
                   }
-              }})) {}
+              }})) {
+        bar->changeLook({});  // not as this PC is set
+    }
 
     [[nodiscard]] LPARAM middleOf(std::size_t button) const {
         const Rect& place = bar->layout().buttons[button].place;
@@ -135,14 +133,15 @@ void canGoInAClick() {
 
 void followsTheRecording() {
     Desk desk;
-    CHECK(desk.bar->layout().timeWords == L"0:03" && desk.bar->layout().detailWords == L"13.6 KB");
+    CHECK(desk.bar->layout().timeWords == L"0:03" && desk.bar->layout().detailWords.starts_with(L"13"));
     desk.facts = {.length = Hundredths{6100}, .bytes = 5'000'000, .paused = true};
     desk.bar->update();
     CHECK(desk.bar->layout().timeWords == L"1:01" && desk.bar->layout().detailWords == L"Paused");
-    auto look = darkLook();
-    look.textPercent = 200;
-    desk.bar->changeLook(look);
+    desk.bar->changeLook({.textPercent = 200});
     CHECK(desk.bar->layout().size.height > 40 && windowsNamed(L"SnipRecordingLine").size() == 4);
+    // Windows says that something changed, so the bar looks how this PC is set.
+    SendMessageW(desk.bar->window(), WM_THEMECHANGED, 0, 0);
+    CHECK((desk.bar->layout().size.height == 40) == (snip::readWindowsLook().textPercent < 125));
 }
 
 void drawsItself() {

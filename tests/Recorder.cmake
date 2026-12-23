@@ -1,0 +1,27 @@
+# The tests of the recorder, see src/recorder.
+
+# Reads GIFs without sharing any code with the recorder, so it can judge what that writes.
+add_library(gif_reader STATIC GifReader.cpp)
+target_link_libraries(gif_reader PUBLIC snip_core)
+snip_add_test(GifReaderTests gif_reader)
+
+snip_add_test(LineLayoutTests snip_recorder)
+snip_add_test(LzwPackerTests gif_reader snip_recorder)
+snip_add_test(GifEncoderTests gif_reader snip_recorder)
+snip_add_test(GifRepairTests gif_reader snip_recorder)
+snip_add_test(BarControlTests snip_recorder)
+snip_add_test(BarLayoutTests snip_recorder)
+snip_add_test(FrameClockTests snip_recorder)
+snip_add_test(PictureStoreTests snip_recorder)
+snip_add_test(PointerTests snip_recorder)
+snip_add_test(ResizerTests snip_recorder)
+snip_add_test(ClipTests snip_recorder)
+snip_add_test(RecorderTests gif_reader snip_recorder)
+snip_add_test(RecordingControlTests gif_reader snip_recorder)
+snip_add_test(RecordingPipelineTests gif_reader snip_recorder)
+if(MSVC)
+  snip_add_test(RecordingFilesTests snip_recorder)
+  snip_add_test(ScreenFollowerTests gif_reader snip_recorder)
+  snip_add_test(RecorderBarTests snip_recorder)
+  snip_add_test(NoticeWindowTests snip_recorder powrprof)
+endif()

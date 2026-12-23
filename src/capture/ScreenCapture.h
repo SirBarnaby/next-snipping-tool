@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture/Loss.h"
 #include "capture/Pointer.h"
 #include "capture/Screen.h"
 #include "capture/ScreenPicture.h"
@@ -11,6 +12,7 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <thread>
@@ -29,14 +31,6 @@ struct Frame {
     const Pointer& pointer;
 };
 
-enum class Loss {
-    // Locked, an admin prompt, another resolution. Capture goes on by itself afterwards. The
-    // screen may then have another size or place, which each picture says.
-    Screen,
-    // The graphics chip was reset. Everything on it is gone and must be made again.
-    Graphics,
-};
-
 // Someone who wants pictures of a screen. All calls come on the capture's own thread and must
 // be quick, because everyone else waits for them. So keep the picture and read it elsewhere.
 class Follower {
@@ -45,7 +39,8 @@ public:
 
     // The first frame has a picture and names the whole screen as changed.
     virtual void take(const Frame& frame) noexcept = 0;
-    // Told once, until the next frame. That one names the whole screen as changed.
+    // Told once until the next frame, and once more if the graphics chip is reset meanwhile. The
+    // next frame names the whole screen as changed.
     virtual void lost(Loss loss) noexcept = 0;
     // When to look for the next frame. Changes until then are put together.
     [[nodiscard]] virtual Time nextLook(Time now) noexcept { return now; }
@@ -94,7 +89,7 @@ private:
         bool looked = false;  // whether Windows was asked since it came, so nothing old is new to it
         bool pictureChanged = true;
         bool pointerChanged = false;
-        bool lostTold = false;
+        std::optional<Loss> lostTold;
         ChangedAreas changed;
     };
 

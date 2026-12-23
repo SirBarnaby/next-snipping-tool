@@ -1,0 +1,47 @@
+# The recorder without its windows: what turns pictures into a GIF.
+find_package(Threads REQUIRED)
+add_library(snip_recorder STATIC
+  BarControl.cpp
+  BarLayout.cpp
+  Clip.cpp
+  ClipWriter.cpp
+  EditHistory.cpp
+  FrameClock.cpp
+  FrameRenderer.cpp
+  LineLayout.cpp
+  Mask.cpp
+  PictureStore.cpp
+  PixelPacker.cpp
+  Pointer.cpp
+  PointerTracker.cpp
+  Recorder.cpp
+  RecordingControl.cpp
+  RecordingPipeline.cpp
+  Resizer.cpp
+  gif/ColorCounter.cpp
+  gif/ColorReducer.cpp
+  gif/ColorTable.cpp
+  gif/EncodingThreads.cpp
+  gif/FrameEncoder.cpp
+  gif/FramePainter.cpp
+  gif/GifEncoder.cpp
+  gif/GifFormat.cpp
+  gif/GifRepair.cpp
+  gif/LzwPacker.cpp
+  gif/NearestColors.cpp
+  gif/Picture.cpp)
+target_link_libraries(snip_recorder PUBLIC snip_core Threads::Threads)
+
+# With its files, the screen and the bar.
+if(MSVC)
+  target_sources(snip_recorder PRIVATE
+    BarPaint.cpp
+    ForbiddenWindows.cpp
+    KeepAwake.cpp
+    NoticeWindow.cpp
+    RecorderBar.cpp
+    RecordingFiles.cpp
+    RecordingSession.cpp
+    ScreenFollower.cpp)
+  target_link_libraries(snip_recorder PUBLIC snip_screen snip_settings snip_ui comctl32 dwmapi wtsapi32)
+endif()

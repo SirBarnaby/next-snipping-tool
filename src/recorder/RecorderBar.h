@@ -7,6 +7,7 @@
 #include "ui/Paint.h"
 #include "win/Clock.h"
 #include "win/Com.h"
+#include "win/WindowsLook.h"
 
 #include <windows.h>
 
@@ -30,13 +31,6 @@ public:
         Rect workArea;  // the same without the taskbar
         unsigned dpi = 96;
     };
-    // What depends on Windows' settings.
-    struct Look {
-        ui::Colors colors;
-        int textPercent = 100;
-        wchar_t decimalPoint = L'.';
-        std::wstring stopShortcut;  // for the tooltip, empty if there is none
-    };
     struct Facts {
         Hundredths length{0};
         std::uint64_t bytes = 0;  // of the GIF so far
@@ -49,7 +43,9 @@ public:
     };
 
     // Shows nothing until show(). `facts` is asked whenever something may have changed.
-    RecorderBar(const Place& place, Look look, ui::Fonts& fonts, std::function<Facts()> facts, Actions actions);
+    // `stopShortcut` is for the tooltip, and empty if there is none.
+    RecorderBar(const Place& place, std::wstring stopShortcut, ui::Fonts& fonts, std::function<Facts()> facts,
+                Actions actions);
     ~RecorderBar();
     RecorderBar(const RecorderBar&) = delete;
     RecorderBar& operator=(const RecorderBar&) = delete;
@@ -57,8 +53,8 @@ public:
     void show();
     // After a pause or resume that didn't come from the bar, such as one from the tray menu.
     void update();
-    // When Windows' settings have changed.
-    void changeLook(Look look);
+    // When Windows' settings have changed. The bar notices that by itself.
+    void changeLook(const WindowsLook& look);
 
     [[nodiscard]] HWND window() const noexcept { return bar_; }
     [[nodiscard]] const BarLayout& layout() const noexcept { return layout_; }
@@ -69,6 +65,8 @@ private:
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM first, LPARAM second) noexcept;
     [[nodiscard]] LRESULT handle(UINT message, WPARAM first, LPARAM second);
 
+    void readLookAgain();
+    void readWorkAreaAgain();
     void makeLine();
     void checkEverything();
     void refresh();
@@ -81,7 +79,9 @@ private:
     void updateTooltips();
 
     Place place_;
-    Look look_;
+    std::wstring stopShortcut_;
+    WindowsLook look_ = readWindowsLook();
+    RegistryWatch lookWatch_ = watchWindowsLook();
     ui::Fonts& fonts_;
     std::function<Facts()> facts_;
     std::shared_ptr<const Actions> actions_;

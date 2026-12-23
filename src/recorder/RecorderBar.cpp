@@ -1,5 +1,6 @@
 #include "recorder/RecorderBar.h"
 
+#include "capture/Screen.h"
 #include "recorder/BarPaint.h"
 #include "recorder/ForbiddenWindows.h"
 #include "recorder/LineLayout.h"
@@ -61,6 +62,14 @@ void place(HWND window, const Rect& rect) {
                  SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
 }
 
+// As the person has set it in Windows, for the size of the GIF.
+wchar_t decimalPoint() noexcept {
+    std::array<wchar_t, 4> point{};
+    return GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SDECIMAL, point.data(), static_cast<int>(point.size())) > 1
+               ? point.front()
+               : L'.';
+}
+
 class Painting {
 public:
     explicit Painting(HWND window) : window_(window), dc_(BeginPaint(window, &details_)) {}
@@ -114,9 +123,10 @@ struct RecorderBar::LineWindow {
     HWND window;
 };
 
-RecorderBar::RecorderBar(const Place& where, Look look, ui::Fonts& fonts, std::function<Facts()> facts, Actions actions)
+RecorderBar::RecorderBar(const Place& where, std::wstring stopShortcut, ui::Fonts& fonts,
+                         std::function<Facts()> facts, Actions actions)
     : place_(where),
-      look_(std::move(look)),
+      stopShortcut_(std::move(stopShortcut)),
       fonts_(fonts),
       facts_(std::move(facts)),
       actions_(std::make_shared<const Actions>(std::move(actions))),
@@ -136,7 +146,7 @@ RecorderBar::RecorderBar(const Place& where, Look look, ui::Fonts& fonts, std::f
             SetLayeredWindowAttributes(tooltip_, 0, 255, LWA_ALPHA);
             keepOutOfPictures(tooltip_);
         }
-        changeLook(std::move(look_));
+        changeLook(look_);
     } catch (...) {
         destroy(tooltip_);
         destroy(bar_);
@@ -158,8 +168,27 @@ void RecorderBar::show() {
     checkEverything();
 }
 
-void RecorderBar::changeLook(Look look) {
-    look_ = std::move(look);
+void RecorderBar::readLookAgain() {
+    if (const WindowsLook look = readWindowsLook(); look != look_) {
+        changeLook(look);
+    }
+}
+
+// The taskbar was moved, or shows and hides by itself.
+void RecorderBar::readWorkAreaAgain() {
+    MONITORINFO screen{.cbSize = sizeof screen};
+    const RECT area = toWindows(place_.area);
+    if (GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &screen)) {
+        const Rect workArea = capture::toRect(screen.rcWork);
+        if (workArea != place_.workArea) {
+            place_.workArea = workArea;
+            changeLook(look_);
+        }
+    }
+}
+
+void RecorderBar::changeLook(const WindowsLook& look) {
+    look_ = look;
     // The side for the bar at its tallest, so that a message never moves it to another one.
     const auto measure = [this](std::wstring_view words, int size, int width) { return fonts_.measure(words, size, width); };
     const BarLayout tallest = layOutBar({.cannotRecordWindow = true},
@@ -173,7 +202,7 @@ void RecorderBar::changeLook(Look look) {
 
 void RecorderBar::makeLine() {
     line_.clear();
-    for (LineSide& side : layOutLine(place_.area, place_.screen, place_.dpi, look_.colors.accent)) {
+    for (LineSide& side : layOutLine(place_.area, place_.screen, place_.dpi, look_.accent)) {
         line_.push_back(std::make_unique<LineWindow>(std::move(side)));
         if (isShown_) {
             ShowWindow(line_.back()->window, SW_SHOWNOACTIVATE);
@@ -185,6 +214,10 @@ void RecorderBar::update() { checkEverything(); }
 
 // Once a second, and whenever something happens to the bar.
 void RecorderBar::checkEverything() {
+    if (WaitForSingleObject(lookWatch_.changed(), 0) == WAIT_OBJECT_0) {
+        lookWatch_.listenAgain();
+        readLookAgain();
+    }
     if (!facts_().paused) {
         control_.sayCannotRecordWindow(hasForbiddenWindow(place_.area), now());
     }
@@ -205,7 +238,7 @@ void RecorderBar::refresh() {
                                 .cannotRecordWindow = control_.cannotRecordWindow()},
                                {.dpi = place_.dpi,
                                 .textPercent = look_.textPercent,
-                                .decimalPoint = look_.decimalPoint,
+                                .decimalPoint = decimalPoint(),
                                 .growsUp = side_ != BarSide::Below},
                                measure);
     const bool resized = next.size.width != layout_.size.width || next.size.height != layout_.size.height;
@@ -257,7 +290,7 @@ void RecorderBar::updateTooltips() {
         return shortcut.empty() ? std::wstring(text(words)) : text(Text::TooltipWithShortcut, {text(words), shortcut});
     };
     std::array<Tip, 4> tips{Tip{layout_.buttons[0].place, wordsOf(wasPaused_ ? Text::Resume : Text::Pause)},
-                            Tip{layout_.buttons[1].place, wordsOf(Text::Stop, look_.stopShortcut)},
+                            Tip{layout_.buttons[1].place, wordsOf(Text::Stop, stopShortcut_)},
                             Tip{layout_.buttons[2].place, wordsOf(Text::Cancel)},
                             Tip{layout_.detail, layout_.detailName}};
     for (std::size_t i = 0; i < tips.size(); ++i) {
@@ -283,7 +316,7 @@ void RecorderBar::draw() {
     const RECT whole{0, 0, layout_.size.width, layout_.size.height};
     require(target_->BindDC(painting.dc(), &whole), "BindDC");
     target_->BeginDraw();
-    paint(ui::Canvas(*target_.Get(), fonts_), layout_, look_.colors, pointed_);
+    paint(ui::Canvas(*target_.Get(), fonts_), layout_, {look_.windows, look_.accent}, pointed_);
     if (target_->EndDraw() == D2DERR_RECREATE_TARGET) {
         target_.Reset();
         InvalidateRect(bar_, nullptr, FALSE);
@@ -318,6 +351,17 @@ LRESULT RecorderBar::handle(UINT message, WPARAM first, LPARAM second) {
             if (first == WakeTimer) {
                 checkEverything();
             }
+            return 0;
+        case WM_SETTINGCHANGE:
+            if (first == SPI_SETWORKAREA) {
+                readWorkAreaAgain();
+            }
+            readLookAgain();
+            return 0;
+        case WM_SYSCOLORCHANGE:
+        case WM_THEMECHANGED:
+        case WM_DWMCOLORIZATIONCOLORCHANGED:
+            readLookAgain();
             return 0;
         case WM_MOUSEMOVE: {
             TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = bar_};
