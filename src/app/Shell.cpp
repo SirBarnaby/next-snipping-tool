@@ -13,6 +13,21 @@
 
 namespace snip::app {
 
+std::wstring ownPath() {
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length == 0) {
+            throwLastError("GetModuleFileName");
+        }
+        if (length < path.size()) {
+            path.resize(length);
+            return path;
+        }
+        path.resize(path.size() * 2);
+    }
+}
+
 namespace {
 
 // Never seen by anyone, so it doesn't change with the name of the app.
@@ -27,21 +42,6 @@ std::wstring knownFolder(const KNOWNFOLDERID& which) {
     const TaskString owned(path);
     require(result, "SHGetKnownFolderPath");
     return path;
-}
-
-std::wstring ownPath() {
-    std::wstring path(MAX_PATH, L'\0');
-    for (;;) {
-        const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-        if (length == 0) {
-            throwLastError("GetModuleFileName");
-        }
-        if (length < path.size()) {
-            path.resize(length);
-            return path;
-        }
-        path.resize(path.size() * 2);
-    }
 }
 
 std::wstring commandLine(const std::wstring& words) {

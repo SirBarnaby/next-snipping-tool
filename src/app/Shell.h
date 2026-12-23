@@ -27,6 +27,7 @@ void dragOut(const std::wstring& path);
 // Where Windows puts its own screenshots. It may not be there yet.
 [[nodiscard]] Folder screenshotsFolder();
 
+[[nodiscard]] std::wstring ownPath();  // of this program
 // Starts this program once more with these words. Null if Windows can't.
 [[nodiscard]] Handle startSelf(const std::wstring& words);
 

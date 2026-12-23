@@ -79,6 +79,8 @@ public:
     void finish();
     // From any thread: does this on the thread of the app.
     void later(std::function<void()> work) { inbox_.add(std::move(work)); }
+    // What came that way, without going back to step() for it. For when there is no time left.
+    void doWaiting() { inbox_.empty(); }
 
     // The mouse was let go. `where` is the area on the desktop.
     SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where);
