@@ -1,6 +1,6 @@
 #include "app/Inbox.h"
 
-#include "win/Handle.h"
+#include "win/HiddenWindow.h"
 
 #include <utility>
 
@@ -13,20 +13,7 @@ constexpr UINT WorkCame = WM_APP;
 
 }  // namespace
 
-Inbox::Inbox() {
-    WNDCLASSW description{};
-    description.lpfnWndProc = onMessage;
-    description.hInstance = GetModuleHandleW(nullptr);
-    description.lpszClassName = WindowClass;
-    if (!RegisterClassW(&description) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        throwLastError("RegisterClass");
-    }
-    window_ = CreateWindowExW(0, WindowClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, description.hInstance, nullptr);
-    if (!window_) {
-        throwLastError("a window for messages");
-    }
-    SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-}
+Inbox::Inbox() : window_(makeHiddenWindow(WindowClass, windowProcOf<Inbox, &Inbox::handle>, this, Hears::Messages)) {}
 
 Inbox::~Inbox() {
     DestroyWindow(window_);
@@ -60,16 +47,11 @@ void Inbox::empty() {
     }
 }
 
-LRESULT CALLBACK Inbox::onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
-    auto* const self = reinterpret_cast<Inbox*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (message != WorkCame || !self) {
-        return DefWindowProcW(window, message, wide, data);
+LRESULT Inbox::handle(UINT message, WPARAM wide, LPARAM data) {
+    if (message != WorkCame) {
+        return DefWindowProcW(window_, message, wide, data);
     }
-    try {
-        self->empty();
-    } catch (...) {
-        // Only getting memory can fail here, and nothing may leave a window procedure.
-    }
+    empty();
     return 0;
 }
 

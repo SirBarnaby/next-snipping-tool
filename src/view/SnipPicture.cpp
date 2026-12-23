@@ -1,0 +1,47 @@
+#include "view/SnipPicture.h"
+
+namespace snip::view {
+
+bool SnipPicture::settle() {
+    return isWanted_ && newest_ && !std::exchange(isReady_, true);
+}
+
+void SnipPicture::fix() {
+    const bool isNow = [&] {
+        const std::scoped_lock lock(mutex_);
+        isWanted_ = true;
+        return settle();
+    }();
+    if (isNow) {
+        ready_();
+    }
+}
+
+std::shared_ptr<const capture::ScreenPicture> SnipPicture::picture() const {
+    const std::scoped_lock lock(mutex_);
+    return isReady_ ? newest_ : nullptr;
+}
+
+void SnipPicture::take(const capture::Frame& frame) noexcept {
+    const bool isNow = [&] {
+        const std::scoped_lock lock(mutex_);
+        if (!isReady_) {
+            newest_ = frame.picture;
+        }
+        return settle();
+    }();
+    if (isNow) {
+        ready_();
+    }
+}
+
+void SnipPicture::lost(capture::Loss) noexcept {
+    // What was seen before is older than the change that made Windows take the screen away, such
+    // as a full-screen game that started. The next one is right.
+    const std::scoped_lock lock(mutex_);
+    if (!isReady_) {
+        newest_.reset();
+    }
+}
+
+}  // namespace snip::view

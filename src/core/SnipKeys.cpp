@@ -123,8 +123,10 @@ SnipKeys::Decision SnipKeys::hear(const KeyEvent& event, const View& view) noexc
     const auto action = meaning(event, view);
     if (repeat) {
         // Stays with whoever got the press, also when the view has opened or closed since.
-        const bool again = taken && action && repeats(action->kind);
-        return {.take = taken, .hideFromStart = false, .action = again ? action : std::nullopt};
+        if (!taken || !action || !repeats(action->kind)) {
+            return {.take = taken, .hideFromStart = false, .action = {}};
+        }
+        return {.take = true, .hideFromStart = false, .action = KeyAction{.kind = action->kind, .isRepeat = true}};
     }
     taken = action.has_value();
     if (!taken) {

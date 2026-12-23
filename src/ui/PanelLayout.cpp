@@ -67,7 +67,7 @@ PanelLayout layOutPanel(const Settings& settings, const PanelFacts& facts, unsig
     const int magnifier = cell * PanelFacts::Side;
 
     PanelLayout layout;
-    layout.fontSize = look::scaled(look::font::Small, dpi * static_cast<unsigned>(textPercent) / 100);
+    layout.fontSize = look::scaledText(look::font::Small, dpi, textPercent);
     const std::vector<Fact> shown = factsToShow(settings, facts);
     if (shown.empty() && magnifier == 0) {
         return layout;

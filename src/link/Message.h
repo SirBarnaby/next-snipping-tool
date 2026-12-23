@@ -16,6 +16,7 @@ namespace snip::link {
 struct Message {
     enum class What : std::uint32_t {
         ComeForward,  // to a window that is open already
+        UseFolder,    // to the app: snips go into `file` from now on
 
         // From the editor. `file` is finished and closed, and lies in the app's own folder. Once
         // the app has taken the message, that file is the app's. `saved` is what the app last
@@ -43,13 +44,8 @@ struct Message {
     SaveFailure why{};
     std::wstring file;
 
-    // The GIF as the app saved it.
-    struct Saved {
-        std::wstring place;       // empty if it has no file yet
-        std::uint64_t stamp = 0;  // when that file was written, as Windows tells it. With another
-                                  // stamp it is another file, which must not be written over
-        friend bool operator==(const Saved&, const Saved&) = default;
-    } saved;
+    using Saved = SavedFile;
+    Saved saved;  // the GIF as the app saved it
 
     friend bool operator==(const Message&, const Message&) = default;
 };

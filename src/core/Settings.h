@@ -64,6 +64,8 @@ struct SettingSwitch {
 [[nodiscard]] std::span<const int> gifRates() noexcept;
 
 enum class Look { LikeWindows, WithExtras, Custom };
+// Everything that a look is about, and nothing else.
+void copyExtras(Settings& to, const Settings& from) noexcept;
 
 // Worked out from the switches and never stored, so the two can't disagree.
 [[nodiscard]] Look lookOf(const Settings& settings) noexcept;

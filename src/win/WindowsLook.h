@@ -23,9 +23,21 @@ struct WindowsLook {
 
 [[nodiscard]] WindowsLook readWindowsLook() noexcept;
 
-// Tells when any of it changes. Reading it again shows whether that matters, since other things
-// are kept in the same places.
+// Tells when any of it may have changed. WindowsLookWatch does the rest too.
 [[nodiscard]] RegistryWatch watchWindowsLook();
+
+// Follows it. Wait for changed(), then ask readAgain().
+class WindowsLookWatch {
+public:
+    [[nodiscard]] HANDLE changed() const noexcept { return watch_.changed(); }
+    [[nodiscard]] const WindowsLook& look() const noexcept { return look_; }
+    // Whether it is another look now. Other things are kept in the same places, so often not.
+    bool readAgain();
+
+private:
+    RegistryWatch watch_ = watchWindowsLook();  // first, so that nothing changes before it listens
+    WindowsLook look_ = readWindowsLook();
+};
 
 // Windows keeps the accent color with blue first.
 [[nodiscard]] constexpr look::Color fromBlueFirst(std::uint32_t value) noexcept {

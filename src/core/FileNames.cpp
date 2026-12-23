@@ -30,4 +30,14 @@ std::wstring nextName(const std::wstring& stem) {
     return stem + L"_2";
 }
 
+std::wstring folderName(const std::wstring& path) {
+    const std::size_t end = path.find_last_not_of(L'\\');
+    if (end == std::wstring::npos) {
+        return path;
+    }
+    const std::wstring whole = path.substr(0, end + 1);
+    const std::size_t line = whole.rfind(L'\\');
+    return whole.back() == L':' || line == std::wstring::npos ? path : whole.substr(line + 1);
+}
+
 }  // namespace snip

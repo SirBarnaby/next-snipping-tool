@@ -1,5 +1,6 @@
 #include "core/Saving.h"
 
+#include "core/FileNames.h"
 #include "text/Text.h"
 
 #include <algorithm>
@@ -20,6 +21,21 @@ void offerPinAndDraw(Card& card) {
 }
 
 }  // namespace
+
+Folder folderAt(const std::wstring& path) {
+    return {.path = path, .name = folderName(path)};
+}
+
+Card changesNotSavedCard(std::optional<SaveFailure> why) {
+    Card card{.lines = {std::wstring(text(Text::ChangesNotSaved))}, .offers = {}, .staysOpen = true};
+    if (why) {
+        card.lines.push_back(reasonOf(*why, {}));
+        offer(card, Button::EditAgain, std::wstring(text(Text::EditGif)), true);
+    } else {
+        card.lines.emplace_back(text(Text::GifAsBefore));
+    }
+    return card;
+}
 
 std::wstring reasonOf(SaveFailure why, const Folder& folder) {
     switch (why) {
@@ -52,6 +68,7 @@ std::optional<SaveJob> Saving::snipTaken(SnipNumber number) {
         return snip.state == State::Saved || (snip.state == State::Kept && !isSinceStopping(snip));
     });
     snips_.push_back({.number = number, .state = State::Kept, .folder = {}});
+    isCopied_ = true;
     if (chosen_) {
         if (showing_ != Showing::Counting || countFolder_ != *chosen_) {
             startCount(*chosen_);
@@ -105,19 +122,10 @@ void Saving::goOn(const SaveJob& left) {
     snips_.push_back({.number = left.snip, .state = State::Writing, .folder = left.folder});
 }
 
-std::vector<Folder> Saving::waitedFor() const {
-    std::vector<Folder> folders;
-    for (const Snip& snip : snips_) {
-        if (snip.state == State::Waiting && std::ranges::find(folders, snip.folder) == folders.end()) {
-            folders.push_back(snip.folder);
-        }
-    }
-    return folders;
-}
-
-void Saving::movedLast(const Folder& folder) {
+void Saving::moved(SnipNumber snip, const Folder& folder) {
     lastUsed_ = folder;
-    if (!snips_.empty() && snips_.back().state == State::Saved) {
+    // The card speaks of the newest one only.
+    if (!snips_.empty() && snips_.back().number == snip && snips_.back().state == State::Saved) {
         snips_.back().folder = folder;
         startCount(folder);
         count_ = 1;
@@ -165,10 +173,10 @@ void Saving::failed(SnipNumber number, SaveFailure why) {
     }
 }
 
-std::vector<SaveJob> Saving::tryAgain(const Folder& folder) const {
+std::vector<SaveJob> Saving::tryAgain() const {
     std::vector<SaveJob> jobs;
     for (const Snip& snip : snips_) {
-        if (snip.state == State::Waiting && snip.folder == folder) {
+        if (snip.state == State::Waiting) {
             jobs.push_back({.snip = snip.number, .folder = snip.folder});
         }
     }
@@ -185,6 +193,7 @@ void Saving::cardClosed() {
         return;
     }
     showing_ = Showing::Nothing;
+    isCopied_ = true;
 }
 
 std::optional<Card> Saving::card() const {
@@ -195,7 +204,7 @@ std::optional<Card> Saving::card() const {
     switch (showing_) {
         case Showing::Nothing: return std::nullopt;
         case Showing::Copied:
-            card.lines.emplace_back(text(Text::Copied));
+            card.lines.emplace_back(text(isCopied_ ? Text::Copied : Text::CouldNotCopy));
             offer(card, Button::SaveTo, text(Text::SaveTo, {lastUsed_.name}), true);
             offerPinAndDraw(card);
             break;
@@ -218,7 +227,7 @@ std::optional<Card> Saving::card() const {
                 offer(card, Button::Undo, std::wstring(text(Text::Undo)), true);
                 offer(card, Button::OpenFolder, std::wstring(text(Text::OpenFolder)), true);
             } else {
-                card.lines.emplace_back(text(Text::CopiedSavingOff));
+                card.lines.emplace_back(text(isCopied_ ? Text::CopiedSavingOff : Text::CouldNotCopy));
                 offer(card, Button::SaveTheseToo, countedText(since, Text::SaveThisToo, Text::SaveTheseToo), true);
                 offerPinAndDraw(card);
             }

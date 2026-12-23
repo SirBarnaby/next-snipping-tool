@@ -30,7 +30,7 @@ void complain(const char* name, const char* why) {
 std::vector<std::wstring> wordsOf(std::wstring_view line) {
     std::vector<std::wstring> words(1);
     for (const wchar_t letter : line) {
-        if (std::iswalpha(letter) || letter == L'\'' || letter == L'+') {
+        if (std::iswalpha(static_cast<std::wint_t>(letter)) || letter == L'\'' || letter == L'+') {
             words.back() += letter;
         } else if (!words.back().empty()) {
             words.emplace_back();
@@ -43,7 +43,7 @@ std::vector<std::wstring> wordsOf(std::wstring_view line) {
 }
 
 std::wstring lower(std::wstring word) {
-    std::ranges::transform(word, word.begin(), [](wchar_t letter) { return static_cast<wchar_t>(std::towlower(letter)); });
+    std::ranges::transform(word, word.begin(), [](wchar_t letter) { return static_cast<wchar_t>(std::towlower(static_cast<std::wint_t>(letter))); });
     return word;
 }
 
@@ -87,7 +87,7 @@ void isPlainlyWritten() {
             place = line.find(word, place);
             // Or right after a quotation mark, where the name of a command stands.
             starts = place == 0 || line[place - 1] == L'"' || (place >= 2 && line[place - 2] == L'.');
-            if (!starts && std::iswupper(word.front()) && !names.contains(word)) {
+            if (!starts && std::iswupper(static_cast<std::wint_t>(word.front())) && !names.contains(word)) {
                 complain(name, "has a capital inside a sentence");
             }
             place += word.size();
@@ -117,7 +117,7 @@ void hasSoundPlaces() {
                 i += 2;
             }
         }
-        if (!used.empty() && *used.rbegin() != static_cast<wchar_t>(L'0' + used.size() - 1)) {
+        if (!used.empty() && static_cast<std::size_t>(*used.rbegin() - L'0') + 1 != used.size()) {
             complain(name, "leaves out a number between its places");
         }
     }

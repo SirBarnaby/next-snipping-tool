@@ -2,6 +2,7 @@
 // reaches the screen or the clipboard. Files, registry and messages are in places of their own.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "app/App.h"
 
 #include <objbase.h>
@@ -24,24 +25,15 @@ namespace {
 
 class Place {
 public:
-    explicit Place(const wchar_t* name)
-        : name_(L"SnippingTest" + std::to_wstring(GetCurrentProcessId()) + name), folder_(fs::temp_directory_path() / name_) {
-        fs::create_directories(folder_ / L"Client work");
-        fs::create_directories(folder_ / L"Receipts");
-        fs::create_directories(folder_ / L"Screenshots");
+    explicit Place(const wchar_t* name) : folder_(name), key_(name), name_(test::ownName(name)) {
+        for (const wchar_t* const each : {L"Client work", L"Receipts", L"Screenshots"}) {
+            fs::create_directories(folder_ / each);
+        }
     }
-    ~Place() {
-        std::error_code ignored;
-        fs::remove_all(folder_, ignored);
-        RegDeleteTreeW(HKEY_CURRENT_USER, (L"Software\\" + name_).c_str());
-    }
-    Place(const Place&) = delete;
-    Place& operator=(const Place&) = delete;
-
     [[nodiscard]] Folder at(const wchar_t* name) const { return {.path = (folder_ / name).wstring(), .name = name}; }
     [[nodiscard]] App::Places places() const {
         return {.ownFolder = (folder_ / L"own").wstring(),
-                .registry = L"Software\\" + name_,
+                .registry = key_.name(),
                 .usualFolder = at(L"Screenshots"),
                 .apart = name_,
                 .isTest = true};
@@ -56,24 +48,35 @@ public:
         std::ofstream(path, std::ios::binary) << words;
         return path.wstring();
     }
-    [[nodiscard]] fs::path folder() const { return folder_; }
+    [[nodiscard]] fs::path folder() const { return folder_.path(); }
     [[nodiscard]] const std::wstring& name() const { return name_; }
 
 private:
-    std::wstring name_;
-    fs::path folder_;
+    test::OwnFolder folder_;
+    test::OwnKey key_;
+    std::wstring name_;  // keeps its messages apart too
     mutable int gifs_ = 0;
 };
 
 std::string wordsIn(const std::wstring& path) {
-    std::ifstream file(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    const auto bytes = files::readWhole(path).value_or(std::vector<std::byte>{});
+    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
 struct Tested {
     explicit Tested(const Place& place)
-        : app(place.places(), {.pickFolder = [this] { return std::exchange(picked, std::nullopt); },
+        : app(place.places(), {.pickFolder =
+                                  [this] {
+                                      if (whilePicking) {
+                                          whilePicking();
+                                      }
+                                      return std::exchange(picked, std::nullopt);
+                                  },
                                .openFolder = [this](const std::wstring& path) { opened.push_back(path); },
+                               .recycle = [](const std::wstring& path) { return DeleteFileW(path.c_str()) != FALSE; },
+                               .dragOut = [this](const std::wstring& path) { opened.push_back(path); },
+                               .showMenu = [this](POINT, const std::vector<MenuLine>& lines) { return choose(lines); },
+                               .showInExplorer = [this](bool shown) { inExplorer.push_back(shown); },
                                .openSettings = [this] { opened.emplace_back(L"settings"); },
                                .startSnip = [this] { opened.emplace_back(L"snip"); },
                                .openEditor = [this](std::uint64_t recording) { opened.push_back(L"editor " + std::to_wstring(recording)); },
@@ -83,13 +86,7 @@ struct Tested {
 
     template <typename Holds>
     bool waitFor(Holds holds) {
-        const ULONGLONG end = GetTickCount64() + 5000;
-        while (!holds()) {
-            if (GetTickCount64() > end || !app.step(10)) {
-                return holds();
-            }
-        }
-        return true;
+        return test::waitFor(holds, [&] { return app.step(10); });
     }
     [[nodiscard]] std::wstring shown() const {
         const auto card = app.card();
@@ -117,6 +114,14 @@ struct Tested {
 
     std::optional<Folder> picked;
     std::vector<std::wstring> opened;
+    // Chooses `wanted` in the next menu, if it is there.
+    std::optional<std::size_t> choose(const std::vector<MenuLine>& lines) {
+        const auto found = std::ranges::find(lines, wanted, &MenuLine::words);
+        return found == lines.end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - lines.begin()));
+    }
+    std::function<void()> whilePicking;
+    std::wstring wanted;
+    std::vector<bool> inExplorer;
     App app;
 };
 
@@ -210,7 +215,7 @@ void waitingSnipsGoElsewhereWhenAsked() {
 void followsTheSettings() {
     const Place place(L"settings");
     Tested tested(place);
-    SettingsStore window(L"Software\\" + place.name());  // stands for the settings window
+    SettingsStore window(place.places().registry);  // stands for the settings window
     Settings after;
     applyLook(after, Look::LikeWindows);
     window.save(after, {});
@@ -317,7 +322,82 @@ void saysWhatWentWrongWithAnEditedGif() {
         CHECK(editor.link.send(editor.app, {.what = What::GifNotSaved, .recording = 7, .why = SaveFailure::DiskFull}));
         CHECK(tested.waitForCard(L"Couldn't save the changes. / The disk is full. [Edit]"));
     }  // the editor crashes
-    CHECK(tested.shown() == L"Couldn't save the changes. / The GIF is as it was before.");
+    constexpr wchar_t Lost[] = L"Couldn't save the changes. / The GIF is as it was before.";
+    CHECK(tested.shown() == Lost);
+    tested.app.pressed(Button::EditAgain);  // the card on the screen may still have had its button
+    CHECK(tested.shown() == Lost);
+    tested.app.cardClosed();
+    CHECK(tested.shown() == L"nothing");
+
+    tested.app.editorEnded(8, false);
+    CHECK(tested.shown() == L"nothing");
+    tested.app.later([&] { tested.app.editorEnded(8, true); });
+    CHECK(tested.waitForCard(Lost));
+}
+
+void worksWhileAFolderIsChosen() {
+    const Place place(L"choosing");
+    std::error_code ignored;
+    fs::remove_all(place.at(L"Screenshots").path, ignored);
+    Tested tested(place);
+    tested.snip();
+    tested.app.saveLast();  // no folder was ever used, and Windows hasn't made this one yet
+    CHECK(tested.waitForCard(L"Saved to Screenshots [Pin] [Draw] [Move]") && place.count(L"Screenshots") == 1);
+
+    // While the window for the folder is open, another snip is taken and the button is pressed again.
+    int asked = 0;
+    tested.whilePicking = [&] {
+        ++asked;
+        tested.snip();
+        tested.app.pressed(Button::Move);
+    };
+    tested.picked = place.at(L"Receipts");
+    tested.app.pressed(Button::Move);
+    // For a moment it is in both, so that it is never in neither.
+    CHECK(asked == 1 && tested.waitFor([&] { return place.count(L"Receipts") == 1 && place.count(L"Screenshots") == 0; }));
+    CHECK(tested.app.saving().lastUsed() == place.at(L"Receipts"));
+    CHECK(tested.shown().starts_with(L"Copied "));  // still about the newer one
+}
+
+void looksAfterASavedSnip() {
+    const Place place(L"menu");
+    Tested tested(place);
+    const auto choose = [&](const wchar_t* words) {
+        tested.wanted = words;
+        tested.app.openMenu({});
+    };
+    choose(L"Open folder");  // there is nothing yet
+    choose(L"Settings");
+    CHECK(tested.opened == std::vector<std::wstring>{L"settings"});
+
+    tested.snip();
+    choose(L"Delete");  // it is only copied, so there is nothing to delete
+    CHECK(tested.shown().starts_with(L"Copied "));
+    tested.app.saveLast();
+    CHECK(tested.waitForCard(L"Saved to Screenshots [Pin] [Draw] [Move]") && place.count(L"Screenshots") == 1);
+    choose(L"Open folder");
+    CHECK(tested.opened.back() == place.at(L"Screenshots").path + L"\\");
+    choose(L"Delete");
+    CHECK(place.count(L"Screenshots") == 0 && tested.shown() == L"nothing");
+    choose(L"Delete");
+    tested.snip();
+    CHECK(tested.shown().starts_with(L"Copied "));
+}
+
+void followsFileExplorer() {
+    const Place place(L"explorer");
+    Tested tested(place);
+    CHECK(tested.inExplorer == std::vector{true});
+    HWND const app = Link::find(link::Role::App, place.name());
+    CHECK(!Link::tell(app, {.what = What::UseFolder}));
+    CHECK(Link::tell(app, {.what = What::UseFolder, .file = place.at(L"Client work").path}));
+    CHECK(tested.waitFor([&] { return tested.app.saving().chosen() == place.at(L"Client work"); }));
+
+    const SettingsStore other(place.places().registry);
+    Settings off;
+    off.explorerMenu = false;
+    other.save(off, {});
+    CHECK(tested.waitFor([&] { return tested.inExplorer == std::vector{true, false}; }));
 }
 
 void namesFolders() {
@@ -339,5 +419,8 @@ int main() {
     followsTheSettings();
     savesWhatTheEditorHandsOver();
     saysWhatWentWrongWithAnEditedGif();
+    worksWhileAFolderIsChosen();
+    looksAfterASavedSnip();
+    followsFileExplorer();
     return test::checkResult();
 }

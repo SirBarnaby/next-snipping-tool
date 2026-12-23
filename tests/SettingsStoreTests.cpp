@@ -1,6 +1,7 @@
 // Uses a place of its own in the user's registry and removes it again.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "settings/SettingsStore.h"
 
 #include <chrono>
@@ -10,18 +11,6 @@
 using namespace snip;
 
 namespace {
-
-class TestPlace {
-public:
-    TestPlace() : name_(L"Software\\SnippingTest" + std::to_wstring(GetCurrentProcessId())) {}
-    ~TestPlace() { RegDeleteTreeW(HKEY_CURRENT_USER, name_.c_str()); }
-    TestPlace(const TestPlace&) = delete;
-    TestPlace& operator=(const TestPlace&) = delete;
-    [[nodiscard]] const std::wstring& name() const { return name_; }
-
-private:
-    std::wstring name_;
-};
 
 void keepsSettings(const std::wstring& place) {
     Settings settings;
@@ -98,7 +87,7 @@ void saysHowQuickItIs(const std::wstring& place) {
 }  // namespace
 
 int main() {
-    const TestPlace place;
+    const test::OwnKey place;
     keepsSettings(place.name());
     keepsFolders(place.name());
     tellsOfChanges(place.name());

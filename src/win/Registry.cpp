@@ -31,11 +31,36 @@ void requireSuccess(LSTATUS status, const char* what) {
     }
 }
 
-std::optional<std::uint32_t> readUserNumber(const wchar_t* place, const wchar_t* name) noexcept {
+std::optional<std::uint32_t> readNumber(HKEY key, const wchar_t* place, const wchar_t* name) noexcept {
     DWORD value = 0;
     DWORD size = sizeof value;
-    const LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, place, name, RRF_RT_REG_DWORD, nullptr, &value, &size);
+    const LSTATUS status = RegGetValueW(key, place, name, RRF_RT_REG_DWORD, nullptr, &value, &size);
     return status == ERROR_SUCCESS ? std::optional<std::uint32_t>(value) : std::nullopt;
+}
+
+std::wstring readWords(HKEY key, const wchar_t* place, const wchar_t* name) {
+    std::wstring words;
+    DWORD size = 0;
+    // Asks for the size first, and again if the words have grown in between.
+    LSTATUS status = RegGetValueW(key, place, name, RRF_RT_REG_SZ, nullptr, nullptr, &size);
+    while (status == ERROR_SUCCESS || status == ERROR_MORE_DATA) {
+        words.resize(size / sizeof(wchar_t));
+        status = RegGetValueW(key, place, name, RRF_RT_REG_SZ, nullptr, words.data(), &size);
+        if (status == ERROR_SUCCESS) {
+            words.resize(size / sizeof(wchar_t) - 1);  // without the null at the end
+            return words;
+        }
+    }
+    return {};
+}
+
+void writeNumber(HKEY key, const wchar_t* place, const wchar_t* name, std::uint32_t value) {
+    requireSuccess(RegSetKeyValueW(key, place, name, REG_DWORD, &value, sizeof value), "writing to the registry");
+}
+
+void writeWords(HKEY key, const wchar_t* place, const wchar_t* name, const std::wstring& words) {
+    const auto size = static_cast<DWORD>((words.size() + 1) * sizeof(wchar_t));
+    requireSuccess(RegSetKeyValueW(key, place, name, REG_SZ, words.c_str(), size), "writing to the registry");
 }
 
 RegistryWatch::RegistryWatch(std::vector<std::wstring> places)

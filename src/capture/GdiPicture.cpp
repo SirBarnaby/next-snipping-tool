@@ -13,14 +13,6 @@ struct ScreenDcReleaser {
     using pointer = HDC;
     void operator()(HDC dc) const noexcept { ReleaseDC(nullptr, dc); }
 };
-struct DcDeleter {
-    using pointer = HDC;
-    void operator()(HDC dc) const noexcept { DeleteDC(dc); }
-};
-struct BitmapDeleter {
-    using pointer = HBITMAP;
-    void operator()(HBITMAP bitmap) const noexcept { DeleteObject(bitmap); }
-};
 
 }  // namespace
 
@@ -32,9 +24,9 @@ Image readWithGdi(const Rect& area) {
     void* bits = nullptr;
     const std::unique_ptr<HDC, ScreenDcReleaser> desktop(GetDC(nullptr));
     // Declared before the DC that holds it, so it goes after it.
-    const std::unique_ptr<HBITMAP, BitmapDeleter> bitmap(
+    const Owned<HBITMAP, DeleteObject> bitmap(
         CreateDIBSection(desktop.get(), &info, DIB_RGB_COLORS, &bits, nullptr, 0));
-    const std::unique_ptr<HDC, DcDeleter> memory(CreateCompatibleDC(desktop.get()));
+    const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(desktop.get()));
     if (!desktop || !bitmap || !memory || !SelectObject(memory.get(), bitmap.get()) ||
         !BitBlt(memory.get(), 0, 0, width, height, desktop.get(), area.left, area.top, SRCCOPY)) {
         throwLastError("reading the desktop with GDI");

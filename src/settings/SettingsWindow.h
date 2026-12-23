@@ -1,7 +1,6 @@
 #pragma once
 
 #include "controls/ControlsWindow.h"
-#include "core/Card.h"
 #include "core/Settings.h"
 #include "settings/PageRows.h"
 #include "settings/SettingsStore.h"
@@ -57,17 +56,16 @@ private:
     void addTwoChoices(const Panel& page, const PageRow& row);
     void addLooks(const Panel& page);
     void addGifRate(const Panel& page, const PageRow& row);
+    void addShortcut(const Panel& page, const PageRow& row);
     void addFolders(const Panel& page);
     void addLive(const Panel& page, bool preview);
-    [[nodiscard]] static Card sampleCard();
     void addAbout(const Panel& page);
-    [[nodiscard]] controls::xaml::Controls::Button addButton(const Panel& page, const std::wstring& words,
+    [[nodiscard]] controls::xaml::Controls::Button addButton(const Panel& page, Text words,
                                                              std::function<void()> pressed);
     void listFolders(const Panel& list);
 
     Doors doors_;
     SettingsStore store_;
-    SettingsStore lastCustom_;  // what Custom was, before another look was chosen
     Settings settings_;
     FolderSettings folders_;
     controls::ControlsWindow window_;
@@ -84,6 +82,6 @@ private:
 
 // For someone who asks for help: the version, Windows and the screens. No names and no paths.
 [[nodiscard]] std::wstring supportDetails();
-inline constexpr wchar_t AppVersion[] = L"0.1.0";
+inline constexpr wchar_t AppVersion[] = L"" SNIP_VERSION;  // from CMakeLists.txt
 
 }  // namespace snip

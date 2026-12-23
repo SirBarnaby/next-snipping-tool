@@ -187,6 +187,15 @@ void goesWhenItsTimeIsUp() {
     CHECK(GetTickCount64() - start >= seconds * 1000ull);  // at least as long as Windows' own
 }
 
+// The first one in a process, while Windows still loads what it draws with.
+void saysHowQuickTheFirstIs() {
+    Tested tested;
+    const auto start = std::chrono::steady_clock::now();
+    tested.window.show(seriesCard(), std::make_shared<const Image>(1920, 1080), Snipped);
+    std::printf("the first one takes %.1f ms\n",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+}
+
 void saysHowQuickItIs() {
     Tested tested;
     Image large(1920, 1080);
@@ -205,6 +214,7 @@ void saysHowQuickItIs() {
 
 int main() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    saysHowQuickTheFirstIs();
     isNoOrdinaryWindow();
     hearsEachButtonOnce();
     tellsClicksSwipesAndDrags();

@@ -44,7 +44,8 @@ public:
     PreviewWindow& operator=(const PreviewWindow&) = delete;
 
     // `snipped` is where on the desktop the snip was, since it shows on that screen. Without a
-    // picture the one before stays, so that only the words change.
+    // picture the one before stays, so that only the words change. The same card again changes
+    // nothing.
     void show(Card card, std::shared_ptr<const Image> picture, const Rect& snipped);
     // Without telling anyone.
     void hide();
@@ -58,7 +59,6 @@ public:
     [[nodiscard]] bool isVisible() const noexcept { return stay_.isVisible(); }
 
 private:
-    static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
 
     void layOut();
@@ -70,13 +70,12 @@ private:
     void pointerMoved(Point at);
     void pointerPressed(Point at);
     void pointerReleased(Point at);
-    [[nodiscard]] std::optional<std::size_t> buttonAt(Point at) const;
 
     Events events_;
     Options options_;
     HWND window_ = nullptr;
     ComPtr<ID2D1DCRenderTarget> target_;
-    ComPtr<ID2D1Bitmap> bitmap_;  // the picture, as large as it shows
+    ComPtr<ID2D1Bitmap> bitmap_;  // the whole picture, as Direct2D draws it
     Fonts fonts_;
 
     Card card_;

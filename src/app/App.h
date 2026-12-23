@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/Inbox.h"
+#include "app/Menu.h"
 #include "app/TrayIcon.h"
 #include "clipboard/Clipboard.h"
 #include "core/FileNames.h"
@@ -29,6 +30,10 @@ public:
     struct Doors {
         std::function<std::optional<Folder>()> pickFolder;
         std::function<void(const std::wstring& path)> openFolder;
+        std::function<bool(const std::wstring& path)> recycle;  // false if the file is still there
+        std::function<void(const std::wstring& path)> dragOut;
+        std::function<std::optional<std::size_t>(POINT at, const std::vector<MenuLine>& lines)> showMenu;
+        std::function<void(bool shown)> showInExplorer;
         std::function<void()> openSettings;
         std::function<void()> startSnip;
         std::function<void(std::uint64_t recording)> openEditor;
@@ -45,7 +50,6 @@ public:
     };
 
     App(Places places, Doors doors);
-    ~App();
     App(const App&) = delete;
     App& operator=(const App&) = delete;
 
@@ -54,6 +58,10 @@ public:
     // Handles what has come in, and waits if there is nothing. False once it is closed.
     bool step(DWORD longestWaitMs);
     void close() noexcept { isClosed_ = true; }
+    // As close(), for when the process may be over at any moment.
+    void finish();
+    // From any thread: does this on the thread of the app.
+    void later(std::function<void()> work) { inbox_.add(std::move(work)); }
 
     // The mouse was let go. `where` is the area on the desktop.
     SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where);
@@ -66,22 +74,25 @@ public:
     void saveLast();
     void setSnipping(bool snipping) { preview_.setSnipping(snipping); }
     void setAway(bool away);
+    // The process of an editor is gone. One that ended by a fault has lost what was changed.
+    void editorEnded(std::uint64_t recording, bool crashed);
 
     [[nodiscard]] const Saving& saving() const noexcept { return saving_; }
     [[nodiscard]] const Settings& settings() const noexcept { return settings_; }
-    [[nodiscard]] const WindowsLook& look() const noexcept { return look_; }
+    [[nodiscard]] const WindowsLook& look() const noexcept { return look_.look(); }
     [[nodiscard]] std::optional<Card> card() const;
     [[nodiscard]] TrayState trayState() const;
     void trayChosen(const TrayItem& item);
     void pressed(Card::Button button);
     void cardClosed();
+    void openMenu(POINT at);  // on the preview
 
 private:
     // What the clipboard, the files and the editor know a snip by.
     struct Known {
         std::uint64_t recording = 0;  // 0 for a snip
         std::wstring ownFile;
-        link::Message::Saved saved;
+        SavedFile saved;
         HWND editor = nullptr;     // waits to hear what became of it
         bool isCopyOnly = false;   // the editor asked for the clipboard, not for a file
         bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
@@ -89,15 +100,17 @@ private:
     // An editor whose window is closed couldn't write the GIF.
     struct EditorTrouble {
         std::uint64_t recording;
-        HWND editor;
+        HWND editor;  // null once it is gone
         SaveFailure why;
     };
 
     [[nodiscard]] files::SnipFiles::Events fileEvents();
     void kept(SnipNumber snip, const std::wstring& ownFile);
-    void saved(SnipNumber snip, const link::Message::Saved& where);
+    void saved(SnipNumber snip, const SavedFile& where);
     void failed(SnipNumber snip, SaveFailure why);
     void copied(SnipNumber snip, bool worked);
+    void copyAgain(SnipNumber snip);
+    void remove(SnipNumber snip);
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     void saveFromEditor(const link::Message& message, HWND from);
@@ -106,32 +119,34 @@ private:
     [[nodiscard]] SnipNumber numberFor(std::uint64_t recording);
 
     void save(const std::vector<SaveJob>& jobs);
+    void update();
     void refreshCard(std::shared_ptr<const Image> picture = {}, const Rect& where = {});
+    void showLook();
     void refreshTray();
     void keepFolders();
     void readSettingsAgain();
     void readLookAgain();
-    [[nodiscard]] Folder folderAt(const std::wstring& path) const;
+    [[nodiscard]] std::optional<Folder> pickFolder();
 
     Places places_;
     Doors doors_;
     bool isClosed_ = false;
+    bool isPicking_ = false;
     Inbox inbox_;  // before everything that reports to it
 
     SettingsStore store_;
     Settings settings_;
     FolderSettings folders_;
-    WindowsLook look_;
-    RegistryWatch lookWatch_;
+    WindowsLookWatch look_;
 
     Saving saving_;
     FileNames names_;
     std::map<SnipNumber, Known> known_;
     SnipNumber next_ = 1;
+    SnipNumber shown_ = 0;  // the one that the card is about
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
     std::shared_ptr<const Image> latestPicture_;
     std::optional<EditorTrouble> trouble_;
-    std::vector<std::wstring> shownLines_;
 
     ui::PreviewWindow preview_;
     std::unique_ptr<TrayIcon> tray_;
@@ -139,8 +154,5 @@ private:
     std::unique_ptr<files::SnipFiles> files_;  // the last to report, so the first to go
     std::unique_ptr<link::Link> link_;
 };
-
-// The last part of a path, as people call the folder. "D:\" stays as it is.
-[[nodiscard]] std::wstring folderName(const std::wstring& path);
 
 }  // namespace snip::app

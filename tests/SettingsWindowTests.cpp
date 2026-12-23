@@ -2,6 +2,7 @@
 // registry place is its own and is removed again.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "settings/SettingsWindow.h"
 
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
@@ -19,19 +20,9 @@ using namespace snip::controls;
 namespace {
 
 struct Tested {
-    Tested() : name(L"Software\\SnippingTestWindow" + std::to_wstring(GetCurrentProcessId())), other(name) {}
-    ~Tested() { RegDeleteTreeW(HKEY_CURRENT_USER, name.c_str()); }
-
-    // Until something holds. False if it doesn't in time.
     template <typename Holds>
     bool waitFor(Holds holds) {
-        const ULONGLONG end = GetTickCount64() + 5000;
-        while (!holds()) {
-            if (GetTickCount64() > end || !window.window().step(10)) {
-                return holds();
-            }
-        }
-        return true;
+        return test::waitFor(holds, [&] { return window.window().step(10); });
     }
     static void press(const xaml::Controls::Button& button) {
         xaml::Automation::Peers::ButtonAutomationPeer(button).Invoke();
@@ -60,8 +51,8 @@ struct Tested {
         }
     }
 
-    std::wstring name;
-    SettingsStore other;  // stands for the app, which has the same settings open
+    test::OwnKey key{L"Window"};
+    SettingsStore other{key.name()};  // stands for the app, which has the same settings open
     bool startsAtSignIn = true;
     std::optional<std::wstring> picked;
     std::wstring copied;
@@ -70,7 +61,7 @@ struct Tested {
                            .startAtSignIn = [this](bool on) { startsAtSignIn = on; },
                            .copyDetails = [this](const std::wstring& details) { copied = details; },
                            .gifPage = {}},
-                          name,
+                          key.name(),
                           {.unseen = true}};
 };
 
@@ -180,6 +171,13 @@ void theRest(Tested& tested) {
     CHECK(tested.other.load().gifFramesPerSecond == 50);
     tested.reset();
     CHECK(tested.other.load().gifFramesPerSecond == 20 && tested.window.lists()[0].SelectedIndex() == 1);
+
+    // The app says that it didn't get its shortcut.
+    tested.window.showPage(SettingsPage::Shortcuts);
+    tested.other.noteSaveShortcut(false);
+    CHECK(tested.other.isSaveShortcutTaken());
+    tested.other.noteSaveShortcut(true);
+    CHECK(!tested.other.isSaveShortcutTaken());
 
     tested.window.showPage(SettingsPage::About);
     CHECK(tested.buttons(Text::ResetPage).empty());

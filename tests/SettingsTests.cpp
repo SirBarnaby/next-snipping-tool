@@ -43,6 +43,10 @@ void oneClickRemovesEveryExtra() {
     CHECK(lookOf(settings) == Look::Custom);
     applyLook(settings, Look::Custom);  // it already is, so nothing changes
     CHECK(settings.guideLines);
+    Settings other;
+    other.gifPointer = false;  // no extra, so it stays as it is
+    copyExtras(other, settings);
+    CHECK(lookOf(other) == Look::Custom && other.guideLines && !other.gifButton && !other.gifPointer);
     applyLook(settings, Look::WithExtras);
     CHECK(settings == Settings{});
 }

@@ -103,6 +103,27 @@ std::optional<std::vector<std::byte>> readWhole(const std::wstring& path) {
     return bytes;
 }
 
+std::vector<std::wstring> filesIn(const std::wstring& folder, const std::wstring& pattern) {
+    std::vector<std::wstring> names;
+    WIN32_FIND_DATAW found{};
+    const HANDLE first = FindFirstFileW(pathIn(folder, pattern).c_str(), &found);
+    if (first == INVALID_HANDLE_VALUE) {
+        return names;
+    }
+    const Owned<HANDLE, FindClose> search(first);
+    do {
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+            names.emplace_back(found.cFileName);
+        }
+    } while (FindNextFileW(search.get(), &found));
+    std::ranges::sort(names);
+    return names;
+}
+
+std::wstring pathIn(const std::wstring& folder, const std::wstring& name) {
+    return folder + (folder.ends_with(L'\\') ? L"" : L"\\") + name;
+}
+
 Written writeInto(const std::wstring& folder, const std::wstring& stem, const std::wstring& ending,
                   std::span<const std::byte> bytes, std::uint64_t fileTime, const WriteNew& write) {
     // Writing would fail anyway. But some errors then say less about what is wrong.
@@ -113,15 +134,14 @@ Written writeInto(const std::wstring& folder, const std::wstring& stem, const st
     if ((about & FILE_ATTRIBUTE_DIRECTORY) == 0) {
         return {.error = ERROR_PATH_NOT_FOUND, .path = {}};
     }
-    const std::wstring start = folder.ends_with(L'\\') ? folder : folder + L"\\";
-    const std::wstring unfinished = unfinishedName(start + stem + ending);
+    const std::wstring unfinished = unfinishedName(pathIn(folder, stem + ending));
     if (const DWORD error = writeUnfinished(unfinished, bytes, fileTime, write); error != ERROR_SUCCESS) {
         return {.error = error, .path = {}};
     }
     std::wstring name = stem;
     DWORD error = ERROR_ALREADY_EXISTS;
     for (int i = 0; i < MostNames; ++i, name = nextName(name)) {
-        const std::wstring path = start + name + ending;
+        const std::wstring path = pathIn(folder, name + ending);
         // Without the wish to replace, this fails if anything has the name.
         if (MoveFileExW(unfinished.c_str(), path.c_str(), 0)) {
             return {.error = ERROR_SUCCESS, .path = path};
@@ -158,18 +178,13 @@ Written writeOver(const std::wstring& path, std::span<const std::byte> bytes, st
     return {.error = error, .path = {}};
 }
 
-void removeUnfinished(const std::wstring& path) noexcept {
+void removeUnfinished(const std::wstring& path) {
+    const std::size_t end = path.rfind(L'\\');
+    const std::wstring folder = path.substr(0, end);
     // Its name has the number of the process that wrote it, which is gone.
-    WIN32_FIND_DATAW found{};
-    HANDLE search = FindFirstFileW((path + L".*" + UnfinishedEnding).c_str(), &found);
-    if (search == INVALID_HANDLE_VALUE) {
-        return;
+    for (const std::wstring& name : filesIn(folder, path.substr(end + 1) + L".*" + UnfinishedEnding)) {
+        DeleteFileW(pathIn(folder, name).c_str());
     }
-    const std::wstring_view folder = std::wstring_view(path).substr(0, path.rfind(L'\\') + 1);
-    do {
-        DeleteFileW((std::wstring(folder) + found.cFileName).c_str());
-    } while (FindNextFileW(search, &found));
-    FindClose(search);
 }
 
 std::uint64_t stampOf(const std::wstring& path) noexcept {

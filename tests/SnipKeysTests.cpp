@@ -324,7 +324,10 @@ void keysRightAfterTheShortcutAreOurs() {
 int main() {
     keepsTypingAwayFromTheProgramUnderneath();
     leavesWindowsItsOwnKeys();
-    noticesWhenTheViewHangs();    takesTheShortcutInAnyOrder();
+    noticesWhenTheViewHangs();
+    aForgottenAnswerDoesNoHarm();
+    keysRightAfterTheShortcutAreOurs();
+    takesTheShortcutInAnyOrder();
     leavesOtherShortcutsAlone();
     givesTheShortcutToWindowsWhenNotReady();
     makesOneSnipForEachPress();

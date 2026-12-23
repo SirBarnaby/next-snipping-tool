@@ -74,4 +74,14 @@ RegistryWatch watchWindowsLook() {
     return RegistryWatch({Personalize, Dwm, Accessibility, HighContrast, SystemColors, Desktop});
 }
 
+bool WindowsLookWatch::readAgain() {
+    watch_.listenAgain();
+    const WindowsLook now = readWindowsLook();
+    if (now == look_) {
+        return false;
+    }
+    look_ = now;
+    return true;
+}
+
 }  // namespace snip

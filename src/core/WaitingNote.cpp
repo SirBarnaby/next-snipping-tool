@@ -1,5 +1,7 @@
 #include "core/WaitingNote.h"
 
+#include "core/Number.h"
+
 #include <array>
 
 namespace snip {
@@ -8,20 +10,6 @@ namespace {
 
 constexpr std::wstring_view FirstLine = L"to be saved, 2";
 constexpr std::wstring_view LastLine = L"end";
-
-std::optional<std::uint64_t> readNumber(std::wstring_view digits) {
-    if (digits.empty() || digits.size() > 19) {
-        return std::nullopt;
-    }
-    std::uint64_t number = 0;
-    for (const wchar_t digit : digits) {
-        if (digit < L'0' || digit > L'9') {
-            return std::nullopt;
-        }
-        number = number * 10 + static_cast<std::uint64_t>(digit - L'0');
-    }
-    return number;
-}
 
 }  // namespace
 

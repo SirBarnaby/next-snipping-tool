@@ -23,7 +23,7 @@ public:
     void add(std::function<void()> work);
 
 private:
-    static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
+    [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
     void empty();
 
     HWND window_ = nullptr;

@@ -1,0 +1,98 @@
+#pragma once
+
+#include "win/Handle.h"
+
+#include <windows.h>
+
+#include <filesystem>
+#include <string>
+
+// What several tests on Windows need: patience, places of their own, and themselves once more.
+namespace snip::test {
+
+// Until something holds. `meanwhile` is done in between, and may say that there is no point in
+// going on. False if it doesn't hold in time.
+template <typename Holds, typename Meanwhile>
+bool waitFor(Holds holds, Meanwhile meanwhile, DWORD longestMs = 10000) {
+    const ULONGLONG end = GetTickCount64() + longestMs;
+    while (!holds()) {
+        if (GetTickCount64() > end || !meanwhile()) {
+            return holds();
+        }
+    }
+    return true;
+}
+
+// For `meanwhile`: this thread has windows, or it has none.
+inline bool handleMessages() {
+    MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        DispatchMessageW(&message);
+    }
+    return true;
+}
+inline bool sleepBriefly() {
+    Sleep(5);
+    return true;
+}
+
+// No other test has this name, also none that runs at the same time.
+inline std::wstring ownName(const std::wstring& what = {}) {
+    return L"SnippingTest" + std::to_wstring(GetCurrentProcessId()) + what;
+}
+
+// A folder under the user's temporary files, which goes with the test.
+class OwnFolder {
+public:
+    explicit OwnFolder(const std::wstring& what = {}) : path_(std::filesystem::temp_directory_path() / ownName(what)) {
+        std::filesystem::create_directories(path_);
+    }
+    ~OwnFolder() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path_, ignored);
+    }
+    OwnFolder(const OwnFolder&) = delete;
+    OwnFolder& operator=(const OwnFolder&) = delete;
+
+    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
+    [[nodiscard]] std::filesystem::path operator/(const std::filesystem::path& name) const { return path_ / name; }
+
+private:
+    std::filesystem::path path_;
+};
+
+// A place in the user's registry, which goes with the test.
+class OwnKey {
+public:
+    explicit OwnKey(const std::wstring& what = {}) : name_(L"Software\\" + ownName(what)) {}
+    ~OwnKey() { RegDeleteTreeW(HKEY_CURRENT_USER, name_.c_str()); }
+    OwnKey(const OwnKey&) = delete;
+    OwnKey& operator=(const OwnKey&) = delete;
+
+    [[nodiscard]] const std::wstring& name() const noexcept { return name_; }
+
+private:
+    std::wstring name_;
+};
+
+// The test program once more, with these words. Null if it can't be started.
+inline Handle startAgain(const std::wstring& program, const std::wstring& words) {
+    std::wstring line = L"\"" + program + L"\" " + words;
+    STARTUPINFOW how{};
+    how.cb = sizeof how;
+    PROCESS_INFORMATION started{};
+    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &how, &started)) {
+        return nullptr;
+    }
+    CloseHandle(started.hThread);
+    return Handle(started.hProcess);
+}
+
+inline DWORD exitCodeOf(const Handle& process) {
+    DWORD code = STILL_ACTIVE;
+    GetExitCodeProcess(process.get(), &code);
+    return code;
+}
+
+}  // namespace snip::test

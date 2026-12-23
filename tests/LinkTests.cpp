@@ -1,8 +1,8 @@
 // Two processes talk to each other: this one as the app, and itself once more as the editor.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "link/Link.h"
-#include "win/Handle.h"
 
 #include <cstdio>
 #include <optional>
@@ -13,21 +13,9 @@ using What = Message::What;
 
 namespace {
 
-// Handles messages until something holds. False if it doesn't in time.
 template <typename Holds>
 bool waitFor(Holds holds) {
-    const ULONGLONG end = GetTickCount64() + 5000;
-    while (!holds()) {
-        if (GetTickCount64() > end) {
-            return false;
-        }
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
-        MSG message;
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            DispatchMessageW(&message);
-        }
-    }
-    return true;
+    return snip::test::waitFor(holds, snip::test::handleMessages);
 }
 
 const Message::Saved WhereItIs{.place = L"D:\\Client work\\finished.gif", .stamp = 7};
@@ -67,23 +55,15 @@ void saysWhereTheGifWent(const wchar_t* program, const std::wstring& apart) {
         },
         apart);
 
-    std::wstring command = L"\"" + std::wstring(program) + L"\" editor " + apart;
-    STARTUPINFOW start{};
-    start.cb = sizeof start;
-    PROCESS_INFORMATION process{};
-    CHECK(CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start,
-                         &process));
-    const snip::Handle running(process.hProcess);
-    CloseHandle(process.hThread);
+    const snip::Handle running = snip::test::startAgain(program, L"editor " + apart);
+    CHECK(running != nullptr);
     CHECK(waitFor([&] { return asked.has_value(); }));
     if (asked) {
         CHECK((*asked == Message{.what = What::SaveGif, .recording = 42, .file = L"C:\\Own\\finished.gif"}));
         CHECK(app.send(from, {.what = What::GifSaved, .recording = 42, .saved = WhereItIs}));
     }
     CHECK(waitFor([&] { return WaitForSingleObject(running.get(), 0) == WAIT_OBJECT_0; }));
-    DWORD code = 1;
-    GetExitCodeProcess(running.get(), &code);
-    CHECK(code == 0);
+    CHECK(snip::test::exitCodeOf(running) == 0);
     CHECK(!app.send(from, {.what = What::ComeForward}));  // the editor is gone
 }
 

@@ -1,7 +1,7 @@
 #include "ui/PreviewWindow.h"
 
 #include "theme/Look.h"
-#include "win/Handle.h"
+#include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
 
 #include <dwmapi.h>
@@ -22,10 +22,6 @@ PreviewStay::Time now() noexcept {
     return PreviewStay::Time(GetTickCount64());
 }
 
-bool contains(const Rect& rect, Point at) noexcept {
-    return rect.contains(at);
-}
-
 // Windows' own "Show notifications for", in the settings under Ease of Access.
 PreviewStay::Time windowsStay() noexcept {
     ULONG seconds = 0;
@@ -43,7 +39,7 @@ PreviewWindow::PreviewWindow(Events events, const Options& options)
     : events_(std::move(events)), options_(options), look_(readWindowsLook()) {
     WNDCLASSW description{};
     description.style = CS_DBLCLKS;
-    description.lpfnWndProc = onMessage;
+    description.lpfnWndProc = windowProcOf<PreviewWindow, &PreviewWindow::handle>;
     description.hInstance = GetModuleHandleW(nullptr);
     description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     description.lpszClassName = WindowClass;
@@ -78,6 +74,11 @@ PreviewWindow::~PreviewWindow() {
 }
 
 void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const Rect& snipped) {
+    // Its time starts again only if there is something new to read or to see.
+    const bool isNews = picture || !stay_.isVisible() || card.lines != card_.lines || card.staysOpen != card_.staysOpen;
+    if (!isNews && card == card_) {
+        return;
+    }
     if (!stay_.isOpen() || !hasSameButtons(card, card_)) {
         buttonsChanged_ = now();
     }
@@ -89,7 +90,9 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
     }
     press_.reset();
     pressedButton_.reset();
-    stay_.show(now(), std::max(options_.leastStay, windowsStay()), card_.staysOpen);
+    if (isNews) {
+        stay_.show(now(), std::max(options_.leastStay, windowsStay()), card_.staysOpen);
+    }
     layOut();
     refresh();
 }
@@ -118,6 +121,9 @@ void PreviewWindow::setAway(bool away) {
 }
 
 void PreviewWindow::setLook(const WindowsLook& look, bool sizeOfWindowsOwn) {
+    if (look == look_ && sizeOfWindowsOwn == sizeOfWindowsOwn_) {
+        return;
+    }
     look_ = look;
     sizeOfWindowsOwn_ = sizeOfWindowsOwn;
     if (stay_.isOpen()) {
@@ -144,7 +150,6 @@ void PreviewWindow::layOut() {
     const RECT& work = about.rcWork;
     place_ = placePreview({work.left, work.top, work.right, work.bottom}, layout_.size.width, layout_.size.height,
                           look::scaled(look::preview::FromScreenEdge, dpi));
-    bitmap_.Reset();
 }
 
 void PreviewWindow::refresh() {
@@ -195,12 +200,6 @@ void PreviewWindow::moveTo(int offset) const {
     SetWindowPos(window_, nullptr, place_.left + offset, place_.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-std::optional<std::size_t> PreviewWindow::buttonAt(Point at) const {
-    const auto found = std::ranges::find_if(layout_.buttons, [&](const auto& button) { return contains(button.place, at); });
-    return found == layout_.buttons.end() ? std::nullopt
-                                          : std::optional(static_cast<std::size_t>(found - layout_.buttons.begin()));
-}
-
 void PreviewWindow::pointerMoved(Point at) {
     stay_.setPointedAt(now(), true);
     KillTimer(window_, TimeUp);
@@ -222,7 +221,7 @@ void PreviewWindow::pointerMoved(Point at) {
         }
         return;
     }
-    const auto button = buttonAt(at);
+    const auto button = buttonAt(layout_.buttons, at);
     // A button that was pressed shows it only while the pointer is still on it.
     const Pointed next{.button = pressedButton_ && button != pressedButton_ ? std::nullopt : button,
                        .pressed = pressedButton_.has_value() && button == pressedButton_};
@@ -234,8 +233,8 @@ void PreviewWindow::pointerMoved(Point at) {
 
 void PreviewWindow::pointerPressed(Point at) {
     SetCapture(window_);
-    pressedButton_ = buttonAt(at);
-    isOnClose_ = contains(layout_.close, at);
+    pressedButton_ = buttonAt(layout_.buttons, at);
+    isOnClose_ = layout_.close.contains(at);
     if (!pressedButton_ && !isOnClose_) {
         // Measured on the desktop, because the window follows the pointer.
         press_.emplace(Point{at.x + place_.left, at.y + place_.top}, GetSystemMetrics(SM_CXDRAG));
@@ -248,17 +247,17 @@ void PreviewWindow::pointerReleased(Point at) {
     const auto button = std::exchange(pressedButton_, std::nullopt);
     const bool wasOnClose = std::exchange(isOnClose_, false);
     ReleaseCapture();
-    pointed_ = {.button = buttonAt(at), .pressed = false};
+    pointed_ = {.button = buttonAt(layout_.buttons, at), .pressed = false};
     InvalidateRect(window_, nullptr, FALSE);
 
     if (wasOnClose) {
-        if (contains(layout_.close, at)) {
+        if (layout_.close.contains(at)) {
             close();
         }
     } else if (button) {
         // The second click of two on "Stop saving" would hit the Undo that has taken its place.
         const bool isTooSoon = now() - buttonsChanged_ < PreviewStay::Time(GetDoubleClickTime());
-        if (button == buttonAt(at) && !isTooSoon) {
+        if (button == buttonAt(layout_.buttons, at) && !isTooSoon) {
             events_.pressed(layout_.buttons[*button].button);
         }
     } else if (press && press->kind() == PreviewPress::Kind::Click) {
@@ -314,18 +313,6 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             }
             return 0;
         default: return DefWindowProcW(window_, message, wide, data);
-    }
-}
-
-LRESULT CALLBACK PreviewWindow::onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
-    auto* const self = reinterpret_cast<PreviewWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (!self) {
-        return DefWindowProcW(window, message, wide, data);
-    }
-    try {
-        return self->handle(message, wide, data);
-    } catch (...) {
-        return 0;  // nothing may leave a window procedure
     }
 }
 

@@ -17,7 +17,7 @@ void comesOutAsItWentIn() {
                                 .stamp = 0x01DC730000000001ull}};
     CHECK(unpack(pack(all)) == all);
     CHECK(unpack(pack({})) == Message{});
-    for (const What what : {What::ShowEditor, What::EndEditor}) {
+    for (const What what : {What::UseFolder, What::ShowEditor, What::EndEditor}) {
         const Message toEditor{.what = what, .recording = 42};
         CHECK(unpack(pack(toEditor)) == toEditor);
     }
@@ -36,7 +36,7 @@ void refusesWhatIsNotOurs() {
     auto longer = good;
     longer.push_back({});
     CHECK(!unpack(longer));
-    for (const std::size_t place : {0, 4, 24, 28, 32}) {  // version, what, why and both lengths
+    for (const unsigned place : {0U, 4U, 24U, 28U, 32U}) {  // version, what, why and both lengths
         auto wrong = good;
         wrong[place] = std::byte{0xEE};
         CHECK(!unpack(wrong));

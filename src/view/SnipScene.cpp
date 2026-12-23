@@ -1,0 +1,253 @@
+#include "view/SnipScene.h"
+
+#include "core/Panel.h"
+#include "theme/Look.h"
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+namespace snip::view {
+
+using ui::ToolbarButton;
+using Do = SnipScene::Wish::Do;
+
+namespace {
+
+std::vector<Rect> areasOf(const std::vector<SnipScene::Screen>& screens) {
+    std::vector<Rect> areas;
+    for (const auto& screen : screens) {
+        areas.push_back(screen.area);
+    }
+    return areas;
+}
+
+ToolbarButton buttonFor(SnipKind kind) noexcept {
+    switch (kind) {
+        case SnipKind::Freeform: return ToolbarButton::Freeform;
+        case SnipKind::Window: return ToolbarButton::Window;
+        case SnipKind::FullScreen: return ToolbarButton::FullScreen;
+        default: return ToolbarButton::Rectangle;
+    }
+}
+
+// The same few words are asked for with every move of the mouse, and only their numbers change.
+ui::MeasureWords remembering(ui::MeasureWords measure) {
+    struct Known {
+        std::wstring words;
+        int fontSize;
+        int width;
+        ui::Size size;
+    };
+    return [measure = std::move(measure), known = std::vector<Known>{}](std::wstring_view words, int fontSize,
+                                                                        int width) mutable {
+        const auto found = std::ranges::find_if(known, [&](const Known& each) {
+            return each.fontSize == fontSize && each.width == width && each.words == words;
+        });
+        if (found != known.end()) {
+            return found->size;
+        }
+        const ui::Size size = measure(words, fontSize, width);
+        known.push_back({.words = std::wstring(words), .fontSize = fontSize, .width = width, .size = size});
+        return size;
+    };
+}
+
+}  // namespace
+
+SnipScene::SnipScene(Facts facts)
+    : facts_(std::move(facts)),
+      choosing_(SnipKind::Rectangle, areasOf(facts_.screens), facts_.windows, facts_.pointer),
+      home_(screenAt(choosing_.pointer())) {
+    facts_.measure = remembering(std::move(facts_.measure));
+    layOutToolbar();
+}
+
+// ---- the mouse
+
+void SnipScene::press() {
+    focused_.reset();  // whoever takes the mouse is done with the keys
+    if (isOnToolbar()) {
+        pressed_ = hoveredButton();
+    } else {
+        choosing_.press();
+    }
+}
+
+std::optional<SnipScene::Wish> SnipScene::release() {
+    if (choosing_.isDrawing()) {
+        choosing_.release();
+        return std::nullopt;
+    }
+    // Moving away from a button before letting go takes the click back.
+    const auto button = std::exchange(pressed_, std::nullopt);
+    return button && button == hoveredButton() ? choose(*button) : std::nullopt;
+}
+
+std::optional<SnipScene::Wish> SnipScene::pressRight() {
+    if (isOnToolbar()) {
+        return Wish{.what = Do::ToolbarMenu, .below = {pointer().x, pointer().y, pointer().x, pointer().y}};
+    }
+    choosing_.leave();
+    return std::nullopt;
+}
+
+// ---- the keys
+
+std::optional<SnipScene::Wish> SnipScene::act(const KeyAction& action) {
+    using Kind = KeyAction::Kind;
+    switch (action.kind) {
+        // These work everywhere, also in the middle of a drag.
+        case Kind::Folder: return Wish{.what = Do::ChooseNumber, .number = action.folder};
+        case Kind::ExplorerFolder: return Wish{.what = Do::ExplorerFolder};
+        default: break;
+    }
+    if (focused_) {
+        return actInToolbar(action.kind);
+    }
+    // Without a panel of its own, Tab does what it does everywhere in Windows.
+    const bool hasPanel = lookOf(facts_.settings) != Look::LikeWindows;
+    if (action.kind == Kind::Panel && hasPanel) {
+        facts_.settings.showPanel = !facts_.settings.showPanel;
+        return Wish{.what = Do::KeepPanel};
+    }
+    if ((action.kind == Kind::Toolbar || action.kind == Kind::Panel) && showsToolbar()) {
+        const auto chosen = std::ranges::find(toolbar_.buttons, true, &ui::ToolbarLayout::ButtonPlace::isChosen);
+        focused_ = static_cast<std::size_t>(chosen == toolbar_.buttons.end() ? 0 : chosen - toolbar_.buttons.begin());
+        return std::nullopt;
+    }
+    (void)choosing_.act(action.kind, action.isRepeat);
+    return std::nullopt;
+}
+
+std::optional<SnipScene::Wish> SnipScene::actInToolbar(KeyAction::Kind action) {
+    using Kind = KeyAction::Kind;
+    switch (action) {
+        case Kind::Panel:  // Tab
+        case Kind::Right: moveFocus(1); return std::nullopt;
+        case Kind::Left: moveFocus(-1); return std::nullopt;
+        case Kind::Choose: return choose(*focused_);
+        case Kind::Close:
+        case Kind::Toolbar: focused_.reset(); return std::nullopt;
+        default: return std::nullopt;
+    }
+}
+
+void SnipScene::moveFocus(int by) noexcept {
+    const int count = static_cast<int>(toolbar_.buttons.size());
+    focused_ = static_cast<std::size_t>((static_cast<int>(*focused_) + by + count) % count);
+}
+
+// ---- the toolbar
+
+std::optional<SnipScene::Wish> SnipScene::choose(std::size_t button) {
+    const auto kindIs = [&](SnipKind kind) {
+        choosing_.setKind(kind);
+        focused_.reset();  // the arrow keys are for the area now
+        layOutToolbar();
+        return std::nullopt;
+    };
+    const Rect corner = toolbarPlace();
+    const Rect below = toolbar_.buttons[button].place.moved(corner.left, corner.top);
+    switch (toolbar_.buttons[button].button) {
+        case ToolbarButton::Rectangle: return kindIs(SnipKind::Rectangle);
+        case ToolbarButton::Freeform: return kindIs(SnipKind::Freeform);
+        case ToolbarButton::Window: return kindIs(SnipKind::Window);
+        case ToolbarButton::FullScreen:
+            // There is nothing left to choose, so it is taken at once, as in Windows' own tool.
+            choosing_.setKind(SnipKind::FullScreen);
+            (void)choosing_.act(KeyAction::Kind::Choose, false);
+            return std::nullopt;
+        case ToolbarButton::Gif: return Wish{.what = Do::Record};
+        case ToolbarButton::Folder: return Wish{.what = Do::FolderMenu, .below = below};
+        case ToolbarButton::Panel:
+            facts_.settings.showPanel = !facts_.settings.showPanel;
+            return Wish{.what = Do::KeepPanel};
+        case ToolbarButton::Delay: return Wish{.what = Do::DelayMenu, .below = below};
+        default: choosing_.leave(); return std::nullopt;
+    }
+}
+
+void SnipScene::layOutToolbar() {
+    toolbar_ = ui::layOutToolbar(ui::toolbarButtons(facts_.settings, facts_.folder.has_value()),
+                                 {.chosen = buttonFor(kind()), .folder = facts_.folder}, facts_.style, home_.dpi,
+                                 facts_.textPercent, facts_.measure);
+}
+
+void SnipScene::setFolder(std::optional<std::wstring> name) {
+    // The button may come or go, and its words change the width of the bar.
+    const auto focused = focused_ ? std::optional(toolbar_.buttons[*focused_].button) : std::nullopt;
+    facts_.folder = std::move(name);
+    layOutToolbar();
+    if (focused) {
+        const auto found = std::ranges::find(toolbar_.buttons, *focused, &ui::ToolbarLayout::ButtonPlace::button);
+        focused_ = found == toolbar_.buttons.end() ? 0 : static_cast<std::size_t>(found - toolbar_.buttons.begin());
+    }
+    pressed_.reset();
+}
+
+Rect SnipScene::toolbarPlace() const noexcept {
+    const Rect& screen = home_.area;
+    // Too long for a small screen, it starts at the left, so that the kinds can still be reached.
+    const int left = std::max(screen.left, screen.left + (screen.width() - toolbar_.size.width) / 2);
+    const int top = screen.top + look::scaled(look::toolbar::FromTop, home_.dpi);
+    return {left, top, left + toolbar_.size.width, top + toolbar_.size.height};
+}
+
+bool SnipScene::isOnToolbar() const noexcept {
+    return showsToolbar() && toolbarPlace().contains(pointer());
+}
+
+std::optional<std::size_t> SnipScene::hoveredButton() const noexcept {
+    const Rect corner = toolbarPlace();
+    return isOnToolbar() ? ui::buttonAt(toolbar_.buttons, {pointer().x - corner.left, pointer().y - corner.top})
+                         : std::nullopt;
+}
+
+// ---- what there is to see
+
+const SnipScene::Screen& SnipScene::screenAt(Point at) const noexcept {
+    static constexpr Screen None{};
+    const auto found = std::ranges::find_if(facts_.screens, [&](const Screen& screen) { return screen.area.contains(at); });
+    return found != facts_.screens.end() ? *found : facts_.screens.empty() ? None : facts_.screens.front();
+}
+
+std::optional<Rect> SnipScene::area() const noexcept {
+    // A window lights up under the pointer, but not through the toolbar.
+    return isOnToolbar() && state() == Choosing::State::Open ? std::nullopt : choosing_.area();
+}
+
+std::optional<Point> SnipScene::guides() const noexcept {
+    // Only an area has edges to line up with something.
+    const bool wanted = facts_.settings.guideLines && kind() == SnipKind::Rectangle && !isOnToolbar();
+    return wanted ? std::optional(pointer()) : std::nullopt;
+}
+
+std::optional<SnipScene::Panel> SnipScene::panel(const ColorsAround& colorsAround) const {
+    if (!facts_.settings.showPanel || isOnToolbar() || !colorsAround) {
+        return std::nullopt;
+    }
+    ui::PanelFacts facts;
+    facts.position = pointer();
+    facts.folder = facts_.folder;
+    if (const auto chosen = area()) {
+        facts.area = ui::Size{chosen->width(), chosen->height()};
+    }
+    std::array<std::uint32_t, ui::PanelFacts::Side * ui::PanelFacts::Side> colors{};
+    colorsAround(pointer(), colors);
+    std::ranges::transform(colors, facts.pixels.begin(), [](std::uint32_t color) { return look::rgb(color); });
+
+    const Screen& screen = screenAt(pointer());
+    Panel panel{.layout = ui::layOutPanel(facts_.settings, facts, screen.dpi, facts_.textPercent, facts_.measure)};
+    const auto [width, height] = panel.layout.size;
+    if (width == 0) {
+        return std::nullopt;  // every part of it is switched off
+    }
+    panel.place = facts_.settings.panelInCorner
+                      ? placePanelInCorner(screen.area, pointer(), width, height,
+                                           look::scaled(look::panel::FromScreenEdge, screen.dpi))
+                      : placePanel(screen.area, pointer(), width, height, look::scaled(look::panel::FromPointer, screen.dpi));
+    return panel;
+}
+
+}  // namespace snip::view

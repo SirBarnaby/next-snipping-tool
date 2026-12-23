@@ -21,10 +21,14 @@ if(WIN32)
     NTDDI_VERSION=0x0A000008)
 endif()
 if(MSVC)
-  target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
+  target_compile_options(snip_options INTERFACE /W4 /WX
+    /w44505  # a function that nothing calls, such as a test that main() forgets
+    /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
   target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
 else()
   target_compile_options(snip_options INTERFACE -Wall -Wextra -Wconversion -Wshadow -Werror
+    # A member that is left out has its default value, which is what it has one for.
+    -Wno-missing-field-initializers
     # GCC takes an empty std::optional for a mistake when it optimizes.
     $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
 endif()
@@ -36,6 +40,7 @@ add_library(snip_core STATIC
   src/core/Freeform.cpp
   src/core/Image.cpp
   src/core/Panel.cpp
+  src/core/PreviewMenu.cpp
   src/core/PreviewStay.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp
@@ -49,7 +54,8 @@ add_library(snip_core STATIC
   src/theme/AccentLine.cpp
   src/ui/PanelLayout.cpp
   src/ui/PreviewLayout.cpp
-  src/ui/ToolbarLayout.cpp)
+  src/ui/ToolbarLayout.cpp
+  src/view/SnipScene.cpp)
 target_include_directories(snip_core PUBLIC src)
 target_link_libraries(snip_core PUBLIC snip_options)
 
@@ -62,6 +68,7 @@ if(MSVC)
     src/capture/ScreenCapture.cpp
     src/capture/ScreenPicture.cpp
     src/graphics/Device.cpp
+    src/view/SnipPicture.cpp
     src/win/OutOfPictures.cpp
     src/win/SnipWindows.cpp)
   target_link_libraries(snip_screen PUBLIC snip_core d3d11 dwmapi dxgi gdi32 user32 winmm)
@@ -79,7 +86,7 @@ if(MSVC)
 
   # Snips and GIFs on the clipboard.
   add_library(snip_clipboard STATIC src/clipboard/Clipboard.cpp)
-  target_link_libraries(snip_clipboard PUBLIC snip_core shell32 user32)
+  target_link_libraries(snip_clipboard PUBLIC snip_core snip_files shell32 user32)
 
   # How the app, the settings window and the GIF editor talk to each other.
   add_library(snip_link STATIC src/link/Link.cpp)
@@ -92,6 +99,8 @@ if(MSVC)
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
   add_library(snip_controls STATIC src/controls/ControlsWindow.cpp)
   target_link_libraries(snip_controls PUBLIC snip_settings dwmapi user32 windowsapp)
+  # These headers take most of the build otherwise.
+  target_precompile_headers(snip_controls PRIVATE src/controls/Xaml.h)
   function(snip_use_controls target)
     target_link_libraries(${target} PRIVATE snip_controls)
     target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/controls/Controls.manifest)
@@ -100,15 +109,34 @@ if(MSVC)
   # The settings window. It runs in a process of its own.
   add_library(snip_settings_window STATIC src/settings/SettingsWindow.cpp)
   target_link_libraries(snip_settings_window PUBLIC snip_controls snip_ui)
+  target_precompile_headers(snip_settings_window PRIVATE src/controls/Xaml.h)
+  target_compile_definitions(snip_settings_window PUBLIC SNIP_VERSION="${PROJECT_VERSION}")
 
   # The shortcut and the keys while an area is chosen.
-  add_library(snip_keys STATIC src/keys/KeyListener.cpp)
+  add_library(snip_keys STATIC src/keys/HotKey.cpp src/keys/KeyListener.cpp)
   target_link_libraries(snip_keys PUBLIC snip_core user32)
 
   # What the main program is made of, apart from its main().
-  add_library(snip_app STATIC src/app/App.cpp src/app/Inbox.cpp src/app/TrayIcon.cpp)
+  add_library(snip_app STATIC
+    src/app/App.cpp
+    src/app/Inbox.cpp
+    src/app/Menu.cpp
+    src/app/Program.cpp
+    src/app/Session.cpp
+    src/app/Shell.cpp
+    src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC
-    snip_clipboard snip_files snip_keys snip_link snip_settings snip_ui ole32 shell32 user32 windowscodecs)
+    snip_clipboard snip_files snip_keys snip_link snip_settings snip_settings_window snip_ui
+    advapi32 ole32 shell32 user32 windowscodecs wtsapi32)
+
+  # The program. Its name for people stands in the text file and nowhere else.
+  file(STRINGS src/text/English.inc SNIP_APP_NAME REGEX "^SNIP_TEXT\\(AppName,")
+  string(REGEX REPLACE "^[^\"]*\"([^\"]+)\".*$" "\\1" SNIP_APP_NAME "${SNIP_APP_NAME}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/text/English.inc)
+  configure_file(src/app/App.rc.in App.rc @ONLY)
+  add_executable(Snipping WIN32 src/app/Main.cpp ${CMAKE_CURRENT_BINARY_DIR}/App.rc)
+  target_link_libraries(Snipping PRIVATE snip_app)
+  snip_use_controls(Snipping)
 endif()
 
 add_subdirectory(src/recorder)
