@@ -106,7 +106,7 @@ void run(const wchar_t* path, bool dark, bool seen) {
     content.Loaded([&](auto&&, auto&&) { loaded = toMs(ticks() - start); });
     window.setContent(content);
     if (dark) {
-        window.root().RequestedTheme(xaml::ElementTheme::Dark);
+        window.setTheme(xaml::ElementTheme::Dark);
     }
     window.show();
     while (toMs(ticks() - start) < (seen ? 4000 : 1500) && window.step(20)) {

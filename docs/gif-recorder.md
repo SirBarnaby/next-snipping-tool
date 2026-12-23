@@ -2,7 +2,7 @@
 
 A mode of the snipping tool, opened with Win+Shift+G or the toolbar's record button. It records a part of the screen to a GIF, lets the person fix the frames, and hands the result over exactly like a snip.
 
-Goal: the best GIF capture there is, inspired by GifCam, inside an app that looks like Windows 10.
+It should be a better GIF recorder than GifCam, whose best ideas it keeps, and look like a part of Windows 10.
 
 ## What GifCam does, and where we can beat it
 
@@ -127,21 +127,23 @@ Measured on the test PC with 3,000 frames of 1920x1080, unseen:
 | Strip with all pictures in view | 0.2 to 0.4 s |
 | Thread of the window busy, for a step, a deleted frame or Undo | 1 ms, at most 5 ms |
 | Strip filled again after a jump | 0.04 s |
-| Freezing a clock in all frames | 13 ms |
-| Freezing a wide line in all frames | 30 ms |
+| Freezing a clock in all frames | 3 ms |
+| Freezing a wide line in all frames | 21 ms |
 | Freezing a wide line in 300 frames of a video, where every tile is new | 0.6 s |
 | Large picture of a 4K frame where every tile is new | 53 ms, so such a clip plays with about 20 frames a second |
 
-The editor takes 64 MB, 16 MB of it for the list of frames, and 80 MB after a while of editing.
+The editor takes 54 MB, and 58 MB after a while of editing. A step that can be undone costs little, because all of them share what is the same: 50 strokes across all 3,000 frames take 35 MB together and 7 ms each. If every tile of every frame is new, as in a video, it is about 3 KB for each frame and stroke; the painted tiles themselves go into the file.
 
-`EditGif` in `probes/` measures this and lists everything in the window as Narrator finds it. It can also take pictures of the window, which Windows doesn't always draw while nobody sees it.
+`EditGif` in `probes/` measures this and lists everything in the window as Narrator finds it. It also has the window draw itself in every state, light and dark, while the PC is unlocked and its display is on.
 
 ### To look at on the screen
 
 Everything here works in tests without a screen. These are the things that only eyes, ears and a hand can judge, in the order in which to go through them. "Unsure" means that a review expected a problem.
 
-1. The window as it opens: 1048 by 788 with title, commands, picture, times and strip, whole on the screen. Light, dark, high contrast, and a change between them while it is open. No black edges while it is made larger (unsure).
-2. The commands: spacing, icons, disabled ones, "Previous frame" without a gray box at the first frame, and what goes into the "..." menu in a narrow window. The list of sizes under Resize, and all tooltips.
+The pictures that `EditGif` makes have been looked at: 16 states in light and dark. They leave out the title bar, the pointer, movement and true scaling, since 150% is only the same window drawn larger.
+
+1. The window as it opens: 1048 by 788 with title, commands, picture, times and strip, whole on the screen. High contrast, and a change between light and dark while it is open. No black edges while it is made larger (unsure).
+2. The commands with the mouse over them, and where the list of sizes, the "..." list and the tooltips open.
 3. The picture at its real size and fitted, sharp at 100%, 125%, 150% and 200%.
 4. The strip: scrolling with the wheel, a touchpad and a finger, the pictures that come in, and a selection with Shift and Ctrl.
 5. Playing: even, and the mark that goes along in the strip. Then minimized and back.
@@ -183,7 +185,7 @@ Portable, no Windows headers, tested anywhere:
 | `Recorder` | Reads the pictures on a thread of its own and hands them to the pipeline |
 | `PointerTracker` | Where the pointer is in the recorded area, and what it looks like |
 | `RecordingPipeline` | Takes captured frames, keeps them and writes the GIF, on two threads of its own |
-| `PictureStore`, `PixelPacker` | Keeps pictures without loss, as tiles that frames share |
+| `PictureStore`, `TileLists`, `PixelPacker` | Keeps pictures without loss, as tiles that frames share |
 | `Area`, `Color`, `Hundredths` | A part of a picture, a color and GIF's unit of time, shared by all of these |
 | `Clip`, `EditHistory` | The frames as edited so far: which picture, how long, where the pointer is, crop and size. Undo and redo |
 | `Mask`, `Pointer` | The area painted with Freeze, and what the pointer looks like |
@@ -230,6 +232,8 @@ A frame is a grid of 64 by 64 pixel tiles. A tile that did not change is shared 
 
 Tiles are packed without loss as they come in, in the manner of [QOI](https://qoiformat.org), and equal tiles are kept once. They go to a temporary file that is mapped into memory and marked as temporary: Windows keeps it in memory while there is room, moves it to the disk when other programs need the memory, and deletes it when the app ends, also after a crash.
 
+Which tiles make up a picture is a list too, and for thousands of frames those lists would be the larger part of what an edit costs. They are cut into parts of 32 tiles, and equal parts are kept once, for all frames and all steps of Undo.
+
 An edit makes a small list of frames that point to the same pictures, and undo goes back to the list before. Only Freeze makes new pictures, and of those only the tiles that were painted on. The pointer is drawn when a frame is shown or written, so it can still be turned off.
 
 The encoder reads frames from this store. When it falls behind, the recording goes on and nothing is lost; the GIF is finished a moment after Stop. When eight frames already wait to be stored, a new one takes the place of the newest of them, so the last thing on the screen is always in the GIF.
@@ -266,7 +270,7 @@ The newest frame is held back, because a GIF states a frame's delay before its p
 
 ## Measured
 
-Made in the cloud on 2026-12-22, on six clips of 800 by 600 pixels, 33 frames a second. Sizes in bytes. To be repeated on the test PC against GifCam and ScreenToGif.
+Made on six clips of 800 by 600 pixels, 33 frames a second. Sizes in bytes. To be repeated on the test PC against GifCam and ScreenToGif.
 
 | Clip | ffmpeg, no dithering | gifski, quality 100 | gifski, quality 80 | Ours |
 |---|---|---|---|---|
@@ -295,7 +299,7 @@ Recording in real time, with the clips side by side to fill the larger picture:
 
 No frame was left out, except for the photo that fills the whole screen: 85 of 250. Storing such a frame takes longer than the 20 ms there are for it.
 
-Measured again on the test PC (i7-9700, 8 cores) with the probe `RecordingSpeed`: 250 pictures of 1920 by 1080 made in memory, 50 a second, stored in a file, with four threads for the GIF. Where two runs differ, both are given.
+Measured again on the test PC (8 cores) with the probe `RecordingSpeed`: 250 pictures of 1920 by 1080 made in memory, 50 a second, stored in a file, with four threads for the GIF. Where two runs differ, both are given.
 
 | Clip | Packs to | Storing one, median | Slowest 1 in 100 | Pictures replaced | GIF ready after Stop |
 |---|---|---|---|---|---|

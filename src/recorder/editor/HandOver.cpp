@@ -89,28 +89,28 @@ private:
 
 constexpr std::size_t BytesPerTile = sizeof(std::uint32_t) + sizeof(std::uint64_t);
 
-void putPicture(Writer& out, const StoredPicture& picture, const StoredPicture& before, const PlaceOf& placeOf) {
+void putPicture(Writer& out, const StoredPicture& picture, const StoredPicture* before, std::size_t tiles,
+                const PlaceOf& placeOf) {
     std::vector<std::size_t> changed;
-    for (std::size_t i = 0; i < picture.tiles.size(); ++i) {
-        if (before.tiles.empty() || picture.tiles[i] != before.tiles[i]) {
+    for (std::size_t i = 0; i < tiles; ++i) {
+        if (!before || picture.tile(i) != before->tile(i)) {
             changed.push_back(i);
         }
     }
     out.putCount(changed.size());
     for (const std::size_t tile : changed) {
         out.put(static_cast<std::uint32_t>(tile));
-        out.put(placeOf(picture.tiles[tile]));
+        out.put(placeOf(picture.tile(tile)));
     }
 }
 
-StoredPicture getPicture(Reader& in, const StoredPicture& before, const PictureStore& store,
-                         std::span<const std::byte> file) {
-    StoredPicture picture = before;
+// Goes on from the tiles of the picture before.
+void getPicture(Reader& in, std::vector<Tile>& tiles, const PictureStore& store, std::span<const std::byte> file) {
     const std::size_t changes = in.getCount(BytesPerTile);
     for (std::size_t i = 0; i < changes; ++i) {
         const auto tile = in.get<std::uint32_t>();
         const auto place = in.get<std::uint64_t>();
-        require(tile < picture.tiles.size(), "A tile outside the picture");
+        require(tile < tiles.size(), "A tile outside the picture");
         require(place < file.size(), "A tile outside the file");
         // Whatever is there, unpacking takes no more than this. Only near the end of the file it
         // has to be looked at.
@@ -118,10 +118,9 @@ StoredPicture getPicture(Reader& in, const StoredPicture& before, const PictureS
         const std::size_t pixels = store.pixelsInTile(tile);
         require(packed.size() >= pixels * MostBytesPerPixel || holdsPixels(packed, pixels),
                 "A tile that goes on after the end of the file");
-        picture.tiles[tile] = packed.data();
+        tiles[tile] = packed.data();
     }
-    require(std::ranges::find(picture.tiles, nullptr) == picture.tiles.end(), "A picture with a hole");
-    return picture;
+    require(std::ranges::find(tiles, nullptr) == tiles.end(), "A picture with a hole");
 }
 
 // ---- Pointer shapes ----
@@ -208,10 +207,10 @@ std::vector<std::byte> packRecording(const Recording& recording, const PlaceOf& 
     out.put(clip.store->width());
     out.put(clip.store->height());
     out.putCount(pictures.all().size());
-    StoredPicture before;
+    const StoredPicture* before = nullptr;
     for (const StoredPicture* const picture : pictures.all()) {
-        putPicture(out, *picture, before, placeOf);
-        before = *picture;
+        putPicture(out, *picture, before, PictureStore::tilesIn(clip.store->width(), clip.store->height()), placeOf);
+        before = picture;
     }
     out.putCount(shapes.all().size());
     for (const PointerShape* const shape : shapes.all()) {
@@ -250,14 +249,13 @@ Recording unpackRecording(std::span<const std::byte> list, std::span<const std::
     Recording recording;
     Clip& clip = recording.clip;
     const std::size_t pictureCount = in.getCount(sizeof(std::uint32_t));
-    const std::size_t tiles = PictureStore::tilesIn(width, height);
-    require(std::uint64_t{pictureCount} * tiles <= MostTilePlaces, "More pictures than can be");
+    std::vector<Tile> tiles(PictureStore::tilesIn(width, height));
+    require(std::uint64_t{pictureCount} * tiles.size() <= MostTilePlaces, "More pictures than can be");
     clip.store = std::make_shared<PictureStore>(width, height, std::move(blocks));
     std::vector<std::shared_ptr<const StoredPicture>> known;
-    StoredPicture before{.tiles = std::vector<const std::byte*>(tiles)};
     for (std::size_t i = 0; i < pictureCount; ++i) {
-        before = getPicture(in, before, *clip.store, pictures);
-        known.push_back(std::make_shared<const StoredPicture>(before));
+        getPicture(in, tiles, *clip.store, pictures);
+        known.push_back(std::make_shared<const StoredPicture>(clip.store->list(tiles)));
     }
 
     std::vector<std::shared_ptr<const PointerShape>> shapes(in.getCount(2 * sizeof(std::uint32_t)));

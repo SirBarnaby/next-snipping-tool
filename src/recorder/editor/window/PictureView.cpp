@@ -92,7 +92,12 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
     });
 }
 
-void PictureView::focus() const { whole_.Focus(xaml::FocusState::Programmatic); }
+// The line around it is for people who go through the window with the keyboard. Nobody else needs it.
+void PictureView::focus() const {
+    const auto before = xaml::Input::FocusManager::GetFocusedElement(whole_.XamlRoot()).try_as<xaml::Controls::Control>();
+    const bool usesKeys = before && before.FocusState() == xaml::FocusState::Keyboard;
+    whole_.Focus(usesKeys ? xaml::FocusState::Keyboard : xaml::FocusState::Pointer);
+}
 
 void PictureView::fit() {
     if (place_ && room_.ActualWidth() <= 0) {

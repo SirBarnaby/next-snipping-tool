@@ -1,11 +1,12 @@
 // The GIF editor with a made-up recording. Nothing reaches the screen.
 //
 //   EditGif parts                          everything in the window as Narrator finds it
-//   EditGif picture <file.png> [dark] [crop] [freeze] [changes] [narrow]
+//   EditGif pictures <folder> light|dark [scale]
+//                                          the window in every state, as it draws itself
 //   EditGif long                           opening, scrolling and editing 3,000 frames
 //   EditGif large                          making pictures of 4K frames that all move, and freezing them
 //
-// Pictures only work while the display is on.
+// Pictures only work while the PC is unlocked and its display is on.
 
 #include "ControlsPicture.h"
 #include "Timing.h"
@@ -102,9 +103,10 @@ struct Folder {
         std::filesystem::temp_directory_path() / (L"EditGif " + std::to_wstring(GetCurrentProcessId()));
 };
 
-struct NoApp final : SaveDesk::App {
-    bool isThere() override { return false; }
-    bool send(const snip::link::Message&) override { return false; }
+// Takes everything and answers only when it is told to.
+struct SilentApp final : SaveDesk::App {
+    bool isThere() override { return true; }
+    bool send(const snip::link::Message&) override { return true; }
     void start() override {}
 };
 
@@ -127,7 +129,7 @@ struct Editor {
     }
 
     Folder folder;
-    NoApp app;
+    SilentApp app;
     EditorWindow window;
 };
 
@@ -229,6 +231,24 @@ void freeze(EditorModel& model, double left, double top, double right, int brush
     model.run(Command::Cancel, snip::now());
 }
 
+// Someone who freezes a lot, each time in all frames.
+void freezeOften(EditorModel& model, int strokes) {
+    const double before = probe::privateMb();
+    model.run(Command::Freeze, snip::now());
+    model.setBrushSize(60);
+    const auto start = ticks();
+    for (int i = 0; i < strokes; ++i) {
+        const double top = 150 + i * 16;
+        model.beginStroke({250, top});
+        model.moveStroke({900.0 + i * 10, top});
+        model.endStroke(true);
+    }
+    const double took = toMs(ticks() - start);
+    model.run(Command::Done, snip::now());
+    std::printf("%d strokes in all %zu frames: %.0f ms each, %.1f MB together\n", strokes, model.clip().frames.size(),
+                took / strokes, probe::privateMb() - before);
+}
+
 void measureLong() {
     constexpr int Frames = 3000;
     const Folder pictures;
@@ -273,6 +293,8 @@ void measureLong() {
     freeze(editor.window.model(), 400, 500, 1400, 200, "freeze a wide line in all frames");
     editor.wait(1000);
     std::printf("memory afterwards: %.1f MB\n", probe::privateMb() - before);
+
+    freezeOften(editor.window.model(), 50);
 }
 
 // Every tile of every frame is new, as in a video.
@@ -315,33 +337,102 @@ void measureLarge() {
     EditorModel model(video);
     model.selectAll();
     freeze(model, 400, 500, 1400, 200, "freeze a wide line in 300 frames of video");
+    freezeOften(model, 20);
 }
 
-void savePicture(Editor& editor, const wchar_t* file, const std::function<bool(const wchar_t*)>& isGiven) {
-    if (isGiven(L"dark")) {
-        editor.window.window().root().RequestedTheme(xaml::ElementTheme::Dark);
+// ---- What it looks like ----
+
+// Every state of the window, one after the other, each as a picture.
+void savePictures(Editor& editor, const std::filesystem::path& folder, const std::wstring& look, double scale) {
+    using winrt::Windows::System::VirtualKey;
+    using What = snip::link::Message::What;
+    snip::controls::ControlsWindow& window = editor.window.window();
+    if (look == L"dark") {
+        window.setTheme(xaml::ElementTheme::Dark);
     }
-    if (isGiven(L"narrow")) {
-        SetWindowPos(editor.window.window().window(), nullptr, 0, 0, 640, 600, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    const auto pathOf = [&](const wchar_t* state) { return (folder / (std::wstring(state) + L" " + look + L".png")).wstring(); };
+    const auto save = [&](const wchar_t* state) {
+        editor.wait(400);
+        probe::saveControls(window, pathOf(state), scale);
+    };
+    const auto saveLayer = [&](const wchar_t* state) {
+        editor.wait(700);
+        std::printf("%ls: %s\n", state, probe::saveLayer(window, pathOf(state), scale) ? "drawn" : "missing");
+    };
+    const auto answer = [&](What what, snip::SaveFailure why = {}) {
+        editor.window.hear({.what = what, .recording = 1, .why = why, .saved = {.place = L"D:\\Client work\\Recording 1.gif", .stamp = 1}});
+        editor.wait(100);
+    };
+    const auto content = window.root().Children().GetAt(0).as<xaml::FrameworkElement>();
+
+    editor.wait([&] { return editor.window.strip().picturesShown() >= 12; });
+    save(L"01 opened");
+    editor.window.model().select(4);
+    for (int i = 0; i < 3; ++i) {
+        editor.window.press(VirtualKey::Right, false, true);
     }
-    editor.window.model().select(5);
-    editor.window.model().select(7, true);
-    if (isGiven(L"changes")) {
-        editor.window.run(Command::ShowChanges);
-    }
-    if (isGiven(L"crop")) {
-        editor.window.run(Command::Crop);
-        editor.window.model().setCropFrame({100, 60, 480, 300});
-    }
-    if (isGiven(L"freeze")) {
-        editor.window.run(Command::Freeze);
-    }
-    editor.window.press(winrt::Windows::System::VirtualKey::None, false, false);
-    editor.window.window().root().UpdateLayout();
+    save(L"02 four frames chosen");
+    editor.window.run(Command::Play);
+    editor.wait(700);
+    save(L"03 playing");
+    editor.window.run(Command::Play);
+    editor.window.run(Command::Crop);
+    editor.window.model().setCropFrame({120, 60, 480, 300});
+    editor.window.press(VirtualKey::Right, false, false);
+    save(L"04 cropping");
+    editor.window.run(Command::Cancel);
+    editor.window.run(Command::Freeze);
+    save(L"05 freezing");
+    editor.window.run(Command::Cancel);
+    editor.window.run(Command::ShowChanges);
+    save(L"06 changes");
+    editor.window.run(Command::ShowChanges);
+
+    part<xaml::Controls::MenuFlyout>(content, L"Sizes").ShowAt(part<xaml::FrameworkElement>(content, L"Resize"));
+    saveLayer(L"07 sizes");
+    part<xaml::Controls::MenuFlyout>(content, L"Sizes").Hide();
+    editor.wait(400);
+    const auto bar = part<xaml::Controls::CommandBar>(content, L"EditBar");
+    bar.IsOpen(true);
+    saveLayer(L"08 more commands");
+    bar.IsOpen(false);
+    editor.wait(400);
+
+    xaml::Controls::ToolTip tip;
+    tip.Content(winrt::box_value(L"Save (Ctrl+S)"));
+    xaml::Controls::ToolTipService::SetToolTip(part<xaml::FrameworkElement>(content, L"Save"), tip);
+    tip.IsOpen(true);
+    saveLayer(L"15 tip");
+    tip.IsOpen(false);
+    editor.wait(400);
+    const auto delay = part<xaml::Controls::TextBox>(content, L"Delay");
+    delay.Focus(xaml::FocusState::Pointer);
+    delay.SelectAll();
+    delay.ContextFlyout().ShowAt(delay);
+    saveLayer(L"16 menu of the time");
+    delay.ContextFlyout().Hide();
+    editor.wait(400);
+    editor.window.picture().focus();
+
+    editor.window.press(VirtualKey::Delete, false, false);
+    editor.window.run(Command::Save);
+    editor.wait(1500);
+    save(L"09 saving");
+    answer(What::GifSaved);
+    save(L"10 saved");
+    editor.window.run(Command::Copy);
     editor.wait(1200);
-    probe::putBesideTheScreens(editor.window.window().window());
-    editor.wait(800);
-    probe::saveWindow(editor.window.window().window(), file);
+    answer(What::GifCopied);
+    save(L"11 copied");
+    editor.window.press(VirtualKey::Delete, false, false);
+    editor.window.run(Command::Save);
+    editor.wait(1500);
+    answer(What::GifNotSaved, snip::SaveFailure::DiskFull);
+    save(L"12 not saved");
+    editor.window.close();
+    saveLayer(L"13 question");
+    SetWindowPos(window.window(), nullptr, 0, 0, 640, 560, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    save(L"14 narrow");
 }
 
 }  // namespace
@@ -359,10 +450,10 @@ int wmain(int argc, wchar_t** argv) {
         Editor editor(record(640, 360, 24, std::make_unique<HeapBlocks>()));
         if (isGiven(L"parts")) {
             showParts(editor);
-        } else if (argc >= 3 && isGiven(L"picture")) {
-            savePicture(editor, argv[2], isGiven);
+        } else if (argc >= 4 && isGiven(L"pictures")) {
+            savePictures(editor, argv[2], argv[3], argc > 4 ? std::wcstod(argv[4], nullptr) : 1);
         } else {
-            std::fputs("EditGif parts | long | large | picture <file.png> [dark] [crop] [freeze] [changes] [narrow]\n", stderr);
+            std::fputs("EditGif parts | long | large | pictures <folder> light|dark [scale]\n", stderr);
             return 2;
         }
     } catch (const winrt::hresult_error& error) {

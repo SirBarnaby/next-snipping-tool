@@ -10,6 +10,9 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
   <Grid.Resources>
     <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/>
     <SolidColorBrush x:Key="RepeatButtonBackgroundDisabled" Color="Transparent"/>
+    <StaticResource x:Key="AppBarToggleButtonBackgroundChecked" ResourceKey="SystemControlHighlightListAccentLowBrush"/>
+    <StaticResource x:Key="AppBarToggleButtonBackgroundCheckedPointerOver" ResourceKey="SystemControlHighlightListAccentMediumBrush"/>
+    <StaticResource x:Key="AppBarToggleButtonBackgroundCheckedPressed" ResourceKey="SystemControlHighlightListAccentHighBrush"/>
     <Style x:Key="IconButton" TargetType="ButtonBase">
       <Setter Property="Width" Value="40"/>
       <Setter Property="Height" Value="40"/>
@@ -105,7 +108,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
     <TextBlock x:Name="ModeWords" Grid.Column="1" Margin="16,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     <StackPanel x:Name="Brush" Grid.Column="2" Orientation="Horizontal" Margin="0,0,16,0">
       <TextBlock x:Name="BrushWords" AutomationProperties.AccessibilityView="Raw" VerticalAlignment="Center" Margin="0,0,12,0"/>
-      <Slider x:Name="BrushSize" Width="160" VerticalAlignment="Center" Margin="0,8,0,0"/>
+      <Slider x:Name="BrushSize" Width="160" VerticalAlignment="Center"/>
     </StackPanel>
     <CommandBar Grid.Column="3" DefaultLabelPosition="Right" Background="Transparent"
                 OverflowButtonVisibility="Collapsed" IsDynamicOverflowEnabled="False" VerticalAlignment="Center">

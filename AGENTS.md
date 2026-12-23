@@ -100,6 +100,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 ## Rules
 
+- Everything runs on the test PC, and nothing on any other: no builds, no tests, no captures.
 - Nothing that presses keys, moves the mouse or touches the clipboard runs on the desktop in use. It runs in Windows Sandbox with clipboard sharing off.
 - Do not close, restart or attach to programs you did not start.
 - Never assume 60 Hz. Read the display's rate and wait for its frames; state timings in milliseconds and in frames.

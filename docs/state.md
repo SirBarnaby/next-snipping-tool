@@ -1,6 +1,6 @@
 # State on 23 December 2026
 
-`.\Build.ps1` builds it and runs 68 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+Everything runs on the test PC. `.\Build.ps1` builds it and runs 68 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
