@@ -24,6 +24,7 @@ American spelling. "Whole" is a fixed line. "Parts" is a line with values put in
 | recordingCanceled | Preview | Recording canceled | | Whole. Button: Undo |
 | nothingRecorded | Preview | Nothing was recorded | | Whole. Nothing is copied or saved |
 | finishingGif | Preview; editor after Save or Copy | Finishing the GIF | | Whole. Only when it takes over a second |
+| gifReady | Preview, own card for a GIF that finished late while saving is off | GIF ready | | Whole. Buttons: Copy, Save to {0}, Edit |
 | editGif | Preview button | Edit | Edit GIF | Whole |
 | gifPictureOne | Preview picture | (not shown) | GIF, 1 second | Whole |
 | gifPictureOther | Preview picture | (not shown) | GIF, {0} seconds | Parts: length, such as 6 or 0.4 |
@@ -69,4 +70,4 @@ American spelling. "Whole" is a fixed line. "Parts" is a line with values put in
 | framesPerSecond | GIF page | Frames per second | | Whole. Choices are the numbers 10, 20, 33, 50 |
 | framesPerSecondHelp | GIF page | Higher looks smoother and makes larger files. | | Whole |
 | showPointerHelp | GIF page, below Show pointer | You can change this later for each GIF. | | Whole |
-| gifFileName | Name of the file | Recording {0} {1}.gif | | Parts: 2026-12-22, 211529. Fixed form, not the PC's date format |
+| gifFileName | Name of the file | Recording {0} {1}.gif | | Parts: 2026-12-22, 211529. Fixed form, not the PC's date format. A second one in the same second ends in _2 before .gif, then _3 |

@@ -39,13 +39,13 @@ Rules:
 - Only Cancel throws a recording away, and the card that says "Recording canceled" has Undo, which finishes it as Stop would. Anything else that ends a recording (sleep, lock, screen change, full disk, a crash) counts as Stop, and the preview says why.
 - The GIF ends at the moment Stop is pressed, not when the click is over.
 - The folder in force at Stop is used. The chosen folder is touched only then: a temporary name first, then a rename.
-- The clipboard is claimed at Stop, as a file, for copying and never for moving. A GIF that finishes late never replaces a newer snip.
+- The clipboard is claimed at Stop, as a file, for copying and never for moving. A GIF that finishes late never replaces a newer snip, on the clipboard or on the card. If saving is off, it gets its own card after that one closes: "GIF ready", with Copy, Save to the last used folder and Edit. In the Like Windows look, Edit is left out.
 - Win+Shift+S works while a recording runs. The dimmed screen, toolbar and preview stay out of the GIF; pins are in it.
 - Windows has each frame of the file as soon as it is packed, so a crash of the app loses nothing before it. At the next start the recording is saved if a folder is chosen; otherwise the preview offers Save. It isn't copied, because the clipboard may hold something newer, and it can't be edited.
 - If the GIF isn't ready one second after Stop, the preview says so until it is.
 - While paused nothing is recorded, so the bar comes back in a full-screen recording and stays until Resume.
 - A window that doesn't allow recording comes out black. The bar says so when it happens, and comes back for it in a full-screen recording.
-- The name is `Recording 2026-12-22 211529.gif`, with the time of Stop.
+- The name is `Recording 2026-12-22 211529.gif`, with the time of Stop. A second recording in the same second ends in _2, as in `Recording 2026-12-22 211529_2.gif`, because " (2)" sorts before the first one in Explorer.
 
 ## Settings page: GIF
 
@@ -54,7 +54,9 @@ Rules:
 | Show pointer | on, off | on | `gif.showPointer` |
 | Frames per second | 10, 20, 33, 50 | 20 | `gif.frameStep`, hundredths of a second: 10, 5, 3, 2 |
 
-These rates are the ones a GIF can store evenly. They apply from the next recording. An unknown stored value means the starting one, is left in the file, and is logged. Quality, colors, dithering and repeating are not settings: the best value is known.
+These rates are the ones a GIF can store evenly. An unknown stored value means the starting one, is left in the file, and is logged. Quality, colors, dithering and repeating are not settings: the best value is known.
+
+The page runs in the settings window, which is a second, short-lived process of the same program. A change reaches the running app at once and counts from the next recording.
 
 ## Frame editor
 
@@ -74,10 +76,13 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 
 The unedited frames are kept as long as the preview card, a pin or the editor needs them, and no longer.
 
+Open, to be decided when the editor is built: Windows' own controls left about 20 MB in use after their window was closed, so the editor should also run in a second process and not in the resident app. It then needs the recording handed over. The pictures already lie in a file, so their places in it can be passed instead of the pictures.
+
 ## Native look
 
-- The line around the area is drawn outside it, 1 pixel wide at 100% scaling, 2 at 200%, 3 at 300%, in the accent color. Where it would vanish against the screen, a second line in black or white runs along it.
+- The line around the area is drawn outside it, 1 pixel wide at 100% scaling, 2 at 200%, 3 at 300%, in the accent color, with a thin edge that contrasts with the accent: white beside a dark accent, dark beside a light one. It is the app's shared part, not our own drawing.
 - The bar sits 8 pixels below the area, aligned to its right side, with buttons of 40 pixels, in the scaling of the screen it is on. It moves above or into the area when there is no room.
+- The bar and the line stay out of the recording through the app's shared helper. They are layered windows, or DirectComposition windows that stay shown and are only cloaked. They are never hidden with `SW_HIDE`: measured on the test PC, an ordinary window leaves a black area after that, also when it is marked with `WDA_EXCLUDEFROMCAPTURE` again each time it is shown. See [stage0.md](stage0.md).
 - The bar and line follow the color mode for Windows, the editor and settings page the one for apps.
 - High contrast: system colors only, no shadows.
 - Paused is said in words and by the Resume button, never by color alone.
@@ -204,4 +209,4 @@ Resizing uses a sinc filter in a Hamming window. Against sharper filters it save
 - Clip editing: every operation and its undo, on small made-up clips.
 - `RecordingPipeline` with a slow disk, a full disk, no memory left, and thrown away halfway. In each case the frames that were kept must be in the file or in the clip.
 - `FrameRenderer`: frames in any order must look the same as each on its own.
-- `RecordingFiles` runs on Windows only.
+- `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.
