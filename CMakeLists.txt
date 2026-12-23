@@ -22,6 +22,7 @@ target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA
 add_library(snip_core STATIC
   src/core/Image.cpp
   src/core/Saving.cpp
+  src/core/Settings.cpp
   src/core/SnipKeys.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
@@ -39,6 +40,10 @@ add_library(snip_screen STATIC
   src/graphics/Device.cpp
   src/win/OutOfPictures.cpp)
 target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
+
+# What the user has chosen, kept in the registry.
+add_library(snip_settings STATIC src/settings/SettingsStore.cpp)
+target_link_libraries(snip_settings PUBLIC snip_core advapi32)
 
 # What the app draws.
 add_library(snip_ui STATIC src/ui/PreviewPainter.cpp)

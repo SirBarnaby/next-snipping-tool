@@ -1,0 +1,77 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+
+namespace snip {
+
+// The pages of the settings window that have something to store here.
+enum class SettingsPage { General, Folders, Panel, Preview, Pins, Gif, Shortcuts };
+
+// What can be switched and chosen, with the values of a new install. Settings.cpp has the one
+// table that names each of them; loading, saving, looks and resetting all follow it.
+struct Settings {
+    // Toolbar buttons that Windows' own tool doesn't have
+    bool gifButton = true;
+    bool delayButton = true;
+    bool panelButton = true;
+    // Shows anyway while a folder is chosen, because snips then go somewhere else.
+    bool folderButton = true;
+
+    bool guideLines = true;
+    bool showPanel = true;
+    bool panelMagnifier = true;
+    bool panelPosition = true;
+    bool panelSize = true;
+    bool panelColor = true;
+    bool panelFolder = true;
+    bool useAccent = true;
+    bool panelInCorner = false;  // or next to the pointer
+
+    bool previewPin = true;
+    bool previewDraw = true;
+    bool previewMove = true;
+
+    bool pinOnEveryDesktop = true;
+    bool keepSnipsForADay = true;
+    bool takeShortcut = true;  // Win+Shift+S
+
+    bool gifPointer = true;
+    int gifFramesPerSecond = 20;
+
+    friend bool operator==(const Settings&, const Settings&) = default;
+};
+
+enum class Look { LikeWindows, WithExtras, Custom };
+
+// Worked out from the switches and never stored, so the two can't disagree.
+[[nodiscard]] Look lookOf(const Settings& settings) noexcept;
+// Sets every switch that belongs to the look and nothing else. Where snips go is no setting,
+// so a look can't change it.
+void applyLook(Settings& settings, Look look) noexcept;
+// Back to the values of a new install, but never away from Like Windows.
+void resetPage(Settings& settings, SettingsPage page) noexcept;
+
+// Values by name, as they are stored. Missing or senseless ones are read as those of a new
+// install, so any older or newer version can read them.
+using ReadValue = std::function<std::optional<std::uint32_t>(const wchar_t* name)>;
+using WriteValue = std::function<void(const wchar_t* name, std::uint32_t value)>;
+[[nodiscard]] Settings loadSettings(const ReadValue& read);
+// Writes only what differs from `before`.
+void saveSettings(const Settings& settings, const Settings& before, const WriteValue& write);
+
+// Kept apart from Settings, because no look and no reset may touch it.
+struct FolderSettings {
+    static constexpr std::size_t Most = 9;
+    std::array<std::wstring, Most> numbered;  // the paths behind 1 to 9; empty if there is none
+    std::wstring chosen;                      // empty means the clipboard only
+    std::wstring lastUsed;
+
+    friend bool operator==(const FolderSettings&, const FolderSettings&) = default;
+};
+
+}  // namespace snip
