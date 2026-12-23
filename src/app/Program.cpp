@@ -202,6 +202,9 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
     const Link link(
         Role::Editor,
         [&](const Message& message, HWND) {
+            if (!window) {
+                return false;  // still being made. Whoever wants something asks again
+            }
             if (message.what == Message::What::ComeForward) {
                 window->window().bringForward();
                 return true;
@@ -237,7 +240,7 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         .send = [app, &link](const Message& message) { return app() && link.send(app(), message); },
         .startApp = [&setup] { (void)setup.startSelf(QuietWord); }});
     window->run();
-    return 0;
+    controls::Controls::endProcess(0);
 }
 
 int runSettings(const Setup& setup) {
@@ -266,7 +269,7 @@ int runSettings(const Setup& setup) {
     const Link link(
         Role::Settings,
         [&window](const Message& message, HWND) {
-            if (message.what != Message::What::ComeForward) {
+            if (!window || message.what != Message::What::ComeForward) {
                 return false;
             }
             window->window().bringForward();
@@ -275,7 +278,8 @@ int runSettings(const Setup& setup) {
         setup.places.apart);
     window->window().show();
     window->window().run();
-    return 0;
+    clipboard.reset();  // it makes good on what it has promised
+    controls::Controls::endProcess(0);
 }
 
 }  // namespace

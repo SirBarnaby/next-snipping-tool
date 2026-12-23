@@ -339,7 +339,9 @@ void savePicture(Editor& editor, const wchar_t* file, const std::function<bool(c
     editor.window.press(winrt::Windows::System::VirtualKey::None, false, false);
     editor.window.window().root().UpdateLayout();
     editor.wait(1200);
-    probe::saveControls(editor.window.window(), file);
+    probe::putBesideTheScreens(editor.window.window().window());
+    editor.wait(800);
+    probe::saveWindow(editor.window.window().window(), file);
 }
 
 }  // namespace

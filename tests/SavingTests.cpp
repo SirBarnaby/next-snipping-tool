@@ -298,6 +298,57 @@ void aFastSeriesNeverWaits() {
     CHECK(shown(saving) == L"20 saved to Client work | Stop saving, Pin, Draw, Move");
 }
 
+void drawnOnWhileTheFailureShows() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)saving.snipTaken(1);
+    saving.failed(1, SaveFailure::FolderGone);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Client work."));
+    (void)saving.saveOnce(1);  // it is on its way again, so nothing waits for a moment
+    CHECK(!shown(saving).starts_with(L"Couldn't"));
+    saving.failed(1, SaveFailure::FolderGone);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Client work."));
+}
+
+void tellsOfANewVersionOnlyIfItFails() {
+    // A GIF was saved long ago, and other snips have come since. Now its editor saves it again.
+    Saving saving(Screenshots);
+    (void)take(saving, 3);
+    (void)take(saving, 4);
+    const std::wstring before = shown(saving);
+    saving.saveAgain(1, ClientWork);
+    saving.saved(1);
+    CHECK(shown(saving) == before && saving.waiting() == 0);
+
+    saving.saveAgain(1, ClientWork);
+    saving.failed(1, SaveFailure::FileInUse);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Client work. / Another app is using this file."));
+    CHECK(saving.waiting() == 1 && (saving.tryAgain() == std::vector<SaveJob>{{1, ClientWork}}));
+    saving.saved(1);  // that was told, so its end is too
+    CHECK(shown(saving).starts_with(L"Saved to Client work"));
+
+    // The newest is still the newest, whatever comes back.
+    (void)take(saving, 5);
+    saving.saveAgain(2, Receipts);
+    saving.saved(2);
+    (void)saving.saveOnce(1);
+    saving.saved(1);
+    CHECK(saving.saveLast()->snip == 5);
+}
+
+void staysWithItsFolder() {
+    // A snip waits for its folder, another one goes somewhere else, and then the first is drawn on.
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)saving.snipTaken(1);
+    saving.failed(1, SaveFailure::DriveGone);
+    saving.choose(Receipts);
+    (void)take(saving, 2);
+    CHECK((saving.saveOnce(1) == SaveJob{1, ClientWork}));
+    saving.failed(1, SaveFailure::DriveGone);
+    CHECK((saving.saveOnce(7) == SaveJob{7, ClientWork}));  // one that nobody knows goes where the last one went
+}
+
 void saysThatCopyingFailed() {
     const std::wstring failed = L"Couldn't copy. Another app is using the clipboard.";
     Saving saving(Screenshots);
@@ -326,6 +377,9 @@ void saysThatCopyingFailed() {
 }  // namespace
 
 int main() {
+    drawnOnWhileTheFailureShows();
+    tellsOfANewVersionOnlyIfItFails();
+    staysWithItsFolder();
     saysThatCopyingFailed();
     copiesOnlyAtFirst();
     theSeriesAndThePrivateSnip();

@@ -1,5 +1,6 @@
 #include "draw/DrawLife.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace snip::draw {
@@ -35,15 +36,13 @@ void DrawLife::ask(What what, Time now) {
     }
     problem_.reset();
     Waiting next{.message = {.what = what, .recording = snip_, .isSnip = true, .saved = saved_}, .sheet = drawing_.now(), .started = {}};
-    // To copy what the app has already, it needs no file from us.
-    if (what == What::SaveGif || drawing_.isChanged()) {
-        auto written = doors_.write(next.sheet);
-        if (const auto* const why = std::get_if<SaveFailure>(&written)) {
-            fail(what, *why);
-            return;
-        }
-        next.message.file = std::get<std::wstring>(std::move(written));
+    // Also to copy one without changes. The app may have another version by now, and this is quick.
+    auto written = doors_.write(next.sheet);
+    if (const auto* const why = std::get_if<SaveFailure>(&written)) {
+        fail(what, *why);
+        return;
     }
+    next.message.file = std::get<std::wstring>(std::move(written));
     waiting_ = std::move(next);
     reach(now);
 }
@@ -52,7 +51,7 @@ void DrawLife::reach(Time now) {
     const What what = waiting_->message.what;
     if (doors_.isAppThere() && doors_.send(waiting_->message)) {
         // From here on the file is the app's, and it tells on its own card what goes wrong.
-        asked_ = {.what = what, .sheet = std::move(waiting_->sheet)};
+        asked_.push_back({.what = what, .sheet = std::move(waiting_->sheet)});
         waiting_.reset();
         if (endsWhenTaken_ && what == What::SaveGif) {
             doors_.end();
@@ -65,9 +64,7 @@ void DrawLife::reach(Time now) {
             doors_.startApp();
         }
     } else if (now - *waiting_->started >= LongestStart) {
-        if (!waiting_->message.file.empty()) {
-            doors_.remove(waiting_->message.file);
-        }
+        doors_.remove(waiting_->message.file);
         waiting_.reset();
         fail(what, std::nullopt);
     }
@@ -86,7 +83,9 @@ std::optional<DrawLife::Time> DrawLife::goOn(Time now) {
 }
 
 void DrawLife::close() {
-    const bool isTaken = asked_ && asked_->what == What::SaveGif && asked_->sheet == drawing_.now();
+    // If the app has gone since, it may have taken the drawing with it.
+    const bool isTaken = !asked_.empty() && asked_.back().what == What::SaveGif && asked_.back().sheet == drawing_.now() &&
+                         !problem_ && doors_.isAppThere();
     if (!drawing_.isChanged() || isTaken) {
         doors_.end();
     } else {
@@ -103,6 +102,16 @@ void DrawLife::answered(Answer answer, Time now) {
     }
 }
 
+std::optional<Sheet> DrawLife::answeredSheet(What what) {
+    const auto found = std::ranges::find(asked_, what, &Asked::what);
+    if (found == asked_.end()) {
+        return std::nullopt;
+    }
+    Sheet sheet = std::move(found->sheet);
+    asked_.erase(asked_.begin(), found + 1);
+    return sheet;
+}
+
 bool DrawLife::hear(const link::Message& message) {
     if (!message.isSnip || message.recording != snip_) {
         return false;
@@ -110,24 +119,25 @@ bool DrawLife::hear(const link::Message& message) {
     switch (message.what) {
         case What::GifSaved:
             saved_ = message.saved;
-            if (asked_ && asked_->what == What::SaveGif) {
-                drawing_.saved(std::exchange(asked_, std::nullopt)->sheet);
+            if (const auto sheet = answeredSheet(What::SaveGif)) {
+                drawing_.saved(*sheet);
             }
             problem_.reset();  // also when the app has tried again by itself
             return true;
         case What::GifCopied:
-            if (asked_ && asked_->what == What::CopyGif) {
-                const Asked done = *std::exchange(asked_, std::nullopt);
-                if (saved_.place.empty()) {
-                    // The clipboard is all that this snip was ever for, so nothing is left to ask.
-                    drawing_.saved(done.sheet);
-                }
+            if (const auto sheet = answeredSheet(What::CopyGif); sheet && saved_.place.empty()) {
+                // The clipboard is all that this snip was ever for, so nothing is left to ask.
+                drawing_.saved(*sheet);
             }
             return true;
         case What::GifNotSaved:
             // The app keeps the file and tries again, so the sheet stays asked for.
-            problem_ = {.what = asked_ && asked_->what == What::CopyGif ? Trouble::CouldNotCopy : Trouble::CouldNotSave,
+            problem_ = {.what = !asked_.empty() && asked_.front().what == What::CopyGif ? Trouble::CouldNotCopy
+                                                                                        : Trouble::CouldNotSave,
                         .why = message.why};
+            if (problem_->what == Trouble::CouldNotCopy) {
+                asked_.pop_front();  // nobody tries that again
+            }
             return true;
         default: return false;
     }

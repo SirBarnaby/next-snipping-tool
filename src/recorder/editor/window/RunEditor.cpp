@@ -45,7 +45,8 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
         link);
     const app::Session session({.away = [](bool) {}, .ending = [&window] { window->windowsEnds(); }}, name);
     window->run();
-    return 0;
+    // The app has the GIF. What the editor still has open are files that go with it.
+    controls::Controls::endProcess(0);
 }
 
 }  // namespace snip::recorder::editor

@@ -1,6 +1,6 @@
 # State on 23 December 2026
 
-`.\Build.ps1` builds it and runs 37 tests. One of them, for the clipboard, is skipped while the PC is locked.
+`.\Build.ps1` builds it and runs 37 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -8,16 +8,15 @@ The whole way of a snip after it is taken, the preview's menu, the settings wind
 
 ## Waits for the real screen
 
-The PC has to be unlocked, and the GIF recorder's 12-second recording comes first.
+The PC has to be unlocked with nobody using it, and not under load for anything that is timed.
 
-1. `ShortcutTest` in Windows Sandbox, which needs the restart first.
-2. `ClipboardTests`.
-3. `CaptureTiming` and `SharedCapture` on a quiet PC. They settle whether the view may dim the live screen before its picture is there.
-4. `StuckWindow`, with and without `noghosts`. Only if it works may the program restart itself when the view hangs.
-5. `NativeSettings seen` and the settings window, in light and dark.
-6. Windows' own snipping bar and notification beside ours: size, place, dimming, colors.
-7. Pins on every desktop, and how it feels to move, zoom and fade them.
-8. Drawing by hand, with the mouse and, if there is one, a pen: `InkCanvas` has only had strokes from tests so far.
+1. `ShortcutTest` in Windows Sandbox (`probes\sandbox\Run-InSandbox.ps1 ShortcutTest`), which needs the restart first.
+2. `CaptureTiming` and `SharedCapture`. They settle whether the view may dim the live screen before its picture is there.
+3. `StuckWindow`, with and without `noghosts`. Only if it works may the program restart itself when the view hangs.
+4. `NativeSettings seen` and the settings window, in light and dark.
+5. Windows' own snipping bar and notification beside ours: size, place, dimming, colors.
+6. Pins on every desktop, and how it feels to move, zoom and fade them.
+7. Drawing by hand, with the mouse and, if there is one, a pen: `InkCanvas` has only had strokes from tests so far.
 
 ## Still to build
 

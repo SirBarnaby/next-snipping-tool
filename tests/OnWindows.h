@@ -46,12 +46,10 @@ inline std::wstring ownName(const std::wstring& what = {}) {
 class OwnFolder {
 public:
     explicit OwnFolder(const std::wstring& what = {}) : path_(std::filesystem::temp_directory_path() / ownName(what)) {
+        clear();  // a test that crashed may have left one, and Windows gives numbers of processes again
         std::filesystem::create_directories(path_);
     }
-    ~OwnFolder() {
-        std::error_code ignored;
-        std::filesystem::remove_all(path_, ignored);
-    }
+    ~OwnFolder() { clear(); }
     OwnFolder(const OwnFolder&) = delete;
     OwnFolder& operator=(const OwnFolder&) = delete;
 
@@ -59,20 +57,27 @@ public:
     [[nodiscard]] std::filesystem::path operator/(const std::filesystem::path& name) const { return path_ / name; }
 
 private:
+    void clear() const {
+        std::error_code ignored;
+        std::filesystem::remove_all(path_, ignored);
+    }
+
     std::filesystem::path path_;
 };
 
 // A place in the user's registry, which goes with the test.
 class OwnKey {
 public:
-    explicit OwnKey(const std::wstring& what = {}) : name_(L"Software\\" + ownName(what)) {}
-    ~OwnKey() { RegDeleteTreeW(HKEY_CURRENT_USER, name_.c_str()); }
+    explicit OwnKey(const std::wstring& what = {}) : name_(L"Software\\" + ownName(what)) { clear(); }
+    ~OwnKey() { clear(); }
     OwnKey(const OwnKey&) = delete;
     OwnKey& operator=(const OwnKey&) = delete;
 
     [[nodiscard]] const std::wstring& name() const noexcept { return name_; }
 
 private:
+    void clear() const { RegDeleteTreeW(HKEY_CURRENT_USER, name_.c_str()); }
+
     std::wstring name_;
 };
 

@@ -209,6 +209,35 @@ void endsWithTheCard() {
     CHECK(editor.window.hasEnded && editor.window.shown == 0);
 }
 
+// The app keeps what it couldn't save and tries again by itself.
+void endsWhenALateTryWorks() {
+    Editor editor;
+    editor.edit();
+    editor.life.save();
+    CHECK(editor.untilSent(1));
+    editor.hear(What::GifNotSaved, SaveFailure::FileInUse);
+    editor.hear(What::GifNotSaved, SaveFailure::FileInUse);  // for each of its tries
+    CHECK(editor.life.problem() && editor.window.isShown);
+    editor.files->full = true;
+    editor.closeAndSave();
+    CHECK(editor.untilSent(2) && editor.app.sent[1].what == What::GifNotSaved && !editor.window.hasEnded);
+    editor.hear(What::GifSaved);  // the first one, which has all changes
+    CHECK(editor.until([&] { return editor.window.hasEnded; }) && editor.window.shown == 0);
+
+    // With newer changes it still waits for the person.
+    Editor newer;
+    newer.edit();
+    newer.life.save();
+    CHECK(newer.untilSent(1));
+    newer.hear(What::GifNotSaved, SaveFailure::FileInUse);
+    newer.edit();
+    newer.files->full = true;
+    newer.closeAndSave();
+    CHECK(newer.untilSent(2));
+    newer.hear(What::GifSaved);
+    CHECK(!newer.window.hasEnded && !newer.window.isShown && newer.model.hasUnsavedChanges());
+}
+
 void comesBackIfTheAppIsGone() {
     Editor editor;
     editor.edit();
@@ -287,6 +316,7 @@ int main() {
     asksIfAnOlderVersionIsOnItsWay();
     staysHiddenWhenTheDiskIsFull();
     endsWithTheCard();
+    endsWhenALateTryWorks();
     comesBackIfTheAppIsGone();
     saysWhatWentWrong();
     leavesAnOldFailureToTheApp();

@@ -6,6 +6,8 @@
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 namespace snip::controls {
 
@@ -31,6 +33,12 @@ Controls::~Controls() {
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
         DispatchMessageW(&message);
     }
+}
+
+void Controls::endProcess(int code) noexcept {
+    std::fflush(nullptr);
+    TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
+    std::abort();  // never gets here
 }
 
 ControlsWindow::ControlsWindow(const Options& options)

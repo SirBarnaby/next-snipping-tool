@@ -118,9 +118,20 @@ DrawWindow::DrawWindow(Setup setup)
              .isAppThere = setup_.isAppThere,
              .send = setup_.send,
              .startApp = setup_.startApp,
-             .askToSave = [this] { askToSave(); },
+             .askToSave =
+                 [this] {
+                     isAsking_ = true;
+                     if (!setup_.isUnseen) {  // a test answers by itself
+                         question_.ask();
+                     }
+                 },
              // Not at once, because this may come from inside a click in the window.
-             .end = [this] { isEnding_ = true; PostMessageW(window_.window(), WM_NULL, 0, 0); }}) {
+             .end = [this] { isEnding_ = true; PostMessageW(window_.window(), WM_NULL, 0, 0); }}),
+      question_(window_, std::wstring(text(Text::SaveSnipQuestion)),
+                [this](SaveAnswer given) {
+                    given_ = given;  // from inside the click, so it is dealt with afterwards
+                    PostMessageW(window_.window(), WM_NULL, 0, 0);
+                }) {
     const auto picture = part<xaml::Controls::Image>(content_, L"Picture");
     xaml::Media::Imaging::WriteableBitmap bitmap(static_cast<int>(setup_.picture.width()),
                                                  static_cast<int>(setup_.picture.height()));
@@ -147,6 +158,9 @@ void DrawWindow::run() {
     window_.show();
     room_.Focus(xaml::FocusState::Programmatic);
     while (!isEnding_ && window_.step(INFINITE)) {
+        if (const auto given = std::exchange(given_, std::nullopt)) {
+            answer(*given);
+        }
     }
     savePen();
 }
@@ -184,8 +198,13 @@ void DrawWindow::bind() {
     AutomationProperties::SetName(close, winrt::hstring(text(Text::Close)));
     close.Click([this](const auto&, const auto&) { step([this] { life_.forgetProblem(); }); });
 
-    content_.KeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
-        if (!key.Handled() && !isDown(VirtualKey::Menu)) {
+    // Before the controls get them, since a scrolling area takes the arrow keys for itself. Only a
+    // button keeps its Enter.
+    content_.PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
+        const auto focused = content_.XamlRoot() ? xaml::Input::FocusManager::GetFocusedElement(content_.XamlRoot()) : nullptr;
+        const bool isForButton =
+            key.Key() == VirtualKey::Enter && focused && focused.try_as<xaml::Controls::Primitives::ButtonBase>();
+        if (!isForButton && !isDown(VirtualKey::Menu)) {
             key.Handled(press(key.Key(), isDown(VirtualKey::Control), isDown(VirtualKey::Shift)));
         }
     });
@@ -511,28 +530,6 @@ void DrawWindow::goOn() {
     }
     showButtons();
     showProblem();
-}
-
-void DrawWindow::askToSave() {
-    isAsking_ = true;
-    if (setup_.isUnseen) {
-        return;  // a test answers
-    }
-    xaml::Controls::ContentDialog question;
-    question.XamlRoot(window_.root().XamlRoot());
-    question.RequestedTheme(window_.root().RequestedTheme());
-    question.Content(winrt::box_value(winrt::hstring(text(Text::SaveSnipQuestion))));
-    question.PrimaryButtonText(winrt::hstring(text(Text::Save)));
-    question.SecondaryButtonText(winrt::hstring(text(Text::DontSave)));
-    question.CloseButtonText(winrt::hstring(text(Text::Cancel)));
-    question.DefaultButton(xaml::Controls::ContentDialogButton::Primary);
-    question.ShowAsync().Completed([this](const auto& shown, const auto&) {
-        using Result = xaml::Controls::ContentDialogResult;
-        const Result result = shown.GetResults();
-        answer(result == Result::Primary     ? DrawLife::Answer::Save
-               : result == Result::Secondary ? DrawLife::Answer::DontSave
-                                             : DrawLife::Answer::Cancel);
-    });
 }
 
 void DrawWindow::answer(DrawLife::Answer answer) {

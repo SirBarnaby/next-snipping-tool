@@ -21,6 +21,8 @@ namespace snip::files {
 
 using Saved = SavedFile;
 
+inline constexpr std::uint64_t Day = 24ull * 60 * 60 * 10'000'000;  // in steps of 100 ns
+
 // Writes snips and GIFs to disk, one after the other on a thread of its own, so the next snip
 // never waits for a file.
 //
@@ -79,9 +81,12 @@ public:
     // that is to be copied after the app was started again. Tells kept() or failed().
     void keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& saved);
 
-    // Removes our own copies that are older than a day, or all of them. What waits to be saved
-    // stays, and so does the file that the clipboard names.
-    void cleanUp(bool all, std::wstring onClipboard);
+    // The person has deleted the file that it was saved as.
+    void forgetSaved(SnipNumber snip);
+
+    // Removes our own copies that are older than a day, or all but the last minute's. What waits
+    // to be saved stays, and so do the files that are still needed, such as the clipboard's.
+    void cleanUp(bool all, std::vector<std::wstring> needed);
 
     // Whether everything was written in time. Nothing can be added afterwards.
     bool finish(std::chrono::milliseconds longest);
@@ -109,6 +114,7 @@ private:
     [[nodiscard]] std::wstring freePlace(const std::wstring& stem, const std::wstring& ending) const;
     void dropWaiting(SnipNumber newOne, std::uint64_t recording);
     void deliver(SnipNumber snip, Item& item, const Folder& folder);
+    void replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& before, Moment changed);
     void deliverAgain(SnipNumber snip, Item& item);
     void tell(SnipNumber snip, Item& item, const Written& file, const std::wstring& folder);
     [[nodiscard]] DWORD note(const std::wstring& ownFile, const Item& item, const Folder& folder);

@@ -111,11 +111,22 @@ std::optional<SaveJob> Saving::saveLast() {
 }
 
 SaveJob Saving::saveOnce(SnipNumber number) {
-    startCount(lastUsed_);
-    if (!find(number)) {
-        snips_.push_back({.number = number, .state = State::Kept, .folder = {}});
+    Snip& snip = findOrAdd(number, State::Kept);
+    // One that is on its way to a folder, or waits for it, still belongs there.
+    const bool hasFolder = snip.state == State::Writing || snip.state == State::Waiting;
+    const Folder folder = hasFolder ? snip.folder : lastUsed_;
+    if (showing_ != Showing::Counting || countFolder_ != folder) {
+        startCount(folder);
     }
-    return save(*find(number), lastUsed_);
+    return save(snip, folder);
+}
+
+void Saving::saveAgain(SnipNumber number, const Folder& folder) {
+    Snip& snip = findOrAdd(number, State::Saved);
+    snip.isAgain = snip.state == State::Saved;  // one that waits was told about, so its success is too
+    snip.state = State::Writing;
+    snip.folder = folder;
+    failureOpen_ = failureOpen_ && waiting() > 0;
 }
 
 void Saving::goOn(const SaveJob& left) {
@@ -153,6 +164,9 @@ void Saving::saved(SnipNumber number) {
         return;
     }
     snip->state = State::Saved;
+    if (std::exchange(snip->isAgain, false)) {
+        return;
+    }
     const auto isCounted = [&] { return showing_ == Showing::Counting && countFolder_ == snip->folder; };
     // A snip that had waited is safe now, which is worth a card of its own.
     if (!isCounted() && (showing_ == Showing::Nothing || (failureOpen_ && showing_ != Showing::Stopped))) {
@@ -170,6 +184,7 @@ void Saving::failed(SnipNumber number, SaveFailure why) {
         failureOpen_ = failureOpen_ || snip->state != State::Waiting;
         snip->state = State::Waiting;
         snip->why = why;
+        snip->isAgain = false;
     }
 }
 
@@ -253,10 +268,19 @@ Saving::Snip* Saving::find(SnipNumber number) noexcept {
     return found == snips_.end() ? nullptr : &*found;
 }
 
+Saving::Snip& Saving::findOrAdd(SnipNumber number, State state) {
+    if (Snip* const known = find(number)) {
+        return *known;
+    }
+    const auto place = std::ranges::upper_bound(snips_, number, {}, &Snip::number);
+    return *snips_.insert(place, {.number = number, .state = state, .folder = {}});
+}
+
 SaveJob Saving::save(Snip& snip, const Folder& folder) {
     snip.state = State::Writing;
     snip.folder = folder;
     lastUsed_ = folder;
+    failureOpen_ = failureOpen_ && waiting() > 0;  // the card about it needs one that waits
     return {.snip = snip.number, .folder = folder};
 }
 

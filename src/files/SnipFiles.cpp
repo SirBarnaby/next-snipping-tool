@@ -15,7 +15,7 @@ namespace snip::files {
 namespace {
 
 constexpr wchar_t NoteEnding[] = L".waiting";
-constexpr std::uint64_t Day = 24ull * 60 * 60 * 10'000'000;  // in steps of 100 ns
+constexpr std::uint64_t Minute = Day / 24 / 60;
 
 void makeFolder(const std::wstring& path) {
     if (CreateDirectoryW(path.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -36,10 +36,6 @@ std::wstring endingOf(const std::wstring& path) {
 std::wstring stemOf(const std::wstring& path) {
     const std::size_t start = path.rfind(L'\\') + 1;  // 0 if there is none
     return path.substr(start, path.rfind(L'.') - start);
-}
-
-std::wstring folderOf(const std::wstring& path) {
-    return path.substr(0, path.rfind(L'\\'));
 }
 
 // USB sticks keep the time of a file in steps of two seconds.
@@ -135,6 +131,11 @@ void SnipFiles::addFile(SnipNumber snip, std::uint64_t recording, std::wstring f
                         std::optional<Folder> folder) {
     hand([this, snip, recording, file = std::move(file), stem = std::move(stem), taken, folder = std::move(folder)] {
         Item& item = items_[snip];
+        if (folder && !item.saved.place.empty()) {
+            // It got its file while this one was on its way, and nobody could know that yet.
+            replaceSaved(snip, recording, file, Saved(item.saved), taken);
+            return;
+        }
         const std::wstring old = item.ownFile;
         item = {.picture = {},
                 .stem = stem,
@@ -168,26 +169,31 @@ void SnipFiles::save(const SaveJob& job) {
 void SnipFiles::saveAgain(SnipNumber snip, std::uint64_t recording, std::wstring file, const Saved& before,
                           Moment changed) {
     hand([this, snip, recording, file = std::move(file), before, changed] {
-        Item& item = items_[snip];
-        const std::wstring old = item.ownFile;
-        item = {.picture = {},
-                .stem = stemOf(before.place),
-                .ownFile = {},
-                .fileTime = changed.fileTime,
-                .recording = recording,
-                .saved = before};
-        const Folder folder = folderAt(folderOf(before.place));
-        if (!takeIn(snip, item, file, &folder)) {
-            item.ownFile = old;  // the version before is still safe
-            return;
-        }
-        // The new version takes over, also from one that was still waiting.
-        if (!old.empty()) {
-            dropNote(old);
-        }
-        dropWaiting(snip, recording);
-        deliverAgain(snip, item);
+        replaceSaved(snip, recording, file, before, changed);
     });
+}
+
+void SnipFiles::replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& before,
+                             Moment changed) {
+    Item& item = items_[snip];
+    const std::wstring old = item.ownFile;
+    item = {.picture = {},
+            .stem = stemOf(before.place),
+            .ownFile = {},
+            .fileTime = changed.fileTime,
+            .recording = recording,
+            .saved = before};
+    const Folder folder = folderAt(folderOf(before.place));
+    if (!takeIn(snip, item, file, &folder)) {
+        item.ownFile = old;  // the version before is still safe
+        return;
+    }
+    // The new version takes over, also from one that was still waiting.
+    if (!old.empty()) {
+        dropNote(old);
+    }
+    dropWaiting(snip, recording);
+    deliverAgain(snip, item);
 }
 
 // A place in our own folder that nothing has. Only this thread puts anything there.
@@ -402,16 +408,25 @@ void SnipFiles::keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& 
     });
 }
 
-void SnipFiles::cleanUp(bool all, std::wstring onClipboard) {
-    hand([this, all, onClipboard = std::move(onClipboard)] {
+void SnipFiles::forgetSaved(SnipNumber snip) {
+    hand([this, snip] {
+        if (const auto found = items_.find(snip); found != items_.end()) {
+            found->second.saved = {};
+        }
+    });
+}
+
+void SnipFiles::cleanUp(bool all, std::vector<std::wstring> needed) {
+    hand([this, all, needed = std::move(needed)] {
         const std::uint64_t now = Moment::now().fileTime;
         const std::vector<std::wstring> names = filesIn(ownFolder_);
         for (const std::wstring& name : names) {
             const std::wstring path = pathIn(ownFolder_, name);
             const bool isOurs = name.ends_with(L".png") || name.ends_with(L".gif");
-            const bool isOld = all || stampOf(path) + Day < now;
+            // What came just now may be on its way to us, as from a window for drawing.
+            const bool isOld = stampOf(path) + (all ? Minute : Day) < now;
             const bool waits = std::ranges::binary_search(names, name + NoteEnding);
-            if (isOurs && isOld && !waits && path != onClipboard) {
+            if (isOurs && isOld && !waits && std::ranges::find(needed, path) == needed.end()) {
                 DeleteFileW(path.c_str());
                 std::erase_if(items_, [&](const auto& item) { return item.second.ownFile == path; });
             }

@@ -128,6 +128,9 @@ void EditorLife::hear(const SaveDesk::Outcome& outcome) {
     }
     if (outcome.task == Task::Save && !outcome.failure) {
         model_.markSaved(outcome.clip);
+        if (state_ == State::Waiting && isSafe()) {
+            state_ = State::Finishing;  // the app has saved it after all, so nobody has to come back
+        }
     }
     window_.tellAboutSaving();
     if (outcome.task == Task::Copy && !outcome.failure) {

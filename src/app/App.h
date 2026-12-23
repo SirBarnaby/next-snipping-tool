@@ -16,6 +16,7 @@
 #include "win/WindowsLook.h"
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -87,6 +88,7 @@ public:
     void pressed(Card::Button button);
     void cardClosed();
     void openMenu(POINT at);  // on the preview
+    void dragOut();           // from the preview
     void openPinMenu(SnipNumber snip, POINT at);
     [[nodiscard]] const Pins& pins() const noexcept { return pins_; }
 
@@ -97,9 +99,13 @@ private:
         std::uint64_t taken = 0;      // for a snip, the moment, which its drawing window knows it by
         std::wstring stem;            // its name without the ending
         std::wstring ownFile;
+        // Our copy of a GIF as it was recorded or last saved. What an editor has only copied since
+        // is in ownFile.
+        std::wstring unchangedFile;
         SavedFile saved;
         Rect place;                // where on the desktop it was snipped
         HWND editor = nullptr;     // waits to hear what became of it
+        int asked = 0;             // how often it still waits for that
         bool isCopyOnly = false;   // the editor asked for the clipboard, not for a file
         bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
         bool isDrawnOn = false;    // our own copy is newer than the picture we have
@@ -123,7 +129,9 @@ private:
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     void saveFromEditor(const link::Message& message, HWND from);
     void copyFromEditor(const link::Message& message, HWND from);
+    void ask(Known& known, HWND from);
     void answer(Known& known, link::Message message);
+    void addTrouble(const EditorTrouble& trouble);
     [[nodiscard]] SnipNumber numberFor(const link::Message& message);
     [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
     void draw(SnipNumber snip);
@@ -136,6 +144,7 @@ private:
     void showLook();
     void refreshTray();
     void keepFolders();
+    void cleanUpDaily(std::uint64_t now);
     void readSettingsAgain();
     void readLookAgain();
     [[nodiscard]] std::optional<Folder> pickFolder();
@@ -159,7 +168,8 @@ private:
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
     std::shared_ptr<const Image> latestPicture_;  // of shown_. For a GIF one picture of it
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
-    std::optional<EditorTrouble> trouble_;
+    std::uint64_t cleanedUp_ = 0;                 // when, as Windows keeps the time of files
+    std::deque<EditorTrouble> troubles_;  // the first one has the card
 
     ui::PreviewWindow preview_;
     Pins pins_;
