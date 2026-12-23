@@ -247,6 +247,16 @@ void startsTheAppIfItIsGone() {
     CHECK(without.files->given == 0);  // it is still ours
 }
 
+void leavesItForTheNextStart() {
+    Desk desk;
+    desk.app.there = desk.app.startsWell = false;
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 9), desk.now);
+    desk.desk.ask(Task::Copy, withDelay(desk.clip, 10), desk.now);
+    desk.desk.keepWhatIsLeft();  // the window was closed
+    CHECK(desk.untilTold(2) && !desk.told[0].isDone && !desk.told[1].isDone);
+    CHECK(desk.files->given == 1 && desk.files->deleted >= 1);
+}
+
 void givesUpOnAnAppThatRefuses() {
     Desk desk;
     desk.app.takes = false;
@@ -311,6 +321,7 @@ int main() {
     copiesWhatTheAppHas();
     saysWhyItWasNotSaved();
     startsTheAppIfItIsGone();
+    leavesItForTheNextStart();
     givesUpOnAnAppThatRefuses();
     givesUpOnAnAppThatNeverAnswers();
     doesOneAfterTheOther();

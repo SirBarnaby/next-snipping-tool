@@ -148,12 +148,19 @@ Recording openShared(HANDLE pictures, HANDLE list, const std::filesystem::path& 
     return unpackRecording(readList(listView.get()), bytes, std::make_unique<EditorBlocks>(std::move(file), folder));
 }
 
+std::wstring commandLine(const std::vector<std::wstring>& command) {
+    std::wstring line;
+    for (const std::wstring& each : command) {
+        line += (line.empty() ? L"" : L" ") + quoted(each);
+    }
+    return line;
+}
+
 Process startWith(const SharedRecording& recording, const std::filesystem::path& program,
                   const std::vector<std::wstring>& arguments) {
-    std::wstring command = quoted(program.wstring());
-    for (const std::wstring& argument : arguments) {
-        command += L' ' + quoted(argument);
-    }
+    std::vector<std::wstring> all{program.wstring()};
+    all.insert(all.end(), arguments.begin(), arguments.end());
+    std::wstring command = commandLine(all);
     std::array<HANDLE, 2> handles = {recording.pictures.get(), recording.list.get()};
     for (const HANDLE handle : handles) {
         command += L' ' + numberOf(handle);

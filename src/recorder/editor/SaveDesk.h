@@ -67,6 +67,10 @@ public:
 
     [[nodiscard]] bool isBusy() const noexcept { return !jobs_.empty(); }
 
+    // Once the window is closed nobody can save again. From then on a finished GIF that the app
+    // doesn't take stays in its folder, and its next start finds it.
+    void keepWhatIsLeft() noexcept { keepsLeft_ = true; }
+
 private:
     enum class State { New, Writing, Reaching, Waiting };
     struct Job {
@@ -92,6 +96,7 @@ private:
     Clip appHas_;  // the clip whose GIF the app has at setup_.saved
     std::optional<Clip> refused_;  // what the app has but couldn't save yet
     std::deque<Job> jobs_;         // the first one is being done
+    bool keepsLeft_ = false;
     std::shared_ptr<int> alive_ = std::make_shared<int>();
 };
 

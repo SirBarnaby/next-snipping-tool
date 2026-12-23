@@ -34,6 +34,9 @@ struct Process {
 [[nodiscard]] Process startWith(const SharedRecording& recording, const std::filesystem::path& program,
                                 const std::vector<std::wstring>& arguments);
 
+// A program and its arguments as one line, which it takes apart into the same again.
+[[nodiscard]] std::wstring commandLine(const std::vector<std::wstring>& command);
+
 // A handle that was given as a number. Null if it is none.
 [[nodiscard]] Handle handleFrom(const std::wstring& number) noexcept;
 

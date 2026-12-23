@@ -50,6 +50,7 @@ if(MSVC)
     RecordingFiles.cpp
     RecordingSession.cpp
     ScreenFollower.cpp
+    editor/AppLink.cpp
     editor/SharedRecording.cpp)
-  target_link_libraries(snip_recorder PUBLIC snip_screen snip_settings snip_ui comctl32 dwmapi uiautomationcore wtsapi32)
+  target_link_libraries(snip_recorder PUBLIC snip_link snip_screen snip_settings snip_ui comctl32 dwmapi uiautomationcore wtsapi32)
 endif()

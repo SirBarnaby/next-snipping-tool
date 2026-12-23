@@ -166,6 +166,10 @@ void SaveDesk::hear(const link::Message& message, Time now) {
 void SaveDesk::end(bool isDone, std::optional<SaveFailure> why, Time now) {
     const Job job = std::move(jobs_.front());
     jobs_.pop_front();
+    // A copy is of no use later.
+    if (!isDone && keepsLeft_ && job.file && job.task == Task::Save) {
+        job.file->giveAway();
+    }
     // Before anybody hears of it, because they may ask for more.
     if (!jobs_.empty()) {
         begin(jobs_.front(), now);
