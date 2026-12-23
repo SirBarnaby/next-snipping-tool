@@ -46,6 +46,7 @@ target_link_libraries(snip_core PUBLIC snip_options)
 # The recorder without its windows: what turns pictures into a GIF.
 find_package(Threads REQUIRED)
 add_library(snip_recorder STATIC
+  src/recorder/BarControl.cpp
   src/recorder/BarLayout.cpp
   src/recorder/Clip.cpp
   src/recorder/ClipWriter.cpp
