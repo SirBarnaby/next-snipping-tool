@@ -182,6 +182,19 @@ void sendsWaitingSnipsElsewhereOnlyWhenAsked() {
     CHECK(shown(saving) == L"Saved to Receipts | Stop saving, Pin, Draw, Move");
 }
 
+void aNewFolderForWaitingSnipsLeavesALaterChoiceAlone() {
+    for (const bool stopped : {true, false}) {
+        Saving saving(Screenshots);
+        saving.choose(ClientWork);
+        (void)saving.snipTaken(1);
+        saving.failed(1, SaveFailure::FolderGone);
+        const std::optional<Folder> later = stopped ? std::nullopt : std::optional(Screenshots);
+        saving.choose(later);
+        CHECK((saving.chooseForWaiting(Receipts) == std::vector<SaveJob>{{1, Receipts}}));
+        CHECK(saving.chosen() == later);
+    }
+}
+
 void aFastSeriesNeverWaits() {
     Saving saving(Screenshots);
     saving.choose(ClientWork);
@@ -206,6 +219,7 @@ int main() {
     savesOneWithoutASeries();
     losesNothingWhenSavingFails();
     sendsWaitingSnipsElsewhereOnlyWhenAsked();
+    aNewFolderForWaitingSnipsLeavesALaterChoiceAlone();
     aFastSeriesNeverWaits();
     return snip::test::checkResult();
 }

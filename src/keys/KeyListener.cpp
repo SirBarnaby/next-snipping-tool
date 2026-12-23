@@ -29,8 +29,8 @@ bool eitherHeld(DWORD left, DWORD right, DWORD heard) noexcept {
 
 }  // namespace
 
-KeyListener::KeyListener(std::function<void(KeyAction)> heard, SilentKey silentKey)
-    : heard_(std::move(heard)), silentKey_(silentKey) {
+KeyListener::KeyListener(std::function<void(KeyAction)> heard, std::function<void()> stuck, SilentKey silentKey)
+    : heard_(std::move(heard)), stuck_(std::move(stuck)), silentKey_(silentKey) {
     const Handle started(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!started) {
         throwLastError("CreateEvent");
@@ -71,9 +71,21 @@ void KeyListener::run(HANDLE started) noexcept {
                 UnhookWindowsHookEx(std::exchange(hook, next));
             }
             keys_.forget();
+        } else if (message.message == WM_TIMER && message.wParam == timer_) {
+            checkAnswers();
         }
     }
     UnhookWindowsHookEx(hook);
+}
+
+void KeyListener::checkAnswers() noexcept {
+    const bool stuck = watch_.isStuck(answered_, std::chrono::milliseconds(GetTickCount()));
+    if (stuck || !watch_.isWaiting(answered_)) {
+        KillTimer(nullptr, std::exchange(timer_, 0));
+    }
+    if (stuck) {
+        stuck_();
+    }
 }
 
 LRESULT CALLBACK KeyListener::onKey(int code, WPARAM message, LPARAM data) noexcept {
@@ -109,6 +121,9 @@ bool KeyListener::takes(const KBDLLHOOKSTRUCT& key) noexcept {
     }
     if (decision.action) {
         watch_.asked(time);
+        if (timer_ == 0) {
+            timer_ = SetTimer(nullptr, 0, static_cast<UINT>(AnswerWatch::Patience.count()), nullptr);
+        }
         heard_(*decision.action);
     }
     return decision.take;

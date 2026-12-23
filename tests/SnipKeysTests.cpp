@@ -281,7 +281,13 @@ void noticesWhenTheViewHangs() {
     CHECK(!watch.isAnswering(3, 3300ms));
     CHECK(watch.isAnswering(4, 3400ms));
     CHECK(watch.isAnswering(4, 99000ms));
-}
+    CHECK(!watch.isWaiting(4) && !watch.isStuck(4, 99000ms));
+
+    watch.asked(100000ms);
+    CHECK(watch.isWaiting(4));
+    CHECK(!watch.isStuck(4, 102900ms));
+    CHECK(watch.isStuck(4, 103000ms));
+    CHECK(!watch.isStuck(5, 103100ms));}
 
 }  // namespace
 

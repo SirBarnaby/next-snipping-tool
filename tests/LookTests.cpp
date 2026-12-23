@@ -2,6 +2,7 @@
 #include "theme/AccentLine.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <vector>
 
@@ -46,28 +47,48 @@ void linesShowOnTheDimmedScreen() {
                 worstContrast(windowsBlue, 255));
 }
 
+void bothEdgesShowAnywhere() {
+    double worst = 21;
+    for (int level = 0; level <= 255; ++level) {
+        worst = std::min(worst, std::max(contrast(DoubleOutline::InnerColor, gray(level)),
+                                         contrast(DoubleOutline::OuterColor, gray(level))));
+    }
+    std::printf("least contrast with both edges on any gray: %.2f\n", worst);
+    CHECK(worst >= 4.5);
+}
+
 void picksTheEdge() {
     CHECK(edgeBeside(rgb(0x0078D7)) == rgb(0xFFFFFF));
     CHECK(edgeBeside(rgb(0xEA005E)) == rgb(0xFFFFFF));
     CHECK(edgeBeside(rgb(0xFFB900)) == rgb(0x000000));  // Windows' yellow gold
 }
 
+// Frames around an area, from the inside out, without gaps, overlaps or a pixel inside it.
+void checkFrames(const Rect& area, int width, const std::vector<std::array<Rect, 4>>& frames) {
+    std::vector<Rect> parts;
+    for (const auto& frame : frames) {
+        parts.insert(parts.end(), frame.begin(), frame.end());
+    }
+    int pixels = 0;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        CHECK(parts[i].intersected(area).empty());
+        pixels += parts[i].width() * parts[i].height();
+        for (std::size_t other = i + 1; other < parts.size(); ++other) {
+            CHECK(parts[i].intersected(parts[other]).empty());
+        }
+    }
+    const int side = area.width() + 2 * width * static_cast<int>(frames.size());
+    CHECK(pixels == side * side - area.width() * area.height());
+}
+
 void drawsAroundAndNeverInside() {
     const Rect area{100, 100, 500, 500};
     for (const int width : {1, 2, 3}) {
-        const Outline outline = outlineAround(area, width);
-        std::vector<Rect> parts(outline.line.begin(), outline.line.end());
-        parts.insert(parts.end(), outline.edge.begin(), outline.edge.end());
-        int pixels = 0;
-        for (std::size_t i = 0; i < parts.size(); ++i) {
-            CHECK(parts[i].intersected(area).empty());
-            pixels += parts[i].width() * parts[i].height();
-            for (std::size_t other = i + 1; other < parts.size(); ++other) {
-                CHECK(parts[i].intersected(parts[other]).empty());
-            }
-        }
-        const int side = 400 + 4 * width;
-        CHECK(pixels == side * side - 400 * 400);  // no gap either
+        const Outline single = outlineAround(area, width);
+        checkFrames(area, width, {single.line, single.edge});
+        const DoubleOutline both = doubleOutlineAround(area, width);
+        checkFrames(area, width, {both.inner, both.line, both.outer});
+        CHECK(both.inner[0].bottom == area.top && both.line[0].bottom == both.inner[0].top);
     }
 }
 
@@ -84,6 +105,7 @@ void scales() {
 
 int main() {
     linesShowOnTheDimmedScreen();
+    bothEdgesShowAnywhere();
     picksTheEdge();
     drawsAroundAndNeverInside();
     scales();

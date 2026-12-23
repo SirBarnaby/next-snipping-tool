@@ -8,6 +8,7 @@
 #include <dwmapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -140,7 +141,7 @@ public:
                     current_->answer();
                 }
             },
-            silent);
+            [this] { ++timesStuck_; }, silent);
         current_ = listener.get();
         listener->setReady(true);
         return listener;
@@ -149,6 +150,7 @@ public:
         const std::scoped_lock lock(mutex_);
         return static_cast<int>(std::count(actions_.begin(), actions_.end(), kind));
     }
+    int timesStuck() const { return timesStuck_; }
     void clear() {
         const std::scoped_lock lock(mutex_);
         actions_.clear();
@@ -158,6 +160,7 @@ private:
     std::mutex mutex_;
     std::vector<Kind> actions_;
     KeyListener* current_ = nullptr;
+    std::atomic<int> timesStuck_ = 0;
 };
 
 void testShortcut() {
@@ -268,6 +271,8 @@ void testHangingView() {
     tap('Q');
     expect(heard.count(Kind::Unused) == 0, "typing goes through again after half a second");
     expect(!appearsAfter(winShiftS).empty(), "and Win+Shift+S brings up Windows' own tool");
+    std::this_thread::sleep_for(3s);
+    expect(heard.timesStuck() == 1, "and the program is told once to start itself again");
 }
 
 }  // namespace

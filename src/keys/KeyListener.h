@@ -24,9 +24,10 @@ struct SilentKey {
 // that Windows then stops calling the listener while a window of ours has the focus.
 class KeyListener {
 public:
-    // `heard` is called on the listener's thread, while the whole PC waits for the key. It may
-    // only pass the action on.
-    explicit KeyListener(std::function<void(KeyAction)> heard, SilentKey silentKey = {});
+    // Both are called on the listener's thread. `heard` may only pass the action on, because the
+    // whole PC waits for the key. `stuck` comes once if answers stay away for three seconds. The
+    // program should then start itself again, which takes a dimmed picture off the screen.
+    KeyListener(std::function<void(KeyAction)> heard, std::function<void()> stuck, SilentKey silentKey = {});
     ~KeyListener();
     KeyListener(const KeyListener&) = delete;
     KeyListener& operator=(const KeyListener&) = delete;
@@ -45,16 +46,19 @@ private:
     static LRESULT CALLBACK onKey(int code, WPARAM message, LPARAM data) noexcept;
     [[nodiscard]] bool takes(const KBDLLHOOKSTRUCT& key) noexcept;
     void hideFromStart() const noexcept;
+    void checkAnswers() noexcept;
     void run(HANDLE started) noexcept;
 
     std::function<void(KeyAction)> heard_;
+    std::function<void()> stuck_;
     SilentKey silentKey_;
     std::atomic<bool> ready_ = false;
     std::atomic<bool> open_ = false;
     std::atomic<std::uint32_t> answered_ = 0;
 
-    SnipKeys keys_;  // these two only on the thread
+    SnipKeys keys_;  // these three only on the thread
     AnswerWatch watch_;
+    UINT_PTR timer_ = 0;  // only runs while an answer is awaited
 
     DWORD startError_ = ERROR_SUCCESS;
     DWORD threadId_ = 0;

@@ -83,6 +83,8 @@ private:
 class AnswerWatch {
 public:
     static constexpr std::chrono::milliseconds Patience{500};
+    // By then the dimmed picture has covered the screen for too long, so the program must go.
+    static constexpr std::chrono::milliseconds GivesUp{3000};
 
     void asked(std::chrono::milliseconds now) noexcept {
         if (asked_++ == seen_) {
@@ -92,14 +94,22 @@ public:
 
     // `answered` is how many actions the view has answered since the start.
     [[nodiscard]] bool isAnswering(std::uint32_t answered, std::chrono::milliseconds now) noexcept {
+        return waited(answered, now) < Patience;
+    }
+    [[nodiscard]] bool isStuck(std::uint32_t answered, std::chrono::milliseconds now) noexcept {
+        return waited(answered, now) >= GivesUp;
+    }
+    [[nodiscard]] bool isWaiting(std::uint32_t answered) const noexcept { return asked_ != answered; }
+
+private:
+    [[nodiscard]] std::chrono::milliseconds waited(std::uint32_t answered, std::chrono::milliseconds now) noexcept {
         if (answered != seen_) {
             seen_ = answered;
             waitingSince_ = now;
         }
-        return asked_ == seen_ || now - waitingSince_ < Patience;
+        return asked_ == seen_ ? std::chrono::milliseconds{} : now - waitingSince_;
     }
 
-private:
     std::uint32_t asked_ = 0;
     std::uint32_t seen_ = 0;
     std::chrono::milliseconds waitingSince_{};

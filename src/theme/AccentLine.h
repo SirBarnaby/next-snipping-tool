@@ -22,4 +22,16 @@ struct Outline {
 };
 [[nodiscard]] Outline outlineAround(const Rect& area, int width) noexcept;
 
+// For where the screen isn't dimmed, as around a recording or a pin. One edge isn't enough
+// there, so the line has white on one side and black on the other. On any background one of the
+// two has a contrast of at least 4.5.
+struct DoubleOutline {
+    static constexpr Color InnerColor = rgb(0xFFFFFF);
+    static constexpr Color OuterColor = rgb(0x000000);
+    std::array<Rect, 4> inner;  // next to the area
+    std::array<Rect, 4> line;   // in the accent color
+    std::array<Rect, 4> outer;
+};
+[[nodiscard]] DoubleOutline doubleOutlineAround(const Rect& area, int width) noexcept;
+
 }  // namespace snip::look
