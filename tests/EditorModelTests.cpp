@@ -357,6 +357,27 @@ void knowsWhatIsNotSaved() {
     CHECK(!model.hasUnsavedChanges());
 }
 
+// The second time a GIF is edited.
+void goesOnFromWhatWasSaved() {
+    const Clip start = recorded(5);
+    Clip edited = start;
+    edited.remove({.first = 1, .count = 2});
+    edited.view.percent = 50;
+    EditorModel model(start, edited);
+    CHECK(model.clip() == edited && !model.hasUnsavedChanges() && !isOn(model, Command::Redo));
+    CHECK(isSelected(model, 0, 1) && colorsOf(model) == std::vector<Rgb>({1, 4, 5}));
+    model.run(Command::Delete, Now);
+    model.run(Command::Undo, Now);
+    CHECK(!model.hasUnsavedChanges());
+    model.run(Command::Undo, Now);  // everything that was recorded is still there
+    CHECK(model.clip() == start && model.hasUnsavedChanges() && !isOn(model, Command::Undo));
+    model.run(Command::Redo, Now);
+    CHECK(model.clip() == edited && !model.hasUnsavedChanges());
+
+    const EditorModel undone(start, start);
+    CHECK(!undone.hasUnsavedChanges() && !isOn(undone, Command::Undo));
+}
+
 void staysCalmWithOneFrame() {
     EditorModel model(recorded(1));
     for (const Command off : {Command::Delete, Command::DeleteEveryOther, Command::PlayBackAndForth, Command::Play,
@@ -431,6 +452,7 @@ int main() {
     freezesStrokeByStroke();
     showsWhatChanged();
     knowsWhatIsNotSaved();
+    goesOnFromWhatWasSaved();
     staysCalmWithOneFrame();
     standsAnyOrder();
     return checkResult();

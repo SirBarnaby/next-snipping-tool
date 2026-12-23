@@ -63,8 +63,9 @@ private:
 [[nodiscard]] bool showEditor(std::uint64_t recording, const std::wstring& apart = {}, DWORD longestMs = 0);
 
 // For the app: starts `program` with these words as the editor of the recording, and hands that
-// over. Null if there is an editor for it already, which comes to the front then.
-[[nodiscard]] Handle openEditor(const Recording& recording, const std::filesystem::path& program,
+// over, with what an editor before it has made of it. Null if there is an editor for it already,
+// which comes to the front then.
+[[nodiscard]] Handle openEditor(const Recording& recording, const SharedRecording* edited, const std::filesystem::path& program,
                                 const std::vector<std::wstring>& words, const std::wstring& apart = {});
 
 }  // namespace snip::recorder::editor

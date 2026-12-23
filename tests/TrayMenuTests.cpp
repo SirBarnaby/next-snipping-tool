@@ -79,6 +79,9 @@ void understandsHowItIsStarted() {
     CHECK((read({L"--installed", L"--quiet"}) == StartOrder{.isQuiet = true, .isNew = true}));
     CHECK((read({L"--end"}) == StartOrder{.as = As::End}) && (read({L"--clean-up"}) == StartOrder{.as = As::CleanUp}));
     CHECK((read({L"--edit", L"42"}) == StartOrder{.as = As::Editor, .recording = 42}));
+    CHECK((read({L"--edit", L"42", L"8", L"12"}) == StartOrder{.as = As::Editor, .recording = 42, .handles = {8, 12}}));
+    CHECK((read({L"--edit", L"42", L"8", L"12", L"16", L"20", L"--quiet"}) ==
+           StartOrder{.as = As::Editor, .recording = 42, .handles = {8, 12, 16, 20}, .isQuiet = true}));
     for (const auto& wrong : std::vector<std::vector<std::wstring>>{
              {L"--edit"}, {L"--edit", L"0"}, {L"--edit", L"-1"}, {L"--edit", L"4x"}, {L"--edit", L""},
              {L"--edit", std::wstring(40, L'9')}, {L"--unknown"}, {L"C:\\picture.png"}}) {

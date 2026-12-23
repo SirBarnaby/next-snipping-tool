@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace snip {
 
@@ -21,10 +22,9 @@ struct StartOrder {
         CleanUp,   // takes back what the program has told Windows
     };
     As as = As::App;
-    // For the editor: which recording it is, and two handles by which it gets that
+    // For the editor: which recording it is, and the handles by which it gets that, as numbers
     std::uint64_t recording = 0;
-    std::wstring pictures;
-    std::wstring list;
+    std::vector<std::uint64_t> handles;
     // For drawing: the picture, and where the snip was saved, if it was.
     struct Snip {
         std::uint64_t taken = 0;

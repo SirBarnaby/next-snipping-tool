@@ -53,12 +53,20 @@ public:
         std::optional<SaveFailure> why;  // if anybody knows
     };
 
+    // Good for as long as `open` is there.
+    struct Offer {
+        link::Message::Edited edited;
+        std::shared_ptr<const void> open;
+    };
+
     struct Setup {
         std::uint64_t recording = 0;  // its number
         Clip recorded;                // what the app has the GIF of
         link::Message::Saved saved;
         // Has something done on the thread of the desk, a little later. Comes from any thread.
         std::function<void(std::function<void()>)> later;
+        // What the app gets with a GIF, so that Edit goes on from this clip the next time.
+        std::function<Offer(const Clip& clip, std::uint64_t gifBytes)> offer = {};
     };
 
     // `tell` hears how it went. A save that failed can still succeed afterwards, when the app has
@@ -97,6 +105,7 @@ private:
         State state = State::New;
         std::shared_ptr<NewGif> file;  // null if the app has the GIF already
         std::wstring path;
+        std::uint64_t bytes = 0;
         int refusals = 0;
         std::optional<Time> started;  // when the app was started for this
         Time next{0};                 // when to do something again. At once, to begin with

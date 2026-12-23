@@ -4,6 +4,7 @@
 #include "Check.h"
 #include "GifSamples.h"
 #include "OnWindows.h"
+#include "core/Number.h"
 #include "recorder/FrameRenderer.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/SharedRecording.h"
@@ -17,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -148,14 +150,53 @@ bool hasInherited(const std::wstring& secret) {
     return real && CompareObjectHandles(number, real.get());
 }
 
+Handle handleIn(const std::wstring& argument) { return handleFrom(snip::readNumber(argument).value_or(0)); }
+
+// One of several editors after each other. Each deletes the first frame and paints a stripe of its
+// own, offers that, and waits to be ended.
+DWORD editAgain(const std::vector<std::wstring>& arguments) {
+    const std::filesystem::path folder = arguments[2];
+    const int round = std::stoi(arguments[3]);
+    Recording recording = openShared(handleIn(arguments[4]).get(), handleIn(arguments[5]).get(), folder);
+    if (arguments.size() > 7) {
+        openEdited(recording, handleIn(arguments[6]).get(), handleIn(arguments[7]).get());
+    }
+    const auto frames = static_cast<std::size_t>(Frames - round);
+    if (!isWhole(recording.clip) || recording.latest().frames.size() != frames ||
+        recording.gifBytes != static_cast<std::uint64_t>(round) || recording.saved.place != L"C:\\a folder\\a.gif") {
+        return WrongPictures;
+    }
+    // The last frame has what every editor before has frozen in it.
+    const auto last = FrameRenderer(recording.latest()).render(recording.latest().frames.back());
+    for (int y = 0; y < Frames; ++y) {
+        const auto row = static_cast<std::uint32_t>(10 + y * 20);
+        if (colorAt(last, 100, row) != colorAt(pictureOf(y < round ? y : Frames - 1), 100, row)) {
+            return WrongPictures;
+        }
+    }
+    Clip clip = recording.latest();
+    if (clip.frames.size() > 1) {
+        snip::recorder::Mask mask(Width, Height);
+        const double row = 10 + round * 20;
+        mask.paint({50, row}, {150, row}, 5);
+        clip.freeze({.first = 1, .count = clip.frames.size() - 1}, mask);
+        clip.remove({.first = 0});
+    }
+    const SharedRecording offer = shareEdited(recording.clip, clip, static_cast<std::uint64_t>(round) + 1);
+    std::ofstream(folder / "offering") << numberOf(offer.pictures.get()) << ' ' << numberOf(offer.list.get());
+    std::filesystem::rename(folder / "offering", folder / "offer");
+    waitForFile(folder / "never");
+    return Threw;
+}
+
 DWORD edit(const std::vector<std::wstring>& arguments) {
     const std::wstring& what = arguments[1];
     const std::filesystem::path folder = arguments[2];
     if (hasInherited(arguments[3])) {
         return GotMore;
     }
-    Handle pictures = handleFrom(arguments[4]);
-    Handle list = handleFrom(arguments[5]);
+    Handle pictures = handleIn(arguments[4]);
+    Handle list = handleIn(arguments[5]);
     if (canWrite(pictures.get())) {
         return CouldWrite;
     }
@@ -196,7 +237,7 @@ struct Secret {
 
 Handle startEditor(const Recording& recording, const std::filesystem::path& folder, const wchar_t* what,
                    const Secret& secret) {
-    return startWith(share(recording), thisProgram(), {what, folder.wstring(), secret.asArgument()});
+    return startWith(share(recording), nullptr, thisProgram(), {what, folder.wstring(), secret.asArgument()});
 }
 
 // Starts an editor and is gone before that has read a picture.
@@ -294,10 +335,35 @@ void survivesTheDeathOfTheApp() {
     CHECK(folder.files() == 0);
 }
 
+// What an editor has made outlives it, however it ends, and the next one goes on from there.
+void goesOnFromTheEditorBefore() {
+    const TestFolder folder;
+    {
+        const Recording recording = record(folder.path);
+        std::optional<SharedRecording> edited;
+        for (int round = 0; round < Frames - 1; ++round) {
+            const Handle editor = startWith(share(recording), edited ? &*edited : nullptr, thisProgram(),
+                                            {L"again", folder.path.wstring(), std::to_wstring(round)});
+            waitForFile(folder.path / "offer");
+            snip::link::Message::Edited numbers;
+            std::ifstream(folder.path / "offer") >> numbers.pictures >> numbers.list;
+            edited = takeFrom(editor.get(), numbers);
+            TerminateProcess(editor.get(), Killed);
+            CHECK(endOf(editor) == Killed && edited.has_value());
+            std::filesystem::remove(folder.path / "offer");
+            CHECK(std::distance(std::filesystem::directory_iterator(folder.path), {}) == 2);  // never more files than these
+        }
+        CHECK(isWhole(recording.clip));
+        CHECK(!takeFrom(GetCurrentProcess(), {}));
+        CHECK(throws<std::system_error>([&] { (void)takeFrom(GetCurrentProcess(), {.pictures = 0x7FFFFFF0, .list = 4}); }));
+    }
+    CHECK(folder.files() == 0);
+}
+
 void refusesWhatIsNoRecording() {
     const TestFolder folder;
     CHECK(throws<std::system_error>([&] { (void)openShared(nullptr, nullptr, folder.path); }));
-    CHECK(!handleFrom(L"") && !handleFrom(L"12345678901234567890123") && !handleFrom(L"nonsense"));
+    CHECK(!handleFrom(0) && !handleFrom(0x7FFFFFF0) && !handleFrom(~std::uint64_t{0}));
     {
         const Recording recording = record(folder.path);
         const SharedRecording shared = share(recording);
@@ -318,7 +384,9 @@ int wmain(int count, wchar_t* given[]) {
     const std::vector<std::wstring> arguments(given, given + count);
     if (count > 1) {
         try {
-            return static_cast<int>(arguments[1] == L"app" ? recordAndDie(arguments[2]) : edit(arguments));
+            return static_cast<int>(arguments[1] == L"app"     ? recordAndDie(arguments[2])
+                                    : arguments[1] == L"again" ? editAgain(arguments)
+                                                               : edit(arguments));
         } catch (const ListError&) {
             return static_cast<int>(Refused);
         } catch (const std::exception&) {
@@ -330,6 +398,7 @@ int wmain(int count, wchar_t* given[]) {
     survivesTheDeathOfTheEditor();
     survivesTheAppLettingGo();
     survivesTheDeathOfTheApp();
+    goesOnFromTheEditorBefore();
     refusesWhatIsNoRecording();
     return checkResult();
 }

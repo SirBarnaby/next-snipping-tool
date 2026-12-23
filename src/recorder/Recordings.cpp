@@ -4,6 +4,7 @@
 #include "recorder/RecordingFiles.h"
 #include "recorder/RecordingNumber.h"
 #include "recorder/editor/AppLink.h"
+#include "recorder/editor/SharedRecording.h"
 #include "recorder/gif/GifFrames.h"
 #include "recorder/gif/GifRepair.h"
 #include "text/Text.h"
@@ -68,9 +69,9 @@ std::shared_ptr<const Image> firstPictureOf(const std::filesystem::path& gif) {
 // Tells when an editor has ended, however that was.
 class Recordings::EditorWatch {
 public:
-    EditorWatch(HANDLE editor, std::function<void()> ended) : ended_(std::move(ended)) {
+    EditorWatch(HANDLE editor, std::function<void()> ended) : ended_(std::move(ended)), id_(GetProcessId(editor)) {
         HANDLE own = nullptr;
-        if (!DuplicateHandle(GetCurrentProcess(), editor, GetCurrentProcess(), &own, SYNCHRONIZE, FALSE, 0)) {
+        if (!DuplicateHandle(GetCurrentProcess(), editor, GetCurrentProcess(), &own, SYNCHRONIZE | PROCESS_DUP_HANDLE, FALSE, 0)) {
             throwLastError("an editor");
         }
         process_.reset(own);
@@ -84,9 +85,12 @@ public:
     EditorWatch& operator=(const EditorWatch&) = delete;
 
     [[nodiscard]] bool isOpen() const noexcept { return WaitForSingleObject(process_.get(), 0) == WAIT_TIMEOUT; }
+    [[nodiscard]] HANDLE process() const noexcept { return process_.get(); }
+    [[nodiscard]] DWORD id() const noexcept { return id_; }
 
 private:
     std::function<void()> ended_;
+    DWORD id_;
     Handle process_;
     HANDLE wait_ = nullptr;
 };
@@ -103,7 +107,11 @@ struct Recordings::Entry {
     bool isWritten = false;
     std::exception_ptr failure;  // of the GIF
     bool isReleased = false;
-    std::unique_ptr<EditorWatch> editor;
+    // Edit pressed twice at once starts two, and one of them ends by itself.
+    std::vector<std::unique_ptr<EditorWatch>> editors;
+    std::shared_ptr<const editor::SharedRecording> edited;  // what the last editor has made of it
+
+    [[nodiscard]] bool isBeingEdited() const { return std::ranges::any_of(editors, &EditorWatch::isOpen); }
 };
 
 Recordings::Recordings(Setup setup, Events events) : setup_(std::move(setup)), events_(std::move(events)) {}
@@ -113,7 +121,7 @@ Recordings::~Recordings() {
     isOver_ = true;
     work_.clear();
     for (Entry& entry : entries_ | std::views::values) {
-        entry.editor.reset();
+        entry.editors.clear();
         endSession(entry);
     }
 }
@@ -447,22 +455,50 @@ Handle Recordings::openEditor(std::uint64_t number, const link::Message::Saved& 
     std::vector<std::wstring> words = setup_.editorWords;
     words.push_back(std::to_wstring(number));
     try {
-        Handle editor = editor::openEditor({.clip = *entry.clip, .gifBytes = entry.gifBytes, .number = number, .saved = saved},
-                                           setup_.editor, words, setup_.apart);
+        const editor::Recording recording{.clip = *entry.clip, .gifBytes = entry.gifBytes, .number = number, .saved = saved};
+        Handle editor = editor::openEditor(recording, entry.edited.get(), setup_.editor, words, setup_.apart);
         if (editor) {
-            entry.editor = std::make_unique<EditorWatch>(editor.get(), [this, number] {
+            entry.editors.push_back(std::make_unique<EditorWatch>(editor.get(), [this, number] {
                 tell(number, [this, number] {
-                    Entry& closed = *find(number);
-                    if (closed.isReleased && closed.editor && !closed.editor->isOpen()) {
+                    Entry& left = *find(number);
+                    std::erase_if(left.editors, [](const auto& each) { return !each->isOpen(); });
+                    if (left.isReleased && left.editors.empty()) {
                         entries_.erase(number);
                     }
                 });
-            });
+            }));
         }
         return editor;
     } catch (const std::system_error&) {
         return {};
     }
+}
+
+std::function<void()> Recordings::takeEdited(std::uint64_t number, HWND from, const link::Message::Edited& edited) {
+    const Entry* const entry = find(number);
+    if (!entry) {
+        return nullptr;
+    }
+    DWORD process = 0;
+    GetWindowThreadProcessId(from, &process);
+    const auto sender = std::ranges::find(entry->editors, process, &EditorWatch::id);
+    if (sender == entry->editors.end()) {
+        return nullptr;  // from before the app was started again
+    }
+    try {
+        if (auto handles = editor::takeFrom((*sender)->process(), edited)) {
+            return [this, alive = std::weak_ptr(alive_), number,
+                    taken = std::make_shared<const editor::SharedRecording>(std::move(*handles))] {
+                Entry* const still = alive.expired() ? nullptr : find(number);
+                if (still) {
+                    still->edited = taken;
+                }
+            };
+        }
+    } catch (const std::system_error&) {
+        return nullptr;  // it was ended just now
+    }
+    return nullptr;
 }
 
 void Recordings::release(std::uint64_t number) {
@@ -471,7 +507,7 @@ void Recordings::release(std::uint64_t number) {
         return;
     }
     entry->isReleased = true;
-    if (!entry->editor || !entry->editor->isOpen()) {
+    if (!entry->isBeingEdited()) {
         entries_.erase(number);
     }
 }

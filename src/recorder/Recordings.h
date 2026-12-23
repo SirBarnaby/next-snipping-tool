@@ -93,6 +93,10 @@ public:
     // The editor's process. Null if there is one already, which comes to the front, or if it can't
     // be started.
     [[nodiscard]] Handle openEditor(std::uint64_t number, const link::Message::Saved& saved);
+    // What the editor behind that window has made of it, while it waits for the answer to its message.
+    // Once the app has the GIF for good it calls the result, and Edit goes on from there. Null if there
+    // is nothing to take, and then Edit stays at the version before.
+    [[nodiscard]] std::function<void()> takeEdited(std::uint64_t number, HWND from, const link::Message::Edited& edited);
     // The app doesn't need it any more. While its editor is open it stays all the same.
     void release(std::uint64_t number);
     // Takes release() back, for a GIF that the editor has saved since. False if it is gone.

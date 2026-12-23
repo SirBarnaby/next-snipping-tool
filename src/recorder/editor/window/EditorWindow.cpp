@@ -79,14 +79,14 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
                .least = {640, 480},
                .unseen = setup.unseen}),
       content_(load(WindowMarkup)),
-      model_(setup.recording.clip),
+      model_(setup.recording.clip, setup.recording.edited),
       threads_(std::min(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), MostThreads),
                workInTheBackground),
-      gif_(setup.recording.clip, setup.recording.gifBytes, setup.newFile, threads_,
+      gif_(setup.recording.latest(), setup.recording.gifBytes, setup.newFile, threads_,
            [this] { inbox_.add([this] { showFinished(); }); }, FinishedGif::ShortestWait, workInTheBackground),
       life_(model_,
             {.recording = setup.recording.number,
-             .recorded = setup.recording.clip,
+             .recorded = setup.recording.latest(),
              .saved = setup.recording.saved,
              .later =
                  [this](std::function<void()> what) {
@@ -94,7 +94,8 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
                          what();
                          goOn();
                      });
-                 }},
+                 },
+             .offer = setup.offer},
             gif_, app, *this),
       question_(window_, std::wstring(text(Text::SaveChangesQuestion)),
                 [this](EditorLife::Answer answer) {

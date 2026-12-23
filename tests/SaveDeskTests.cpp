@@ -31,7 +31,13 @@ struct Desk {
           desk({.recording = 42,
                 .recorded = clip,
                 .saved = {.place = place, .stamp = 1},
-                .later = clock.later()},
+                .later = clock.later(),
+                .offer =
+                    [this](const Clip& offered, std::uint64_t bytes) {
+                        CHECK(bytes > 0);
+                        offers.push_back(offered);
+                        return SaveDesk::Offer{.edited = {.pictures = 1, .list = offers.size()}, .open = isOffered};
+                    }},
                gif, app, [this](const SaveDesk::Outcome& outcome) { told.push_back(outcome); }) {}
 
     template <typename Holds>
@@ -60,6 +66,8 @@ struct Desk {
     Time& now = clock.now;
     FakeApp app;
     std::vector<SaveDesk::Outcome> told;
+    std::vector<Clip> offers;  // for the next editor
+    std::shared_ptr<int> isOffered = std::make_shared<int>();
     FinishedGif gif;
     SaveDesk desk;
 };
@@ -71,7 +79,8 @@ void savesThroughTheApp() {
     desk.desk.ask(Task::Save, edited);  // pressed twice
     CHECK(desk.untilSent(1) && desk.told.empty() && desk.desk.isSaving(edited));
     CHECK((desk.app.sent[0] == Message{.what = What::SaveGif, .recording = 42, .file = L"gif 1",
-                                       .saved = {.place = L"first.gif", .stamp = 1}}));
+                                       .saved = {.place = L"first.gif", .stamp = 1}, .edited = {.pictures = 1, .list = 1}}));
+    CHECK(desk.offers == std::vector{edited} && desk.isOffered.use_count() == 1);  // the app has taken it
     CHECK(desk.files->given == 1 || desk.files->deleted == 0);
     desk.desk.hear({.what = What::GifSaved, .recording = 7});  // another recording
     CHECK(desk.told.empty());
@@ -83,7 +92,7 @@ void savesThroughTheApp() {
     CHECK(desk.told.size() == 2 && !desk.told[1].failure && desk.app.sent.size() == 1);
     desk.desk.ask(Task::Save, desk.clip);  // everything undone, but the edited one is in its place
     CHECK(desk.untilSent(2) && desk.app.sent[1].saved.place == L"moved.gif" && desk.app.sent[1].saved.stamp == 7);
-    CHECK(desk.app.sent[1].file == L"gif 2");
+    CHECK(desk.app.sent[1].file == L"gif 2" && desk.offers.size() == 2 && desk.offers[1] == desk.clip);
 }
 
 void copiesWhatTheAppHas() {
@@ -102,6 +111,9 @@ void copiesWhatTheAppHas() {
     CHECK(desk.untilSent(3) && desk.app.sent[2].what == What::CopyGif && desk.app.sent[2].file.empty());
     desk.answer(What::GifCopied);
     CHECK(desk.told.size() == 3 && desk.files->made == 1);
+    desk.desk.ask(Task::Copy, withDelay(desk.clip, 10));  // which leaves what is saved as it is
+    CHECK(desk.untilSent(4) && desk.app.sent[3].file == L"gif 2" && desk.app.sent[3].edited == Message::Edited{});
+    CHECK(desk.offers.size() == 1);
 }
 
 void saysWhyItWasNotSaved() {

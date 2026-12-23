@@ -6,6 +6,7 @@
 #include "GifReader.h"
 #include "OnWindows.h"
 #include "EditorSamples.h"
+#include "core/Number.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/AppLink.h"
 #include "win/Clock.h"
@@ -280,10 +281,12 @@ void leavesNoHalfGif() {
 
 // ---- The app opens editors ----
 
+Handle handleIn(const std::wstring& argument) { return handleFrom(snip::readNumber(argument).value_or(0)); }
+
 int playEditor(const std::vector<std::wstring>& arguments) {
     const std::filesystem::path folder = arguments[3];
-    Handle pictures = handleFrom(arguments[4]);
-    Handle list = handleFrom(arguments[5]);
+    const Handle pictures = handleIn(arguments[4]);
+    const Handle list = handleIn(arguments[5]);
     const Recording recording = openShared(pictures.get(), list.get(), folder);
     int forward = 0;
     AppLink link(
@@ -302,7 +305,7 @@ void opensOneEditorForEachRecording() {
     const TestFolder folder;
     const std::wstring apart = L" of editors " + std::to_wstring(GetCurrentProcessId());
     const auto open = [&](const Recording& recording) {
-        return openEditor(recording, thisProgram(), {L"editor", apart, folder.path.wstring()}, apart);
+        return openEditor(recording, nullptr, thisProgram(), {L"editor", apart, folder.path.wstring()}, apart);
     };
     Recording first{.clip = recorded(), .number = 1};
     first.clip.store = std::make_shared<PictureStore>(20, 20, std::make_unique<FileBlocks>(folder.path));

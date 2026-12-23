@@ -13,6 +13,7 @@
 #include "recorder/gif/EncodingThreads.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -27,6 +28,7 @@ public:
     struct Setup {
         Recording recording;
         FinishedGif::NewFile newFile;
+        std::function<SaveDesk::Offer(const Clip& clip, std::uint64_t gifBytes)> offer = {};  // see SaveDesk
         bool unseen = false;  // for tests, see ControlsWindow
     };
 

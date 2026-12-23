@@ -68,9 +68,9 @@ bool showEditor(std::uint64_t recording, const std::wstring& apart, DWORD longes
     }
 }
 
-Handle openEditor(const Recording& recording, const std::filesystem::path& program,
+Handle openEditor(const Recording& recording, const SharedRecording* edited, const std::filesystem::path& program,
                   const std::vector<std::wstring>& words, const std::wstring& apart) {
-    return showEditor(recording.number, apart) ? Handle{} : startWith(share(recording), program, words);
+    return showEditor(recording.number, apart) ? Handle{} : startWith(share(recording), edited, program, words);
 }
 
 }  // namespace snip::recorder::editor

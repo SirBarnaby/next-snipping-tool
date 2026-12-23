@@ -41,7 +41,10 @@ Names namesOf(Command command, bool isPlaying) {
 
 }  // namespace
 
-EditorModel::EditorModel(Clip recorded) : history_(recorded), saved_(std::move(recorded)) {}
+EditorModel::EditorModel(const Clip& recorded, const std::optional<Clip>& edited)
+    : history_(recorded), saved_(edited.value_or(recorded)) {
+    history_.change(saved_);
+}
 
 CommandLook EditorModel::look(Command command) const {
     const Names names = namesOf(command, isPlaying());

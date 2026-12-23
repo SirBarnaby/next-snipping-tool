@@ -175,7 +175,7 @@ struct Journey : Stage {
     }
 
     [[nodiscard]] Handle open() const {
-        return recorder::editor::openEditor(recording, thisProgram(), {name, EditorWord, std::to_wstring(recording.number)}, name);
+        return recorder::editor::openEditor(recording, nullptr, thisProgram(), {name, EditorWord, std::to_wstring(recording.number)}, name);
     }
 
     Recording recording{.number = newRecordingNumber()};

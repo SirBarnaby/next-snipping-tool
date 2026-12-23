@@ -56,8 +56,9 @@ public:
     static constexpr int SmallestBrush = 4;
     static constexpr int LargestBrush = 200;
 
-    // The clip needs at least one frame.
-    explicit EditorModel(Clip recorded);
+    // The clip needs at least one frame. If it was edited and saved before, that is where this goes
+    // on, and one step back is all that was recorded.
+    explicit EditorModel(const Clip& recorded, const std::optional<Clip>& edited = std::nullopt);
 
     [[nodiscard]] const Clip& clip() const noexcept { return history_.now(); }
     [[nodiscard]] Mode mode() const noexcept { return mode_; }

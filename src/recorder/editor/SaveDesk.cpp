@@ -109,6 +109,7 @@ void SaveDesk::take(const FinishedGif::Result& result) {
     Job& job = jobs_.front();
     job.file = result.file;
     job.path = job.file->close();
+    job.bytes = result.bytes;
     job.state = State::Reaching;
 }
 
@@ -146,11 +147,15 @@ void SaveDesk::reach(Job& job, Time now) {
         job.next = now + BetweenLooks;
         return;
     }
+    // Together with the GIF, so the app never has one without the other. A copy is for the clipboard
+    // only, and what was saved stays as it is.
+    const Offer offer = job.task == Task::Save && setup_.offer ? setup_.offer(job.clip, job.bytes) : Offer{};
     const link::Message message{.what = messageFor(job.task),
                                 .recording = setup_.recording,
                                 .why = job.why.value_or(SaveFailure{}),
                                 .file = job.path,
-                                .saved = setup_.saved};
+                                .saved = setup_.saved,
+                                .edited = offer.edited};
     if (app_.send(message)) {
         if (job.task == Task::Complain) {  // there is no answer to that
             end();

@@ -2,10 +2,8 @@
 
 #include "recorder/RecordingFiles.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -28,16 +26,62 @@ View mapForReading(HANDLE mapping) {
     return view;
 }
 
+// All of a file with pictures.
+class MappedFile {
+public:
+    explicit MappedFile(HANDLE file) {
+        LARGE_INTEGER size{};
+        if (!GetFileSizeEx(file, &size)) {
+            throwLastError("GetFileSizeEx");
+        }
+        if (size.QuadPart == 0) {
+            return;  // an editor that has made no pictures. Windows can't map such a file
+        }
+        const Handle mapping(CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr));
+        if (!mapping) {
+            throwLastError("CreateFileMapping");
+        }
+        view_ = mapForReading(mapping.get());
+        bytes_ = {static_cast<const std::byte*>(view_.get()), static_cast<std::size_t>(size.QuadPart)};
+    }
+
+    [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return bytes_; }
+
+private:
+    View view_;
+    std::span<const std::byte> bytes_;
+};
+
 // The pictures of the recording, which only this process can't change, and room for new ones.
 class EditorBlocks final : public BlockSource {
 public:
-    EditorBlocks(View recorded, const std::filesystem::path& folder) : recorded_(std::move(recorded)), own_(folder) {}
+    EditorBlocks(MappedFile recorded, const std::filesystem::path& folder)
+        : recorded_(std::move(recorded)), own_(folder) {}
     std::span<std::byte> newBlock() override { return own_.newBlock(); }
 
+    [[nodiscard]] std::span<const std::byte> recorded() const noexcept { return recorded_.bytes(); }
+    [[nodiscard]] const FileBlocks& own() const noexcept { return own_; }
+
+    // As PlaceOf for packEdited().
+    [[nodiscard]] std::uint64_t placeOf(const std::byte* tile) const {
+        const std::span<const std::byte> recorded = recorded_.bytes();
+        const bool isRecorded = tile >= recorded.data() && tile < recorded.data() + recorded.size();
+        return isRecorded ? static_cast<std::uint64_t>(tile - recorded.data()) : own_.placeOf(tile) | InEditedFile;
+    }
+
 private:
-    View recorded_;
+    MappedFile recorded_;
     FileBlocks own_;
 };
+
+template <typename Blocks>
+const Blocks& blocksOf(const Clip& clip) {
+    const auto* const blocks = dynamic_cast<const Blocks*>(&clip.store->blocks());
+    if (!blocks) {
+        throw std::invalid_argument("The pictures of the recording aren't in such a file");
+    }
+    return *blocks;
+}
 
 // The memory starts with how many bytes of it are used, because Windows only tells whole pages.
 Handle makeList(std::span<const std::byte> list) {
@@ -119,33 +163,51 @@ std::wstring quoted(const std::wstring& argument) {
     return result.append(slashes, L'\\') + L'"';
 }
 
-std::wstring numberOf(HANDLE handle) { return std::to_wstring(reinterpret_cast<std::uintptr_t>(handle)); }
+// Not to be inherited by any program that is started while the app keeps it.
+Handle copyFrom(HANDLE process, std::uint64_t number, DWORD access) {
+    HANDLE copy = nullptr;
+    if (!DuplicateHandle(process, reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(number)), GetCurrentProcess(), &copy,
+                         access, FALSE, 0)) {
+        throwLastError("DuplicateHandle");
+    }
+    return Handle(copy);
+}
 
 }  // namespace
 
 SharedRecording share(const Recording& recording) {
-    const auto* const files = dynamic_cast<const FileBlocks*>(&recording.clip.store->blocks());
-    if (!files) {
-        throw std::invalid_argument("The pictures of the recording aren't in a file");
-    }
+    const auto& files = blocksOf<FileBlocks>(recording.clip);
     const std::vector<std::byte> list =
-        packRecording(recording, [files](const std::byte* tile) { return files->placeOf(tile); });
-    return {.pictures = files->shareForReading(), .list = makeList(list)};
+        packRecording(recording, [&files](const std::byte* tile) { return files.placeOf(tile); });
+    return {.pictures = files.shareForReading(), .list = makeList(list)};
 }
 
 Recording openShared(HANDLE pictures, HANDLE list, const std::filesystem::path& folder) {
-    LARGE_INTEGER size{};
-    if (!GetFileSizeEx(pictures, &size)) {
-        throwLastError("GetFileSizeEx");
-    }
-    const Handle mapping(CreateFileMappingW(pictures, nullptr, PAGE_READONLY, 0, 0, nullptr));
-    if (!mapping) {
-        throwLastError("CreateFileMapping");
-    }
-    View file = mapForReading(mapping.get());
-    const std::span bytes(static_cast<const std::byte*>(file.get()), static_cast<std::size_t>(size.QuadPart));
+    MappedFile file(pictures);
+    const std::span<const std::byte> bytes = file.bytes();
     const View listView = mapForReading(list);
     return unpackRecording(readList(listView.get()), bytes, std::make_unique<EditorBlocks>(std::move(file), folder));
+}
+
+SharedRecording shareEdited(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes) {
+    const auto& blocks = blocksOf<EditorBlocks>(recorded);
+    const std::vector<std::byte> list =
+        packEdited(recorded, edited, gifBytes, [&blocks](const std::byte* tile) { return blocks.placeOf(tile); });
+    return {.pictures = blocks.own().shareForReading(), .list = makeList(list)};
+}
+
+std::optional<SharedRecording> takeFrom(HANDLE editor, const link::Message::Edited& edited) {
+    if (edited.pictures == 0 || edited.list == 0) {
+        return std::nullopt;
+    }
+    return SharedRecording{.pictures = copyFrom(editor, edited.pictures, GENERIC_READ),
+                           .list = copyFrom(editor, edited.list, FILE_MAP_READ)};
+}
+
+void openEdited(Recording& recording, HANDLE pictures, HANDLE list) {
+    const MappedFile file(pictures);
+    const View listView = mapForReading(list);
+    unpackEdited(recording, readList(listView.get()), blocksOf<EditorBlocks>(recording.clip).recorded(), file.bytes());
 }
 
 std::wstring commandLine(const std::vector<std::wstring>& command) {
@@ -156,14 +218,20 @@ std::wstring commandLine(const std::vector<std::wstring>& command) {
     return line;
 }
 
-Handle startWith(const SharedRecording& recording, const std::filesystem::path& program,
+Handle startWith(const SharedRecording& recording, const SharedRecording* edited, const std::filesystem::path& program,
                  const std::vector<std::wstring>& arguments) {
     std::vector<std::wstring> all{program.wstring()};
     all.insert(all.end(), arguments.begin(), arguments.end());
     std::wstring command = commandLine(all);
-    std::array<HANDLE, 2> handles = {recording.pictures.get(), recording.list.get()};
+    std::vector<HANDLE> handles = {recording.pictures.get(), recording.list.get()};
+    SharedRecording copy;  // of what the app keeps, because only these can be inherited
+    if (edited) {
+        copy = {.pictures = copyForReading(edited->pictures.get(), GENERIC_READ),
+                .list = copyForReading(edited->list.get(), FILE_MAP_READ)};
+        handles.insert(handles.end(), {copy.pictures.get(), copy.list.get()});
+    }
     for (const HANDLE handle : handles) {
-        command += L' ' + numberOf(handle);
+        command += L' ' + std::to_wstring(numberOf(handle));
     }
     HandleList inherited(handles);
     STARTUPINFOEXW startup{};
@@ -178,8 +246,8 @@ Handle startWith(const SharedRecording& recording, const std::filesystem::path& 
     return Handle(started.hProcess);
 }
 
-Handle handleFrom(const std::wstring& number) noexcept {
-    const auto value = static_cast<std::uintptr_t>(std::wcstoull(number.c_str(), nullptr, 10));
+Handle handleFrom(std::uint64_t number) noexcept {
+    const auto value = static_cast<std::uintptr_t>(number);
     constexpr std::uintptr_t Largest = 0x7FFFFFFF;  // above are special ones, such as "this process"
     DWORD flags = 0;
     const HANDLE handle = reinterpret_cast<HANDLE>(value);
