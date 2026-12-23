@@ -50,6 +50,13 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - The editor sends the last `saved` back with every save, so an app that was started again knows the place too. The app writes over that file only if its stamp is still the same. Otherwise it is someone else's, and the GIF gets a name of its own beside it.
 - If the app is gone, the editor keeps the file, starts the app and sends again.
 - An editor whose window is closed goes on until the new GIF is written. If that fails it sends `GifNotSaved`, and the app's card offers Edit, which is `ShowEditor`. Closing that card is `EndEditor`. Closing any other card never ends an editor.
+### The main program
+
+`app::App` (`src/app/App.h`) is what a snip or a GIF goes through once it is taken: preview, clipboard, folder, and what the person does with it afterwards. It decides nothing about saving itself; `core/Saving` does.
+
+- Everything happens on the main thread. What other threads report comes through `Inbox`, in order.
+- Whatever opens something, such as a folder picker or another process, is a door that is handed in. So tests go through whole journeys without anything appearing.
+- A finished recording comes in through `gifTaken()`. What the editor hands over comes through the link.
 ## Style
 
 - C++20. Namespace `snip`, the recorder in `snip::recorder`.

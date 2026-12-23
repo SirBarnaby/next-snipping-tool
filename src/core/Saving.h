@@ -29,6 +29,8 @@ struct SaveJob {
 };
 
 enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkGone, FileInUse };
+// In a sentence, for the second line of a card.
+[[nodiscard]] std::wstring reasonOf(SaveFailure why, const Folder& folder);
 
 // Where snips go, and what the preview says about it. There is one choice: a folder, or the
 // clipboard only. The clipboard gets every snip in both cases, which is not decided here.
@@ -48,6 +50,8 @@ public:
     void undoStop();
     [[nodiscard]] std::vector<SaveJob> saveTheseToo();
     [[nodiscard]] std::optional<SaveJob> saveLast();  // Save, and its shortcut. Saving stays as it is
+    // The same for one that the GIF editor hands over and that was never saved.
+    [[nodiscard]] SaveJob saveOnce(SnipNumber snip);
     void movedLast(const Folder& folder);
     // From the card that says saving failed. Only this sends waiting snips somewhere else.
     [[nodiscard]] std::vector<SaveJob> chooseForWaiting(const Folder& folder);
@@ -55,9 +59,16 @@ public:
     // What became of a job.
     void saved(SnipNumber snip);
     void failed(SnipNumber snip, SaveFailure why);
+    // One that was still waiting when the app ended. It is tried again like any other.
+    void goOn(const SaveJob& left);
     // The folder is there again, or it is time for another try.
     [[nodiscard]] std::vector<SaveJob> tryAgain(const Folder& folder) const;
     [[nodiscard]] std::size_t waiting() const noexcept;
+    // The folders that something waits for, each once.
+    [[nodiscard]] std::vector<Folder> waitedFor() const;
+    // Opens the card about what waits again, from the notification area.
+    void showWaiting() noexcept { failureOpen_ = waiting() > 0; }
+    [[nodiscard]] const Folder& lastUsed() const noexcept { return lastUsed_; }
 
     void cardClosed();
     // Nothing if there is nothing to show. It has every button; keepWantedButtons() takes away

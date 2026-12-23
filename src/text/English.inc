@@ -34,6 +34,8 @@ SNIP_TEXT(SavingStopped, L"Saving stopped")
 SNIP_TEXT(CopiedSavingOff, L"Copied. Saving is off.")
 SNIP_TEXT(CouldNotSave, L"Couldn't save to {0}.")
 SNIP_TEXT(CouldNotCopy, L"Couldn't copy. Another app is using the clipboard.")
+SNIP_TEXT(ChangesNotSaved, L"Couldn't save the changes.")
+SNIP_TEXT(GifAsBefore, L"The GIF is as it was before.")
 // Snips and GIFs together, on the card and in the tray menu
 SNIP_TEXT(WaitingOne, L"1 not saved yet")
 SNIP_TEXT(WaitingOther, L"{0} not saved yet")
@@ -57,6 +59,7 @@ SNIP_TEXT(Pin, L"Pin")
 SNIP_TEXT(Draw, L"Draw")
 SNIP_TEXT(Move, L"Move")
 SNIP_TEXT(Undo, L"Undo")
+SNIP_TEXT(EditGif, L"Edit")
 
 // Everywhere
 SNIP_TEXT(Copy, L"Copy")

@@ -258,6 +258,32 @@ void hidesOnlyWhatIsSwitchedOff() {
           card.offers[1].button == Card::Button::Draw);
 }
 
+void goesOnAfterARestart() {
+    Saving saving(Screenshots);
+    saving.goOn({1, ClientWork});
+    saving.goOn({2, ClientWork});
+    saving.goOn({3, Receipts});
+    CHECK(shown(saving) == L"nothing");
+    saving.saved(1);
+    saving.saved(2);
+    CHECK(shown(saving) == L"2 saved to Client work | Pin, Draw, Move");
+    saving.failed(3, SaveFailure::FolderGone);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Receipts."));
+    CHECK(saving.waitedFor() == std::vector{Receipts});
+    saving.cardClosed();
+    saving.cardClosed();
+    CHECK(shown(saving) == L"nothing");
+    saving.showWaiting();  // from the notification area
+    CHECK(shown(saving).starts_with(L"Couldn't save to Receipts."));
+}
+
+void savesOnceForTheEditor() {
+    Saving saving(Screenshots);
+    CHECK((saving.saveOnce(9) == SaveJob{9, Screenshots}));
+    saving.saved(9);
+    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move" && !saving.chosen());
+}
+
 void aFastSeriesNeverWaits() {
     Saving saving(Screenshots);
     saving.choose(ClientWork);
@@ -287,6 +313,8 @@ int main() {
     aFailureHidesNothingElse();
     offersOnlySnipsTakenAfterStopping();
     hidesOnlyWhatIsSwitchedOff();
+    goesOnAfterARestart();
+    savesOnceForTheEditor();
     aFastSeriesNeverWaits();
     return snip::test::checkResult();
 }

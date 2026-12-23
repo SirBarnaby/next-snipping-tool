@@ -333,6 +333,30 @@ void writesOverOnlyTheSameFile(const TestFolder& test) {
     CHECK(waiting == 1);
 }
 
+void movesAndCopies(const TestFolder& test) {
+    const fs::path from = test / L"from";
+    const fs::path to = test / L"to";
+    fs::create_directories(from);
+    fs::create_directories(to);
+    Report report;
+    SnipFiles files((test / L"own8").wstring(), report.events());
+    files.add(1, picture(1), L"one", Moment::now(), folderAt(from));
+    files.move(1, folderAt(to));
+    files.move(1, folderAt(test / L"not there"));  // fails, and nothing is lost
+    CHECK(files.finish(10s));
+    CHECK(namesIn(from).empty() && namesIn(to) == std::vector<std::wstring>{L"one.png"});
+    CHECK(report.failed.contains(1) && report.saved[1].place == (to / L"one.png").wstring());
+
+    Report later;
+    const Saved saved = report.saved[1];
+    SnipFiles again((test / L"own9").wstring(), later.events());
+    again.keepCopy(5, 50, saved);
+    again.keepCopy(6, 60, {.place = saved.place, .stamp = saved.stamp + 1});  // someone has changed it
+    CHECK(again.finish(10s));
+    CHECK(later.kept.contains(5) && !later.kept.contains(6) && later.failed.contains(6));
+    CHECK(isWholePng(later.kept[5]) && namesIn(to).size() == 1);
+}
+
 void cleansUp(const TestFolder& test) {
     const fs::path own = test / L"own7";
     Report report;
@@ -521,6 +545,7 @@ int wmain(int argc, wchar_t** argv) {
     saysWhatIsWrong(test);
     survivesAFullDisk(test);
     writesOverOnlyTheSameFile(test);
+    movesAndCopies(test);
     cleansUp(test);
     losesNothingInACrash(test, argv[0]);
     losesNothingAtTheWorstMoment(test, argv[0]);

@@ -97,8 +97,9 @@ if(MSVC)
   target_link_libraries(snip_keys PUBLIC snip_core user32)
 
   # What the main program is made of, apart from its main().
-  add_library(snip_app STATIC src/app/Inbox.cpp src/app/TrayIcon.cpp)
-  target_link_libraries(snip_app PUBLIC snip_keys snip_link snip_settings snip_ui ole32 shell32 user32 windowscodecs)
+  add_library(snip_app STATIC src/app/App.cpp src/app/Inbox.cpp src/app/TrayIcon.cpp)
+  target_link_libraries(snip_app PUBLIC
+    snip_clipboard snip_files snip_keys snip_link snip_settings snip_ui ole32 shell32 user32 windowscodecs)
 endif()
 
 enable_testing()
