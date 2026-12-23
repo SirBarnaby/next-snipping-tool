@@ -9,6 +9,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -25,6 +26,11 @@ public:
         std::function<bool()> startsAtSignIn;
         std::function<void(bool on)> startAtSignIn;
         std::function<void(const std::wstring& details)> copyDetails;
+        // Hears what is pressed, and nobody else does, until what it returns is gone. It tells
+        // nothing if the person has changed their mind.
+        using Pressed = std::function<void(std::optional<Shortcut> keys)>;
+        std::function<std::shared_ptr<void>(Pressed pressed)> listenForKeys;
+        std::function<bool(const Shortcut& keys)> isFree;  // whether no other app has them
         // The recorder's own page, or nothing for the usual one.
         std::function<controls::xaml::UIElement()> gifPage;
     };
@@ -36,6 +42,13 @@ public:
 
     // For tests: the control of each switch on the page that shows.
     [[nodiscard]] controls::xaml::Controls::ToggleSwitch switchOf(bool Settings::* value) const;
+    struct ShortcutRow {
+        Shortcut Settings::* which;
+        controls::xaml::Controls::ToggleSwitch toggle;
+        controls::xaml::Controls::Button keys;
+        controls::xaml::Controls::TextBlock below;
+    };
+    [[nodiscard]] const std::vector<ShortcutRow>& shortcuts() const noexcept { return shortcuts_; }
     [[nodiscard]] const std::vector<controls::xaml::Controls::RadioButton>& looks() const noexcept { return looks_; }
     [[nodiscard]] const std::vector<controls::xaml::Controls::Button>& buttons() const noexcept { return buttons_; }
     [[nodiscard]] const std::vector<controls::xaml::Controls::ComboBox>& lists() const noexcept { return lists_; }
@@ -57,6 +70,12 @@ private:
     void addLooks(const Panel& page);
     void addGifRate(const Panel& page, const PageRow& row);
     void addShortcut(const Panel& page, const PageRow& row);
+    void refreshShortcut(const ShortcutRow& row, std::optional<Text> help) const;
+    void switchShortcut(Shortcut Settings::* which, bool on);
+    void chooseKeys(Shortcut Settings::* which);
+    void stopChoosing();
+    void keysPressed(const std::optional<Shortcut>& keys);
+    [[nodiscard]] std::optional<std::wstring> whyNot(Shortcut Settings::* which, const Shortcut& keys) const;
     void addFolders(const Panel& page);
     void addLive(const Panel& page, bool preview);
     void addAbout(const Panel& page);
@@ -78,6 +97,11 @@ private:
     std::vector<controls::xaml::Controls::RadioButton> looks_;
     std::vector<controls::xaml::Controls::Button> buttons_;
     std::vector<controls::xaml::Controls::ComboBox> lists_;
+    std::vector<ShortcutRow> shortcuts_;
+    Shortcut Settings::* problemWith_ = nullptr;  // and why, until something else is tried
+    std::wstring problem_;
+    Shortcut Settings::* choosing_ = nullptr;  // waits for its new keys
+    std::shared_ptr<void> listener_;           // only as long
 };
 
 // For someone who asks for help: the version, Windows and the screens. No names and no paths.

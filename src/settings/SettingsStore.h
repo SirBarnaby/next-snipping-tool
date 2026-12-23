@@ -24,9 +24,9 @@ public:
     [[nodiscard]] Settings loadLastCustom() const;
     void keepLastCustom(const Settings& settings) const;
 
-    // The app tells the settings window whether it got the shortcut for saving the last snip.
-    void noteSaveShortcut(bool isOurs) const;
-    [[nodiscard]] bool isSaveShortcutTaken() const;
+    // The app tells the settings window whether another one has a shortcut that it wants.
+    void noteShortcut(Shortcut Settings::* which, bool isOurs) const;
+    [[nodiscard]] bool isTaken(Shortcut Settings::* which) const;
 
     // Tells when anything here changes, also from another process.
     [[nodiscard]] RegistryWatch& watch() noexcept { return watch_; }

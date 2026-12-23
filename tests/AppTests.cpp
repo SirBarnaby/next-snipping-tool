@@ -89,6 +89,7 @@ struct Tested {
                                .dragOut = [this](const std::wstring& path) { opened.push_back(path); },
                                .showMenu = [this](POINT, const std::vector<MenuLine>& lines) { return choose(lines); },
                                .showInExplorer = [this](bool shown) { inExplorer.push_back(shown); },
+                               .useShortcuts = [this](const Settings& settings) { used = settings; },
                                .openSettings = [this] { opened.emplace_back(L"settings"); },
                                .startSnip = [this] { opened.emplace_back(L"snip"); },
                                .openEditor = [this](std::uint64_t recording) { opened.push_back(L"editor " + std::to_wstring(recording)); },
@@ -138,6 +139,7 @@ struct Tested {
     std::wstring wanted;
     StartOrder::Snip drawing;
     std::vector<bool> inExplorer;
+    std::optional<Settings> used;  // those with the shortcuts in use
     App app;
 };
 
@@ -524,6 +526,34 @@ void pinsSnips() {
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }));
 }
 
+void pinsTheLastOneByShortcut() {
+    const Place place(L"pinlast");
+    Tested tested(place);
+    tested.app.pinLast();
+    CHECK(tested.app.pins().count() == 0);  // there is none yet
+    const SnipNumber snip = tested.snip();
+    tested.app.cardClosed();
+    CHECK(!tested.app.card());
+    tested.app.pinLast();
+    tested.app.pinLast();
+    CHECK(tested.app.pins().count() == 1 && tested.app.pins().find(snip));
+    const SnipNumber gif = tested.app.gifTaken(9, place.gif("a"), std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
+    tested.app.cardClosed();
+    tested.app.setSnipping(true);
+    tested.app.pinLast();
+    CHECK(!tested.app.pins().find(gif));  // not in the way while an area is chosen
+    tested.app.setSnipping(false);
+    tested.app.pinLast();
+    CHECK(tested.app.pins().find(gif));
+
+    CHECK(tested.used == Settings{});
+    SettingsStore other(place.places().registry);
+    Settings changed;
+    changed.pinKeys.isOn = false;
+    other.save(changed, {});
+    CHECK(tested.waitFor([&] { return tested.used == changed; }));
+}
+
 void looksAfterASavedSnip() {
     const Place place(L"menu");
     Tested tested(place);
@@ -667,6 +697,7 @@ int main() {
     savesWhatWasDrawnOnASnip();
     anOlderVersionDoesntComeBack();
     pinsSnips();
+    pinsTheLastOneByShortcut();
     looksAfterASavedSnip();
     followsFileExplorer();
     return test::checkResult();

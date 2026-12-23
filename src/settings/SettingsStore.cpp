@@ -1,12 +1,13 @@
 #include "settings/SettingsStore.h"
 
+#include <algorithm>
+
 namespace snip {
 
 namespace {
 
 constexpr wchar_t Chosen[] = L"Chosen";
 constexpr wchar_t LastUsed[] = L"LastUsed";
-constexpr wchar_t ShortcutTaken[] = L"SaveShortcutTaken";
 constexpr wchar_t Custom[] = L"Custom";
 
 RegistryKey open(HKEY parent, const std::wstring& place) {
@@ -19,6 +20,10 @@ RegistryKey open(HKEY parent, const std::wstring& place) {
 // 1 to 9, as on the keys. A folder keeps its number when another one is removed.
 std::wstring numberName(std::size_t place) {
     return std::to_wstring(place + 1);
+}
+
+std::wstring takenName(Shortcut Settings::* which) {
+    return std::ranges::find(shortcutSettings(), which, &ShortcutSetting::value)->name + std::wstring(L"Taken");
 }
 
 Settings loadFrom(HKEY key) {
@@ -51,14 +56,14 @@ void SettingsStore::keepLastCustom(const Settings& settings) const {
     saveTo(custom.get(), settings, loadFrom(custom.get()));
 }
 
-void SettingsStore::noteSaveShortcut(bool isOurs) const {
-    if (isSaveShortcutTaken() == isOurs) {
-        writeNumber(settings_.get(), nullptr, ShortcutTaken, isOurs ? 0 : 1);
+void SettingsStore::noteShortcut(Shortcut Settings::* which, bool isOurs) const {
+    if (isTaken(which) == isOurs) {
+        writeNumber(settings_.get(), nullptr, takenName(which).c_str(), isOurs ? 0 : 1);
     }
 }
 
-bool SettingsStore::isSaveShortcutTaken() const {
-    return readNumber(settings_.get(), nullptr, ShortcutTaken).value_or(0) != 0;
+bool SettingsStore::isTaken(Shortcut Settings::* which) const {
+    return readNumber(settings_.get(), nullptr, takenName(which).c_str()).value_or(0) != 0;
 }
 
 FolderSettings SettingsStore::loadFolders() const {

@@ -37,7 +37,7 @@ void oneClickRemovesEveryExtra() {
     CHECK(!settings.previewPin && !settings.previewDraw && !settings.previewMove);
     CHECK(!settings.trayIcon && !settings.explorerMenu);
     // These change how things work, not how much there is to see.
-    CHECK(settings.pinOnEveryDesktop && settings.takeShortcut && settings.keepSnipsForADay && settings.gifPointer);
+    CHECK(settings.pinOnEveryDesktop && settings.takeKeys.isOn && settings.keepSnipsForADay && settings.gifPointer);
 
     settings.guideLines = true;
     CHECK(lookOf(settings) == Look::Custom);
@@ -70,6 +70,11 @@ void resetsOnePage() {
     CHECK(settings.gifFramesPerSecond == 20 && settings.gifPointer);
     CHECK(!settings.useAccent && !settings.delayButton);
 
+    settings.pinKeys.isOn = false;
+    settings.saveKeys.key = 'K';
+    resetPage(settings, SettingsPage::Shortcuts);
+    CHECK(settings.pinKeys == Settings{}.pinKeys && settings.saveKeys == Settings{}.saveKeys);
+
     applyLook(settings, Look::LikeWindows);
     settings.panelInCorner = true;
     resetPage(settings, SettingsPage::Panel);
@@ -90,7 +95,11 @@ void writesOnlyWhatChangedAndReadsItBack() {
     Settings everything;
     applyLook(everything, Look::LikeWindows);
     everything.useAccent = everything.pinOnEveryDesktop = everything.keepSnipsForADay = false;
-    everything.takeShortcut = everything.gifPointer = false;
+    everything.gifPointer = false;
+    everything.takeKeys = {.key = key::PrintScreen};
+    everything.pinKeys = {.key = 'P', .ctrl = true, .alt = true};
+    everything.saveKeys.isOn = false;
+    everything.gifKeys = {.key = key::F1, .win = true, .isOn = false};
     everything.panelInCorner = true;
     everything.gifFramesPerSecond = 50;
     CHECK(loadFrom(saved(everything, {})) == everything);
@@ -98,7 +107,7 @@ void writesOnlyWhatChangedAndReadsItBack() {
 
 void readsWhatOtherVersionsWrote() {
     CHECK(loadFrom({{L"SomethingNew", 7}}) == Settings{});
-    CHECK(loadFrom({{L"Panel", 2}, {L"GifFramesPerSecond", 60}, {L"GuideLines", 0xFFFFFFFF}}) == Settings{});
+    CHECK(loadFrom({{L"Panel", 2}, {L"GifFramesPerSecond", 60}, {L"GuideLines", 0xFFFFFFFF}, {L"PinKeys", 7}}) == Settings{});
 }
 
 }  // namespace

@@ -3,6 +3,8 @@
 // It presses keys, so it runs only in Windows Sandbox and refuses to start anywhere else.
 // See probes/sandbox/README.md. Results go to the console and, if named, to a file.
 
+#include "keys/HotKey.h"
+#include "keys/KeyChooser.h"
 #include "keys/KeyListener.h"
 
 #include <dwmapi.h>
@@ -13,11 +15,13 @@
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -275,6 +279,81 @@ void testHangingView() {
     expect(heard.timesStuck() == 1, "and the program is told once to start itself again");
 }
 
+// A window in front that waits for new keys, as the settings window does.
+class Choosing {
+public:
+    Choosing() {
+        std::promise<DWORD> started;
+        auto id = started.get_future();
+        thread_ = std::thread([this, &started] {
+            const HWND window = CreateWindowExW(WS_EX_TOPMOST, L"STATIC", L"New keys", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100,
+                                                400, 200, nullptr, nullptr, nullptr, nullptr);
+            SetForegroundWindow(window);
+            {
+                const snip::keys::KeyChooser chooser([this](std::optional<snip::Shortcut> keys) {
+                    const std::scoped_lock lock(mutex_);
+                    chosen_.push_back(keys ? snip::keysOf(*keys) : L"nothing");
+                });
+                started.set_value(GetCurrentThreadId());
+                MSG message;
+                while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+                    DispatchMessageW(&message);
+                }
+            }
+            DestroyWindow(window);
+        });
+        id_ = id.get();
+        std::this_thread::sleep_for(300ms);
+    }
+    ~Choosing() {
+        PostThreadMessageW(id_, WM_QUIT, 0, 0);
+        thread_.join();
+    }
+    std::vector<std::wstring> take() {
+        const std::scoped_lock lock(mutex_);
+        return std::exchange(chosen_, {});
+    }
+
+private:
+    std::mutex mutex_;
+    std::vector<std::wstring> chosen_;
+    std::thread thread_;
+    DWORD id_ = 0;
+};
+
+void testNewKeys() {
+    say("While new keys are chosen in the settings\n");
+    const auto withWin = [](WORD code, bool shift) {
+        return [code, shift] {
+            key(VK_LWIN, true);
+            if (shift) {
+                key(VK_LSHIFT, true);
+            }
+            tap(code);
+            if (shift) {
+                key(VK_LSHIFT, false);
+            }
+            key(VK_LWIN, false);
+        };
+    };
+    {
+        tap(VK_ESCAPE);  // Windows lets whoever had the last key put a window in front
+        Choosing choosing;
+        withWin('D', true)();
+        expect(choosing.take() == std::vector<std::wstring>{L"Win+Shift+D"}, "Win+Shift+D is chosen, once");
+        withWin('E', false)();
+        std::this_thread::sleep_for(1500ms);
+        expect(choosing.take() == std::vector<std::wstring>{L"Win+E"} && !FindWindowW(L"CabinetWClass", nullptr),
+               "Win+E is heard and opens nothing");
+        withWin('S', true)();
+        expect(choosing.take() == std::vector<std::wstring>{L"Win+Shift+S"}, "so is Win+Shift+S");
+        expect(visibleWindows().contains(L"in front: Static \"New keys\""), "and Start stays closed");
+        tap(VK_ESCAPE);
+        expect(choosing.take() == std::vector<std::wstring>{L"nothing"}, "Esc ends it");
+    }
+    expect(!appearsAfter(withWin('E', false)).empty(), "Win+E is Windows' own again");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -291,6 +370,7 @@ int main(int argc, char** argv) {
         testStart();
         testKeysWhileChoosing();
         testHangingView();
+        testNewKeys();
     } catch (const std::exception& error) {
         say("stopped: %s\n", error.what());
         ++failures;

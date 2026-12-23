@@ -51,12 +51,14 @@ constexpr PageRow Pins[] = {
     {Kind::Help, Text::PinsHelp},
 };
 constexpr PageRow Gif[] = {
-    {Kind::Switch, Text::GifPointer, &Settings::gifPointer},
-    {Kind::GifRate, Text::GifRate},
+    {Kind::Switch, Text::GifPointer, &Settings::gifPointer, Text::GifPointerHelp},
+    {.kind = Kind::GifRate, .label = Text::GifRate, .help = Text::GifRateHelp},
 };
 constexpr PageRow Shortcuts[] = {
-    {Kind::Switch, Text::TakeShortcut, &Settings::takeShortcut, Text::TakeShortcutHelp},
-    {Kind::Shortcut, Text::SaveLastSnip, nullptr, Text::ShortcutTaken, Text::SaveLastKeys},
+    {.kind = Kind::Shortcut, .label = Text::TakeASnip, .help = Text::TakeASnipHelp, .keys = &Settings::takeKeys},
+    {.kind = Kind::Shortcut, .label = Text::PinLastSnip, .keys = &Settings::pinKeys},
+    {.kind = Kind::Shortcut, .label = Text::SaveLastSnip, .keys = &Settings::saveKeys},
+    {.kind = Kind::Shortcut, .label = Text::GifButton, .keys = &Settings::gifKeys},
 };
 constexpr PageRow About[] = {{Kind::About}};
 

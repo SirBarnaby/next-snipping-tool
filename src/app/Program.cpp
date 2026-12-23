@@ -7,7 +7,9 @@
 #include "draw/DrawWindow.h"
 #include "files/Disk.h"
 #include "files/Png.h"
+#include "app/Shortcuts.h"
 #include "keys/HotKey.h"
+#include "keys/KeyChooser.h"
 #include "settings/SettingsWindow.h"
 
 #include <ole2.h>
@@ -142,6 +144,11 @@ int runApp(const StartOrder& order, const Setup& setup) {
     Editors editors([&app](std::uint64_t recording, bool wasSnip, bool crashed) {
         app->later([&app, recording, wasSnip, crashed] { app->editorEnded(recording, crashed, wasSnip); });
     });
+    std::vector<Shortcuts::Action> actions;
+    if (!setup.places.isTest) {  // nor may a test take the keys of the person at the PC
+        actions = {{&Settings::pinKeys, [&app] { app->pinLast(); }}, {&Settings::saveKeys, [&app] { app->saveLast(); }}};
+    }
+    Shortcuts shortcuts(std::move(actions), setup.places.registry);
     app = std::make_unique<App>(
         setup.places,
         App::Doors{.pickFolder = []() -> std::optional<Folder> {
@@ -153,6 +160,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .dragOut = dragOut,
                    .showMenu = [&session](POINT at, const auto& lines) { return showMenu(session->window(), at, lines); },
                    .showInExplorer = [&explorerMenu](bool shown) { explorerMenu.show(shown); },
+                   .useShortcuts = [&shortcuts](const Settings& settings) { shortcuts.use(settings); },
                    .openSettings = [&setup] { openSettings(setup); },
                    .startSnip = [] {},
                    .openEditor =
@@ -169,11 +177,6 @@ int runApp(const StartOrder& order, const Setup& setup) {
     session = std::make_unique<Session>(
         Session::Events{.away = [&app](bool away) { app->setAway(away); }, .ending = [&app] { app->finish(); }},
         setup.places.apart);
-    std::unique_ptr<keys::HotKey> saveLast;
-    if (!setup.places.isTest) {
-        saveLast = std::make_unique<keys::HotKey>(MOD_WIN | MOD_SHIFT, 'F', [&app] { app->saveLast(); });
-        SettingsStore(setup.places.registry).noteSaveShortcut(saveLast->isOurs());
-    }
     if (!order.folder.empty()) {
         app->chooseFolder(folderAt(order.folder));
     }
@@ -264,6 +267,10 @@ int runSettings(const Setup& setup) {
                                       }
                                       clipboard->copyText(details);
                                   },
+                              .listenForKeys = [](SettingsWindow::Doors::Pressed pressed) -> std::shared_ptr<void> {
+                                  return std::make_shared<keys::KeyChooser>(std::move(pressed));
+                              },
+                              .isFree = keys::isFree,
                               .gifPage = {}},
         setup.places.registry, controls::ControlsWindow::Options{.unseen = setup.places.isTest});
     const Link link(

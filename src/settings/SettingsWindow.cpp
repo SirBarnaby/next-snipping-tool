@@ -1,5 +1,7 @@
 #include "settings/SettingsWindow.h"
 
+#include "controls/Parts.h"
+
 #include "core/FileNames.h"
 #include "core/Saving.h"
 #include "text/Text.h"
@@ -55,6 +57,11 @@ ToggleSwitch makeSwitch(Text label, bool on) {
     toggle.OffContent(winrt::box_value(words(Text::Off)));
     toggle.IsOn(on);
     return toggle;
+}
+
+// What a shortcut does, in the words of its row.
+Text nameOf(Shortcut Settings::* which) {
+    return std::ranges::find(rowsOf(SettingsPage::Shortcuts), which, &PageRow::keys)->label;
 }
 
 bool isGone(const std::wstring& path) {
@@ -144,7 +151,10 @@ SettingsWindow::SettingsWindow(Doors doors, const std::wstring& registry, const 
 
 void SettingsWindow::showPage(SettingsPage page) {
     page_ = page;
+    stopChoosing();
+    problemWith_ = nullptr;
     refreshers_.clear();
+    shortcuts_.clear();
     switches_.clear();
     looks_.clear();
     buttons_.clear();
@@ -314,21 +324,139 @@ void SettingsWindow::addGifRate(const Panel& page, const PageRow& row) {
         const auto found = std::ranges::find(gifRates(), settings_.gifFramesPerSecond);
         list.SelectedIndex(static_cast<int>(found - gifRates().begin()));
     });
-    page.Children().Append(list);
+    StackPanel both;
+    both.Spacing(sizes::AboveHelp);
+    both.Children().Append(list);
+    both.Children().Append(write(words(*row.help), look::font::Small, true));
+    xaml::Automation::AutomationProperties::SetHelpText(list, words(*row.help));
+    page.Children().Append(both);
     lists_.push_back(list);
 }
 
 void SettingsWindow::addShortcut(const Panel& page, const PageRow& row) {
+    const auto which = row.keys;
     StackPanel both;
-    both.Spacing(sizes::AboveHelp);
-    both.Children().Append(write(words(row.label), look::font::Body));
-    both.Children().Append(write(words(row.other), look::font::Body, true));
-    const TextBlock taken = write(words(*row.help), look::font::Small, true);
-    both.Children().Append(taken);
-    page.Children().Append(both);
-    refreshers_.push_back([this, taken] {
-        taken.Visibility(store_.isSaveShortcutTaken() ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
+    both.Orientation(Orientation::Horizontal);
+    const ToggleSwitch toggle = makeSwitch(row.label, (settings_.*which).isOn);
+    toggle.Toggled([this, which](const auto& sender, const auto&) {
+        switchShortcut(which, sender.template as<ToggleSwitch>().IsOn());
     });
+    both.Children().Append(toggle);
+    Button keys;
+    keys.MinWidth(sizes::Keys);
+    keys.VerticalAlignment(xaml::VerticalAlignment::Bottom);
+    keys.Click([this, which](const auto&, const auto&) { chooseKeys(which); });
+    keys.LostFocus([this, which](const auto&, const auto&) {
+        if (choosing_ == which) {
+            stopChoosing();
+            refresh();
+        }
+    });
+    both.Children().Append(keys);
+
+    StackPanel all;
+    all.Spacing(sizes::AboveHelp);
+    all.Children().Append(both);
+    const TextBlock below = write({}, look::font::Small, true);
+    all.Children().Append(below);
+    page.Children().Append(all);
+    shortcuts_.push_back({which, toggle, keys, below});
+    refreshers_.push_back([this, now = shortcuts_.back(), help = row.help] { refreshShortcut(now, help); });
+}
+
+void SettingsWindow::refreshShortcut(const ShortcutRow& row, std::optional<Text> help) const {
+    const Shortcut& now = settings_.*row.which;
+    const std::wstring keys = choosing_ == row.which ? std::wstring(text(Text::PressNewKeys)) : keysOf(now);
+    row.toggle.IsOn(now.isOn);
+    row.keys.IsEnabled(now.isOn);
+    row.keys.Content(winrt::box_value(winrt::hstring(keys)));
+    xaml::Automation::AutomationProperties::SetName(
+        row.keys, winrt::hstring(text(Text::KeysNamed, {text(nameOf(row.which)), keys})));
+    const std::wstring below = problemWith_ == row.which              ? problem_
+                               : now.isOn && store_.isTaken(row.which) ? std::wstring(text(Text::KeysTaken))
+                               : help                                  ? std::wstring(text(*help))
+                                                                       : std::wstring{};
+    row.below.Text(winrt::hstring(below));
+    row.below.Visibility(controls::visibleIf(!below.empty()));
+    xaml::Automation::AutomationProperties::SetHelpText(row.keys, winrt::hstring(below));
+}
+
+void SettingsWindow::switchShortcut(Shortcut Settings::* which, bool on) {
+    if ((settings_.*which).isOn == on) {
+        return;  // the window itself has set it
+    }
+    problemWith_ = nullptr;
+    if (const auto problem = on ? whyNot(which, settings_.*which) : std::nullopt) {
+        // Another one got its keys meanwhile. That one has to change first, or this one.
+        problemWith_ = which;
+        problem_ = *problem;
+        refresh();
+        return;
+    }
+    change([&](Settings& settings) { (settings.*which).isOn = on; });
+}
+
+void SettingsWindow::chooseKeys(Shortcut Settings::* which) {
+    const bool wasChoosing = choosing_ == which;
+    stopChoosing();
+    problemWith_ = nullptr;
+    if (!wasChoosing) {
+        choosing_ = which;
+        // Windows waits for the key while this is called, so what follows comes after it.
+        const auto isOver = std::make_shared<bool>(false);
+        const auto pressed = [this, isOver](std::optional<Shortcut> keys) {
+            window_.root().Dispatcher().RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::High, [this, isOver, keys] {
+                if (!*isOver) {
+                    keysPressed(keys);
+                }
+            });
+        };
+        const auto listener = doors_.listenForKeys(pressed);
+        listener_ = std::shared_ptr<void>(nullptr, [isOver, listener](void*) { *isOver = true; });
+    }
+    refresh();
+}
+
+void SettingsWindow::stopChoosing() {
+    choosing_ = nullptr;
+    listener_.reset();
+}
+
+void SettingsWindow::keysPressed(const std::optional<Shortcut>& keys) {
+    const auto which = choosing_;
+    const auto problem = keys ? whyNot(which, *keys) : std::nullopt;
+    problemWith_ = problem ? which : nullptr;
+    problem_ = problem.value_or(std::wstring{});
+    if (problem) {
+        refresh();  // and it goes on listening, for another try
+    } else {
+        stopChoosing();
+        if (keys) {
+            change([&](Settings& settings) { settings.*which = *keys; });
+        }
+        refresh();
+    }
+    const auto row = std::ranges::find(shortcuts_, which, &ShortcutRow::which);
+    if (row != shortcuts_.end()) {
+        controls::announce(row->keys, problem ? problem_ : keysOf(settings_.*which));
+    }
+}
+
+std::optional<std::wstring> SettingsWindow::whyNot(Shortcut Settings::* which, const Shortcut& keys) const {
+    if (!canBeShortcut(keys)) {
+        return std::wstring(text(Text::KeysTooFew));
+    }
+    if (const auto other = otherWithSameKeys(settings_, which, keys)) {
+        return text(Text::KeysInUse, {text(nameOf(other))});
+    }
+    // Its own are not free, because the app has them. Nor are those of Windows' own tool, which
+    // the app gets in another way.
+    const bool isOurs = (settings_.*which).isOn && hasSameKeys(keys, settings_.*which);
+    const bool isWindowsOwn = which == &Settings::takeKeys && hasSameKeys(keys, Settings{}.takeKeys);
+    if (!isOurs && !isWindowsOwn && !doors_.isFree(keys)) {
+        return std::wstring(text(Text::KeysTaken));
+    }
+    return std::nullopt;
 }
 
 Button SettingsWindow::addButton(const Panel& page, Text label, std::function<void()> pressed) {
@@ -487,6 +615,7 @@ void SettingsWindow::addAbout(const Panel& page) {
 }
 
 void SettingsWindow::change(const std::function<void(Settings&)>& how) {
+    problemWith_ = nullptr;
     Settings after = settings_;
     how(after);
     store_.save(after, settings_);
@@ -506,8 +635,9 @@ void SettingsWindow::readAgain() {
     store_.watch().listenAgain();
     const Settings settings = store_.load();
     const FolderSettings folders = store_.loadFolders();
-    // Mostly it is our own change that comes back, and then nothing may move under the pointer.
-    if (settings != settings_ || folders != folders_) {
+    // Mostly it is our own change that comes back, and then nothing may move under the pointer. The
+    // page of the shortcuts also shows what the app has to say about them, and nothing moves there.
+    if (settings != settings_ || folders != folders_ || page_ == SettingsPage::Shortcuts) {
         settings_ = settings;
         folders_ = folders;
         refresh();

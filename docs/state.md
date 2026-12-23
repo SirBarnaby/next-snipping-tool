@@ -1,16 +1,16 @@
 # State on 23 December 2026
 
-`.\Build.ps1` builds it and runs 37 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+`.\Build.ps1` builds it and runs 68 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
-The whole way of a snip after it is taken, the preview's menu, the settings window, the program with start at sign-in, "Save snips here" in File Explorer, Win+Shift+F, drawing on a snip, pins, and the behaviour of the snip view. All of it was tested without anything on the screen. `Snipping.exe` starts, but takes no snip yet and leaves Win+Shift+S to Windows.
+The whole way of a snip after it is taken, the preview's menu, the settings window, the program with start at sign-in, "Save snips here" in File Explorer, the shortcuts and the page to change them, drawing on a snip, pins, and the behaviour of the snip view. The GIF recorder and its editor are in the program since 23 December, but nothing starts a recording yet. All of it was tested without anything on the screen. `Snipping.exe` starts, but takes no snip yet and leaves Win+Shift+S to Windows.
 
 ## Waits for the real screen
 
 The PC has to be unlocked with nobody using it, and not under load for anything that is timed.
 
-1. `ShortcutTest` in Windows Sandbox (`probes\sandbox\Run-InSandbox.ps1 ShortcutTest`), which needs the restart first.
+1. `ShortcutTest` in Windows Sandbox (`probes\sandbox\Run-InSandbox.ps1 ShortcutTest`), which needs the restart first. It also tries the choosing of new keys, as the settings window does it.
 2. `CaptureTiming` and `SharedCapture`. They settle whether the view may dim the live screen before its picture is there.
 3. `StuckWindow`, with and without `noghosts`. Only if it works may the program restart itself when the view hangs.
 4. Done: settings, drawing, preview and pins were looked at with `Showroom`, which shows them only while nobody uses the PC and keeps pictures of these windows alone.
@@ -23,7 +23,8 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 - The window of the snip view, and tying it to the shortcut.
 - The preview's names for Narrator. Dragging the file out of it is written, but needs a real mouse to try.
 - Setup and removal.
-- The recorder's part: its page in settings, its buttons, its editor in `app::run()`.
+- The recorder's part: one class that takes an area and runs the recording and the editor. The app calls it from Win+Shift+G, the toolbar and the notification area. Until then the program doesn't ask Windows for Win+Shift+G.
+- A pinned GIF that plays, with the recorder's own player.
 
 ## Open
 

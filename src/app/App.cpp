@@ -56,6 +56,7 @@ App::App(Places places, Doors doors)
         link::Role::App, [this](const link::Message& message, HWND from) { return heard(message, from); }, places_.apart);
     refreshTray();
     doors_.showInExplorer(settings_.explorerMenu);
+    doors_.useShortcuts(settings_);
 }
 
 void App::run() {
@@ -628,6 +629,18 @@ void App::saveLast() {
     }
 }
 
+void App::pinLast() {
+    // While an area is chosen, a pin would lie on top of everything that can be chosen.
+    if (!isSnipping_ && known_.contains(shown_)) {
+        pin(shown_);
+    }
+}
+
+void App::setSnipping(bool snipping) {
+    isSnipping_ = snipping;
+    preview_.setSnipping(snipping);
+}
+
 void App::save(const std::vector<SaveJob>& jobs) {
     for (const SaveJob& job : jobs) {
         files_->save(job);
@@ -651,6 +664,7 @@ void App::readSettingsAgain() {
     if (settings_.explorerMenu != wasInExplorer) {
         doors_.showInExplorer(settings_.explorerMenu);
     }
+    doors_.useShortcuts(settings_);
     const FolderSettings now = store_.loadFolders();
     const bool isOther = now.chosen != folders_.chosen;
     folders_ = now;
@@ -674,6 +688,7 @@ void App::setAway(bool away) {
     if (away) {
         return;
     }
+    doors_.useShortcuts(settings_);  // the app that had one may be gone
     // A drive may be back, and Windows lets nobody have the clipboard while the PC is locked.
     save(saving_.tryAgain());
     if (const auto snip = std::exchange(notCopied_, std::nullopt)) {

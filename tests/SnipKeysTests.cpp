@@ -109,6 +109,36 @@ void leavesOtherShortcutsAlone() {
     CHECK(std::ranges::count(kinds(keyboard), Kind::Snip) == 0);
 }
 
+void takesOtherKeysInstead() {
+    Keyboard keyboard;
+    keyboard.view.shortcut = {.key = 'P', .ctrl = true, .alt = true};
+    keyboard.press(LeftWin);
+    keyboard.press(LeftShift);
+    CHECK(!keyboard.press('S').take);  // Windows' own tool
+    keyboard.release('S');
+    keyboard.release(LeftShift);
+    keyboard.release(LeftWin);
+    CHECK(keyboard.actions.empty());
+    keyboard.press(LeftCtrl);
+    CHECK(!keyboard.press(LeftAlt).take);
+    const auto snip = keyboard.press('P');
+    CHECK(snip.take && snip.hideFromStart);  // or letting Alt go would open a menu
+    CHECK((kinds(keyboard) == std::vector{Kind::Prepare, Kind::Snip}));
+
+    Keyboard oneKey;
+    oneKey.view.shortcut = {.key = snip::key::PrintScreen};
+    const auto print = oneKey.press(snip::key::PrintScreen);
+    CHECK(print.take && !print.hideFromStart);
+    CHECK((kinds(oneKey) == std::vector{Kind::Snip}));
+
+    Keyboard off;
+    off.view.shortcut.isOn = false;
+    off.press(LeftWin);
+    off.press(LeftShift);
+    CHECK(!off.press('S').take);
+    CHECK(off.actions.empty());
+}
+
 void givesTheShortcutToWindowsWhenNotReady() {
     Keyboard keyboard(false);
     keyboard.press(LeftWin);
@@ -329,6 +359,7 @@ int main() {
     keysRightAfterTheShortcutAreOurs();
     takesTheShortcutInAnyOrder();
     leavesOtherShortcutsAlone();
+    takesOtherKeysInstead();
     givesTheShortcutToWindowsWhenNotReady();
     makesOneSnipForEachPress();
     takesItsKeysWhileChoosing();

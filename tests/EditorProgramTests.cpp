@@ -66,6 +66,7 @@ App::Doors closedDoors() {
             .dragOut = [](const std::wstring&) {},
             .showMenu = [](POINT, const auto&) { return std::nullopt; },
             .showInExplorer = [](bool) {},
+            .useShortcuts = [](const Settings&) {},
             .openSettings = [] {},
             .startSnip = [] {},
             .openEditor = [](std::uint64_t) {},

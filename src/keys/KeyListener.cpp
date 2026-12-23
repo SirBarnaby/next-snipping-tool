@@ -7,23 +7,12 @@ namespace snip::keys {
 
 namespace {
 
-// On the keys we send ourselves, so that we don't listen to them.
-constexpr ULONG_PTR OurMark = 0x534E4950;
 constexpr UINT StartAgain = WM_APP;
 // Windows has given a key away by itself if we hear of it this late.
 constexpr DWORD TooLateMs = 200;
 
 // Windows calls the listener on the thread that made it, so each thread finds its own here.
 thread_local KeyListener* listener = nullptr;
-
-bool isDown(int key) noexcept {
-    return GetAsyncKeyState(key) < 0;
-}
-
-// Whether either of two keys is held, not counting the one that is being heard.
-bool eitherHeld(DWORD left, DWORD right, DWORD heard) noexcept {
-    return (heard != left && isDown(static_cast<int>(left))) || (heard != right && isDown(static_cast<int>(right)));
-}
 
 }  // namespace
 
@@ -85,7 +74,7 @@ void KeyListener::checkAnswers() noexcept {
 LRESULT CALLBACK KeyListener::onKey(int code, WPARAM message, LPARAM data) noexcept {
     if (code == HC_ACTION) {
         const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
-        if (key.dwExtraInfo != OurMark && listener->takes(key)) {
+        if (!isSilentKey(key) && listener->takes(key)) {
             return 1;
         }
     }
@@ -98,43 +87,21 @@ bool KeyListener::takes(const KBDLLHOOKSTRUCT& key) noexcept {
         startAgain();
         return false;
     }
-    const std::chrono::milliseconds time(key.time);
-    const KeyEvent event{.key = static_cast<std::uint8_t>(key.vkCode),
-                         .down = (key.flags & LLKHF_UP) == 0,
-                         .extended = (key.flags & LLKHF_EXTENDED) != 0,
-                         .numLock = (GetKeyState(VK_NUMLOCK) & 1) != 0,
-                         .win = eitherHeld(VK_LWIN, VK_RWIN, key.vkCode),
-                         .shift = eitherHeld(VK_LSHIFT, VK_RSHIFT, key.vkCode),
-                         .ctrl = eitherHeld(VK_LCONTROL, VK_RCONTROL, key.vkCode),
-                         .alt = eitherHeld(VK_LMENU, VK_RMENU, key.vkCode),
-                         .time = time};
-    const auto decision = keys_.hear(event, watch_.view(ready_, open_, answered_, time));
+    const KeyEvent event = readKey(key);
+    auto view = watch_.view(ready_, open_, answered_, event.time);
+    view.shortcut = shortcutFrom(shortcut_).value_or(Shortcut{.isOn = false});
+    const auto decision = keys_.hear(event, view);
     // The action first, since a person waits for it. Everything else fits in before Win goes up.
     if (decision.action) {
-        heard_(*decision.action, watch_.asked(decision.action->kind, time));
+        heard_(*decision.action, watch_.asked(decision.action->kind, event.time));
     }
     if (decision.hideFromStart) {
-        hideFromStart();
+        hideFromStart(silentKey_);
     }
     if (decision.action && timer_ == 0) {
         timer_ = SetTimer(nullptr, 0, static_cast<UINT>(ViewWatch::Patience.count()), nullptr);
     }
     return decision.take;
-}
-
-void KeyListener::hideFromStart() const noexcept {
-    INPUT keys[2]{};
-    for (INPUT& input : keys) {
-        input.type = INPUT_KEYBOARD;
-        input.ki.wVk = silentKey_.key;
-        input.ki.dwExtraInfo = OurMark;
-    }
-    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
-    if (silentKey_.press) {
-        SendInput(2, keys, sizeof(INPUT));
-    } else {
-        SendInput(1, &keys[1], sizeof(INPUT));
-    }
 }
 
 }  // namespace snip::keys

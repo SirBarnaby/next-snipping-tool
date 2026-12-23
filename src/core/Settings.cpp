@@ -1,6 +1,7 @@
 #include "core/Settings.h"
 
 #include <algorithm>
+#include <iterator>
 #include <span>
 
 namespace snip {
@@ -37,7 +38,6 @@ constexpr SettingSwitch Switches[] = {
     {L"PreviewMove", &Settings::previewMove, Page::Preview, true},
     {L"PinOnEveryDesktop", &Settings::pinOnEveryDesktop, Page::Pins},
     {L"KeepSnipsForADay", &Settings::keepSnipsForADay, Page::Folders},
-    {L"TakeShortcut", &Settings::takeShortcut, Page::Shortcuts},
     {L"GifPointer", &Settings::gifPointer, Page::Gif},
 };
 
@@ -45,6 +45,13 @@ constexpr SettingSwitch Switches[] = {
 constexpr int GifRates[] = {10, 20, 33, 50};
 constexpr Choice Choices[] = {
     {L"GifFramesPerSecond", &Settings::gifFramesPerSecond, Page::Gif, GifRates},
+};
+
+constexpr ShortcutSetting Shortcuts[] = {
+    {L"TakeKeys", &Settings::takeKeys},
+    {L"PinKeys", &Settings::pinKeys},
+    {L"SaveKeys", &Settings::saveKeys},
+    {L"GifKeys", &Settings::gifKeys},
 };
 
 constexpr Settings NewInstall{};
@@ -59,6 +66,18 @@ bool allExtras(Test test) noexcept {
 
 std::span<const SettingSwitch> settingSwitches() noexcept {
     return Switches;
+}
+
+std::span<const ShortcutSetting> shortcutSettings() noexcept {
+    return Shortcuts;
+}
+
+Shortcut Settings::* otherWithSameKeys(const Settings& settings, Shortcut Settings::* one, const Shortcut& keys) noexcept {
+    const auto found = std::ranges::find_if(Shortcuts, [&](const ShortcutSetting& each) {
+        const Shortcut& other = settings.*each.value;
+        return each.value != one && other.isOn && hasSameKeys(other, keys);
+    });
+    return found == std::end(Shortcuts) ? nullptr : found->value;
 }
 
 std::span<const int> gifRates() noexcept {
@@ -107,6 +126,11 @@ void resetPage(Settings& settings, SettingsPage page) noexcept {
             settings.*each.value = NewInstall.*each.value;
         }
     }
+    if (page == Page::Shortcuts) {
+        for (const ShortcutSetting& each : Shortcuts) {
+            settings.*each.value = NewInstall.*each.value;
+        }
+    }
 }
 
 Settings loadSettings(const ReadValue& read) {
@@ -124,6 +148,12 @@ Settings loadSettings(const ReadValue& read) {
             settings.*each.value = *known;
         }
     }
+    for (const ShortcutSetting& each : Shortcuts) {
+        const auto value = read(each.name);
+        if (const auto keys = value ? shortcutFrom(*value) : std::nullopt) {
+            settings.*each.value = *keys;
+        }
+    }
     return settings;
 }
 
@@ -136,6 +166,11 @@ void saveSettings(const Settings& settings, const Settings& before, const WriteV
     for (const Choice& each : Choices) {
         if (settings.*each.value != before.*each.value) {
             write(each.name, static_cast<std::uint32_t>(settings.*each.value));
+        }
+    }
+    for (const ShortcutSetting& each : Shortcuts) {
+        if (settings.*each.value != before.*each.value) {
+            write(each.name, toNumber(settings.*each.value));
         }
     }
 }

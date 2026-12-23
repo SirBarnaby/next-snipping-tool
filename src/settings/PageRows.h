@@ -19,7 +19,7 @@ struct PageRow {
         Look,
         GifRate,
         StartAtSignIn,
-        Shortcut,  // `label`, and its keys in `other`
+        Shortcut,  // `keys`
         Folders,
         LivePanel,    // drawn as it will look
         LivePreview,
@@ -30,6 +30,7 @@ struct PageRow {
     bool Settings::* value = nullptr;
     std::optional<Text> help;
     Text other{};
+    Shortcut Settings::* keys = nullptr;
 };
 
 [[nodiscard]] std::span<const PageRow> rowsOf(SettingsPage page) noexcept;

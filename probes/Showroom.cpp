@@ -125,6 +125,8 @@ void showSettings(const Alone& alone, const std::filesystem::path& folder, bool 
                            .startsAtSignIn = [] { return true; },
                            .startAtSignIn = [](bool) {},
                            .copyDetails = [](const std::wstring&) {},
+                           .listenForKeys = [](SettingsWindow::Doors::Pressed) { return std::shared_ptr<void>(); },
+                           .isFree = [](const Shortcut&) { return true; },
                            .gifPage = {}},
                           Registry, {});
     if (dark) {

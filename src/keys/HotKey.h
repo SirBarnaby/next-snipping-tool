@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Shortcut.h"
+
 #include <windows.h>
 
 #include <functional>
@@ -10,9 +12,8 @@ namespace snip::keys {
 // Win+Shift+F. Win+Shift+S is taken by Windows itself, so it needs KeyListener.
 class HotKey {
 public:
-    // Belongs to the thread that makes it, which must handle its window messages. `modifiers` are
-    // MOD_WIN and so on.
-    HotKey(UINT modifiers, UINT key, std::function<void()> pressed);
+    // Belongs to the thread that makes it, which must handle its window messages.
+    HotKey(const Shortcut& keys, std::function<void()> pressed);
     ~HotKey();
     HotKey(const HotKey&) = delete;
     HotKey& operator=(const HotKey&) = delete;
@@ -28,5 +29,8 @@ private:
     HWND window_ = nullptr;
     bool isOurs_ = false;
 };
+
+// Whether Windows would give it to a program right now.
+[[nodiscard]] bool isFree(const Shortcut& keys);
 
 }  // namespace snip::keys

@@ -27,7 +27,7 @@ public:
 
     Pins(Doors doors, bool isUnseen) : doors_(std::move(doors)), isUnseen_(isUnseen) {}
 
-    // `where` is where it was snipped. One that is pinned already goes back there.
+    // `where` is where it was snipped. One that is pinned already comes to the front.
     void add(SnipNumber snip, std::shared_ptr<const Image> picture, const Rect& where, const std::wstring& name);
     void close(SnipNumber snip);
     void closeAll();

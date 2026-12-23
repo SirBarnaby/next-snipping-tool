@@ -46,6 +46,7 @@ add_library(snip_core STATIC
   src/core/PreviewStay.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp
+  src/core/Shortcut.cpp
   src/core/SnipKeys.cpp
   src/core/StartOrder.cpp
   src/core/TrayMenu.cpp
@@ -125,7 +126,11 @@ if(MSVC)
   target_precompile_headers(snip_draw PRIVATE src/controls/Xaml.h)
 
   # The shortcut and the keys while an area is chosen.
-  add_library(snip_keys STATIC src/keys/HotKey.cpp src/keys/KeyListener.cpp)
+  add_library(snip_keys STATIC 
+    src/keys/HotKey.cpp
+    src/keys/KeyChooser.cpp
+    src/keys/KeyEvents.cpp
+    src/keys/KeyListener.cpp)
   target_link_libraries(snip_keys PUBLIC snip_core user32)
 
   # What the main program is made of, apart from its main().
@@ -137,6 +142,7 @@ if(MSVC)
     src/app/Program.cpp
     src/app/Session.cpp
     src/app/Shell.cpp
+    src/app/Shortcuts.cpp
     src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC
     snip_clipboard snip_draw snip_files snip_keys snip_link snip_settings snip_settings_window snip_ui
