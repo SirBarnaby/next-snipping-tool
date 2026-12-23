@@ -1,7 +1,8 @@
 // Does our key listener really get Win+Shift+S and the number keys before Windows does?
 //
-// It presses keys, so it runs only in Windows Sandbox and refuses to start anywhere else.
-// See probes/sandbox/README.md. Results go to the console and, if named, to a file.
+// It presses keys, so it runs only where nobody works: in Windows Sandbox, or on a machine of
+// GitHub's that is thrown away afterwards. Anywhere else it refuses to start. See
+// probes/sandbox/README.md. Results go to the console and, if named, to a file.
 
 #include "keys/HotKey.h"
 #include "keys/KeyChooser.h"
@@ -52,11 +53,22 @@ void expect(bool passed, const char* what) {
     say("  %s  %s\n", passed ? "pass" : "FAIL", what);
 }
 
-bool isInSandbox() {
+std::wstring environment(const wchar_t* name) {
+    wchar_t value[64]{};
+    const DWORD length = GetEnvironmentVariableW(name, value, 64);
+    return length < 64 ? value : L"";
+}
+
+bool isThrownAwayAfterwards() {
     wchar_t name[64]{};
     DWORD size = 64;
-    return GetUserNameW(name, &size) && std::wstring(name) == L"WDAGUtilityAccount";
+    const bool isSandbox = GetUserNameW(name, &size) && std::wstring(name) == L"WDAGUtilityAccount";
+    // GitHub can also run on somebody's own PC, and that one says "self-hosted".
+    return isSandbox || (environment(L"GITHUB_ACTIONS") == L"true" && environment(L"RUNNER_ENVIRONMENT") == L"github-hosted");
 }
+
+// Windows Server has no tool for snips, so there is nothing to compare with.
+bool hasWindowsTool = true;
 
 void key(WORD code, bool down) {
     INPUT input{};
@@ -169,7 +181,8 @@ private:
 
 void testShortcut() {
     say("Without the listener (control)\n");
-    expect(!appearsAfter(winShiftS).empty(), "Win+Shift+S brings up Windows' own tool");
+    hasWindowsTool = !appearsAfter(winShiftS).empty();
+    say("  info  Win+Shift+S brings up %s\n", hasWindowsTool ? "Windows' own tool" : "nothing here, so Windows has no tool for it");
 
     say("With the listener\n");
     Heard heard;
@@ -189,7 +202,9 @@ void testShortcut() {
                "Win+S still opens search");
     }
     say("After the listener has ended\n");
-    expect(!appearsAfter(winShiftS).empty(), "Win+Shift+S is Windows' own again");
+    if (hasWindowsTool) {
+        expect(!appearsAfter(winShiftS).empty(), "Win+Shift+S is Windows' own again");
+    }
 }
 
 void testStart() {
@@ -274,9 +289,48 @@ void testHangingView() {
     heard.clear();
     tap('Q');
     expect(heard.count(Kind::Unused) == 0, "typing goes through again after half a second");
-    expect(!appearsAfter(winShiftS).empty(), "and Win+Shift+S brings up Windows' own tool");
+    if (hasWindowsTool) {
+        expect(!appearsAfter(winShiftS).empty(), "and Win+Shift+S brings up Windows' own tool");
+    }
     std::this_thread::sleep_for(3s);
     expect(heard.timesStuck() == 1, "and the program is told once to start itself again");
+}
+
+void testOwnShortcuts() {
+    say("The app's own shortcuts\n");
+    std::atomic<int> pressed = 0;
+    std::promise<DWORD> started;
+    auto id = started.get_future();
+    std::atomic<int> taken = 0;
+    std::thread holder([&] {
+        // Those that the app asks for after a new install
+        const snip::Settings fresh;
+        std::vector<std::unique_ptr<snip::keys::HotKey>> keys;
+        for (const auto which : {&snip::Settings::pinKeys, &snip::Settings::saveKeys, &snip::Settings::gifKeys}) {
+            keys.push_back(std::make_unique<snip::keys::HotKey>(fresh.*which, [&] { ++pressed; }));
+            taken += keys.back()->isOurs() ? 0 : 1;
+        }
+        started.set_value(GetCurrentThreadId());
+        MSG message;
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+            DispatchMessageW(&message);
+        }
+    });
+    const DWORD thread = id.get();
+    expect(taken == 0, "Windows gives all three to the app");
+    const auto brought = appearsAfter([] {
+        for (const WORD code : {WORD{'D'}, WORD{'F'}, WORD{'G'}}) {
+            key(VK_LWIN, true);
+            key(VK_LSHIFT, true);
+            tap(code);
+            key(VK_LSHIFT, false);
+            key(VK_LWIN, false);
+        }
+    });
+    expect(pressed == 3, "Win+Shift+D, F and G are each heard once");
+    expect(brought.empty(), "and bring up nothing of Windows, nor Start");
+    PostThreadMessageW(thread, WM_QUIT, 0, 0);
+    holder.join();
 }
 
 // A window in front that waits for new keys, as the settings window does.
@@ -357,8 +411,8 @@ void testNewKeys() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (!isInSandbox()) {
-        std::fputs("This presses keys, so it runs only in Windows Sandbox.\n", stderr);
+    if (!isThrownAwayAfterwards()) {
+        std::fputs("This presses keys, so it runs only in Windows Sandbox or on a machine of GitHub's.\n", stderr);
         return 2;
     }
     if (argc > 1) {
@@ -370,6 +424,7 @@ int main(int argc, char** argv) {
         testStart();
         testKeysWhileChoosing();
         testHangingView();
+        testOwnShortcuts();
         testNewKeys();
     } catch (const std::exception& error) {
         say("stopped: %s\n", error.what());
