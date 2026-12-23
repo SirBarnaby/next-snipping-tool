@@ -219,20 +219,30 @@ bool checkClip(const GifFacts& gif, const Rect& area, double wantedMs, double pa
 
 // Whether the pointer is where it was. A frame shows the clip a little earlier than the pointer.
 bool checkPointer(const GifFacts& gif, const std::vector<Walk::Seen>& seen) {
+    constexpr double LongestLag = 150;
+    // From a frame to a moment, on the clip's clock.
+    const auto msUntil = [](const FrameFacts& frame, Time moment) {
+        return static_cast<double>(static_cast<std::int16_t>(static_cast<std::uint32_t>(moment / 10ms) - *frame.clock)) * 10;
+    };
+    std::size_t meanwhile = 0;  // frames from while it walked. Before and after it isn't on the strip
     std::size_t with = 0;
     std::size_t inPlace = 0;
     std::vector<double> lags;
     for (const FrameFacts& frame : gif.frames) {
-        if (!frame.pointer || !frame.clock) {
+        if (seen.empty() || !frame.clock || msUntil(frame, seen.front().at) > 0 || msUntil(frame, seen.back().at) < LongestLag) {
+            continue;
+        }
+        ++meanwhile;
+        if (!frame.pointer) {
+            say("        no pointer in the frame at %.2f s, %.0f ms after the walk began\n", ms(frame.start) / 1000, -msUntil(frame, seen.front().at));
             continue;
         }
         ++with;
         double nearest = 1e9;
         double lag = 0;
         for (const Walk::Seen& each : seen) {
-            const auto then = static_cast<std::uint32_t>(each.at / 10ms);
-            const double after = static_cast<double>(static_cast<std::int16_t>(then - *frame.clock)) * 10;
-            if (after < -30 || after > 150) {
+            const double after = msUntil(frame, each.at);
+            if (after < -30 || after > LongestLag) {
                 continue;
             }
             const double away = std::hypot(each.where.x - frame.pointer->x, each.where.y - frame.pointer->y);
@@ -247,13 +257,13 @@ bool checkPointer(const GifFacts& gif, const std::vector<Walk::Seen>& seen) {
         }
     }
     std::ranges::sort(lags);
-    say("        the pointer is in %zu of %zu frames, and in its place in %zu", with, gif.frames.size(), inPlace);
+    say("        the pointer is in %zu of %zu frames from its walk, and in its place in %zu", with, meanwhile, inPlace);
     if (!lags.empty()) {
         say(", %.0f ms after the clip in the middle, %.0f to %.0f ms in all", lags[lags.size() / 2], lags.front(), lags.back());
     }
     say("\n");
     const auto most = [&](std::size_t count, std::size_t of) { return of > 0 && count * 100 >= of * 95; };
-    const bool isThere = expect(most(with, gif.frames.size()), "the pointer is in the frames");
+    const bool isThere = expect(meanwhile > 0 && with == meanwhile, "the pointer is in the frames");
     return expect(most(inPlace, with), "and it is where the mouse was") && isThere;
 }
 
@@ -270,6 +280,7 @@ struct Journey {
     snip::Handle clip;
     std::set<fs::path> known;
     int pictures = 0;
+    Time began{};  // the recording that is on, or was last
 
     [[nodiscard]] Rect clipPlace() const {
         const HWND window = FindWindowW(ClipWindow, nullptr);
@@ -280,11 +291,38 @@ struct Journey {
         return {clipAt.left, clipAt.top + PhotoHeight, clipAt.right, clipAt.bottom};
     }
 
+    // The clip is above everything while it is recorded, and under everything for the editor.
+    void putClip(HWND place) const {
+        if (HWND const window = FindWindowW(ClipWindow, nullptr)) {
+            SetWindowPos(window, place, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+    // Whether the clip leaves the card and the editor free. Others that lie over them are only named.
+    void lookWhatIsOver(const wchar_t* kind) const {
+        HWND const window = seenWindow(kind);
+        for (HWND above = window ? GetWindow(window, GW_HWNDPREV) : nullptr; above; above = GetWindow(above, GW_HWNDPREV)) {
+            DWORD cloaked = 0;
+            DwmGetWindowAttribute(above, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+            if (!IsWindowVisible(above) || cloaked != 0 || placeOf(above).intersected(placeOf(window)).empty()) {
+                continue;
+            }
+            wchar_t name[64]{};
+            GetClassNameW(above, name, 64);
+            if (std::wstring(name) == ClipWindow) {
+                expect(false, "the clip doesn't cover the card or the editor");
+            } else {
+                say("        over %ls lies %ls\n", kind, name);
+            }
+        }
+    }
+
     void picture(const wchar_t* name) {
         if (!keepsPictures) {
             return;
         }
         sleepFor(250);  // Windows lets things come and go slowly
+        lookWhatIsOver(L"SnippingPreview");
+        lookWhatIsOver(L"SnippingControls");
         wchar_t number[8]{};
         swprintf_s(number, L"%02d", ++pictures);
         const auto bytes = snip::files::toPng(pictureOfTheScreen());
@@ -310,6 +348,29 @@ struct Journey {
             sleepFor(300);
         }
         return found;
+    }
+
+    // With names and times, for when there is one that nobody expected.
+    void sayWhatIsSaved() const {
+        std::error_code none;
+        SYSTEMTIME clock{};
+        GetLocalTime(&clock);
+        say("        now it is %02d:%02d:%02d.%03d, and there are:\n", clock.wHour, clock.wMinute, clock.wSecond, clock.wMilliseconds);
+        for (const auto& each : fs::directory_iterator(saved, none)) {
+            WIN32_FILE_ATTRIBUTE_DATA about{};
+            GetFileAttributesExW(each.path().c_str(), GetFileExInfoStandard, &about);
+            const auto timeOf = [](const FILETIME& time) {
+                FILETIME local{};
+                SYSTEMTIME parts{};
+                FileTimeToLocalFileTime(&time, &local);
+                FileTimeToSystemTime(&local, &parts);
+                char words[16]{};
+                sprintf_s(words, "%02d:%02d:%02d.%03d", parts.wHour, parts.wMinute, parts.wSecond, parts.wMilliseconds);
+                return std::string(words);
+            };
+            say("          %ls, %lu bytes, made %s, changed %s\n", each.path().filename().c_str(), about.nFileSizeLow,
+                timeOf(about.ftCreationTime).c_str(), timeOf(about.ftLastWriteTime).c_str());
+        }
     }
 
     HWND window(const wchar_t* kind, const char* what, int longestMs = 8000) const {
@@ -343,10 +404,18 @@ struct Journey {
         picture(L"dragging the area");
         glideTo({area.right, area.bottom});
         letGo();
+        began = snip::now();
         (void)window(L"SnipRecordingBar", "the bar doesn't come");
     }
-    void clickOnBar(const wchar_t* button) const { click(window(L"SnipRecordingBar", "the bar is gone"), button); }
-    void stopWithKeys() const { tapWith({VK_LWIN, VK_LSHIFT}, 'G'); }
+    // Both return when it was done, because a slow machine takes its time for everything.
+    Time clickOnBar(const wchar_t* button) const {
+        click(window(L"SnipRecordingBar", "the bar is gone"), button);
+        return snip::now();
+    }
+    Time stopWithKeys() const {
+        tapWith({VK_LWIN, VK_LSHIFT}, 'G');
+        return snip::now();
+    }
 
     // A recording that is still short, for the steps that need one on the card.
     fs::path recordShortly(const Rect& area) {
@@ -375,7 +444,8 @@ struct Journey {
         if (seenWindow(L"SnippingView")) {
             tap(VK_ESCAPE, 2);
         }
-        if (seenWindow(L"SnipRecordingBar")) {
+        // One that has just been stopped goes by itself.
+        if (!waitUntil([] { return !seenWindow(L"SnipRecordingBar"); }, 1500)) {
             try {
                 clickOnBar(L"Cancel recording");
             } catch (const std::exception&) {
@@ -390,6 +460,7 @@ struct Journey {
             waitUntil([] { return !seenWindow(L"SnippingControls"); }, 4000);
         }
         (void)newFile(L".gif", 1200);  // it belongs to none of the later ones
+        putClip(HWND_TOPMOST);
         glideTo({10, 10});
     }
 };
@@ -404,13 +475,15 @@ void recordsWithTheMouse(Journey& journey) {
     journey.picture(L"recording");
     sleepFor(journey.keepsPictures ? 200 : 2500);
     const auto seen = walk.stop();
-    journey.clickOnBar(L"Stop recording");
+    const Time stopped = journey.clickOnBar(L"Stop recording");
     expect(waitUntil([] { return seenWindow(L"SnippingPreview") != nullptr; }, 1500), "the card is there soon after Stop");
     journey.picture(L"the card");
     const auto file = needed(journey.newFile(L".gif"), "no GIF was saved");
+    (void)journey.reader.find(seenWindow(L"SnippingPreview"), UIA_ButtonControlTypeId, L"Edit");
+    journey.picture(L"the card once the GIF is ready");
     if (!journey.keepsPictures) {
         const GifFacts gif = factsOf(GifFrames(file), area, journey.clipPlace());
-        checkClip(gif, area, 5200);
+        checkClip(gif, area, ms(stopped - journey.began));
         checkPointer(gif, seen);
     }
 }
@@ -421,18 +494,19 @@ void pausesAndGoesOn(Journey& journey) {
     const Rect area{clip.left, clip.top, clip.left + ClockWidth + 100, clip.top + 300};
     journey.beginRecording(area);
     sleepFor(2000);
-    journey.clickOnBar(L"Pause recording");
+    const Time paused = journey.clickOnBar(L"Pause recording");
     sleepFor(300);
     journey.picture(L"paused");
     sleepFor(1700);
-    journey.clickOnBar(L"Resume recording");
+    const Time resumed = journey.clickOnBar(L"Resume recording");
     glideTo({10, 10});
     sleepFor(1700);
-    journey.stopWithKeys();
+    const Time stopped = journey.stopWithKeys();
     const auto file = needed(journey.newFile(L".gif"), "no GIF was saved with the keys as Stop");
     expect(true, "Win+Shift+G stops it");
     if (!journey.keepsPictures) {
-        checkClip(factsOf(GifFrames(file), area, clip), area, 4300, 2350);
+        say("        it was paused for %.0f ms\n", ms(resumed - paused));
+        checkClip(factsOf(GifFrames(file), area, clip), area, ms(stopped - resumed + paused - journey.began), ms(resumed - paused));
     }
 }
 
@@ -441,14 +515,22 @@ void cancelsAndTakesItBack(Journey& journey) {
     const Rect area{clip.left, clip.top, clip.left + ClockWidth, clip.top + 200};
     journey.beginRecording(area);
     sleepFor(1500);
-    journey.clickOnBar(L"Cancel recording");
+    const Time canceled = journey.clickOnBar(L"Cancel recording");
     const HWND card = journey.window(L"SnippingPreview", "no card says that it was canceled");
     journey.picture(L"canceled");
-    expect(!journey.newFile(L".gif", 1500), "nothing is saved after Cancel");
+    const auto unwanted = journey.newFile(L".gif", 1500);
+    if (!expect(!unwanted, "nothing is saved after Cancel")) {
+        say("        it is %ls, found %.0f ms after Cancel\n", unwanted->filename().c_str(), ms(snip::now() - canceled));
+        journey.sayWhatIsSaved();
+    }
     journey.click(card, L"Undo");
     const auto file = journey.newFile(L".gif");
+    if (unwanted) {
+        say("        after Undo\n");
+        journey.sayWhatIsSaved();
+    }
     if (expect(file.has_value(), "Undo brings it back") && !journey.keepsPictures) {
-        checkClip(factsOf(GifFrames(*file), area, clip), area, 1900);
+        checkClip(factsOf(GifFrames(*file), area, clip), area, ms(canceled - journey.began));
     }
 }
 
@@ -501,6 +583,7 @@ struct Editor {
     explicit Editor(Journey& of) : journey(of), window(nullptr) {
         journey.click(journey.window(L"SnippingPreview", "the card is gone"), L"Edit");
         window = journey.window(L"SnippingControls", "the editor doesn't open", 15000);
+        journey.putClip(HWND_BOTTOM);
         waitUntil([this] { return count() > 0; });
         sleepFor(500);
     }
@@ -585,21 +668,33 @@ void editsWithTheMouse(Journey& journey) {
     editor.click(L"Done");
     expect(editor.has(UIA_GroupControlTypeId, L"Finished GIF, " + std::to_wstring(width) + L" by " + std::to_wstring(height), false), "Done crops the GIF");
 
+    expect(editor.current() == 1, "after trimming the first frame shows");
     editor.click(L"Freeze part of the picture");
+    expect(waitUntil([&] { return editor.current() == 2; }, 3000), "Freeze goes on to the second, because nothing comes before the first");
     const Point middle = middleOf(editor.picturePlace());
     glideTo({middle.x - 80, middle.y});
     press();
     glideTo({middle.x + 80, middle.y}, 500);
     journey.picture(L"freezing");
     letGo();
-    sleepFor(500);
-    const auto undo = journey.reader.find(editor.window, UIA_ButtonControlTypeId, L"Undo");
-    expect(undo && undo->isOn, "a stroke of the brush can be undone");
+    expect(waitUntil([&] {
+               const auto undo = journey.reader.find(editor.window, UIA_ButtonControlTypeId, L"Undo", true, 500);
+               return undo && undo->isOn;
+           }, 5000),
+           "a stroke of the brush can be undone");
+    journey.picture(L"after the stroke");
     editor.click(L"Done");
 
+    tap(VK_HOME);
     editor.click(L"Show changes");
+    expect(waitUntil([&] { return editor.current() == 2; }, 3000), "Show changes goes on to the second frame too");
     expect(editor.has(UIA_TextControlTypeId, L"Green marks what stays the same. The green isn't in the GIF."), "Show changes says what the green is");
     journey.picture(L"show changes");
+    clickAt(middleOf(editor.frame(3)));
+    journey.picture(L"show changes in a later frame");
+    tap(VK_HOME);
+    expect(editor.has(UIA_TextControlTypeId, L"Everything in the first frame is new, so nothing is green."), "and says why the first has no green");
+    journey.picture(L"show changes in the first frame");
     editor.click(L"Show changes");
 
     tap(VK_HOME);
@@ -660,6 +755,41 @@ void editsWithTheMouse(Journey& journey) {
     }
     expect(waitUntil([&] { return !IsWindow(editor.window) || !IsWindowVisible(editor.window); }), "the window goes at once");
     expect(isSaved(left - 1), "and the GIF is saved");
+}
+
+// Cut and saved, and then edited again.
+void editsAgain(Journey& journey) {
+    const Rect clip = journey.clipPlace();
+    const fs::path file = journey.recordShortly({clip.left, clip.top, clip.left + 300, clip.top + 200});
+    const auto isSaved = [&](int frames) {
+        return waitUntil([&] {
+            try {
+                return static_cast<int>(GifFrames(file).delays().size()) == frames;
+            } catch (const std::exception&) {
+                return false;
+            }
+        }, 15000);
+    };
+    const auto closeIt = [](HWND window) {
+        tapWith({VK_LMENU}, VK_F4);
+        return waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); });
+    };
+    int all = 0;
+    {
+        Editor first(journey);
+        all = first.count();
+        tap(VK_DELETE);
+        expect(first.counts(all - 1), "a frame is deleted");
+        tapWith({VK_LCONTROL}, 'S');
+        expect(isSaved(all - 1) && closeIt(first.window), "it is saved, and the editor closed");
+    }
+    Editor second(journey);
+    expect(second.count() == all - 1, "Edit goes on where it was left");
+    journey.picture(L"edited again");
+    tapWith({VK_LCONTROL}, 'Z');
+    expect(second.counts(all), "one Ctrl+Z brings back all that was recorded");
+    tapWith({VK_LCONTROL}, 'S');
+    expect(isSaved(all) && closeIt(second.window), "and that can be saved too");
 }
 
 // From the choice of the area on, but for the way from the card to the editor.
@@ -824,6 +954,7 @@ void goAllTheWay(Journey& journey) {
     journey.step("Cancel, and Undo", [&] { cancelsAndTakesItBack(journey); });
     journey.step("A snip while it records", [&] { takesASnipMeanwhile(journey); });
     journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
+    journey.step("Edit again", [&] { editsAgain(journey); });
     journey.step("Everything with the keyboard", [&] { worksWithTheKeyboard(journey); });
     DWORD code = 0;
     GetExitCodeProcess(journey.app.get(), &code);
@@ -910,7 +1041,8 @@ int wmain(int argc, wchar_t** argv) {
         return tryTheChecks();
     }
     if (first == L"clip") {
-        return showMovingClip(false, std::chrono::minutes(30));
+        // Neither where the card comes nor under the buttons for choosing an area.
+        return showMovingClip(false, std::chrono::minutes(30), Point{16, 120});
     }
     if (argc < 3 || !mayPlayAPerson()) {
         std::fputs(argc < 3 ? "GifJourney <folder> <Snipping.exe> [pictures] | try\n"

@@ -38,7 +38,7 @@ inline constexpr int ClipHeight = PhotoHeight + StripHeight;
 inline constexpr int ClipSlides = 400;  // pixels that the photo slides along, and back again
 inline constexpr auto ClipLasts = std::chrono::seconds(15);
 
-inline constexpr std::uint32_t StripColor = 0x2E7D5B;
+inline constexpr std::uint32_t StripColor = 0x35608F;  // not green, which the editor marks things with
 // The clock lies between two squares of this color.
 inline constexpr std::uint32_t ClipMark = 0xC81EB4;
 inline constexpr int Square = 24;
@@ -102,8 +102,8 @@ inline ClockReading readClock(const Image& image, int left, int top) {
     return reading;
 }
 
-// Unseen, it does everything else as well.
-inline int showMovingClip(bool isUnseen, std::chrono::seconds lasts = ClipLasts) {
+// Unseen, it does everything else as well. Without a corner it is at the lower right.
+inline int showMovingClip(bool isUnseen, std::chrono::seconds lasts = ClipLasts, std::optional<snip::Point> corner = std::nullopt) {
     std::thread([lasts] {
         std::this_thread::sleep_for(lasts);
         ExitProcess(0);
@@ -119,9 +119,10 @@ inline int showMovingClip(bool isUnseen, std::chrono::seconds lasts = ClipLasts)
     RegisterClassW(&description);
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const snip::Point at = corner.value_or(snip::Point{work.right - ClipWidth - 16, work.bottom - ClipHeight - 16});
     HWND const window = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, ClipWindow, L"", WS_POPUP,
-        work.right - ClipWidth - 16, work.bottom - ClipHeight - 16, ClipWidth, ClipHeight, nullptr, nullptr,
+        at.x, at.y, ClipWidth, ClipHeight, nullptr, nullptr,
         description.hInstance, nullptr);
     if (!window) {
         return 1;
