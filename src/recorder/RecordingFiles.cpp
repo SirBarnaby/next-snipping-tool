@@ -3,6 +3,7 @@
 #include <objbase.h>
 
 #include <array>
+#include <utility>
 
 namespace snip::recorder {
 namespace {
@@ -45,13 +46,15 @@ std::span<std::byte> FileBlocks::newBlock() {
     if (!mapping) {
         throwLastError("CreateFileMapping");
     }
-    size_ = end;
-    views_.emplace_back(
+    std::unique_ptr<void, Unmapper> view(
         MapViewOfFile(mapping.get(), FILE_MAP_WRITE, upperHalf(start), lowerHalf(start), BlockSize));
-    if (!views_.back()) {
+    if (!view) {
         throwLastError("MapViewOfFile");
     }
-    return {static_cast<std::byte*>(views_.back().get()), BlockSize};
+    const std::span<std::byte> block(static_cast<std::byte*>(view.get()), BlockSize);
+    views_.push_back(std::move(view));
+    size_ = end;
+    return block;
 }
 
 GifFile::GifFile(const std::filesystem::path& path)
