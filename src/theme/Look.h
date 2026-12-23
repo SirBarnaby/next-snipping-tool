@@ -36,6 +36,7 @@ struct Palette {
     Color text;
     Color quietText;  // second lines
     Color separator;
+    Color button;
     Color hover;
     Color pressed;
 };
@@ -47,6 +48,7 @@ inline constexpr Palette Light{
     .text = rgb(0x000000),
     .quietText = rgb(0x000000, 0.6),
     .separator = rgb(0x000000, 0.2),
+    .button = rgb(0x000000, 0.2),
     .hover = rgb(0x000000, 0.1),
     .pressed = rgb(0x000000, 0.2),
 };
@@ -57,6 +59,7 @@ inline constexpr Palette Dark{
     .text = rgb(0xFFFFFF),
     .quietText = rgb(0xFFFFFF, 0.6),
     .separator = rgb(0xFFFFFF, 0.2),
+    .button = rgb(0xFFFFFF, 0.2),
     .hover = rgb(0xFFFFFF, 0.1),
     .pressed = rgb(0xFFFFFF, 0.2),
 };
@@ -75,9 +78,15 @@ namespace preview {
 inline constexpr int Width = 276;
 inline constexpr int WidthLikeWindows = 364;
 inline constexpr int FromScreenEdge = 16;
-inline constexpr int Padding = 16;
-inline constexpr int MostPictureHeight = 180;
+inline constexpr int Padding = 12;
+inline constexpr int Gap = 4;  // between buttons
+inline constexpr int Mark = 12;  // the square in the accent color, while saving is on
+inline constexpr int Close = 40;
+inline constexpr int CloseIcon = 10;
+inline constexpr int PictureHeight = 135;
+inline constexpr int PictureHeightLikeWindows = 180;
 inline constexpr int Button = 32;
+inline constexpr int BesideWords = 12;  // in a button, at least
 }  // namespace preview
 
 namespace font {

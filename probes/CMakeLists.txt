@@ -21,6 +21,9 @@ snip_add_probe(SharedCapture snip_screen d3d11 dwmapi dxgi)
 snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windowsapp)
 target_sources(NativeSettings PRIVATE NativeSettings.manifest)
 
+# Draws the preview into files. Shows nothing.
+snip_add_probe(PreviewPictures snip_ui gdi32 ole32 windowscodecs)
+
 # Hangs a small square of its own on purpose and takes it away again.
 snip_add_probe(StuckWindow d3d11 dcomp dwmapi dxgi gdi32)
 

@@ -3,8 +3,11 @@
 // The snip view covers the whole screen, so if it hangs, something else must take it away at
 // once. This hangs the thread of a small colored square on purpose and tries each way.
 //
-//   StuckWindow [anyway]    "anyway" also runs while the PC is locked. Windows still says what
-//                           it did then, but nobody can see whether it is true.
+//   StuckWindow [anyway] [noghosts]
+//
+// "anyway" also runs while the PC is locked. Windows still says what it did then, but nobody can
+// see whether it is true. "noghosts" asks Windows not to show a "not responding" copy of a hung
+// window (DisableProcessWindowsGhosting). Run it with and without.
 
 #include "Desktop.h"
 
@@ -180,7 +183,14 @@ void tryWay(const probe::Screen& screen, Way way, bool ghosts) {
 
 int main(int argc, char** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    const bool anyway = argc > 1 && std::strcmp(argv[1], "anyway") == 0;
+    const auto isGiven = [&](const char* word) {
+        return std::any_of(argv + 1, argv + argc, [&](const char* given) { return std::strcmp(given, word) == 0; });
+    };
+    const bool anyway = isGiven("anyway");
+    if (isGiven("noghosts")) {
+        DisableProcessWindowsGhosting();
+        std::puts("without 'not responding' copies");
+    }
     try {
         const probe::Screen screen = probe::openScreen(anyway);
         for (const Way way : {Way::Nothing, Way::Cloak, Way::Transparent, Way::Empty, Way::HideAsync, Way::MoveAsync}) {

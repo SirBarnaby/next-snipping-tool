@@ -24,7 +24,8 @@ add_library(snip_core STATIC
   src/core/Saving.cpp
   src/core/SnipKeys.cpp
   src/text/Text.cpp
-  src/theme/AccentLine.cpp)
+  src/theme/AccentLine.cpp
+  src/ui/PreviewLayout.cpp)
 target_include_directories(snip_core PUBLIC src)
 target_link_libraries(snip_core PUBLIC snip_options)
 
@@ -38,6 +39,10 @@ add_library(snip_screen STATIC
   src/graphics/Device.cpp
   src/win/OutOfPictures.cpp)
 target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
+
+# What the app draws.
+add_library(snip_ui STATIC src/ui/PreviewPainter.cpp)
+target_link_libraries(snip_ui PUBLIC snip_core d2d1 dwrite)
 
 # The shortcut and the keys while an area is chosen.
 add_library(snip_keys STATIC src/keys/KeyListener.cpp)
