@@ -1,0 +1,563 @@
+#include "recorder/Recordings.h"
+
+#include "recorder/RecorderBar.h"
+#include "recorder/RecordingFiles.h"
+#include "recorder/RecordingNumber.h"
+#include "recorder/editor/AppLink.h"
+#include "recorder/gif/GifFrames.h"
+#include "recorder/gif/GifRepair.h"
+#include "text/Text.h"
+
+#include <objbase.h>
+#include <shellscalingapi.h>
+
+#include <algorithm>
+#include <ranges>
+#include <system_error>
+#include <utility>
+
+namespace snip::recorder {
+namespace {
+
+using namespace std::chrono_literals;
+
+enum TrayLine { StopLine, PauseLine, CancelLine };
+
+std::optional<SaveFailure> reasonOf(const std::exception_ptr& failure) {
+    try {
+        if (failure) {
+            std::rethrow_exception(failure);
+        }
+    } catch (const std::system_error& error) {
+        if (error.code() == std::errc::no_space_on_device) {
+            return SaveFailure::DiskFull;
+        }
+        if (error.code() == std::errc::permission_denied) {
+            return SaveFailure::NoPermission;
+        }
+    } catch (...) {  // nobody can do anything about any other
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+RecorderBar::Place placeOf(const Rect& area) {
+    const RECT there{area.left, area.top, area.right, area.bottom};
+    const HMONITOR monitor = MonitorFromRect(&there, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO about{.cbSize = sizeof about};
+    UINT dpi = USER_DEFAULT_SCREEN_DPI;
+    UINT same = 0;
+    if (!GetMonitorInfoW(monitor, &about)) {
+        throwLastError("the screen of a recording");
+    }
+    GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &same);
+    return {.area = area, .screen = capture::toRect(about.rcMonitor), .workArea = capture::toRect(about.rcWork), .dpi = dpi};
+}
+
+std::shared_ptr<const Image> firstPictureOf(const std::filesystem::path& gif) {
+    try {
+        gif::GifFrames frames(gif);
+        return std::make_shared<const Image>(frames.picture(0));
+    } catch (const std::exception&) {
+        return nullptr;  // the GIF is worth keeping all the same
+    }
+}
+
+}  // namespace
+
+// Tells when an editor has ended, however that was.
+class Recordings::EditorWatch {
+public:
+    EditorWatch(HANDLE editor, std::function<void()> ended) : ended_(std::move(ended)) {
+        HANDLE own = nullptr;
+        if (!DuplicateHandle(GetCurrentProcess(), editor, GetCurrentProcess(), &own, SYNCHRONIZE, FALSE, 0)) {
+            throwLastError("an editor");
+        }
+        process_.reset(own);
+        if (!RegisterWaitForSingleObject(&wait_, own, [](void* self, BOOLEAN) { static_cast<EditorWatch*>(self)->ended_(); },
+                                         this, INFINITE, WT_EXECUTEONLYONCE)) {
+            throwLastError("waiting for an editor");
+        }
+    }
+    ~EditorWatch() { UnregisterWaitEx(wait_, INVALID_HANDLE_VALUE); }  // also waits for a call under way
+    EditorWatch(const EditorWatch&) = delete;
+    EditorWatch& operator=(const EditorWatch&) = delete;
+
+    [[nodiscard]] bool isOpen() const noexcept { return WaitForSingleObject(process_.get(), 0) == WAIT_TIMEOUT; }
+
+private:
+    std::function<void()> ended_;
+    Handle process_;
+    HANDLE wait_ = nullptr;
+};
+
+struct Recordings::Entry {
+    Rect area;
+    State state = State::Recording;
+    RecordingEnd reason = RecordingEnd::Asked;
+    std::unique_ptr<RecorderBar> bar;           // while it records
+    std::unique_ptr<RecordingSession> session;  // until the GIF is written, or can't be
+    std::optional<Clip> clip;                   // once it is over
+    std::uint64_t gifBytes = 0;
+    bool isStoppedTold = false;
+    bool isWritten = false;
+    std::exception_ptr failure;  // of the GIF
+    bool isReleased = false;
+    std::unique_ptr<EditorWatch> editor;
+};
+
+Recordings::Recordings(Setup setup, Events events) : setup_(std::move(setup)), events_(std::move(events)) {}
+
+Recordings::~Recordings() {
+    // First everything that other threads do, because they look at the rest.
+    isOver_ = true;
+    work_.clear();
+    for (Entry& entry : entries_ | std::views::values) {
+        entry.editor.reset();
+        endSession(entry);
+    }
+}
+
+// ---- What the app hears ----
+
+void Recordings::say(std::function<void()> what) {
+    setup_.later([alive = std::weak_ptr(alive_), what = std::move(what)] {
+        if (!alive.expired()) {
+            what();
+        }
+    });
+}
+
+// Not if the recording is gone by then.
+void Recordings::tell(std::uint64_t number, std::function<void()> what) {
+    say([this, number, what = std::move(what)] {
+        if (entries_.contains(number)) {
+            what();
+        }
+    });
+}
+
+void Recordings::tellChanged() {
+    say([this] { events_.changed(); });
+}
+
+// At once, although the GIF may take a while. If there is no picture yet, one may still come.
+void Recordings::tellStopped(std::uint64_t number, Entry& entry) {
+    auto still = entry.isStoppedTold ? nullptr : entry.session->still();
+    if (still) {
+        entry.isStoppedTold = true;
+        tell(number, [this, number, still = std::move(still), area = entry.area, reason = entry.reason] {
+            events_.stopped(number, still, area, reason);
+        });
+    }
+}
+
+// ---- Which there are ----
+
+Recordings::Entry* Recordings::find(std::uint64_t number) {
+    const auto found = entries_.find(number);
+    return found == entries_.end() ? nullptr : &found->second;
+}
+
+std::uint64_t Recordings::currentNumber() const {
+    const auto records = [](const auto& each) {
+        return each.second.state == State::Recording || each.second.state == State::Paused;
+    };
+    const auto found = std::ranges::find_if(entries_, records);
+    return found == entries_.end() ? 0 : found->first;
+}
+
+const Recordings::Entry* Recordings::current() const {
+    const auto found = entries_.find(currentNumber());
+    return found == entries_.end() ? nullptr : &found->second;
+}
+
+bool Recordings::isBusy() const {
+    return std::ranges::any_of(entries_ | std::views::values, [](const Entry& entry) {
+        return entry.state != State::Canceled && entry.state != State::Finished;
+    });
+}
+
+// ---- While it records ----
+
+bool Recordings::start(const Wanted& wanted, ScreenSource screen) {
+    const std::uint64_t number = newRecordingNumber();
+    std::exception_ptr failure;
+    if (!current()) {
+        Entry& entry = entries_[number];
+        entry.area = wanted.area;
+        try {
+            std::filesystem::create_directories(setup_.folder);
+            entry.session = std::make_unique<RecordingSession>(
+                std::move(screen),
+                RecordingSession::Request{.area = wanted.area,
+                                          .step = Hundredths{100 / std::clamp(wanted.framesPerSecond, 1, 50)},
+                                          .showsPointer = wanted.showsPointer,
+                                          .folder = setup_.folder},
+                RecordingSession::Events{
+                    .ended = [this, number](RecordingEnd) { over(number, *find(number)); },
+                    .kept = [this, number](Clip clip, const std::exception_ptr& why) { heardKept(number, std::move(clip), why); },
+                    .written = [this, number](const std::exception_ptr& why) { heardWritten(number, why); }});
+            {
+                const std::lock_guard lock(rescueMutex_);
+                running_.push_back(entry.session.get());
+            }
+            showBar(number, entry, wanted);
+            tellChanged();
+            return true;
+        } catch (const std::exception&) {
+            failure = std::current_exception();
+        }
+        if (entry.session) {
+            entry.session->cancel(now());  // so that nothing of it stays
+        }
+        endSession(entry);
+        entries_.erase(number);
+    }
+    say([this, number, why = reasonOf(failure)] { events_.failed(number, NoGif::NotStarted, why); });
+    return false;
+}
+
+void Recordings::showBar(std::uint64_t number, Entry& entry, const Wanted& wanted) {
+    if (!fonts_) {
+        fonts_.emplace();
+    }
+    entry.bar = std::make_unique<RecorderBar>(
+        placeOf(entry.area), wanted.stopShortcut, *fonts_,
+        [&entry] {
+            return RecorderBar::Facts{.length = entry.session->length(),
+                                      .bytes = entry.session->bytes(),
+                                      .paused = entry.state == State::Paused};
+        },
+        RecorderBar::Actions{.press = [this, number](BarButton button, Time pressed) {
+            switch (button) {
+                case BarButton::PauseOrResume: pauseOrResume(number, pressed); break;
+                case BarButton::Stop: stop(pressed); break;
+                case BarButton::Cancel: cancel(number, pressed); break;
+            }
+        }});
+    if (!setup_.isTest) {
+        entry.bar->show();
+    }
+}
+
+void Recordings::pauseOrResume(std::uint64_t number, Time pressed) {
+    Entry& entry = *find(number);
+    if (entry.state == State::Paused) {
+        entry.session->resume();
+        entry.state = State::Recording;
+    } else {
+        entry.session->pause(pressed);
+        entry.state = State::Paused;
+    }
+    entry.bar->update();
+    tellChanged();
+}
+
+bool Recordings::stop(Time pressed) {
+    const std::uint64_t number = currentNumber();
+    Entry* const entry = find(number);
+    if (!entry) {
+        return false;
+    }
+    entry->session->stop(pressed);
+    over(number, *entry);
+    return true;
+}
+
+void Recordings::cancel(std::uint64_t number, Time pressed) {
+    Entry& entry = *find(number);
+    entry.session->cancel(pressed);
+    if (!entry.session->isCanceled()) {
+        over(number, entry);  // it had ended by itself a moment before, and that is no reason to lose it
+        return;
+    }
+    entry.bar.reset();
+    entry.state = State::Canceled;
+    tellChanged();
+    tell(number, [this, number, still = entry.session->still(), area = entry.area] { events_.canceled(number, still, area); });
+}
+
+std::vector<TrayItem> Recordings::trayLines() const {
+    const Entry* const entry = current();
+    if (!entry) {
+        return {};
+    }
+    const auto line = [](TrayLine what, Text words) {
+        return TrayItem{.what = TrayItem::Do::Recording, .words = std::wstring(text(words)), .number = what};
+    };
+    return {line(StopLine, Text::StopRecording),
+            line(PauseLine, entry->state == State::Paused ? Text::ResumeRecording : Text::PauseRecording),
+            line(CancelLine, Text::CancelRecording)};
+}
+
+// The menu may have been open for a while, and the recording is over by now.
+void Recordings::trayChosen(int number) {
+    const Time pressed = now();
+    const std::uint64_t recording = currentNumber();
+    if (recording == 0) {
+        return;
+    }
+    switch (number) {
+        case StopLine: stop(pressed); break;
+        case PauseLine: pauseOrResume(recording, pressed); break;
+        case CancelLine: cancel(recording, pressed); break;
+        default: break;
+    }
+}
+
+// ---- After Cancel ----
+
+bool Recordings::undoCancel(std::uint64_t number) {
+    Entry* const entry = find(number);
+    if (!entry || entry->state != State::Canceled) {
+        return false;
+    }
+    entry->session->takeBackCancel();
+    over(number, *entry);
+    return true;
+}
+
+void Recordings::forgetCanceled(std::uint64_t number) {
+    Entry* const entry = find(number);
+    if (entry && entry->state == State::Canceled) {
+        endSession(*entry);
+        entries_.erase(number);
+    }
+}
+
+// ---- Once it is over ----
+
+void Recordings::over(std::uint64_t number, Entry& entry) {
+    if (entry.state == State::Finishing) {
+        return;  // it ended by itself just when Stop was pressed
+    }
+    entry.state = State::Finishing;
+    entry.reason = entry.session->ending().value_or(RecordingEnd::Asked);
+    entry.bar.reset();
+    tellChanged();
+    tellStopped(number, entry);
+}
+
+void Recordings::heardKept(std::uint64_t number, Clip clip, const std::exception_ptr& failure) {
+    Entry& entry = *find(number);
+    if (clip.frames.empty()) {
+        endSession(entry);
+        giveUp(number, entry, failure ? NoGif::NotFinished : NoGif::NothingRecorded, failure);
+        return;
+    }
+    entry.clip = std::move(clip);
+    tellStopped(number, entry);
+    finishIfDone(number, entry);
+}
+
+void Recordings::heardWritten(std::uint64_t number, const std::exception_ptr& failure) {
+    Entry& entry = *find(number);
+    entry.isWritten = true;
+    entry.failure = failure;
+    finishIfDone(number, entry);
+}
+
+void Recordings::finishIfDone(std::uint64_t number, Entry& entry) {
+    if (!entry.clip || !entry.isWritten) {
+        return;
+    }
+    const std::filesystem::path file = entry.session->file();
+    entry.gifBytes = entry.session->bytes();
+    endSession(entry);  // which closes the file
+    if (entry.failure) {
+        repair(number, file);
+        return;
+    }
+    entry.state = State::Finished;
+    tell(number, [this, number, file] { events_.finished(number, file); });
+    checkDone();
+}
+
+// The GIF couldn't be written to its end, for example because the disk is full. What there is of it
+// is worth keeping.
+void Recordings::repair(std::uint64_t number, std::filesystem::path file) {
+    inBackground([this, number, file = std::move(file)] {
+        std::uint64_t bytes = 0;
+        try {
+            if (gif::finishGif(file)) {
+                bytes = std::filesystem::file_size(file);
+            }
+        } catch (const std::exception&) {
+            bytes = 0;  // told as what went wrong first
+        }
+        tell(number, [this, number, file, bytes] {
+            Entry& entry = *find(number);
+            if (bytes == 0) {
+                std::error_code ignored;  // the name is ours alone, and there is nothing in it
+                std::filesystem::remove(file, ignored);
+                giveUp(number, entry, NoGif::NotFinished, entry.failure);
+                return;
+            }
+            entry.gifBytes = bytes;
+            entry.state = State::Finished;
+            events_.finished(number, file);
+            checkDone();
+        });
+    });
+}
+
+void Recordings::giveUp(std::uint64_t number, Entry& entry, NoGif what, const std::exception_ptr& why) {
+    entry.state = State::Finished;
+    entry.clip.reset();
+    tell(number, [this, number, what, why = reasonOf(why)] {
+        entries_.erase(number);
+        events_.failed(number, what, why);
+    });
+    checkDone();
+}
+
+void Recordings::endSession(Entry& entry) {
+    entry.bar.reset();
+    if (entry.session) {
+        {
+            const std::lock_guard lock(rescueMutex_);
+            std::erase(running_, entry.session.get());
+        }
+        entry.session.reset();
+    }
+}
+
+void Recordings::inBackground(std::function<void()> work) {
+    std::erase_if(work_, [](const std::future<void>& each) { return each.wait_for(0s) == std::future_status::ready; });
+    work_.push_back(std::async(std::launch::async, std::move(work)));
+}
+
+// ---- Its editor ----
+
+bool Recordings::canEdit(std::uint64_t number) const {
+    const auto found = entries_.find(number);
+    return found != entries_.end() && found->second.state == State::Finished && found->second.clip;
+}
+
+Handle Recordings::openEditor(std::uint64_t number, const link::Message::Saved& saved) {
+    if (!canEdit(number)) {
+        return {};
+    }
+    Entry& entry = *find(number);
+    std::vector<std::wstring> words = setup_.editorWords;
+    words.push_back(std::to_wstring(number));
+    try {
+        Handle editor = editor::openEditor({.clip = *entry.clip, .gifBytes = entry.gifBytes, .number = number, .saved = saved},
+                                           setup_.editor, words, setup_.apart);
+        if (editor) {
+            entry.editor = std::make_unique<EditorWatch>(editor.get(), [this, number] {
+                tell(number, [this, number] {
+                    Entry& closed = *find(number);
+                    if (closed.isReleased && closed.editor && !closed.editor->isOpen()) {
+                        entries_.erase(number);
+                    }
+                });
+            });
+        }
+        return editor;
+    } catch (const std::system_error&) {
+        return {};
+    }
+}
+
+void Recordings::release(std::uint64_t number) {
+    Entry* const entry = find(number);
+    if (!entry || entry->state != State::Finished) {
+        return;
+    }
+    entry->isReleased = true;
+    if (!entry->editor || !entry->editor->isOpen()) {
+        entries_.erase(number);
+    }
+}
+
+bool Recordings::keep(std::uint64_t number) {
+    Entry* const entry = find(number);
+    if (entry) {
+        entry->isReleased = false;
+    }
+    return entry != nullptr;
+}
+
+// ---- The start and the end of the app ----
+
+void Recordings::findLeftBehind() {
+    // Looked for at once, before there are new ones that only look like these.
+    std::vector<std::filesystem::path> files = leftBehindIn(setup_.folder);
+    if (files.empty()) {
+        return;
+    }
+    inBackground([this, files = std::move(files)] {
+        const bool canRead = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+        for (const std::filesystem::path& file : files) {
+            if (isOver_) {
+                break;
+            }
+            std::error_code ignored;
+            try {
+                if (gif::finishGif(file)) {
+                    say([this, number = newRecordingNumber(), file, still = firstPictureOf(file)] {
+                        events_.found(number, file, still);
+                    });
+                } else {
+                    std::filesystem::remove(file, ignored);  // not even one frame of it was written
+                }
+            } catch (const std::exception&) {
+                continue;  // perhaps the next start can read it
+            }
+        }
+        if (canRead) {
+            CoUninitialize();
+        }
+    });
+}
+
+void Recordings::checkDone() {
+    if (done_ && !isBusy()) {
+        say(std::exchange(done_, nullptr));
+    }
+}
+
+void Recordings::finishAll(std::function<void()> done) {
+    stop(now());
+    done_ = std::move(done);
+    checkDone();
+}
+
+bool Recordings::finishWithin(std::chrono::milliseconds longest) {
+    const auto until = std::chrono::steady_clock::now() + longest;
+    stop(now());
+    const auto hasSession = [](const Entry& entry) { return entry.session && entry.state != State::Canceled; };
+    for (;;) {
+        for (Entry& entry : entries_ | std::views::values | std::views::filter(hasSession)) {
+            while (entry.session && entry.session->tellNext()) {
+            }
+        }
+        const bool isRepaired = std::ranges::all_of(work_, [](const auto& each) { return each.wait_for(0s) == std::future_status::ready; });
+        if (isRepaired && std::ranges::none_of(entries_ | std::views::values, hasSession)) {
+            return true;
+        }
+        if (std::chrono::steady_clock::now() >= until) {
+            return false;
+        }
+        Sleep(2);
+    }
+}
+
+bool Recordings::rescue(std::chrono::milliseconds longest) {
+    const auto until = std::chrono::steady_clock::now() + longest;
+    const std::unique_lock lock(rescueMutex_, until);
+    if (!lock) {
+        return false;
+    }
+    bool areWhole = true;
+    // The newest first, because it may still be recording, and ends at the moment it is asked.
+    for (RecordingSession* const session : running_ | std::views::reverse) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
+        areWhole = session->rescue(std::max(left, 0ms)) != Recorder::Rescue::Unfinished && areWhole;
+    }
+    return areWhole;
+}
+
+}  // namespace snip::recorder

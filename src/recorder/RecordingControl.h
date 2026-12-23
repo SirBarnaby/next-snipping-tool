@@ -72,6 +72,8 @@ public:
 
     [[nodiscard]] bool isPaused() const noexcept { return paused_; }
     [[nodiscard]] bool isCanceled() const noexcept { return canceled_; }
+    // How long the GIF is if it ends now, or how long it is.
+    [[nodiscard]] Hundredths length(Time now) const { return ending_ ? ending_->length : clock_.lengthAt(now); }
     // Nothing while it goes on.
     [[nodiscard]] const std::optional<Ending>& ending() const noexcept { return ending_; }
 

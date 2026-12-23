@@ -54,6 +54,7 @@ if(MSVC)
     RecorderBar.cpp
     RecordingFiles.cpp
     RecordingSession.cpp
+    Recordings.cpp
     ScreenFollower.cpp
     editor/AppLink.cpp
     editor/SharedRecording.cpp

@@ -61,7 +61,34 @@ While it is made, a recording lies in the folder `Recordings` in the app's own f
 
 ### If the app gets stuck
 
-The app starts itself again when the snip view hasn't answered for three seconds. A recording that runs is ended first with `RecordingSession::rescue`. It needs nothing from the thread that is stuck, takes at most the time it is given, and says whether the GIF is whole. If it isn't, the next start finishes it as after a crash.
+The app starts itself again when the snip view hasn't answered for three seconds. A recording that runs, and those whose GIF is still being finished, are ended first with `Recordings::rescue`. It needs nothing from the thread that is stuck, takes at most the time it is given, and says whether the GIFs are whole. The next start finds them as after a crash, and finishes any that isn't.
+
+### Between the app and the recorder
+
+The app has one `Recordings`, on its main thread. It keeps the recordings by number and tells the app what happens to them. All of that comes through `App::later`, so never in the middle of a call.
+
+| The app calls | When |
+|---|---|
+| `stop`, and `start` if that says no | Win+Shift+G. `start` comes once the area is chosen |
+| `trayLines`, `trayChosen` | For the tray menu, which asks again after `changed` |
+| `undoCancel`, `forgetCanceled` | Undo on the card, and when that card goes |
+| `openEditor`, `canEdit` | Edit on the card or a pin |
+| `release`, `keep` | When no card, pin or anything else needs the recording, and when the editor has saved a new GIF of one that was released |
+| `findLeftBehind` | Once at the start |
+| `finishAll`, `finishWithin` | Exit, and when Windows ends |
+| `rescue` | The watchdog, on a thread of its own |
+
+| The app hears | What it means |
+|---|---|
+| `stopped`, then `finished` or `failed` | It is over, with a picture for the card and the reason; then the file is ready, or there is none |
+| `canceled` | It waits for Undo |
+| `failed` alone | It couldn't start, or nothing was recorded |
+| `found` | A crash left this GIF, which can't be edited |
+
+- `finished` hands over a file that nobody has open, still under its unfinished name. From then on it is the app's.
+- If the GIF couldn't be written to its end, as on a full disk, what there is of it is finished and handed over.
+- After `undoCancel`, `forgetCanceled` does nothing, because the card goes in both cases.
+- A recording that was released stays as long as its editor is open.
 
 ## Settings page: GIF
 
@@ -209,6 +236,8 @@ Windows only:
 |---|---|
 | `RecordingFiles` | The GIF on disk, written as each frame is ready, and the temporary file behind `PictureStore` |
 | `RecordingSession` | One recording of the screen: follows the shared capture, keeps the PC awake, and tells the app how it goes |
+| `Recordings` | All recordings of the app: starts, stops and finishes them, opens their editors and forgets them |
+| `PlayingGif`, `gif/GifFrames` | Plays a finished GIF for a pin; reads its frames with Windows' own decoder, one at a time |
 | `ScreenFollower` | Turns what the capture says about the screen into looks at the recorded area |
 | `NoticeWindow`, `SleepClock`, `KeepAwake` | Hears about locks, sleep and screen changes; knows how long the PC slept; keeps it awake |
 | `RecorderBar` | The bar and the line around the area, as windows |
@@ -326,6 +355,18 @@ Open: a second thread for storing should end the replacing at 50 a second. In th
 
 Resizing uses a sinc filter in a Hamming window. Against sharper filters it saves 5 to 20% of the file, and text looks the same.
 
+### A pinned GIF
+
+Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
+
+| | 3,000 frames, someone types | 300 frames in which everything moves |
+|---|---|---|
+| Size of the file | 0.1 MB | 259 MB |
+| Opening it | 81 ms | 223 ms |
+| Reading a frame | 0.03 ms | 10 ms |
+| Memory while it plays | 29 MB | 25 MB |
+| One core of the processor | 0.5% | 21% |
+
 ## Targets
 
 | What | Target |
@@ -350,4 +391,6 @@ Resizing uses a sinc filter in a Hamming window. Against sharper filters it save
 - `FrameRenderer`: frames in any order must look the same as each on its own.
 - The editor's window: real, but unseen, and used the way Narrator does it, with what it would read out. Each test has a process of its own.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
+- `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
+- `GifFrames` against `GifReader`, on our own GIFs and on hand-made ones with everything the format allows, and on about 1,000 damaged files.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.

@@ -150,9 +150,14 @@ Recorder::Rescue Recorder::rescue(std::chrono::milliseconds longest) {
     return result;
 }
 
-bool Recorder::isOver() {
+std::optional<RecordingEnd> Recorder::ending() {
     const std::scoped_lock lock(mutex_);
-    return control_.ending().has_value();
+    return control_.ending() ? std::optional(control_.ending()->reason) : std::nullopt;
+}
+
+Hundredths Recorder::length() {
+    const std::scoped_lock lock(mutex_);
+    return control_.length(now_().time);
 }
 
 bool Recorder::isCanceled() {

@@ -9,6 +9,21 @@
 #include <utility>
 
 namespace snip::recorder {
+namespace {
+
+// The follower sees another size or place too, but not that the screen is gone, and nothing while
+// the recording is paused.
+bool isStillThere(const capture::Screen& screen) {
+    try {
+        return std::ranges::any_of(capture::findScreens(), [&screen](const capture::Screen& each) {
+            return each.name == screen.name && each.area == screen.area && each.turned == screen.turned;
+        });
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+}  // namespace
 
 RecordingSession::OwnGif::OwnGif(const std::filesystem::path& folder)
     : path(unfinishedGifIn(folder)), file(std::in_place, path) {}
@@ -22,16 +37,28 @@ RecordingSession::OwnGif::~OwnGif() {
     }
 }
 
-RecordingSession::RecordingSession(capture::ScreenCapture& capture, graphics::Device device, const Request& request,
-                                   Events events)
-    : capture_(capture),
-      screen_(capture.screen()),
+ScreenSource sourceFrom(capture::ScreenCapture& capture, graphics::Device device) {
+    const capture::Screen screen = capture.screen();
+    return {.screen = screen,
+            .follow = [&capture](capture::Follower& follower) -> std::shared_ptr<void> {
+                return std::make_shared<capture::ScreenCapture::Following>(capture.follow(follower));
+            },
+            // Only one thread reads.
+            .read = [reader = std::make_shared<capture::PictureReader>(std::move(device))](
+                        const capture::ScreenPicture& picture, const Rect& part, Image reuse) {
+                return reader->read(picture, part, std::move(reuse));
+            },
+            .isLocked = isPcLocked,
+            .isThere = [screen] { return isStillThere(screen); }};
+}
+
+RecordingSession::RecordingSession(ScreenSource source, const Request& request, Events events)
+    : source_(std::move(source)),
       events_(std::make_shared<const Events>(std::move(events))),
-      pictures_(std::move(device)),
       window_([this](NoticeWindow::Notice notice) { hear(notice); }),
       threads_(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), workInTheBackground),
       gif_(request.folder) {
-    const Rect part = partOfPicture(request.area, screen_.area);
+    const Rect part = partOfPicture(request.area, source_.screen.area);
     auto store = std::make_shared<PictureStore>(static_cast<std::uint32_t>(part.width()),
                                                 static_cast<std::uint32_t>(part.height()),
                                                 std::make_unique<FileBlocks>(request.folder));
@@ -39,7 +66,7 @@ RecordingSession::RecordingSession(capture::ScreenCapture& capture, graphics::De
         Recorder::Setup{.store = std::move(store),
                         .showsPointer = request.showsPointer,
                         .step = request.step,
-                        .redraw = screen_.redraw,
+                        .redraw = source_.screen.redraw,
                         .now = [this] { return Recorder::Moment{.time = now(), .asleep = sleepClock_.asleep()}; },
                         .prepareWriting = workInTheBackground},
         *gif_.file, threads_,
@@ -63,11 +90,13 @@ RecordingSession::RecordingSession(capture::ScreenCapture& capture, graphics::De
                        report([events = events_, failure] { events->written(failure); });
                    }});
     follower_ = std::make_unique<ScreenFollower>(
-        *recorder_, part, screen_.area,
+        *recorder_, part, source_.screen.area,
         [this](const capture::ScreenPicture& picture, const Rect& what, Image reuse) {
-            return pictures_.read(picture, what, std::move(reuse));
+            Image image = source_.read(picture, what, std::move(reuse));
+            keepFirst(image);
+            return image;
         },
-        isPcLocked);
+        source_.isLocked);
     watchScreen();
 }
 
@@ -78,7 +107,7 @@ RecordingSession::~RecordingSession() {
 
 void RecordingSession::watchScreen() {
     awake_.emplace();
-    following_.emplace(capture_.follow(*follower_));
+    following_ = source_.follow(*follower_);
 }
 
 void RecordingSession::leaveScreen() noexcept {
@@ -94,7 +123,7 @@ void RecordingSession::pause(Time pressed) {
 
 void RecordingSession::resume() {
     recorder_->resume();
-    if (!following_ && !recorder_->isOver()) {
+    if (!following_ && !recorder_->ending()) {
         watchScreen();
     }
 }
@@ -135,22 +164,10 @@ void RecordingSession::hear(NoticeWindow::Notice notice) {
             recorder_->endUnseen(RecordingEnd::Slept);
             break;
         case Notice::ScreensChanged:
-            if (!screenIsTheSame()) {
+            if (!source_.isThere()) {
                 recorder_->endUnseen(RecordingEnd::ScreenChanged);
             }
             break;
-    }
-}
-
-// The follower sees another size or place too, but not that the screen is gone, and nothing while
-// the recording is paused.
-bool RecordingSession::screenIsTheSame() const {
-    try {
-        return std::ranges::any_of(capture::findScreens(), [this](const capture::Screen& screen) {
-            return screen.name == screen_.name && screen.area == screen_.area && screen.turned == screen_.turned;
-        });
-    } catch (const std::exception&) {
-        return false;
     }
 }
 
@@ -162,17 +179,35 @@ void RecordingSession::report(std::function<void()> tell) {
     window_.call();
 }
 
-void RecordingSession::tellNext() {
+// For the card, which shows it before the GIF is ready, and also after Cancel.
+void RecordingSession::keepFirst(const Image& image) {
+    const std::scoped_lock lock(mutex_);
+    if (!still_) {
+        Image solid = image;
+        for (std::size_t i = Image::BytesPerPixel - 1; i < solid.pixels().size(); i += Image::BytesPerPixel) {
+            solid.pixels()[i] = std::byte{0xFF};  // the screen's alpha means nothing
+        }
+        still_ = std::make_shared<const Image>(std::move(solid));
+    }
+}
+
+std::shared_ptr<const Image> RecordingSession::still() {
+    const std::scoped_lock lock(mutex_);
+    return still_;
+}
+
+bool RecordingSession::tellNext() {
     std::function<void()> tell;
     {
         const std::scoped_lock lock(mutex_);
         if (reports_.empty()) {
-            return;
+            return false;
         }
         tell = std::move(reports_.front());
         reports_.pop_front();
     }
     tell();
+    return true;  // the session may be gone
 }
 
 }  // namespace snip::recorder

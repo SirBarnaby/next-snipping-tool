@@ -1,6 +1,7 @@
 #pragma once
 
 #include "capture/ScreenCapture.h"
+#include "core/Image.h"
 #include "core/Rect.h"
 #include "graphics/Device.h"
 #include "recorder/Hundredths.h"
@@ -8,7 +9,6 @@
 #include "recorder/NoticeWindow.h"
 #include "recorder/Recorder.h"
 #include "recorder/RecordingFiles.h"
-#include "recorder/RecordingNumber.h"
 #include "recorder/ScreenFollower.h"
 #include "recorder/SleepClock.h"
 #include "recorder/gif/EncodingThreads.h"
@@ -23,6 +23,18 @@
 #include <optional>
 
 namespace snip::recorder {
+
+// Where the pictures of a recording come from. A test makes them up.
+struct ScreenSource {
+    capture::Screen screen;
+    // Until what it returns is gone.
+    std::function<std::shared_ptr<void>(capture::Follower& follower)> follow;
+    ScreenFollower::ReadPart read;
+    std::function<bool()> isLocked;  // the PC
+    std::function<bool()> isThere;   // the screen, with the same size and in the same place
+};
+// The device must be the one that the capture uses. The capture has to outlive the source.
+[[nodiscard]] ScreenSource sourceFrom(capture::ScreenCapture& capture, graphics::Device device);
 
 // Records a part of the screen, from when it is made until it is stopped or something else ends
 // it. While nobody records there is none, and so no thread, timer or memory of the recorder.
@@ -41,10 +53,9 @@ public:
     // in there. They must not throw.
     using Events = Recorder::Events;
 
-    // The device must be the one that the capture uses. Throws std::system_error if there is no
-    // room for the files, and std::invalid_argument if the area isn't on the capture's screen.
-    RecordingSession(capture::ScreenCapture& capture, graphics::Device device, const Request& request,
-                     Events events);
+    // Throws std::system_error if there is no room for the files, and std::invalid_argument if the
+    // area isn't on that screen.
+    RecordingSession(ScreenSource source, const Request& request, Events events);
     // Doesn't wait for the GIF. That of a canceled recording is deleted.
     ~RecordingSession();
     RecordingSession(const RecordingSession&) = delete;
@@ -64,9 +75,19 @@ public:
     // Where the GIF is made. Once `kept` and `written` have come and the session is gone, it can
     // be renamed.
     [[nodiscard]] const std::filesystem::path& file() const noexcept { return gif_.path; }
-    // Which recording it is, for its editor.
-    [[nodiscard]] std::uint64_t number() const noexcept { return number_; }
+    // How long the GIF is so far, and how large.
+    [[nodiscard]] Hundredths length() { return recorder_->length(); }
+    [[nodiscard]] std::uint64_t bytes() const noexcept { return gif_.file->size(); }
+    // The first picture, without the pointer. Null until there is one.
+    [[nodiscard]] std::shared_ptr<const Image> still();
+    // Why it is over. Nothing while it goes on.
+    [[nodiscard]] std::optional<RecordingEnd> ending() { return recorder_->ending(); }
+    [[nodiscard]] bool isCanceled() { return recorder_->isCanceled(); }
     [[nodiscard]] Recorder::Effort effort() { return recorder_->effort(); }
+
+    // Reports the next event, for a thread that handles no messages any more. False if there is
+    // none.
+    bool tellNext();
 
 private:
     // The GIF, which is deleted unless it is worth keeping.
@@ -85,17 +106,14 @@ private:
     void leaveScreen() noexcept;
     void hear(NoticeWindow::Notice notice);
     void report(std::function<void()> tell);
-    void tellNext();
-    [[nodiscard]] bool screenIsTheSame() const;
+    void keepFirst(const Image& image);
 
-    const std::uint64_t number_ = newRecordingNumber();
-    capture::ScreenCapture& capture_;
-    const capture::Screen screen_;  // as it was at the start
+    const ScreenSource source_;  // with the screen as it was at the start
     std::shared_ptr<const Events> events_;
     SleepClock sleepClock_;
-    capture::PictureReader pictures_;  // only for the thread that reads
 
     std::mutex mutex_;
+    std::shared_ptr<const Image> still_;
     std::deque<std::function<void()>> reports_;  // on their way to the thread of the session
 
     // They go from the last to the first: nothing comes from the screen any more, then the
@@ -106,7 +124,7 @@ private:
     std::unique_ptr<ScreenFollower> follower_;
     std::unique_ptr<Recorder> recorder_;
     std::optional<KeepAwake> awake_;
-    std::optional<capture::ScreenCapture::Following> following_;
+    std::shared_ptr<void> following_;
 };
 
 }  // namespace snip::recorder
