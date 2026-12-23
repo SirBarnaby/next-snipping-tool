@@ -3,6 +3,7 @@
 #include "core/Image.h"
 #include "recorder/Area.h"
 #include "recorder/Mask.h"
+#include "recorder/TileLists.h"
 
 #include <array>
 #include <cstddef>
@@ -40,14 +41,6 @@ private:
     std::vector<std::unique_ptr<std::byte[]>> blocks_;
 };
 
-// A picture in a PictureStore, as its tiles in reading order. Cheap to copy, and valid as long
-// as the store.
-struct StoredPicture {
-    std::vector<const std::byte*> tiles;
-
-    friend bool operator==(const StoredPicture&, const StoredPicture&) = default;
-};
-
 // Keeps the pictures of a recording in as little room as is quick to make. Pictures are cut
 // into tiles, and equal tiles are kept once, so what stands still costs nothing.
 //
@@ -60,6 +53,9 @@ public:
     // Throws std::invalid_argument for a picture of another size, and whatever the block
     // source throws. The store can still be read after that.
     [[nodiscard]] StoredPicture add(const Image& image);
+
+    // A picture of tiles that were packed before, all of them, as when a recording is handed over.
+    [[nodiscard]] StoredPicture list(std::span<const Tile> tiles);
 
     // Each of these pictures, but with what `source` has where the mask is painted. Tiles that
     // several of them share are worked out once, and all cores help with the rest.
@@ -91,9 +87,13 @@ private:
     [[nodiscard]] std::uint32_t down() const noexcept;
     [[nodiscard]] Area areaOf(std::size_t tile) const noexcept;
     static std::span<std::byte> pixelsOf(TilePixels& pixels, const Area& tile);
-    [[nodiscard]] const std::byte* storeTile(std::span<const std::byte> bytes);
-    void combineTile(std::span<const StoredPicture* const> pictures, std::vector<StoredPicture>& combined,
-                     std::size_t place, const std::byte* source, const Mask& mask);
+    [[nodiscard]] Tile storeTile(std::span<const std::byte> bytes);
+
+    // What something in the old pictures becomes in the new ones.
+    using NewParts = std::unordered_map<const TileLists::Part*, const TileLists::Part*>;
+    using NewTiles = std::unordered_map<Tile, Tile>;
+    void combinePart(NewParts& parts, std::size_t number, const TileLists::Part& source, const Mask& mask);
+    void combineTile(NewTiles& tiles, std::size_t place, Tile source, const Mask& mask);
 
     std::uint32_t width_;
     std::uint32_t height_;
@@ -103,7 +103,8 @@ private:
 
     std::vector<TilePixels> latest_;  // rows without gaps, also in the smaller tiles at the edges.
                                       // Empty until a picture is added
-    StoredPicture latestTiles_;
+    std::vector<Tile> latestTiles_;
+    TileLists lists_;
     std::vector<std::byte> packed_;
     // Packed tiles by their hash, which a set would work out again whenever it grows.
     std::unordered_multimap<std::uint64_t, std::string_view> known_;

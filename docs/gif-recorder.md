@@ -127,12 +127,12 @@ Measured on the test PC with 3,000 frames of 1920x1080, unseen:
 | Strip with all pictures in view | 0.2 to 0.4 s |
 | Thread of the window busy, for a step, a deleted frame or Undo | 1 ms, at most 5 ms |
 | Strip filled again after a jump | 0.04 s |
-| Freezing a clock in all frames | 13 ms |
-| Freezing a wide line in all frames | 30 ms |
+| Freezing a clock in all frames | 3 ms |
+| Freezing a wide line in all frames | 21 ms |
 | Freezing a wide line in 300 frames of a video, where every tile is new | 0.6 s |
 | Large picture of a 4K frame where every tile is new | 53 ms, so such a clip plays with about 20 frames a second |
 
-The editor takes 64 MB, 16 MB of it for the list of frames, and 80 MB after a while of editing.
+The editor takes 54 MB, and 58 MB after a while of editing. A step that can be undone costs little, because all of them share what is the same: 50 strokes across all 3,000 frames take 35 MB together and 7 ms each. If every tile of every frame is new, as in a video, it is about 3 KB for each frame and stroke; the painted tiles themselves go into the file.
 
 `EditGif` in `probes/` measures this and lists everything in the window as Narrator finds it. It can also take pictures of the window, which Windows doesn't always draw while nobody sees it.
 
@@ -183,7 +183,7 @@ Portable, no Windows headers, tested anywhere:
 | `Recorder` | Reads the pictures on a thread of its own and hands them to the pipeline |
 | `PointerTracker` | Where the pointer is in the recorded area, and what it looks like |
 | `RecordingPipeline` | Takes captured frames, keeps them and writes the GIF, on two threads of its own |
-| `PictureStore`, `PixelPacker` | Keeps pictures without loss, as tiles that frames share |
+| `PictureStore`, `TileLists`, `PixelPacker` | Keeps pictures without loss, as tiles that frames share |
 | `Area`, `Color`, `Hundredths` | A part of a picture, a color and GIF's unit of time, shared by all of these |
 | `Clip`, `EditHistory` | The frames as edited so far: which picture, how long, where the pointer is, crop and size. Undo and redo |
 | `Mask`, `Pointer` | The area painted with Freeze, and what the pointer looks like |
@@ -229,6 +229,8 @@ GIF stores delays in hundredths of a second. Browsers play a delay of 2 or more 
 A frame is a grid of 64 by 64 pixel tiles. A tile that did not change is shared with the frame before, so a still screen costs nothing and deleting a frame never damages its neighbors, which it does in tools that store only differences. Tiles never change once stored, so undo keeps a list of frames, not pictures.
 
 Tiles are packed without loss as they come in, in the manner of [QOI](https://qoiformat.org), and equal tiles are kept once. They go to a temporary file that is mapped into memory and marked as temporary: Windows keeps it in memory while there is room, moves it to the disk when other programs need the memory, and deletes it when the app ends, also after a crash.
+
+Which tiles make up a picture is a list too, and for thousands of frames those lists would be the larger part of what an edit costs. They are cut into parts of 32 tiles, and equal parts are kept once, for all frames and all steps of Undo.
 
 An edit makes a small list of frames that point to the same pictures, and undo goes back to the list before. Only Freeze makes new pictures, and of those only the tiles that were painted on. The pointer is drawn when a frame is shown or written, so it can still be turned off.
 

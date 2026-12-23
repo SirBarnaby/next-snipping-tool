@@ -1,5 +1,6 @@
 #include "recorder/PictureStore.h"
 
+#include "recorder/HashOfBytes.h"
 #include "recorder/PixelPacker.h"
 
 #include <algorithm>
@@ -21,21 +22,6 @@ std::span<Byte> rowOf(std::span<Byte> pixels, const Area& whole, const Area& par
     const std::size_t start = std::size_t{y - whole.top} * whole.width() + (part.left - whole.left);
     return pixels.subspan(start * Image::BytesPerPixel,
                           std::size_t{part.width()} * Image::BytesPerPixel);
-}
-
-// Reads 8 bytes at a time, unlike std::hash in Microsoft's library.
-std::uint64_t hashOf(std::span<const std::byte> bytes) {
-    constexpr std::uint64_t Multiplier = 0x9E3779B97F4A7C15;
-    std::uint64_t hash = bytes.size();
-    while (!bytes.empty()) {
-        std::uint64_t value = 0;
-        const std::size_t size = std::min(bytes.size(), sizeof value);
-        std::memcpy(&value, bytes.data(), size);
-        hash = (hash ^ value) * Multiplier;
-        hash ^= hash >> 32;
-        bytes = bytes.subspan(size);
-    }
-    return hash;
 }
 
 // Does it for every number below `count`, on as many threads as are worth it.
@@ -112,7 +98,7 @@ std::span<std::byte> PictureStore::pixelsOf(TilePixels& pixels, const Area& tile
 
 // Blinking cursors and hovered buttons go back to how they were, so the same tile often
 // comes again.
-const std::byte* PictureStore::storeTile(std::span<const std::byte> bytes) {
+Tile PictureStore::storeTile(std::span<const std::byte> bytes) {
     const std::string_view packed = asText(bytes);
     const std::uint64_t hash = hashOf(bytes);
     const auto [begin, end] = known_.equal_range(hash);
@@ -138,12 +124,12 @@ StoredPicture PictureStore::add(const Image& image) {
     }
     if (latest_.empty()) {
         latest_.resize(tilesIn(width_, height_));
-        latestTiles_.tiles.resize(latest_.size());
+        latestTiles_.resize(latest_.size());
     }
     for (std::size_t i = 0; i < latest_.size(); ++i) {
         const Area tile = areaOf(i);
         const auto pixels = pixelsOf(latest_[i], tile);
-        const std::byte*& stored = latestTiles_.tiles[i];
+        Tile& stored = latestTiles_[i];
         for (std::uint32_t y = tile.top; y < tile.bottom; ++y) {
             const auto now = rowOf(image.pixels(), area(), tile, y);
             const auto before = rowOf(pixels, tile, tile, y);
@@ -157,7 +143,20 @@ StoredPicture PictureStore::add(const Image& image) {
             stored = storeTile(packed_);
         }
     }
-    return latestTiles_;
+    return list(latestTiles_);
+}
+
+StoredPicture PictureStore::list(std::span<const Tile> tiles) {
+    StoredPicture picture;
+    picture.parts.reserve((tiles.size() - 1) / TileLists::PartSize + 1);
+    while (!tiles.empty()) {
+        TileLists::Part part;
+        const auto next = tiles.first(std::min(tiles.size(), TileLists::PartSize));
+        std::ranges::copy(next, part.tiles.begin());
+        picture.parts.push_back(lists_.keep(part));
+        tiles = tiles.subspan(next.size());
+    }
+    return picture;
 }
 
 std::vector<StoredPicture> PictureStore::combine(std::span<const StoredPicture* const> pictures,
@@ -167,41 +166,69 @@ std::vector<StoredPicture> PictureStore::combine(std::span<const StoredPicture* 
     for (const StoredPicture* const picture : pictures) {
         combined.push_back(*picture);
     }
-    for (std::size_t place = 0; place < source.tiles.size(); ++place) {
-        combineTile(pictures, combined, place, source.tiles[place], mask);
+    for (std::size_t number = 0; number < source.parts.size(); ++number) {
+        NewParts parts;  // most pictures share most of them, so there are few different ones
+        for (const StoredPicture* const picture : pictures) {
+            parts.try_emplace(picture->parts[number], picture->parts[number]);
+        }
+        combinePart(parts, number, *source.parts[number], mask);
+        for (std::size_t i = 0; i < pictures.size(); ++i) {
+            combined[i].parts[number] = parts[pictures[i]->parts[number]];
+        }
     }
     return combined;
 }
 
-// The tile at one place, in all pictures.
-void PictureStore::combineTile(std::span<const StoredPicture* const> pictures, std::vector<StoredPicture>& combined,
-                               std::size_t place, const std::byte* source, const Mask& mask) {
+void PictureStore::combinePart(NewParts& parts, std::size_t number, const TileLists::Part& source, const Mask& mask) {
+    std::vector<TileLists::Part> results;
+    for (std::size_t i = 0; i < TileLists::PartSize && source.tiles[i]; ++i) {
+        const std::size_t place = number * TileLists::PartSize + i;
+        const Area painted = overlap(areaOf(place), mask.area());
+        const std::size_t count = painted.empty() ? 0 : mask.countIn(painted);
+        if (count == 0) {
+            continue;
+        }
+        if (results.empty()) {
+            for (const auto& [before, after] : parts) {
+                results.push_back(*before);
+            }
+        }
+        NewTiles tiles;
+        if (count != pixelsInTile(place)) {
+            for (const TileLists::Part& each : results) {
+                tiles.try_emplace(each.tiles[i], each.tiles[i]);
+            }
+            combineTile(tiles, place, source.tiles[i], mask);
+        }
+        for (TileLists::Part& each : results) {
+            each.tiles[i] = tiles.empty() ? source.tiles[i] : tiles[each.tiles[i]];
+        }
+    }
+    std::size_t next = 0;
+    for (auto& [before, after] : parts) {
+        if (next < results.size() && results[next] != *before) {
+            after = lists_.keep(results[next]);
+        }
+        ++next;
+    }
+}
+
+// Everything that is at one place in one of the pictures.
+void PictureStore::combineTile(NewTiles& tiles, std::size_t place, Tile source, const Mask& mask) {
     const Area tile = areaOf(place);
     const Area painted = overlap(tile, mask.area());
-    const std::size_t count = painted.empty() ? 0 : mask.countIn(painted);
-    if (count == 0) {
-        return;
-    }
-    if (count == pixelsInTile(place)) {
-        for (StoredPicture& each : combined) {
-            each.tiles[place] = source;
-        }
-        return;
-    }
     TilePixels buffer;
     const auto others = pixelsOf(buffer, tile);
     unpackPixels(source, others);
 
-    // Most frames share most of their tiles, so there are few different ones.
     struct Changed {
-        const std::byte* from;
+        Tile from;
         std::vector<std::byte> packed;  // empty if it looks the same as before
     };
     std::vector<Changed> changed;
-    std::unordered_map<const std::byte*, const std::byte*> becomes{{source, source}};
-    for (const StoredPicture* const picture : pictures) {
-        if (becomes.try_emplace(picture->tiles[place], nullptr).second) {
-            changed.push_back({.from = picture->tiles[place], .packed = {}});
+    for (const auto& [before, after] : tiles) {
+        if (before != source) {
+            changed.push_back({.from = before, .packed = {}});
         }
     }
     doTogether(changed.size(), [&](std::size_t i) {
@@ -225,10 +252,9 @@ void PictureStore::combineTile(std::span<const StoredPicture* const> pictures, s
         }
     });
     for (const Changed& each : changed) {  // one after the other, because they go into one place
-        becomes[each.from] = each.packed.empty() ? each.from : storeTile(each.packed);
-    }
-    for (std::size_t i = 0; i < pictures.size(); ++i) {
-        combined[i].tiles[place] = becomes[pictures[i]->tiles[place]];
+        if (!each.packed.empty()) {
+            tiles[each.from] = storeTile(each.packed);
+        }
     }
 }
 
@@ -236,17 +262,18 @@ Area PictureStore::read(const StoredPicture& picture, const Area& part, Image& i
                         const StoredPicture* before, const Area& stale) const {
     TilePixels buffer;
     Area written;
-    for (std::size_t i = 0; i < picture.tiles.size(); ++i) {
+    const std::size_t tiles = tilesIn(width_, height_);
+    for (std::size_t i = 0; i < tiles; ++i) {
         const Area tile = areaOf(i);
         const Area wanted = overlap(tile, part);
-        const bool isThere = before != nullptr && before->tiles[i] == picture.tiles[i] &&
+        const bool isThere = before != nullptr && before->tile(i) == picture.tile(i) &&
                              overlap(tile, stale).empty();
         if (wanted.empty() || isThere) {
             continue;
         }
         written = around(written, wanted);
         const auto pixels = pixelsOf(buffer, tile);
-        unpackPixels(picture.tiles[i], pixels);
+        unpackPixels(picture.tile(i), pixels);
         for (std::uint32_t y = wanted.top; y < wanted.bottom; ++y) {
             std::ranges::copy(rowOf(pixels, tile, wanted, y),
                               rowOf(image.pixels(), part, wanted, y).begin());

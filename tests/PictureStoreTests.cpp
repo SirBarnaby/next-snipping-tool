@@ -72,13 +72,45 @@ void keepsTheSameTileOnce() {
     const auto afterOther = store.bytesUsed();
     CHECK(afterOther - afterOne < 64 * 64 * 4 + 1);
     std::size_t changed = 0;
-    for (std::size_t i = 0; i < first.tiles.size(); ++i) {
-        changed += first.tiles[i] != second.tiles[i] ? 1U : 0U;
+    for (std::size_t i = 0; i < PictureStore::tilesIn(store.width(), store.height()); ++i) {
+        changed += first.tile(i) != second.tile(i) ? 1U : 0U;
     }
     CHECK(changed == 1);
 
     CHECK(store.add(one) == first);
     CHECK(store.bytesUsed() == afterOther);
+}
+
+// So that a step of an edit costs little, however many frames there are.
+void sharesTheListsOfTiles() {
+    Random random(3);
+    PictureStore store(1000, 700);  // 176 tiles
+    Image image = mixedPicture(random, 1000, 700);
+    const StoredPicture first = store.add(image);
+    CHECK(first.parts.size() == 6 && first.tile(175) != nullptr);
+    setColor(image, 500, 650, 0x654321);
+    const StoredPicture second = store.add(image);
+    std::size_t others = 0;
+    for (std::size_t i = 0; i < first.parts.size(); ++i) {
+        others += first.parts[i] != second.parts[i] ? 1U : 0U;
+    }
+    CHECK(others == 1);
+
+    std::vector<snip::recorder::Tile> tiles;
+    for (std::size_t i = 0; i < 176; ++i) {
+        tiles.push_back(second.tile(i));
+    }
+    CHECK(store.list(tiles) == second);
+
+    // The same stroke in both changes a part that they share only once.
+    Mask mask(1000, 700);
+    mask.paint({10, 10}, {50, 10}, 20);
+    Image dark = image;
+    std::ranges::fill(dark.pixels(), std::byte{0});
+    const StoredPicture source = store.add(dark);
+    const auto combined = store.combine(std::array{&first, &second}, source, mask);
+    CHECK(combined[0].parts[0] == combined[1].parts[0] && combined[0].parts[0] != first.parts[0]);
+    CHECK(combined[0].parts[5] == first.parts[5] && combined[1].parts[5] == second.parts[5]);
 }
 
 void packsFlatPicturesSmall() {
@@ -204,6 +236,7 @@ void refusesAnotherSize() {
 int main() {
     givesBackEveryPicture();
     keepsTheSameTileOnce();
+    sharesTheListsOfTiles();
     packsFlatPicturesSmall();
     staysReadableWhenFull();
     readsAPart();

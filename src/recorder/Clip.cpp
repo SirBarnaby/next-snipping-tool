@@ -90,9 +90,12 @@ void Clip::freeze(FrameRange range, const Mask& mask) {
     std::vector<StoredPicture> frozen = store->combine(pictures, *stays, mask);
     for (std::size_t i = first; i < end; ++i) {
         StoredPicture& now = frozen[i - first];
-        if (now != *frames[i].picture) {  // or painting over what never moves would be an edit
-            frames[i].picture = std::make_shared<const StoredPicture>(std::move(now));
+        if (now == *frames[i].picture) {
+            continue;  // or painting over what never moves would be an edit
         }
+        const bool isLikeTheLast = i > first && now == *frames[i - 1].picture;
+        frames[i].picture =
+            isLikeTheLast ? frames[i - 1].picture : std::make_shared<const StoredPicture>(std::move(now));
     }
 }
 

@@ -229,6 +229,24 @@ void freeze(EditorModel& model, double left, double top, double right, int brush
     model.run(Command::Cancel, snip::now());
 }
 
+// Someone who freezes a lot, each time in all frames.
+void freezeOften(EditorModel& model, int strokes) {
+    const double before = probe::privateMb();
+    model.run(Command::Freeze, snip::now());
+    model.setBrushSize(60);
+    const auto start = ticks();
+    for (int i = 0; i < strokes; ++i) {
+        const double top = 150 + i * 16;
+        model.beginStroke({250, top});
+        model.moveStroke({900.0 + i * 10, top});
+        model.endStroke(true);
+    }
+    const double took = toMs(ticks() - start);
+    model.run(Command::Done, snip::now());
+    std::printf("%d strokes in all %zu frames: %.0f ms each, %.1f MB together\n", strokes, model.clip().frames.size(),
+                took / strokes, probe::privateMb() - before);
+}
+
 void measureLong() {
     constexpr int Frames = 3000;
     const Folder pictures;
@@ -273,6 +291,8 @@ void measureLong() {
     freeze(editor.window.model(), 400, 500, 1400, 200, "freeze a wide line in all frames");
     editor.wait(1000);
     std::printf("memory afterwards: %.1f MB\n", probe::privateMb() - before);
+
+    freezeOften(editor.window.model(), 50);
 }
 
 // Every tile of every frame is new, as in a video.
@@ -315,6 +335,7 @@ void measureLarge() {
     EditorModel model(video);
     model.selectAll();
     freeze(model, 400, 500, 1400, 200, "freeze a wide line in 300 frames of video");
+    freezeOften(model, 20);
 }
 
 void savePicture(Editor& editor, const wchar_t* file, const std::function<bool(const wchar_t*)>& isGiven) {
