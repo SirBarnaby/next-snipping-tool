@@ -34,7 +34,11 @@ StartOrder readStartOrder(std::span<const std::wstring> words) {
                 i += stamp ? 4 : 2;
             }
         } else if (words[i] == NewWord) {
-            order.isNew = true;
+            order.isNew = order.isFromSetup = true;
+        } else if (words[i] == UpdatedWord) {
+            order.isQuiet = order.isFromSetup = true;
+        } else if (words[i] == SaveRestWord) {
+            order.as = StartOrder::As::SaveRest;
         } else if (words[i] == EndWord) {
             order.as = StartOrder::As::End;
         } else if (words[i] == CleanUpWord) {

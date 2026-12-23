@@ -80,7 +80,7 @@ LRESULT Session::handle(UINT message, WPARAM wide, LPARAM data) {
                 events_.ending();
             }
             return 0;
-        case WM_CLOSE: events_.ending(); return 0;
+        case WM_CLOSE: events_.closing ? events_.closing() : events_.ending(); return 0;
         default: return DefWindowProcW(window_, message, wide, data);
     }
 }

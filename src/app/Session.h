@@ -15,9 +15,11 @@ public:
     struct Events {
         // The PC is locked or asleep, or someone else uses it. False once they are back.
         std::function<void(bool away)> away;
-        // Windows shuts down, or setup wants to replace the program. It may be over as soon as
-        // this returns.
+        // Windows shuts down. It may be over as soon as this returns.
         std::function<void()> ending;
+        // Setup wants to replace or to remove the program, and waits for it to end in order. If this
+        // is left out, it is the same as `ending`.
+        std::function<void()> closing;
         std::function<void(bool isOff)> screenOff;  // to save power, or by its own button
     };
 

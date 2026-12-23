@@ -34,6 +34,11 @@ void dragOut(const std::wstring& path);
 // Starts this program once more with these words. Null if Windows can't.
 [[nodiscard]] Handle startSelf(const std::wstring& words);
 
+// Whether this runs with the rights of an administrator while the person's other programs don't.
+[[nodiscard]] bool isElevated() noexcept;
+// Starts this program once more as File Explorer would, without such rights. False if it can't.
+[[nodiscard]] bool startSelfByExplorer(const std::wstring& words) noexcept;
+
 // "Start when I sign in" is the same thing here, in Task Manager and in Windows' settings.
 class SignIn {
 public:

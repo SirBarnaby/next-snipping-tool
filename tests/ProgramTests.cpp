@@ -281,15 +281,36 @@ void leavesNothingBehindWhenRemoved(const Setup& setup) {
     put(own / L"three.png", L"a picture");
     SignIn(setup.signIn).set(true);
     ExplorerMenu(setup.classes).show(true);
+    // A GIF that wasn't finished in time, up to its last whole frame
+    fs::create_directories(own / L"Recordings");
+    auto gif = test::encode({{.picture = test::plain(8, 8, 0xFF0000), .delay = test::Hundredths{10}}});
+    gif.pop_back();
+    std::ofstream(recorder::unfinishedGifIn(own / L"Recordings"), std::ios::binary)
+        .write(reinterpret_cast<const char*>(gif.data()), static_cast<std::streamsize>(gif.size()));
     SettingsStore(setup.places.registry).save({.showPanel = false}, {});
 
-    leaveNothingBehind(setup);
+    const auto nobody = [](DWORD) { return false; };
+    saveTheRest(setup);
+    const auto saved = fs::directory_iterator(setup.places.usualFolder.path);
+    CHECK(std::any_of(begin(saved), end(saved), [](const auto& file) { return file.path().extension() == L".gif"; }));
+    CHECK(fs::exists(own) && SignIn(setup.signIn).isOn());  // until it is certain that the program goes
+    leaveNothingBehind(setup, nobody);
     CHECK(fs::exists(folder / L"Receipts" / L"one.png") && fs::exists(fs::path(setup.places.usualFolder.path) / L"two.png"));
     CHECK(!fs::exists(own));
     CHECK(!SignIn(setup.signIn).isOn() && wordsAt(setup.classes + L"\\Drive\\shell\\SnippingSaveHere", L"MUIVerb").empty());
     HKEY settings = nullptr;
     CHECK(RegOpenKeyExW(HKEY_CURRENT_USER, setup.places.registry.c_str(), 0, KEY_READ, &settings) == ERROR_FILE_NOT_FOUND);
-    leaveNothingBehind(setup);  // twice does no harm
+    saveTheRest(setup);
+    leaveNothingBehind(setup, nobody);  // twice does no harm
+
+    // Somebody still works on a drawing, and saves it through this folder.
+    fs::create_directories(own);
+    const Handle settingsWindow = setup.startSelf(SettingsWord);
+    const auto isOurs = [&](DWORD process) { return process == GetProcessId(settingsWindow.get()); };
+    CHECK(waitFor([&] { return controlsWindowOf(GetProcessId(settingsWindow.get())) != nullptr; }));
+    leaveNothingBehind(setup, isOurs);
+    CHECK(fs::exists(own));
+    CHECK(endRunning(isOurs, 20s) && endsWell(settingsWindow));
 }
 
 void tellsWhenThePersonIsAway(const std::wstring& name) {

@@ -300,11 +300,14 @@ void sayInWhatOrder(Package& package) {
     step(L"InstallValidate", 1400);
     step(L"InstallInitialize", 1500);
     step(L"RemoveExistingProducts", 1510);
-    ownStep(L"CleanUp", 1550, L"REMOVE=\"ALL\" AND NOT UPGRADINGPRODUCTCODE", RunInstalled | Always, Program, CleanUpWord);
+    constexpr wchar_t IsRemoved[] = L"REMOVE=\"ALL\" AND NOT UPGRADINGPRODUCTCODE";
+    ownStep(L"SaveRest", 1550, IsRemoved, RunInstalled | Always, Program, SaveRestWord);
     step(L"ProcessComponents", 1600);
     step(L"UnpublishFeatures", 1800);
     step(L"RemoveRegistryValues", 2600);
     step(L"RemoveShortcuts", 3200);
+    // Not before everything else has gone well, since nobody can take this back.
+    ownStep(L"CleanUp", 3490, IsRemoved, RunInstalled | Always | msidbCustomActionTypeInScript, Program, CleanUpWord);
     step(L"RemoveFiles", 3500);
     step(L"RemoveFolders", 3600);
     step(L"CreateFolders", 3700);
@@ -320,7 +323,12 @@ void sayInWhatOrder(Package& package) {
     ownStep(L"StartIt", 6700, L"NOT Installed AND NOT OLDER AND UILevel > 2", RunInstalled | NoWaiting, Program, NewWord);
     ownStep(L"StartItSilently", 6710, L"NOT Installed AND NOT OLDER AND UILevel = 2", RunInstalled | NoWaiting, Program,
             std::wstring(NewWord) + L" " + QuietWord);
-    ownStep(L"StartItAgain", 6720, L"OLDER OR (Installed AND NOT REMOVE=\"ALL\")", RunInstalled | NoWaiting, Program, QuietWord);
+    ownStep(L"StartItAgain", 6720, L"OLDER OR (Installed AND NOT REMOVE=\"ALL\")", RunInstalled | NoWaiting, Program, UpdatedWord);
+    // The same if it was canceled or failed, for what is in place again then. Windows has two numbers
+    // for that.
+    const std::wstring again = L"\"[AppFolder]" + std::wstring(Program) + L"\" " + UpdatedWord;
+    ownStep(L"StartAfterCancel", -2, L"Installed OR OLDER", RunInFolder | NoWaiting, AppFolder, again);
+    ownStep(L"StartAfterFailure", -3, L"Installed OR OLDER", RunInFolder | NoWaiting, AppFolder, again);
 }
 
 }  // namespace

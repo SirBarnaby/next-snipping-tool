@@ -18,6 +18,7 @@ struct StartOrder {
         Drawing,   // the window for drawing on one snip
         // By setup, before it puts another version in place or removes the program
         End,       // ends all others
+        SaveRest,  // what still waits for a folder
         CleanUp,   // takes back what the program has told Windows
     };
     As as = As::App;
@@ -41,6 +42,7 @@ struct StartOrder {
     // By setup, right after the first installation. Taking snips has to work after the next restart
     // too, so it starts at sign-in until someone turns that off.
     bool isNew = false;
+    bool isFromSetup = false;  // also after another version was put in place
     // "Save snips here" in File Explorer. Snips go there from now on.
     std::wstring folder;
 
@@ -55,7 +57,9 @@ inline constexpr wchar_t DrawWord[] = L"--draw";
 inline constexpr wchar_t ChangedWord[] = L"--changed";
 // Said by setup, see setup/MakeSetup.cpp.
 inline constexpr wchar_t NewWord[] = L"--installed";
+inline constexpr wchar_t UpdatedWord[] = L"--updated";
 inline constexpr wchar_t EndWord[] = L"--end";
+inline constexpr wchar_t SaveRestWord[] = L"--save-rest";
 inline constexpr wchar_t CleanUpWord[] = L"--clean-up";
 // The words that start drawing on this snip.
 [[nodiscard]] std::wstring wordsFor(const StartOrder::Snip& snip);
