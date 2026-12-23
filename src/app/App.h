@@ -1,0 +1,146 @@
+#pragma once
+
+#include "app/Inbox.h"
+#include "app/TrayIcon.h"
+#include "clipboard/Clipboard.h"
+#include "core/FileNames.h"
+#include "core/Saving.h"
+#include "core/Settings.h"
+#include "files/SnipFiles.h"
+#include "link/Link.h"
+#include "settings/SettingsStore.h"
+#include "ui/PreviewWindow.h"
+#include "win/WindowsLook.h"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace snip::app {
+
+// What a snip or a finished GIF goes through once it is taken: preview, clipboard, folder, and
+// everything the person does with it afterwards. All of it happens on the thread that makes this.
+class App {
+public:
+    // Whatever opens something. The program gives the real ones, and a test its own.
+    struct Doors {
+        std::function<std::optional<Folder>()> pickFolder;
+        std::function<void(const std::wstring& path)> openFolder;
+        std::function<void()> openSettings;
+        std::function<void()> startSnip;
+        std::function<void(std::uint64_t recording)> openEditor;
+        std::function<void(SnipNumber snip)> draw;
+        std::function<void(SnipNumber snip)> pin;
+        std::function<void()> end;
+    };
+    struct Places {
+        std::wstring ownFolder;
+        std::wstring registry = L"Software\\Snipping";
+        Folder usualFolder;          // for Save when no folder was ever used
+        std::wstring apart;          // keeps the messages of a test away from a running app
+        bool isTest = false;         // nothing reaches the screen or the clipboard
+    };
+
+    App(Places places, Doors doors);
+    ~App();
+    App(const App&) = delete;
+    App& operator=(const App&) = delete;
+
+    // Until close().
+    void run();
+    // Handles what has come in, and waits if there is nothing. False once it is closed.
+    bool step(DWORD longestWaitMs);
+    void close() noexcept { isClosed_ = true; }
+
+    // The mouse was let go. `where` is the area on the desktop.
+    SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where);
+    // A recording is finished. The file is closed and on the same disk as our own folder.
+    // `still` is one picture of it, for the preview.
+    SnipNumber gifTaken(std::uint64_t recording, std::wstring file, std::shared_ptr<const Image> still, const Rect& where);
+
+    void chooseFolder(std::optional<Folder> folder);
+    void chooseNumber(int number);  // 0 is the clipboard only
+    void saveLast();
+    void setSnipping(bool snipping) { preview_.setSnipping(snipping); }
+    void setAway(bool away);
+
+    [[nodiscard]] const Saving& saving() const noexcept { return saving_; }
+    [[nodiscard]] const Settings& settings() const noexcept { return settings_; }
+    [[nodiscard]] const WindowsLook& look() const noexcept { return look_; }
+    [[nodiscard]] std::optional<Card> card() const;
+    [[nodiscard]] TrayState trayState() const;
+    void trayChosen(const TrayItem& item);
+    void pressed(Card::Button button);
+    void cardClosed();
+
+private:
+    // What the clipboard, the files and the editor know a snip by.
+    struct Known {
+        std::uint64_t recording = 0;  // 0 for a snip
+        std::wstring ownFile;
+        link::Message::Saved saved;
+        HWND editor = nullptr;     // waits to hear what became of it
+        bool isCopyOnly = false;   // the editor asked for the clipboard, not for a file
+        bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
+    };
+    // An editor whose window is closed couldn't write the GIF.
+    struct EditorTrouble {
+        std::uint64_t recording;
+        HWND editor;
+        SaveFailure why;
+    };
+
+    [[nodiscard]] files::SnipFiles::Events fileEvents();
+    void kept(SnipNumber snip, const std::wstring& ownFile);
+    void saved(SnipNumber snip, const link::Message::Saved& where);
+    void failed(SnipNumber snip, SaveFailure why);
+    void copied(SnipNumber snip, bool worked);
+
+    [[nodiscard]] bool heard(const link::Message& message, HWND from);
+    void saveFromEditor(const link::Message& message, HWND from);
+    void copyFromEditor(const link::Message& message, HWND from);
+    void answer(Known& known, link::Message message);
+    [[nodiscard]] SnipNumber numberFor(std::uint64_t recording);
+
+    void save(const std::vector<SaveJob>& jobs);
+    void refreshCard(std::shared_ptr<const Image> picture = {}, const Rect& where = {});
+    void refreshTray();
+    void keepFolders();
+    void readSettingsAgain();
+    void readLookAgain();
+    [[nodiscard]] Folder folderAt(const std::wstring& path) const;
+
+    Places places_;
+    Doors doors_;
+    bool isClosed_ = false;
+    Inbox inbox_;  // before everything that reports to it
+
+    SettingsStore store_;
+    Settings settings_;
+    FolderSettings folders_;
+    WindowsLook look_;
+    RegistryWatch lookWatch_;
+
+    Saving saving_;
+    FileNames names_;
+    std::map<SnipNumber, Known> known_;
+    SnipNumber next_ = 1;
+    std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
+    std::shared_ptr<const Image> latestPicture_;
+    std::optional<EditorTrouble> trouble_;
+    std::vector<std::wstring> shownLines_;
+
+    ui::PreviewWindow preview_;
+    std::unique_ptr<TrayIcon> tray_;
+    std::unique_ptr<clipboard::Clipboard> clipboard_;
+    std::unique_ptr<files::SnipFiles> files_;  // the last to report, so the first to go
+    std::unique_ptr<link::Link> link_;
+};
+
+// The last part of a path, as people call the folder. "D:\" stays as it is.
+[[nodiscard]] std::wstring folderName(const std::wstring& path);
+
+}  // namespace snip::app

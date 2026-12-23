@@ -87,9 +87,9 @@ ProblemWords problemWords(const EditorLife::Problem& problem, const std::wstring
     if (problem.why == SaveFailure::FileInUse) {
         return {.what = std::wstring(text(Text::GifInUse)), .why = {}};
     }
-    ProblemWords words{.what = std::wstring(text(Text::CouldNotSaveChanges)), .why = {}};
+    ProblemWords words{.what = std::wstring(text(Text::ChangesNotSaved)), .why = {}};
     if (problem.why && !(place.empty() && problem.why == SaveFailure::DriveGone)) {
-        words.why = reasonWords(*problem.why, {.path = place, .name = {}});
+        words.why = reasonOf(*problem.why, {.path = place, .name = {}});
     }
     return words;
 }

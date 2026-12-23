@@ -21,7 +21,7 @@ void offerPinAndDraw(Card& card) {
 
 }  // namespace
 
-std::wstring reasonWords(SaveFailure why, const Folder& folder) {
+std::wstring reasonOf(SaveFailure why, const Folder& folder) {
     switch (why) {
         case SaveFailure::DiskFull: return std::wstring(text(Text::DiskFull));
         case SaveFailure::NoPermission: return std::wstring(text(Text::NoPermission));
@@ -91,6 +91,28 @@ std::optional<SaveJob> Saving::saveLast() {
     }
     startCount(lastUsed_);
     return save(snips_.back(), lastUsed_);
+}
+
+SaveJob Saving::saveOnce(SnipNumber number) {
+    startCount(lastUsed_);
+    if (!find(number)) {
+        snips_.push_back({.number = number, .state = State::Kept, .folder = {}});
+    }
+    return save(*find(number), lastUsed_);
+}
+
+void Saving::goOn(const SaveJob& left) {
+    snips_.push_back({.number = left.snip, .state = State::Writing, .folder = left.folder});
+}
+
+std::vector<Folder> Saving::waitedFor() const {
+    std::vector<Folder> folders;
+    for (const Snip& snip : snips_) {
+        if (snip.state == State::Waiting && std::ranges::find(folders, snip.folder) == folders.end()) {
+            folders.push_back(snip.folder);
+        }
+    }
+    return folders;
 }
 
 void Saving::movedLast(const Folder& folder) {
@@ -209,7 +231,7 @@ std::optional<Card> Saving::card() const {
 Card Saving::failureCard() const {
     // It is only open while a snip waits.
     const Snip& last = *std::ranges::find(snips_.rbegin(), snips_.rend(), State::Waiting, &Snip::state);
-    Card card{.lines = {text(Text::CouldNotSave, {last.folder.name}), reasonWords(last.why, last.folder)}, .staysOpen = true};
+    Card card{.lines = {text(Text::CouldNotSave, {last.folder.name}), reasonOf(last.why, last.folder)}, .staysOpen = true};
     if (waiting() > 1) {
         card.lines.push_back(countedText(waiting(), Text::WaitingOne, Text::WaitingOther));
     }

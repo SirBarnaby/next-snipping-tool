@@ -67,6 +67,12 @@ std::wstring folderOf(const std::wstring& path) {
     return path.substr(0, path.rfind(L'\\'));
 }
 
+// USB sticks keep the time of a file in steps of two seconds.
+bool isSameTime(std::uint64_t a, std::uint64_t b) {
+    constexpr std::uint64_t Step = 2ull * 10'000'000;
+    return (a > b ? a - b : b - a) <= Step;
+}
+
 std::span<const std::byte> bytesOf(const std::wstring& words) {
     return std::as_bytes(std::span(words));
 }
@@ -301,16 +307,16 @@ void SnipFiles::deliver(SnipNumber snip, Item& item, const Folder& folder) {
         bytes = toPng(*item.picture);
     }
 
-    // After a crash it may be there already, and only the note was still to be removed.
     const std::wstring wanted = folder.path + (folder.path.ends_with(L'\\') ? L"" : L"\\") + item.stem + ending;
     isDelivering_ = true;
+    bool isThere = false;
     if (std::exchange(item.isLeft, false)) {
         removeUnfinished(wanted);  // nobody else would ever tidy up in that folder
+        // It may have got there right before the crash, so that only its note is left.
+        isThere = isSameTime(stampOf(wanted), item.fileTime) && sizeOf(wanted) == bytes.size() && readWhole(wanted) == bytes;
     }
-    Written file{.error = ERROR_SUCCESS, .path = wanted};
-    if (stampOf(wanted) == 0 || sizeOf(wanted) != bytes.size() || readWhole(wanted) != bytes) {
-        file = writeInto(folder.path, item.stem, ending, bytes, item.fileTime, write_);
-    }
+    const Written file = isThere ? Written{.error = ERROR_SUCCESS, .path = wanted}
+                                 : writeInto(folder.path, item.stem, ending, bytes, item.fileTime, write_);
     isDelivering_ = false;
     if (file.error != ERROR_SUCCESS) {
         events_.failed(snip, reasonFor(file.error, folder.path));
@@ -349,6 +355,48 @@ void SnipFiles::deliverAgain(SnipNumber snip, Item& item) {
     DeleteFileW((item.ownFile + NoteEnding).c_str());
     item.saved = {.place = file.path, .stamp = stampOf(file.path)};
     events_.saved(snip, item.saved);
+}
+
+void SnipFiles::move(SnipNumber snip, Folder folder) {
+    hand([this, snip, folder = std::move(folder)] {
+        const auto found = items_.find(snip);
+        if (found == items_.end()) {
+            return;
+        }
+        Item& item = found->second;
+        const Saved before = item.saved;
+        item.saved = {};
+        deliver(snip, item, folder);
+        if (item.saved.place.empty()) {
+            item.saved = before;  // it stays where it was, and waits for the new folder
+        } else if (!before.place.empty() && stampOf(before.place) == before.stamp && before.place != item.saved.place) {
+            DeleteFileW(before.place.c_str());
+        }
+    });
+}
+
+void SnipFiles::keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& saved) {
+    hand([this, snip, recording, saved] {
+        const bool isSame = !saved.place.empty() && stampOf(saved.place) == saved.stamp;
+        const auto bytes = isSame ? readWhole(saved.place) : std::nullopt;
+        if (!bytes) {
+            events_.failed(snip, isSame ? SaveFailure::FileInUse : SaveFailure::FolderGone);
+            return;
+        }
+        const std::wstring place = freePlace(stemOf(saved.place), endingOf(saved.place));
+        const Written own = writeInto(ownFolder_, stemOf(place), endingOf(place), *bytes, saved.stamp, write_);
+        if (own.error != ERROR_SUCCESS) {
+            events_.failed(snip, reasonFor(own.error, ownFolder_));
+            return;
+        }
+        items_[snip] = {.picture = {},
+                        .stem = stemOf(saved.place),
+                        .ownFile = own.path,
+                        .fileTime = saved.stamp,
+                        .recording = recording,
+                        .saved = saved};
+        events_.kept(snip, own.path);
+    });
 }
 
 void SnipFiles::cleanUp(bool all, std::wstring onClipboard) {

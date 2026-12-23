@@ -47,8 +47,14 @@ public:
 
     // Asked before the window closes. Say no to keep it open, for example to ask a question first.
     void onClosing(std::function<bool()> mayClose) { mayClose_ = std::move(mayClose); }
-    // Told when something about Windows' look has changed. The controls follow by themselves.
+    // Told when something about Windows' look or the scaling has changed. The controls follow by
+    // themselves, but not what a program draws for them.
     void onLookChanged(std::function<void(const WindowsLook&)> changed) { lookChanged_ = std::move(changed); }
+    // Also called whenever this event is set, as when someone else has changed the settings.
+    void onEvent(HANDLE event, std::function<void()> happened) {
+        event_ = event;
+        eventHappened_ = std::move(happened);
+    }
 
     void show() const;
     void bringForward() const;
@@ -77,6 +83,8 @@ private:
     Options options_;
     std::function<bool()> mayClose_;
     std::function<void(const WindowsLook&)> lookChanged_;
+    HANDLE event_ = nullptr;
+    std::function<void()> eventHappened_;
     WindowsLook look_;
     RegistryWatch watch_;
 

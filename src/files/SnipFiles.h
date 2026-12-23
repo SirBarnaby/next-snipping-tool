@@ -71,6 +71,12 @@ public:
     // is written over `before` if that is still the same file, and beside it otherwise.
     void saveAgain(SnipNumber snip, std::uint64_t recording, std::wstring file, const Saved& before, Moment changed);
 
+    // Into another folder. The file in the one before goes, if it is still ours.
+    void move(SnipNumber snip, Folder folder);
+    // Makes a copy of our own from a file that was saved, if it is still the same one. For a GIF
+    // that is to be copied after the app was started again. Tells kept() or failed().
+    void keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& saved);
+
     // Removes our own copies that are older than a day, or all of them. What waits to be saved
     // stays, and so does the file that the clipboard names.
     void cleanUp(bool all, std::wstring onClipboard);

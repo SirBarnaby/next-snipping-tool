@@ -9,6 +9,7 @@
 #include "core/Settings.h"
 #include "recorder/BarPaint.h"
 #include "ui/Paint.h"
+#include "ui/Sample.h"
 
 #include <filesystem>
 #include <string>
@@ -19,25 +20,6 @@ using namespace snip::ui;
 using probe::ComPtr;
 
 namespace {
-
-// A made-up document page, so no real screen is in the pictures.
-ComPtr<IWICBitmap> sampleSnip(IWICImagingFactory* factory, UINT width, UINT height) {
-    std::vector<std::uint32_t> pixels(std::size_t{width} * height, 0xFFFFFFFF);
-    for (UINT y = 0; y < height; ++y) {
-        for (UINT x = 0; x < width; ++x) {
-            const bool title = y < 60;
-            const bool line = !title && y % 34 > 20 && y % 34 < 28 && x > 40 && x < width - 60 - (y / 34 * 53) % 200;
-            const bool chart = x > width / 2 && y > height / 2 && y > height - (x % 90 < 60 ? (x / 90 * 71) % 160 + 40 : 0);
-            pixels[std::size_t{y} * width + x] = title ? 0xFF2B579A : chart ? 0xFF4A9E6B : line ? 0xFFB8B8B8 : 0xFFFFFFFF;
-        }
-    }
-    ComPtr<IWICBitmap> bitmap;
-    probe::require(factory->CreateBitmapFromMemory(width, height, GUID_WICPixelFormat32bppPBGRA, width * 4,
-                                                   static_cast<UINT>(pixels.size() * 4),
-                                                   reinterpret_cast<BYTE*>(pixels.data()), &bitmap),
-                   "sample picture");
-    return bitmap;
-}
 
 Colors colorsFor(bool dark) {
     return {dark ? look::Dark : look::Light, look::rgb(0x0078D7)};  // the accent of the PC
@@ -78,9 +60,8 @@ void save(const std::vector<Shot>& shots, Size snip, const std::filesystem::path
         ComPtr<ID2D1BitmapRenderTarget> target;
         const D2D1_SIZE_F room{static_cast<float>(size.width), static_cast<float>(size.height)};
         probe::require(pageTarget->CreateCompatibleRenderTarget(room, &target), "card target");
-        ComPtr<ID2D1Bitmap> picture;
-        const auto sample = sampleSnip(factory.Get(), static_cast<UINT>(snip.width), static_cast<UINT>(snip.height));
-        probe::require(target->CreateBitmapFromWicBitmap(sample.Get(), &picture), "snip bitmap");
+        const auto picture = toBitmap(*target.Get(), samplePage(static_cast<std::uint32_t>(snip.width),
+                                                                static_cast<std::uint32_t>(snip.height)));
         target->BeginDraw();
         paint(Canvas(*target.Get(), fonts), layouts[i], colorsFor(shots[i].dark), picture.Get());
         probe::require(target->EndDraw(), "drawing a card");
@@ -142,14 +123,7 @@ void saveToolbars(const std::filesystem::path& file) {
         put(layout.size, 20, y, [&](const Canvas& canvas) { paint(canvas, layout, colorsFor(bar.dark)); });
         y += layout.size.height + 20;
     }
-    PanelFacts facts;
-    for (int i = 0; i < PanelFacts::Side * PanelFacts::Side; ++i) {
-        const int row = i / PanelFacts::Side;
-        const int column = i % PanelFacts::Side;
-        facts.pixels[static_cast<std::size_t>(i)] = look::rgb(row < 4 ? 0x2B579A : (row + column) % 5 == 0 ? 0x4A9E6B : 0xFFFFFF);
-    }
-    facts.position = {1204, 388};
-    facts.area = Size{400, 400};
+    PanelFacts facts = samplePanel();
     facts.folder = L"Client work";
     int x = 760;
     for (const bool dark : {true, false}) {

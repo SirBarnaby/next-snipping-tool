@@ -1,0 +1,83 @@
+#include "settings/PageRows.h"
+
+namespace snip {
+
+namespace {
+
+using Kind = PageRow::Kind;
+
+constexpr PageRow General[] = {
+    {Kind::StartAtSignIn, Text::StartAtSignIn},
+    {Kind::Heading, Text::LookGroup},
+    {Kind::Look},
+    {Kind::Heading, Text::ToolbarGroup},
+    {Kind::Switch, Text::GifButton, &Settings::gifButton},
+    {Kind::Switch, Text::FolderButton, &Settings::folderButton},
+    {Kind::Switch, Text::PanelButton, &Settings::panelButton},
+    {Kind::Switch, Text::DelayButton, &Settings::delayButton},
+    {Kind::Heading, Text::TrayGroup},
+    {Kind::Switch, Text::ShowTrayIcon, &Settings::trayIcon},
+};
+constexpr PageRow Folders[] = {
+    {Kind::Help, Text::FoldersHelp},
+    {Kind::Folders},
+    {Kind::Switch, Text::KeepSnips, &Settings::keepSnipsForADay, Text::KeepSnipsHelp},
+    {Kind::Switch, Text::ExplorerMenu, &Settings::explorerMenu},
+};
+constexpr PageRow Panel[] = {
+    {Kind::LivePanel},
+    {Kind::Switch, Text::ShowPanel, &Settings::showPanel, Text::ShowPanelHelp},
+    {Kind::Heading, Text::InPanelGroup},
+    {Kind::Switch, Text::Magnifier, &Settings::panelMagnifier},
+    {Kind::Switch, Text::PanelPosition, &Settings::panelPosition},
+    {Kind::Switch, Text::PanelSize, &Settings::panelSize},
+    {Kind::Switch, Text::PanelColor, &Settings::panelColor},
+    {Kind::Switch, Text::PanelFolder, &Settings::panelFolder},
+    {Kind::Heading, Text::PanelPlaceGroup},
+    {Kind::TwoChoices, Text::BesidePointer, &Settings::panelInCorner, {}, Text::InCorner},
+    {Kind::Heading, Text::LinesGroup},
+    {Kind::Switch, Text::GuideLines, &Settings::guideLines},
+    {Kind::Switch, Text::UseAccent, &Settings::useAccent, Text::UseAccentHelp},
+};
+constexpr PageRow Preview[] = {
+    {Kind::LivePreview},
+    {Kind::Heading, Text::ButtonsGroup},
+    {Kind::Switch, Text::Pin, &Settings::previewPin},
+    {Kind::Switch, Text::Draw, &Settings::previewDraw},
+    {Kind::Switch, Text::Move, &Settings::previewMove},
+};
+constexpr PageRow Pins[] = {
+    {Kind::Switch, Text::PinEverywhere, &Settings::pinOnEveryDesktop},
+    {Kind::Help, Text::PinsHelp},
+};
+constexpr PageRow Gif[] = {
+    {Kind::Switch, Text::GifPointer, &Settings::gifPointer},
+    {Kind::GifRate, Text::GifRate},
+};
+constexpr PageRow Shortcuts[] = {
+    {Kind::Switch, Text::TakeShortcut, &Settings::takeShortcut, Text::TakeShortcutHelp},
+};
+constexpr PageRow About[] = {{Kind::About}};
+
+}  // namespace
+
+std::span<const PageRow> rowsOf(SettingsPage page) noexcept {
+    switch (page) {
+        case SettingsPage::General: return General;
+        case SettingsPage::Folders: return Folders;
+        case SettingsPage::Panel: return Panel;
+        case SettingsPage::Preview: return Preview;
+        case SettingsPage::Pins: return Pins;
+        case SettingsPage::Gif: return Gif;
+        case SettingsPage::Shortcuts: return Shortcuts;
+        default: return About;
+    }
+}
+
+Text titleOf(SettingsPage page) noexcept {
+    constexpr Text Titles[SettingsPages] = {Text::PageGeneral, Text::PageFolders,   Text::PagePanel, Text::PagePreview,
+                                            Text::PagePins,    Text::PageGif,       Text::PageShortcuts, Text::PageAbout};
+    return Titles[static_cast<std::size_t>(page)];
+}
+
+}  // namespace snip

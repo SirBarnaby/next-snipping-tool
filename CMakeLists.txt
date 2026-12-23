@@ -31,8 +31,12 @@ endif()
 
 add_library(snip_core STATIC
   src/core/Card.cpp
+  src/core/Choosing.cpp
   src/core/FileNames.cpp
+  src/core/Freeform.cpp
   src/core/Image.cpp
+  src/core/Panel.cpp
+  src/core/PreviewStay.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp
   src/core/SnipKeys.cpp
@@ -40,6 +44,7 @@ add_library(snip_core STATIC
   src/core/TrayMenu.cpp
   src/core/WaitingNote.cpp
   src/link/Message.cpp
+  src/settings/PageRows.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
   src/ui/PanelLayout.cpp
@@ -57,8 +62,9 @@ if(MSVC)
     src/capture/ScreenCapture.cpp
     src/capture/ScreenPicture.cpp
     src/graphics/Device.cpp
-    src/win/OutOfPictures.cpp)
-  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
+    src/win/OutOfPictures.cpp
+    src/win/SnipWindows.cpp)
+  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dwmapi dxgi gdi32 user32 winmm)
 
   # What the user has chosen, in the app and in Windows.
   add_library(snip_settings STATIC
@@ -80,8 +86,8 @@ if(MSVC)
   target_link_libraries(snip_link PUBLIC snip_core user32)
 
   # What the app draws.
-  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp)
-  target_link_libraries(snip_ui PUBLIC snip_core d2d1 dwrite)
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp)
+  target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite ole32 shcore windowscodecs)
 
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
   add_library(snip_controls STATIC src/controls/ControlsWindow.cpp)
@@ -91,13 +97,18 @@ if(MSVC)
     target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/controls/Controls.manifest)
   endfunction()
 
+  # The settings window. It runs in a process of its own.
+  add_library(snip_settings_window STATIC src/settings/SettingsWindow.cpp)
+  target_link_libraries(snip_settings_window PUBLIC snip_controls snip_ui)
+
   # The shortcut and the keys while an area is chosen.
   add_library(snip_keys STATIC src/keys/KeyListener.cpp)
   target_link_libraries(snip_keys PUBLIC snip_core user32)
 
   # What the main program is made of, apart from its main().
-  add_library(snip_app STATIC src/app/Inbox.cpp src/app/TrayIcon.cpp)
-  target_link_libraries(snip_app PUBLIC snip_keys snip_link snip_settings snip_ui ole32 shell32 user32 windowscodecs)
+  add_library(snip_app STATIC src/app/App.cpp src/app/Inbox.cpp src/app/TrayIcon.cpp)
+  target_link_libraries(snip_app PUBLIC
+    snip_clipboard snip_files snip_keys snip_link snip_settings snip_ui ole32 shell32 user32 windowscodecs)
 endif()
 
 add_subdirectory(src/recorder)
