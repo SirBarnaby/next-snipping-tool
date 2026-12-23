@@ -63,23 +63,25 @@ void keepsFolders(const std::wstring& place) {
 }
 
 void tellsOfChanges(const std::wstring& place) {
-    const SettingsStore app(place);
+    SettingsStore app(place);
+    HANDLE changed = app.watch().changed();
     const SettingsStore window(place);  // stands for the settings window
-    CHECK(WaitForSingleObject(app.changed(), 0) == WAIT_TIMEOUT);
+    CHECK(WaitForSingleObject(changed, 0) == WAIT_TIMEOUT);
     for (const bool on : {false, true}) {
         const Settings before = window.load();
         Settings after = before;
         after.showPanel = on;
         window.save(after, before);
-        CHECK(WaitForSingleObject(app.changed(), 2000) == WAIT_OBJECT_0);
-        app.listenAgain();
+        CHECK(WaitForSingleObject(changed, 2000) == WAIT_OBJECT_0);
+        app.watch().listenAgain();
         CHECK(app.load().showPanel == on);
+        CHECK(WaitForSingleObject(changed, 50) == WAIT_TIMEOUT);  // listening again is no change
     }
     const FolderSettings before = window.loadFolders();
     FolderSettings after = before;
     after.chosen = L"E:\\";
     window.saveFolders(after, before);
-    CHECK(WaitForSingleObject(app.changed(), 2000) == WAIT_OBJECT_0);
+    CHECK(WaitForSingleObject(changed, 2000) == WAIT_OBJECT_0);
 }
 
 void saysHowQuickItIs(const std::wstring& place) {

@@ -1,7 +1,5 @@
 #include "settings/SettingsStore.h"
 
-#include <system_error>
-
 namespace snip {
 
 namespace {
@@ -9,10 +7,11 @@ namespace {
 constexpr wchar_t Chosen[] = L"Chosen";
 constexpr wchar_t LastUsed[] = L"LastUsed";
 
-void requireSuccess(LSTATUS status, const char* what) {
-    if (status != ERROR_SUCCESS) {
-        throw std::system_error(static_cast<int>(status), std::system_category(), what);
-    }
+RegistryKey open(HKEY parent, const std::wstring& place) {
+    HKEY key = nullptr;
+    requireSuccess(RegCreateKeyExW(parent, place.c_str(), 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &key, nullptr),
+                   "RegCreateKeyEx");
+    return RegistryKey(key);
 }
 
 // 1 to 9, as on the keys. A folder keeps its number when another one is removed.
@@ -23,28 +22,7 @@ std::wstring numberName(std::size_t place) {
 }  // namespace
 
 SettingsStore::SettingsStore(const std::wstring& place)
-    : settings_(open(HKEY_CURRENT_USER, place)),
-      folders_(open(settings_.get(), L"Folders")),
-      changed_(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {
-    if (!changed_) {
-        throwLastError("CreateEvent");
-    }
-    listenAgain();
-}
-
-SettingsStore::Key SettingsStore::open(HKEY parent, const std::wstring& place) {
-    HKEY key = nullptr;
-    requireSuccess(RegCreateKeyExW(parent, place.c_str(), 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &key, nullptr),
-                   "RegCreateKeyEx");
-    return Key(key);
-}
-
-void SettingsStore::listenAgain() const {
-    requireSuccess(RegNotifyChangeKeyValue(settings_.get(), TRUE,
-                                           REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, changed_.get(),
-                                           TRUE),
-                   "RegNotifyChangeKeyValue");
-}
+    : settings_(open(HKEY_CURRENT_USER, place)), folders_(open(settings_.get(), L"Folders")), watch_({place}) {}
 
 Settings SettingsStore::load() const {
     return loadSettings([this](const wchar_t* name) -> std::optional<std::uint32_t> {

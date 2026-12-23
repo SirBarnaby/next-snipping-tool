@@ -40,6 +40,8 @@ struct Palette {
     Color panelEdge;
     Color hover;
     Color pressed;
+
+    friend bool operator==(const Palette&, const Palette&) = default;
 };
 
 inline constexpr Palette Light{

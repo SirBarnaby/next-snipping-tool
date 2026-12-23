@@ -28,6 +28,11 @@ One product, two lines of work:
 - Times come from `snip::now()` (`src/win/Clock.h`).
 
 Turned screens are not captured yet.
+### How things look
+
+- `src/theme/Look.h` has every color and size, `src/text/English.inc` every word.
+- `readWindowsLook()` (`src/win/WindowsLook.h`) reads what is set in Windows: light or dark for apps and for Windows, accent, text size, high contrast and animations. `watchWindowsLook()` gives an event that tells when it may have changed. Call `listenAgain()`, read again and compare.
+- `src/ui/Canvas.h` draws fills, words, icons and pictures. Layouts are kept apart from drawing, so they can be tested.
 ## Style
 
 - C++20. Namespace `snip`, the recorder in `snip::recorder`.

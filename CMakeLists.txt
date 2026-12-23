@@ -1,23 +1,33 @@
 cmake_minimum_required(VERSION 3.24)
-project(SnippingTool VERSION 0.1.0 LANGUAGES CXX RC)
+project(SnippingTool VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-if(NOT MSVC)
-  message(FATAL_ERROR "Build with Visual Studio 2022 C++ Build Tools. See docs/building.md.")
+# The app needs Visual Studio 2022 C++ Build Tools, see docs/building.md. Other compilers build
+# the parts without Windows headers and their tests, which gives a second opinion on them.
+if(MSVC)
+  enable_language(RC)
 endif()
 
 # Every target links this, so the app, tests and probes share one set of flags.
 add_library(snip_options INTERFACE)
-target_compile_definitions(snip_options INTERFACE
-  UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN WINVER=0x0A00 _WIN32_WINNT=0x0A00
-  # Windows 10 2004, so calls that need a later Windows don't compile.
-  NTDDI_VERSION=0x0A000008)
-target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
-target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
+if(WIN32)
+  target_compile_definitions(snip_options INTERFACE
+    UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN WINVER=0x0A00 _WIN32_WINNT=0x0A00
+    # Windows 10 2004, so calls that need a later Windows don't compile.
+    NTDDI_VERSION=0x0A000008)
+endif()
+if(MSVC)
+  target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc /Zc:__cplusplus /MP)
+  target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
+else()
+  target_compile_options(snip_options INTERFACE -Wall -Wextra -Wconversion -Wshadow -Werror
+    # GCC takes an empty std::optional for a mistake when it optimizes.
+    $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
+endif()
 
 add_library(snip_core STATIC
   src/core/Card.cpp
@@ -33,29 +43,36 @@ add_library(snip_core STATIC
 target_include_directories(snip_core PUBLIC src)
 target_link_libraries(snip_core PUBLIC snip_options)
 
-# What needs Windows but no window of its own: handles, the graphics chip and the screen.
-add_library(snip_screen STATIC
-  src/capture/Duplication.cpp
-  src/capture/GdiPicture.cpp
-  src/capture/Screen.cpp
-  src/capture/ScreenCapture.cpp
-  src/capture/ScreenPicture.cpp
-  src/graphics/Device.cpp
-  src/win/OutOfPictures.cpp)
-target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
+if(MSVC)
+  # What needs Windows but no window of its own: handles, the graphics chip and the screen.
+  add_library(snip_screen STATIC
+    src/capture/Duplication.cpp
+    src/capture/GdiPicture.cpp
+    src/capture/Screen.cpp
+    src/capture/ScreenCapture.cpp
+    src/capture/ScreenPicture.cpp
+    src/graphics/Device.cpp
+    src/win/OutOfPictures.cpp)
+  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
 
-# What the user has chosen, kept in the registry.
-add_library(snip_settings STATIC src/settings/SettingsStore.cpp)
-target_link_libraries(snip_settings PUBLIC snip_core advapi32)
+  # What the user has chosen, in the app and in Windows.
+  add_library(snip_settings STATIC
+    src/settings/SettingsStore.cpp
+    src/win/Registry.cpp
+    src/win/WindowsLook.cpp)
+  target_link_libraries(snip_settings PUBLIC snip_core advapi32 user32)
 
-# What the app draws.
-add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp)
-target_link_libraries(snip_ui PUBLIC snip_core d2d1 dwrite)
+  # What the app draws.
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp)
+  target_link_libraries(snip_ui PUBLIC snip_core d2d1 dwrite)
 
-# The shortcut and the keys while an area is chosen.
-add_library(snip_keys STATIC src/keys/KeyListener.cpp)
-target_link_libraries(snip_keys PUBLIC snip_core user32)
+  # The shortcut and the keys while an area is chosen.
+  add_library(snip_keys STATIC src/keys/KeyListener.cpp)
+  target_link_libraries(snip_keys PUBLIC snip_core user32)
+endif()
 
 enable_testing()
 add_subdirectory(tests)
-add_subdirectory(probes)
+if(MSVC)
+  add_subdirectory(probes)
+endif()
