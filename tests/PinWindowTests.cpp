@@ -96,15 +96,18 @@ void movesZoomsAndFades() {
     CHECK(!tested.pin.shape().isRealSize());
     tested.pin.toRealSize();
     CHECK(tested.pin.shape().isRealSize());
-    tested.pin.bringBack();
-    CHECK(tested.pin.shape().area() == Snipped && tested.pin.shape().opacity() == 100);
+    const Rect place = tested.pin.shape().area();
+    tested.pin.bringForward();
+    CHECK(tested.pin.shape().area() == place && tested.pin.shape().opacity() == 100);
 
     CHECK(tested.heard.empty());
     tested.send(WM_CONTEXTMENU, 0, 410, 260);
     SendMessageW(tested.pin.window(), WM_CONTEXTMENU, 0, -1);  // from the keyboard
     tested.send(WM_LBUTTONDBLCLK, MK_LBUTTON, 20, 20);
     tested.send(WM_KEYDOWN, VK_ESCAPE);
-    CHECK((tested.heard == std::vector<std::wstring>{L"menu 410 260", L"menu 400 250", L"closed", L"closed"}));
+    const std::wstring middle = L"menu " + std::to_wstring((place.left + place.right) / 2) + L" " +
+                                std::to_wstring((place.top + place.bottom) / 2);
+    CHECK((tested.heard == std::vector<std::wstring>{L"menu 410 260", middle, L"closed", L"closed"}));
 }
 
 void looksLikeTheSnip() {

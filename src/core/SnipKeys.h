@@ -1,5 +1,8 @@
 #pragma once
 
+#include "core/Settings.h"
+#include "core/Shortcut.h"
+
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -7,25 +10,11 @@
 
 namespace snip {
 
-// One key going down or up, as Windows tells it before any program gets it.
-struct KeyEvent {
-    std::uint8_t key = 0;   // Windows' virtual key code
-    bool down = false;      // also for each repeat while it is held
-    bool extended = false;  // tells the arrow keys from the number pad
-    bool numLock = false;
-    // Whether these are held now, not counting this key itself.
-    bool win = false;
-    bool shift = false;
-    bool ctrl = false;
-    bool alt = false;
-    std::chrono::milliseconds time{};
-};
-
 struct KeyAction {
     enum class Kind {
-        Prepare,         // Win+Shift are down, so a snip may follow
+        Prepare,         // Win+Shift are down, or what else the shortcut has, so a snip may follow
         Release,         // no snip followed
-        Snip,            // Win+Shift+S
+        Snip,            // Win+Shift+S, or whatever was set instead
         Folder,          // 0 to 9
         ExplorerFolder,  // E
         Panel,           // Tab
@@ -57,6 +46,7 @@ public:
     };
 
     struct View {
+        Shortcut shortcut = Settings{}.takeKeys;
         // Whether a snip could start at once. If not, the shortcut goes to Windows' own tool,
         // so that pressing it always does something.
         bool ready = false;
@@ -69,7 +59,7 @@ public:
     void forget() noexcept;
 
 private:
-    [[nodiscard]] Decision hearModifier(const KeyEvent& event, bool repeat) noexcept;
+    [[nodiscard]] Decision hearModifier(const KeyEvent& event, const Shortcut& shortcut, bool repeat) noexcept;
     // Whether it was already down, so this only repeats it.
     [[nodiscard]] bool isRepeat(const KeyEvent& event) noexcept;
 

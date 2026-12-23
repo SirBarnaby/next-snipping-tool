@@ -4,6 +4,7 @@
 #include "OnWindows.h"
 #include "app/Inbox.h"
 #include "app/Menu.h"
+#include "app/Shortcuts.h"
 #include "app/TrayIcon.h"
 #include "keys/HotKey.h"
 
@@ -93,18 +94,38 @@ void hearsAShortcut() {
     const Handle turn(CreateMutexW(nullptr, FALSE, L"Local\\SnippingTestHotKey"));
     WaitForSingleObject(turn.get(), 20000);
     // A key that no keyboard has, so nobody misses it while this runs.
-    constexpr UINT All = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
+    constexpr Shortcut Keys{.key = key::F24, .ctrl = true, .alt = true, .shift = true};
     int pressed = 0;
     {
-        const keys::HotKey first(All, VK_F24, [&] { ++pressed; });
+        const keys::HotKey first(Keys, [&] { ++pressed; });
         CHECK(first.isOurs());
         SendMessageW(first.window(), WM_HOTKEY, 1, 0);
         CHECK(pressed == 1);
-        const keys::HotKey second(All, VK_F24, [&] { pressed += 100; });
+        const keys::HotKey second(Keys, [&] { pressed += 100; });
         CHECK(!second.isOurs());  // as if another app had it
     }
-    CHECK(keys::HotKey(All, VK_F24, [] {}).isOurs());  // given back
+    CHECK(keys::HotKey(Keys, [] {}).isOurs());  // given back
     CHECK(pressed == 1);
+
+    // The app's own ones follow the settings.
+    const test::OwnKey registry(L"Shortcuts");
+    const SettingsStore store(registry.name());
+    app::Shortcuts shortcuts({{&Settings::pinKeys, [&] { ++pressed; }}}, registry.name());
+    Settings settings;
+    settings.pinKeys = Keys;
+    shortcuts.use(settings);
+    CHECK(!keys::isFree(Keys) && !store.isTaken(&Settings::pinKeys));
+    settings.pinKeys.isOn = false;
+    shortcuts.use(settings);
+    CHECK(keys::isFree(Keys));
+    {
+        const keys::HotKey another(Keys, [] {});
+        settings.pinKeys.isOn = true;
+        shortcuts.use(settings);
+        CHECK(store.isTaken(&Settings::pinKeys));  // the settings window says so
+    }
+    shortcuts.use(settings);  // for example after unlocking the PC
+    CHECK(!keys::isFree(Keys) && !store.isTaken(&Settings::pinKeys));
     ReleaseMutex(turn.get());
 }
 

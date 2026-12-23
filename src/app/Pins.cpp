@@ -6,7 +6,7 @@ namespace snip::app {
 
 void Pins::add(SnipNumber snip, std::shared_ptr<const Image> picture, const Rect& where, const std::wstring& name) {
     if (const auto known = pins_.find(snip); known != pins_.end()) {
-        known->second->bringBack();
+        known->second->bringForward();
         return;
     }
     pins_[snip] = std::make_unique<ui::PinWindow>(

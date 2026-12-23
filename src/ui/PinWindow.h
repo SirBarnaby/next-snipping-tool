@@ -58,8 +58,8 @@ public:
     void setPicture(std::shared_ptr<const Image> picture);
     void setLook(const WindowsLook& look);
     void setOnEveryDesktop(bool onEveryDesktop);
-    // For someone who pins it again and may have lost sight of it.
-    void bringBack();
+    // For someone who pins it again and may have lost sight of it. It stays where it was put.
+    void bringForward();
     void toRealSize();
 
     [[nodiscard]] HWND window() const noexcept { return window_; }

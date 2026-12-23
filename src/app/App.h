@@ -37,6 +37,7 @@ public:
         std::function<void(const std::wstring& path)> dragOut;
         std::function<std::optional<std::size_t>(POINT at, const std::vector<MenuLine>& lines)> showMenu;
         std::function<void(bool shown)> showInExplorer;
+        std::function<void(const Settings& settings)> useShortcuts;
         std::function<void()> openSettings;
         std::function<void()> startSnip;
         std::function<void(std::uint64_t recording)> openEditor;
@@ -74,7 +75,8 @@ public:
     void chooseFolder(std::optional<Folder> folder);
     void chooseNumber(int number);  // 0 is the clipboard only
     void saveLast();
-    void setSnipping(bool snipping) { preview_.setSnipping(snipping); }
+    void pinLast();  // the snip or GIF that the last card was about, whether that still shows or not
+    void setSnipping(bool snipping);
     void setAway(bool away);
     // The process of an editor is gone. One that ended by a fault has lost what was changed.
     void editorEnded(std::uint64_t recording, bool crashed, bool wasSnip = false);
@@ -153,6 +155,7 @@ private:
     Doors doors_;
     bool isClosed_ = false;
     bool isPicking_ = false;
+    bool isSnipping_ = false;  // an area is being chosen
     Inbox inbox_;  // before everything that reports to it
 
     SettingsStore store_;

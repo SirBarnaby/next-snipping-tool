@@ -129,6 +129,7 @@ inline constexpr int BetweenFolders = 12;
 inline constexpr int AboveHelp = 4;
 inline constexpr int FolderName = 380;
 inline constexpr int Choice = 120;
+inline constexpr int Keys = 200;  // the button with a shortcut on it
 inline constexpr double Quiet = 0.6;  // of second lines
 }  // namespace settings
 

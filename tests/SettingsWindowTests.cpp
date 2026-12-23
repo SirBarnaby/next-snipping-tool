@@ -56,10 +56,17 @@ struct Tested {
     bool startsAtSignIn = true;
     std::optional<std::wstring> picked;
     std::wstring copied;
+    SettingsWindow::Doors::Pressed pressKeys;  // only while the window listens
+    Shortcut taken{.key = 'E', .win = true};    // by Windows
     SettingsWindow window{{.pickFolder = [this] { return picked; },
                            .startsAtSignIn = [this] { return startsAtSignIn; },
                            .startAtSignIn = [this](bool on) { startsAtSignIn = on; },
                            .copyDetails = [this](const std::wstring& details) { copied = details; },
+                           .listenForKeys = [this](SettingsWindow::Doors::Pressed heard) -> std::shared_ptr<void> {
+                               pressKeys = std::move(heard);
+                               return {nullptr, [this](void*) { pressKeys = {}; }};
+                           },
+                           .isFree = [this](const Shortcut& keys) { return keys != taken; },
                            .gifPage = {}},
                           key.name(),
                           {.unseen = true}};
@@ -165,19 +172,70 @@ void looksAfterFolders(Tested& tested) {
     CHECK(tested.other.loadFolders().numbered[1] == L"C:\\Folder 0" && tested.window.lists().size() == 9);
 }
 
+void changesShortcuts(Tested& tested) {
+    tested.window.showPage(SettingsPage::Shortcuts);
+    const auto rows = tested.window.shortcuts();
+    CHECK(rows.size() == 4 && !tested.pressKeys);
+    const auto& pin = rows.at(1);
+    const auto onIt = [&] { return winrt::unbox_value<winrt::hstring>(pin.keys.Content()); };
+    const auto pressed = [&](std::optional<Shortcut> keys) {
+        tested.pressKeys(keys);
+        tested.handle();
+    };
+    CHECK(onIt() == L"Win+Shift+D" && pin.below.Text().empty());
+
+    Tested::press(pin.keys);
+    tested.handle();
+    CHECK(tested.pressKeys && onIt() == text(Text::PressNewKeys));
+    pressed(std::nullopt);  // Esc
+    CHECK(!tested.pressKeys && onIt() == L"Win+Shift+D");
+
+    // It says why some can't be, and waits for others.
+    Tested::press(pin.keys);
+    tested.handle();
+    pressed(Shortcut{.key = 'P', .ctrl = true});
+    CHECK(pin.below.Text() == text(Text::KeysTooFew) && tested.pressKeys);
+    pressed(tested.taken);
+    CHECK(pin.below.Text() == text(Text::KeysTaken) && tested.pressKeys);
+    pressed(Settings{}.saveKeys);
+    CHECK(pin.below.Text() == text(Text::KeysInUse, {text(Text::SaveLastSnip)}) && tested.pressKeys);
+    const Shortcut wanted{.key = 'P', .win = true, .alt = true};
+    pressed(wanted);
+    CHECK(!tested.pressKeys && pin.below.Text().empty() && onIt() == L"Win+Alt+P");
+    CHECK(tested.other.load().pinKeys == wanted);
+
+    // Off, it keeps its keys. Another one may use them meanwhile.
+    pin.toggle.IsOn(false);
+    CHECK(!tested.other.load().pinKeys.isOn && !pin.keys.IsEnabled() && onIt() == L"Win+Alt+P");
+    Tested::press(rows.at(2).keys);
+    tested.handle();
+    pressed(wanted);
+    CHECK(tested.other.load().saveKeys == wanted);
+    pin.toggle.IsOn(true);
+    CHECK(!pin.toggle.IsOn() && !tested.other.load().pinKeys.isOn);
+    CHECK(pin.below.Text() == text(Text::KeysInUse, {text(Text::SaveLastSnip)}));
+
+    tested.reset();
+    CHECK(tested.other.load() == Settings{} && pin.toggle.IsOn() && onIt() == L"Win+Shift+D");
+    // The app says that another one has them.
+    tested.other.noteShortcut(&Settings::pinKeys, false);
+    CHECK(tested.waitFor([&] { return pin.below.Text() == text(Text::KeysTaken); }));
+    tested.other.noteShortcut(&Settings::pinKeys, true);
+    CHECK(tested.waitFor([&] { return pin.below.Text().empty(); }));
+    // Another page ends it.
+    Tested::press(pin.keys);
+    tested.handle();
+    CHECK(tested.pressKeys != nullptr);
+    tested.window.showPage(SettingsPage::About);
+    CHECK(!tested.pressKeys);
+}
+
 void theRest(Tested& tested) {
     tested.window.showPage(SettingsPage::Gif);
     tested.window.lists()[0].SelectedIndex(3);
     CHECK(tested.other.load().gifFramesPerSecond == 50);
     tested.reset();
     CHECK(tested.other.load().gifFramesPerSecond == 20 && tested.window.lists()[0].SelectedIndex() == 1);
-
-    // The app says that it didn't get its shortcut.
-    tested.window.showPage(SettingsPage::Shortcuts);
-    tested.other.noteSaveShortcut(false);
-    CHECK(tested.other.isSaveShortcutTaken());
-    tested.other.noteSaveShortcut(true);
-    CHECK(!tested.other.isSaveShortcutTaken());
 
     tested.window.showPage(SettingsPage::About);
     CHECK(tested.buttons(Text::ResetPage).empty());
@@ -206,6 +264,7 @@ int main() {
             showsWhatOthersChange(tested);
             changesTheLookInOneClick(tested);
             looksAfterFolders(tested);
+            changesShortcuts(tested);
             theRest(tested);
         }  // removes its registry place
         Controls::endProcess(snip::test::checkResult());

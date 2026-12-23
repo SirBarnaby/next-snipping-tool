@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/SnipKeys.h"
+#include "keys/KeyEvents.h"
 
 #include <windows.h>
 
@@ -11,12 +12,6 @@
 #include <thread>
 
 namespace snip::keys {
-
-// The key that keeps Start closed after a shortcut with Win. It means nothing to Windows.
-struct SilentKey {
-    WORD key = 0xE8;
-    bool press = true;  // or only let it go, as PowerToys does with 0xFF
-};
 
 // Hears every key before any program does and takes the ones that are ours. It changes nothing
 // in Windows, so when it ends, also in a crash, Win+Shift+S is Windows' own again.
@@ -35,6 +30,8 @@ public:
     KeyListener(const KeyListener&) = delete;
     KeyListener& operator=(const KeyListener&) = delete;
 
+    // The one for a snip. Off, or with other keys, Win+Shift+S goes to Windows.
+    void setShortcut(const Shortcut& shortcut) noexcept { shortcut_ = toNumber(shortcut); }
     void setReady(bool ready) noexcept { ready_ = ready; }
     void setOpen(bool open) noexcept { open_ = open; }
     // The view is done with this action and all before it. Call setOpen() first if it opens or
@@ -48,13 +45,13 @@ public:
 private:
     static LRESULT CALLBACK onKey(int code, WPARAM message, LPARAM data) noexcept;
     [[nodiscard]] bool takes(const KBDLLHOOKSTRUCT& key) noexcept;
-    void hideFromStart() const noexcept;
     void checkAnswers() noexcept;
     void run(std::promise<DWORD> started) noexcept;
 
     Heard heard_;
     std::function<void()> stuck_;
     SilentKey silentKey_;
+    std::atomic<std::uint32_t> shortcut_ = toNumber(Settings{}.takeKeys);
     std::atomic<bool> ready_ = false;
     std::atomic<bool> open_ = false;
     std::atomic<std::uint32_t> answered_ = 0;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Shortcut.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -44,7 +46,11 @@ struct Settings {
 
     bool pinOnEveryDesktop = true;
     bool keepSnipsForADay = true;
-    bool takeShortcut = true;  // Win+Shift+S
+
+    Shortcut takeKeys{.key = 'S', .win = true, .shift = true};
+    Shortcut pinKeys{.key = 'D', .win = true, .shift = true};
+    Shortcut saveKeys{.key = 'F', .win = true, .shift = true};
+    Shortcut gifKeys{.key = 'G', .win = true, .shift = true};
 
     bool gifPointer = true;
     int gifFramesPerSecond = 20;
@@ -60,6 +66,16 @@ struct SettingSwitch {
     bool Settings::* onlyWith = nullptr;  // means nothing while this one is off
 };
 [[nodiscard]] std::span<const SettingSwitch> settingSwitches() noexcept;
+
+struct ShortcutSetting {
+    const wchar_t* name;
+    Shortcut Settings::* value;
+};
+[[nodiscard]] std::span<const ShortcutSetting> shortcutSettings() noexcept;
+// Which other one is on and has these keys, or nothing. Two can't have the same.
+[[nodiscard]] Shortcut Settings::* otherWithSameKeys(const Settings& settings, Shortcut Settings::* one,
+                                                     const Shortcut& keys) noexcept;
+
 // The rates that fit GIF's hundredths of a second evenly.
 [[nodiscard]] std::span<const int> gifRates() noexcept;
 

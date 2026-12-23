@@ -142,9 +142,9 @@ void PinWindow::setOnEveryDesktop(bool onEveryDesktop) {
     }
 }
 
-void PinWindow::bringBack() {
-    shape_ = PinShape(snipped_);
-    shape_.resize(static_cast<int>(picture_->width()), static_cast<int>(picture_->height()));
+void PinWindow::bringForward() {
+    shape_.fadeBy(100);  // as solid as it can be
+    shape_.keepOn(screens());
     draw();
     SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
