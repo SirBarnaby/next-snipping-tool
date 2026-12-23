@@ -8,6 +8,8 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Grid.Resources>
+    <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/>
+    <SolidColorBrush x:Key="RepeatButtonBackgroundDisabled" Color="Transparent"/>
     <Style x:Key="IconButton" TargetType="ButtonBase">
       <Setter Property="Width" Value="40"/>
       <Setter Property="Height" Value="40"/>
@@ -22,6 +24,33 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <Setter Property="Foreground" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
+    <Style x:Key="OverPicture" TargetType="Border">
+      <Setter Property="Margin" Value="12"/>
+      <Setter Property="Padding" Value="12,6"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="{ThemeResource SystemControlBackgroundChromeMediumBrush}"/>
+      <Setter Property="BorderBrush" Value="{ThemeResource SystemControlForegroundChromeHighBrush}"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Setter Property="Visibility" Value="Collapsed"/>
+    </Style>
+    <Style x:Key="EndOfGif" TargetType="Thumb">
+      <Setter Property="Width" Value="32"/>
+      <Setter Property="Margin" Value="0,0,0,24"/>
+      <Setter Property="IsTabStop" Value="True"/>
+      <Setter Property="UseSystemFocusVisuals" Value="True"/>
+      <Setter Property="ManipulationMode" Value="None"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Grid Background="Transparent">
+              <Rectangle Width="8" Height="80" RadiusX="2" RadiusY="2" Margin="4,0" VerticalAlignment="Top"
+                         HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                         Fill="{ThemeResource SystemControlHighlightAccentBrush}"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Grid.Resources>
   <Grid.RowDefinitions>
     <RowDefinition Height="48"/>
@@ -34,7 +63,6 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
   <Grid x:Name="UsualRow">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/>
-      <ColumnDefinition Width="Auto"/>
       <ColumnDefinition Width="Auto"/>
     </Grid.ColumnDefinitions>
     <CommandBar x:Name="EditBar" HorizontalAlignment="Left" DefaultLabelPosition="Right" Background="Transparent" VerticalAlignment="Center">
@@ -55,11 +83,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
         <AppBarToggleButton x:Name="PlayBackAndForth"/>
       </CommandBar.SecondaryCommands>
     </CommandBar>
-    <StackPanel x:Name="Saving" Grid.Column="1" Orientation="Horizontal" Margin="12,0" Visibility="Collapsed">
-      <ProgressRing x:Name="SavingRing" Width="16" Height="16" Margin="0,0,8,0"/>
-      <TextBlock x:Name="SavingWords" Style="{StaticResource Quiet}"/>
-    </StackPanel>
-    <CommandBar x:Name="SaveBar" Grid.Column="2" DefaultLabelPosition="Right" Background="Transparent"
+    <CommandBar x:Name="SaveBar" Grid.Column="1" DefaultLabelPosition="Right" Background="Transparent"
                 OverflowButtonVisibility="Collapsed" IsDynamicOverflowEnabled="False" VerticalAlignment="Center">
       <AppBarButton x:Name="Copy"><AppBarButton.Icon><FontIcon Glyph="&#xE8C8;"/></AppBarButton.Icon></AppBarButton>
       <AppBarButton x:Name="Save"><AppBarButton.Icon><FontIcon Glyph="&#xE74E;"/></AppBarButton.Icon></AppBarButton>
@@ -75,8 +99,8 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
     </Grid.ColumnDefinitions>
     <CommandBar x:Name="StrokeBar" DefaultLabelPosition="Collapsed" Background="Transparent"
                 OverflowButtonVisibility="Collapsed" IsDynamicOverflowEnabled="False" VerticalAlignment="Center">
-      <AppBarButton x:Name="ModeUndo"><AppBarButton.Icon><FontIcon Glyph="&#xE7A7;"/></AppBarButton.Icon></AppBarButton>
-      <AppBarButton x:Name="ModeRedo"><AppBarButton.Icon><FontIcon Glyph="&#xE7A6;"/></AppBarButton.Icon></AppBarButton>
+      <AppBarButton x:Name="ModeUndo" Width="48"><AppBarButton.Icon><FontIcon Glyph="&#xE7A7;"/></AppBarButton.Icon></AppBarButton>
+      <AppBarButton x:Name="ModeRedo" Width="48"><AppBarButton.Icon><FontIcon Glyph="&#xE7A6;"/></AppBarButton.Icon></AppBarButton>
     </CommandBar>
     <TextBlock x:Name="ModeWords" Grid.Column="1" Margin="16,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     <StackPanel x:Name="Brush" Grid.Column="2" Orientation="Horizontal" Margin="0,0,16,0">
@@ -113,22 +137,22 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
                     Stroke="{ThemeResource SystemControlHighlightAccentBrush}" Opacity="0.5"/>
           <Ellipse x:Name="BrushEdge" StrokeThickness="1" Stroke="White" Visibility="Collapsed"/>
           <Ellipse x:Name="BrushOuterEdge" StrokeThickness="1" Stroke="Black" Visibility="Collapsed"/>
-          <Canvas x:Name="CropFrame" Visibility="Collapsed">
-            <Path x:Name="CutOff" Fill="#99000000"/>
-            <Rectangle x:Name="FrameEdge" Stroke="White" StrokeThickness="1"/>
-          </Canvas>
+          <Canvas x:Name="CropFrame"/>
         </Canvas>
       </Grid>
     </Border>
-    <Border x:Name="Note" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0" Padding="12,6"
-            Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="1"
-            Background="{ThemeResource SystemControlBackgroundChromeMediumBrush}"
-            BorderBrush="{ThemeResource SystemControlForegroundChromeHighBrush}">
+    <Border x:Name="Note" Style="{StaticResource OverPicture}" VerticalAlignment="Top" HorizontalAlignment="Center">
       <TextBlock x:Name="NoteWords" TextWrapping="Wrap"/>
+    </Border>
+    <Border x:Name="Progress" Style="{StaticResource OverPicture}" VerticalAlignment="Bottom" HorizontalAlignment="Right">
+      <StackPanel Orientation="Horizontal">
+        <ProgressRing x:Name="ProgressRing" Width="16" Height="16" Margin="0,0,8,0"/>
+        <TextBlock x:Name="ProgressWords"/>
+      </StackPanel>
     </Border>
   </Grid>
 
-  <Grid Grid.Row="3" Padding="8,0,16,0">
+  <Grid x:Name="TimesRow" Grid.Row="3" Padding="8,0,16,0">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="Auto"/>
       <ColumnDefinition Width="Auto"/>
@@ -147,9 +171,12 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
     </Grid>
     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
       <TextBlock x:Name="DelayWords" AutomationProperties.AccessibilityView="Raw" VerticalAlignment="Center" Margin="0,0,12,0"/>
-      <TextBox x:Name="Delay" Width="80" InputScope="Number" IsSpellCheckEnabled="False" TextAlignment="Right"/>
-      <RepeatButton x:Name="Longer" Style="{StaticResource IconButton}" Width="32" Height="32" FontSize="12" Content="&#xE70E;"/>
-      <RepeatButton x:Name="Shorter" Style="{StaticResource IconButton}" Width="32" Height="32" FontSize="12" Content="&#xE70D;"/>
+      <TextBox x:Name="Delay" Width="80" InputScope="Number" IsSpellCheckEnabled="False" TextAlignment="Right"
+               MaxLength="7" TextWrapping="Wrap"/>
+      <RepeatButton x:Name="Longer" Style="{StaticResource IconButton}" Width="32" Height="32" FontSize="12"
+                    Interval="50" Content="&#xE70E;"/>
+      <RepeatButton x:Name="Shorter" Style="{StaticResource IconButton}" Width="32" Height="32" FontSize="12"
+                    Interval="50" Content="&#xE70D;"/>
     </StackPanel>
     <Grid x:Name="Finished" Grid.Column="4" VerticalAlignment="Center">
       <StackPanel x:Name="FinishedParts" Orientation="Horizontal">
@@ -161,7 +188,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
     </Grid>
   </Grid>
 
-  <Grid x:Name="StripRow" Grid.Row="4" Height="124">
+  <Grid x:Name="StripRow" Grid.Row="4">
     <ListView x:Name="Strip" SelectionMode="Extended" IsItemClickEnabled="False" Padding="0"
               CanDragItems="False" CanReorderItems="False" TabNavigation="Once" SingleSelectionFollowsFocus="True"
               ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
@@ -174,11 +201,10 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <ListView.ItemContainerStyle>
         <Style TargetType="ListViewItem">
           <Setter Property="Width" Value="104"/>
-          <Setter Property="Height" Value="100"/>
           <Setter Property="MinWidth" Value="0"/>
           <Setter Property="MinHeight" Value="0"/>
           <Setter Property="Padding" Value="4"/>
-          <Setter Property="VerticalAlignment" Value="Top"/>
+          <Setter Property="Margin" Value="0,0,0,24"/>
           <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
           <Setter Property="VerticalContentAlignment" Value="Stretch"/>
         </Style>
@@ -195,35 +221,15 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
         </DataTemplate>
       </ListView.ItemTemplate>
       <ListView.Header>
-        <Thumb x:Name="TrimStart" Width="16" Height="100" VerticalAlignment="Top" IsTabStop="True"
-               UseSystemFocusVisuals="True" ManipulationMode="None">
-          <Thumb.Template>
-            <ControlTemplate TargetType="Thumb">
-              <Grid Background="Transparent">
-                <Rectangle Width="8" RadiusX="2" RadiusY="2" Height="80" VerticalAlignment="Top"
-                           Fill="{ThemeResource SystemControlHighlightAccentBrush}"/>
-              </Grid>
-            </ControlTemplate>
-          </Thumb.Template>
-        </Thumb>
+        <Thumb x:Name="TrimStart" Style="{StaticResource EndOfGif}" HorizontalContentAlignment="Right"/>
       </ListView.Header>
       <ListView.Footer>
-        <Thumb x:Name="TrimEnd" Width="16" Height="100" VerticalAlignment="Top" IsTabStop="True"
-               UseSystemFocusVisuals="True" ManipulationMode="None">
-          <Thumb.Template>
-            <ControlTemplate TargetType="Thumb">
-              <Grid Background="Transparent">
-                <Rectangle Width="8" RadiusX="2" RadiusY="2" Height="80" VerticalAlignment="Top"
-                           Fill="{ThemeResource SystemControlHighlightAccentBrush}"/>
-              </Grid>
-            </ControlTemplate>
-          </Thumb.Template>
-        </Thumb>
+        <Thumb x:Name="TrimEnd" Style="{StaticResource EndOfGif}" HorizontalContentAlignment="Left"/>
       </ListView.Footer>
     </ListView>
-    <Canvas x:Name="OverStrip" IsHitTestVisible="False" Height="100" VerticalAlignment="Top">
-      <Rectangle x:Name="CutBefore" Height="100" Opacity="0.75" Fill="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
-      <Rectangle x:Name="CutAfter" Height="100" Opacity="0.75" Fill="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
+    <Canvas x:Name="OverStrip" IsHitTestVisible="False" Margin="0,0,0,24">
+      <Rectangle x:Name="CutBefore" Opacity="0.75" Fill="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
+      <Rectangle x:Name="CutAfter" Opacity="0.75" Fill="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
       <Rectangle x:Name="HeldEnd" Width="8" Height="80" RadiusX="2" RadiusY="2" Visibility="Collapsed"
                  Fill="{ThemeResource SystemControlHighlightAccentBrush}"/>
       <Rectangle x:Name="PlayingFrame" Width="96" Height="3" Visibility="Collapsed"

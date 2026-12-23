@@ -33,7 +33,7 @@ public:
         ClipFrame frame;
         std::optional<ClipFrame> before;  // what is the same as in this one gets painted over
     };
-    using Picture = std::shared_ptr<const Image>;  // opaque
+    using Picture = std::shared_ptr<const Image>;
 
     // What stays the same is painted in this color, as 0x00RRGGBB.
     static constexpr std::uint32_t Unchanged = 0x2EB35F;

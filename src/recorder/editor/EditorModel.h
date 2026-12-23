@@ -85,6 +85,8 @@ public:
     [[nodiscard]] std::optional<Hundredths> delay() const;
     // Anything shorter or longer than a GIF can hold becomes the closest that it can.
     void setDelay(Hundredths delay);
+    // A little longer or shorter than the current frame. Several of these in a row are one step.
+    void nudgeDelay(Hundredths by);
 
     // ---- Playing ----
 
@@ -99,6 +101,7 @@ public:
     void endTrim(bool counts);
     // What stays, while dragging and otherwise.
     [[nodiscard]] FrameRange kept() const noexcept;
+    [[nodiscard]] bool isTrimming() const noexcept { return kept().count != clip().frames.size(); }
 
     // ---- Crop: in pixels of the recorded picture, which shows as a whole meanwhile ----
 
@@ -135,6 +138,7 @@ private:
     // `edit` changes a copy of the clip, which becomes the next step.
     template <typename Edit>
     void change(const Edit& edit);
+    void setDelayIn(Clip& clip, Hundredths delay) const;
     void leaveOff() noexcept;
     void step(std::ptrdiff_t by);
     void keepSelectionInside() noexcept;
@@ -150,6 +154,7 @@ private:
     std::vector<FrameRange> selection_{FrameRange{}};
     bool showsChanges_ = false;
     std::optional<FrameRange> trim_;
+    bool isNudging_ = false;  // the last step was one of nudgeDelay()
 
     Area cropFrame_;
     int brushSize_ = 40;

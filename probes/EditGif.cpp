@@ -2,19 +2,21 @@
 //
 //   EditGif parts                          everything in the window as Narrator finds it
 //   EditGif picture <file.png> [dark] [crop] [freeze] [changes] [narrow]
-//   EditGif long                           opening, scrolling and playing 3,000 frames
+//   EditGif long                           opening, scrolling and editing 3,000 frames
+//   EditGif large                          making pictures of 4K frames that all move, and freezing them
 //
 // Pictures only work while the display is on.
 
 #include "ControlsPicture.h"
 #include "Timing.h"
 
+#include "recorder/FrameRenderer.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/AppLink.h"
 #include "recorder/editor/window/EditorWindow.h"
 #include "win/Clock.h"
 
-#include <psapi.h>
+#include <objbase.h>
 #include <uiautomation.h>
 
 #include <algorithm>
@@ -23,7 +25,6 @@
 #include <functional>
 #include <future>
 #include <string>
-#include <thread>
 #include <vector>
 
 using namespace snip::recorder;
@@ -106,12 +107,6 @@ struct NoApp final : SaveDesk::App {
     bool send(const snip::link::Message&) override { return false; }
     void start() override {}
 };
-
-double megabytes() {
-    PROCESS_MEMORY_COUNTERS_EX counters{};
-    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
-    return static_cast<double>(counters.PrivateUsage) / (1024.0 * 1024.0);
-}
 
 struct Editor {
     explicit Editor(const Clip& clip)
@@ -205,16 +200,43 @@ void showParts(Editor& editor) {
     done.get();
 }
 
-// ---- A long recording ----
+// ---- How long things take ----
+
+// How long the window's thread is busy at a time, which is what makes scrolling stutter.
+void timeSteps(Editor& editor, const char* what, int steps, const std::function<void(int)>& act) {
+    probe::Samples times(what);
+    for (int i = 0; i < steps; ++i) {
+        const auto start = ticks();
+        act(i);
+        while (editor.window.step(0) && GetQueueStatus(QS_ALLINPUT) != 0) {
+        }
+        times.add(toMs(ticks() - start));
+        editor.wait(8);
+    }
+    times.print();
+}
+
+// Paints a line across the picture and lets go of the brush.
+void freeze(EditorModel& model, double left, double top, double right, int brush, const char* what) {
+    model.run(Command::Freeze, snip::now());
+    model.setBrushSize(brush);
+    const auto start = ticks();
+    model.beginStroke({left, top});
+    model.moveStroke({right, top});
+    const auto painted = ticks();
+    model.endStroke(true);
+    std::printf("%-44s painting %.0f ms, letting go %.0f ms\n", what, toMs(painted - start), toMs(ticks() - painted));
+    model.run(Command::Cancel, snip::now());
+}
 
 void measureLong() {
     constexpr int Frames = 3000;
     const Folder pictures;
+    const double before = probe::privateMb();
     const auto recording = ticks();
     const Clip clip = record(1920, 1080, Frames, std::make_unique<FileBlocks>(pictures.path));
     std::printf("made %d frames in %.0f ms\n", Frames, toMs(ticks() - recording));
 
-    const double before = megabytes();
     const auto start = ticks();
     const snip::controls::Controls controls;
     Editor editor(clip);
@@ -225,45 +247,74 @@ void measureLong() {
     std::printf("window made after %.0f ms, large picture after %.0f ms, strip in view after %.0f ms\n", made, first,
                 toMs(ticks() - start));
     editor.wait(500);
-    std::printf("memory of the editor: %.1f MB\n", megabytes() - before);
+    std::printf("memory with the list of frames: %.1f MB\n", probe::privateMb() - before);
 
-    // How long the window's thread is busy at a time, which is what makes scrolling stutter.
-    const auto busiest = [&](const char* what, int steps, const std::function<void(int)>& act) {
-        std::vector<double> times;
-        for (int i = 0; i < steps; ++i) {
-            const auto began = ticks();
-            act(i);
-            while (editor.window.step(0) && GetQueueStatus(QS_ALLINPUT) != 0) {
-            }
-            times.push_back(toMs(ticks() - began));
-            editor.wait(8);
-        }
-        std::ranges::sort(times);
-        std::printf("%s: median %.1f ms, longest %.1f ms\n", what, times[times.size() / 2], times.back());
-    };
     using winrt::Windows::System::VirtualKey;
-    busiest("one frame on", 200, [&](int) { editor.window.press(VirtualKey::Right, false, false); });
-    busiest("jump by 97 frames", 30, [&](int i) {
-        editor.window.model().select(static_cast<std::size_t>(i * 97));
+    const auto jump = [&](int frame) {
+        editor.window.model().select(static_cast<std::size_t>(frame));
         editor.window.press(VirtualKey::Right, false, false);
-    });
-    std::vector<double> filled;
+    };
+    timeSteps(editor, "one frame on", 200, [&](int) { editor.window.press(VirtualKey::Right, false, false); });
+    timeSteps(editor, "jump by 97 frames", 30, [&](int i) { jump(i * 97); });
+    probe::Samples filled("small pictures after a jump");
     for (int i = 1; i <= 20; ++i) {
         const auto began = ticks();
-        editor.window.model().select(static_cast<std::size_t>(i * 140));
-        editor.window.press(VirtualKey::Right, false, false);
+        jump(i * 140);
         editor.wait([&] { return editor.window.strip().picturesShown() == 0; }, 30);
         editor.wait([&] { return editor.window.strip().picturesShown() >= 10; });
-        filled.push_back(toMs(ticks() - began));
+        filled.add(toMs(ticks() - began));
     }
-    std::ranges::sort(filled);
-    std::printf("small pictures after a jump: median %.0f ms, longest %.0f ms\n", filled[filled.size() / 2], filled.back());
-    busiest("delete a frame", 30, [&](int) { editor.window.press(VirtualKey::Delete, false, false); });
-    busiest("undo", 30, [&](int) { editor.window.press(VirtualKey::Z, true, false); });
+    filled.print();
+    timeSteps(editor, "delete a frame", 30, [&](int) { editor.window.press(VirtualKey::Delete, false, false); });
+    timeSteps(editor, "undo", 30, [&](int) { editor.window.press(VirtualKey::Z, true, false); });
     editor.window.press(VirtualKey::A, true, false);
-    busiest("show or hide the pointer", 10, [&](int) { editor.window.run(Command::ShowPointer); });
+    timeSteps(editor, "show or hide the pointer", 10, [&](int) { editor.window.run(Command::ShowPointer); });
+    freeze(editor.window.model(), 1600, 1000, 1650, 40, "freeze a clock in all frames");
+    freeze(editor.window.model(), 400, 500, 1400, 200, "freeze a wide line in all frames");
     editor.wait(1000);
-    std::printf("memory afterwards: %.1f MB\n", megabytes() - before);
+    std::printf("memory afterwards: %.1f MB\n", probe::privateMb() - before);
+}
+
+// Every tile of every frame is new, as in a video.
+Clip recordVideo(std::uint32_t width, std::uint32_t height, int frames, std::unique_ptr<BlockSource> blocks) {
+    Clip clip;
+    clip.store = std::make_shared<PictureStore>(width, height, std::move(blocks));
+    Image picture(width, height);
+    for (int i = 0; i < frames; ++i) {
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const auto row = picture.row(y);
+            for (std::uint32_t x = 0; x < width; ++x) {
+                const std::uint32_t moved = x + static_cast<std::uint32_t>(i) * 5;
+                const std::uint32_t color = 0xFF000000 | (moved * 7 & 0xFF) << 16 | ((moved ^ y) & 0xFF) << 8 | (y * 3 + moved / 4 & 0xFF);
+                std::memcpy(&row[x * 4], &color, 4);
+            }
+        }
+        clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(clip.store->add(picture)),
+                               .pointer = {},
+                               .delay = Hundredths{2}});
+    }
+    clip.view.crop = clip.store->area();
+    return clip;
+}
+
+void measureLarge() {
+    const Folder pictures;
+    const Clip clip = recordVideo(3840, 2160, 60, std::make_unique<FileBlocks>(pictures.path));
+    for (const auto& [name, width, height] : {std::tuple("large picture of a 4K frame, fitted", 1016U, 571U),
+                                              std::tuple("small picture of a 4K frame", 96U, 54U)}) {
+        FrameRenderer renderer(clip, width, height);
+        probe::Samples times(name);
+        for (const ClipFrame& frame : clip.frames) {
+            const auto start = ticks();
+            (void)renderer.render(frame);
+            times.add(toMs(ticks() - start));
+        }
+        times.print();
+    }
+    const Clip video = recordVideo(1920, 1080, 300, std::make_unique<FileBlocks>(pictures.path));
+    EditorModel model(video);
+    model.selectAll();
+    freeze(model, 400, 500, 1400, 200, "freeze a wide line in 300 frames of video");
 }
 
 void savePicture(Editor& editor, const wchar_t* file, const std::function<bool(const wchar_t*)>& isGiven) {
@@ -288,7 +339,7 @@ void savePicture(Editor& editor, const wchar_t* file, const std::function<bool(c
     editor.window.press(winrt::Windows::System::VirtualKey::None, false, false);
     editor.window.window().root().UpdateLayout();
     editor.wait(1200);
-    probe::saveControls(const_cast<snip::controls::ControlsWindow&>(editor.window.window()), file);
+    probe::saveControls(editor.window.window(), file);
 }
 
 }  // namespace
@@ -298,8 +349,8 @@ int wmain(int argc, wchar_t** argv) {
         return std::any_of(argv + 1, argv + argc, [&](const wchar_t* given) { return std::wcscmp(given, word) == 0; });
     };
     try {
-        if (isGiven(L"long")) {
-            measureLong();
+        if (isGiven(L"long") || isGiven(L"large")) {
+            isGiven(L"long") ? measureLong() : measureLarge();
             return 0;
         }
         const snip::controls::Controls controls;
@@ -309,7 +360,7 @@ int wmain(int argc, wchar_t** argv) {
         } else if (argc >= 3 && isGiven(L"picture")) {
             savePicture(editor, argv[2], isGiven);
         } else {
-            std::fputs("EditGif parts | long | picture <file.png> [dark] [crop] [freeze] [changes] [narrow]\n", stderr);
+            std::fputs("EditGif parts | long | large | picture <file.png> [dark] [crop] [freeze] [changes] [narrow]\n", stderr);
             return 2;
         }
     } catch (const winrt::hresult_error& error) {

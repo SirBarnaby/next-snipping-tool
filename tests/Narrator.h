@@ -1,16 +1,24 @@
 #pragma once
 
 #include "Check.h"
+#include "OnWindows.h"
 
 #include <windows.h>
 
 #include <objbase.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
+#include <wrl/implements.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <functional>
+#include <future>
+#include <mutex>
 #include <string>
-#include <thread>
+#include <utility>
+#include <vector>
 
 namespace snip::test {
 
@@ -36,11 +44,8 @@ public:
     // Null if there is none, or it is hidden. Waits for it, because the controls make their parts
     // a little later.
     [[nodiscard]] Microsoft::WRL::ComPtr<IUIAutomationElement> find(const std::wstring& name, CONTROLTYPEID type) const {
-        Microsoft::WRL::ComPtr<IUIAutomationElement> found = findNow(name, type);
-        for (int i = 0; i < 100 && !found; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            found = findNow(name, type);
-        }
+        Microsoft::WRL::ComPtr<IUIAutomationElement> found;
+        waitFor([&] { return (found = findNow(name, type)) != nullptr; }, sleepBriefly, PatienceMs);
         return found;
     }
     [[nodiscard]] Microsoft::WRL::ComPtr<IUIAutomationElement> findNow(const std::wstring& name, CONTROLTYPEID type) const {
@@ -63,10 +68,7 @@ public:
     }
     [[nodiscard]] bool has(const std::wstring& name, CONTROLTYPEID type) const { return find(name, type) != nullptr; }
     [[nodiscard]] bool hasNo(const std::wstring& name, CONTROLTYPEID type) const {
-        for (int i = 0; i < 100 && findNow(name, type); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        }
-        return !findNow(name, type);
+        return waitFor([&] { return !findNow(name, type); }, sleepBriefly, PatienceMs);
     }
     [[nodiscard]] bool isOn(const std::wstring& name) const {
         BOOL on = FALSE;
@@ -100,9 +102,67 @@ public:
         });
     }
 
+    // Does something, and says whether Narrator would have read out these words after it.
+    bool hearsAfter(const std::wstring& words, const std::function<bool()>& act) const {
+        Microsoft::WRL::ComPtr<IUIAutomation5> automation;
+        const auto ears = Microsoft::WRL::Make<Ears>();
+        if (FAILED(automation_.As(&automation)) ||
+            FAILED(automation->AddNotificationEventHandler(root_.Get(), TreeScope_Subtree, nullptr, ears.Get()))) {
+            return false;
+        }
+        const bool heard = act() && waitFor([&] { return ears->has(words); }, sleepBriefly, PatienceMs);
+        automation->RemoveNotificationEventHandler(root_.Get(), ears.Get());
+        if (!heard) {
+            std::fprintf(stderr, "instead of \"%ls\" it heard: %ls\n", words.c_str(), ears->all().c_str());
+        }
+        return heard;
+    }
+
 private:
+    static constexpr DWORD PatienceMs = 3000;
+
+    // Hears what an app wants to be read out by itself.
+    class Ears : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+                                                     IUIAutomationNotificationEventHandler> {
+    public:
+        HRESULT STDMETHODCALLTYPE HandleNotificationEvent(IUIAutomationElement*, NotificationKind, NotificationProcessing,
+                                                          BSTR words, BSTR) override {
+            const std::scoped_lock lock(mutex_);
+            heard_.emplace_back(words ? words : L"");
+            return S_OK;
+        }
+        [[nodiscard]] bool has(const std::wstring& words) {
+            const std::scoped_lock lock(mutex_);
+            return std::ranges::find(heard_, words) != heard_.end();
+        }
+        [[nodiscard]] std::wstring all() {
+            const std::scoped_lock lock(mutex_);
+            std::wstring all;
+            for (const std::wstring& each : heard_) {
+                all += L"[" + each + L"] ";
+            }
+            return all;
+        }
+
+    private:
+        std::mutex mutex_;
+        std::vector<std::wstring> heard_;
+    };
+
     Microsoft::WRL::ComPtr<IUIAutomation> automation_;
     Microsoft::WRL::ComPtr<IUIAutomationElement> root_;
 };
+
+// Uses the window as Narrator does. `until` lets that window go on, if it belongs to this thread,
+// until something holds, or until it is closed.
+template <typename Until>
+bool asNarrator(HWND window, Until until, const std::function<bool(const Reader&)>& act) {
+    auto done = std::async(std::launch::async, [&] {
+        const Reader reader(window);
+        return act(reader);
+    });
+    until([&] { return done.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+    return done.get();
+}
 
 }  // namespace snip::test

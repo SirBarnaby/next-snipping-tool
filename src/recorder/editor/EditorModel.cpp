@@ -156,6 +156,7 @@ void EditorModel::run(Command command, Time now) {
             step(1);
             break;
         case Command::Play:
+            isNudging_ = false;
             if (isPlaying()) {
                 player_.stop();
             } else {
@@ -184,6 +185,7 @@ void EditorModel::resize(std::uint32_t percent) {
 // Playing and a drag that isn't finished end with every edit, because the frames may be others
 // after it.
 void EditorModel::leaveOff() noexcept {
+    isNudging_ = false;
     player_.stop();
     trim_.reset();
     stroke_.reset();
@@ -207,6 +209,7 @@ std::size_t EditorModel::selectedCount() const noexcept {
 }
 
 void EditorModel::select(std::size_t frame, bool extends) {
+    isNudging_ = false;
     player_.stop();
     current_ = std::min(frame, clip().frames.size() - 1);
     if (!extends) {
@@ -268,12 +271,31 @@ std::optional<Hundredths> EditorModel::delay() const {
 
 void EditorModel::setDelay(Hundredths delay) {
     if (mode_ == Mode::Usual) {
-        const Hundredths possible = std::clamp(delay, ShortestDelay, gif::LongestDelay);
-        change([&](Clip& clip) {
-            for (const FrameRange& range : selection_) {
-                clip.setDelay(range, possible);
-            }
-        });
+        change([&](Clip& clip) { setDelayIn(clip, delay); });
+    }
+}
+
+void EditorModel::nudgeDelay(Hundredths by) {
+    if (mode_ != Mode::Usual) {
+        return;
+    }
+    const Hundredths wanted = delay().value_or(clip().frames[current_].delay) + by;
+    if (isNudging_) {
+        leaveOff();
+        Clip next = clip();
+        setDelayIn(next, wanted);
+        isNudging_ = history_.amend(std::move(next));
+    } else {
+        const Clip before = clip();
+        setDelay(wanted);
+        isNudging_ = clip() != before;
+    }
+}
+
+void EditorModel::setDelayIn(Clip& clip, Hundredths delay) const {
+    const Hundredths possible = std::clamp(delay, ShortestDelay, gif::LongestDelay);
+    for (const FrameRange& range : selection_) {
+        clip.setDelay(range, possible);
     }
 }
 

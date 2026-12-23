@@ -50,7 +50,7 @@ std::size_t StripPlace::lastUntil(double x) const noexcept { return firstFrom(x 
 
 double StripPlace::scrollSpeed(double x) const noexcept {
     constexpr double Edge = 48;
-    constexpr double Fastest = 60;  // edges in a second
+    constexpr double Fastest = 300;  // edges in a second, or it would take minutes to the far end
     const double fromLeft = std::clamp((Edge - x) / Edge, 0.0, 2.0);
     const double fromRight = std::clamp((x - (width - Edge)) / Edge, 0.0, 2.0);
     return (fromRight * fromRight - fromLeft * fromLeft) * Edge * Fastest / 4;

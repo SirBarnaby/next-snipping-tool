@@ -1,0 +1,62 @@
+#pragma once
+
+#include "controls/Xaml.h"
+#include "core/Image.h"
+
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.Xaml.Automation.Peers.h>
+#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <string_view>
+
+// Small helpers for windows that are made of Windows' own controls.
+namespace snip::controls {
+
+// Something in the markup, by its name.
+template <typename Type>
+[[nodiscard]] Type part(const xaml::FrameworkElement& root, std::wstring_view name) {
+    return root.FindName(winrt::hstring(name)).as<Type>();
+}
+
+[[nodiscard]] inline xaml::Visibility visibleIf(bool condition) noexcept {
+    return condition ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+}
+
+[[nodiscard]] inline bool isDown(winrt::Windows::System::VirtualKey key) noexcept {
+    return GetKeyState(static_cast<int>(key)) < 0;
+}
+
+// The mouse pointer over our controls.
+inline void showCursor(winrt::Windows::UI::Core::CoreCursorType type) {
+    using namespace winrt::Windows::UI::Core;
+    if (const CoreWindow window = CoreWindow::GetForCurrentThread()) {
+        window.PointerCursor(CoreCursor(type, 0));
+    }
+}
+
+// Has Narrator say something that has just changed, without the focus moving there. Only elements
+// that Narrator knows can speak, so not a panel without a name.
+inline void announce(const xaml::FrameworkElement& element, std::wstring_view words) {
+    using namespace xaml::Automation::Peers;
+    if (const auto peer = FrameworkElementAutomationPeer::FromElement(element); peer && !words.empty()) {
+        peer.RaiseNotificationEvent(AutomationNotificationKind::Other, AutomationNotificationProcessing::MostRecent, words,
+                                    L"Snipping");
+    }
+}
+
+// An opaque picture for an Image. Uses the bitmap that is there if its size is right.
+inline void copyInto(xaml::Media::Imaging::WriteableBitmap& bitmap, const Image& image) {
+    const auto width = static_cast<std::int32_t>(image.width());
+    const auto height = static_cast<std::int32_t>(image.height());
+    if (!bitmap || bitmap.PixelWidth() != width || bitmap.PixelHeight() != height) {
+        bitmap = xaml::Media::Imaging::WriteableBitmap(width, height);
+    }
+    std::ranges::copy(image.pixels(), reinterpret_cast<std::byte*>(bitmap.PixelBuffer().data()));
+    bitmap.Invalidate();
+}
+
+}  // namespace snip::controls

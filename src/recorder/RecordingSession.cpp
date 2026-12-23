@@ -1,5 +1,7 @@
 #include "recorder/RecordingSession.h"
 
+#include "recorder/Background.h"
+
 #include <algorithm>
 #include <exception>
 #include <system_error>
@@ -7,12 +9,6 @@
 #include <utility>
 
 namespace snip::recorder {
-namespace {
-
-// The GIF can wait, whatever else runs on the PC can't.
-void workInTheBackground() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
-
-}  // namespace
 
 RecordingSession::OwnGif::OwnGif(const std::filesystem::path& folder)
     : path(unfinishedGifIn(folder)), file(std::in_place, path) {}

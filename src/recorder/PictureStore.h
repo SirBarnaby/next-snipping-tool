@@ -61,10 +61,10 @@ public:
     // source throws. The store can still be read after that.
     [[nodiscard]] StoredPicture add(const Image& image);
 
-    // `picture`, but with what `source` has where the mask is painted. Takes little time for
-    // a small mask, however large the pictures are.
-    [[nodiscard]] StoredPicture combine(const StoredPicture& picture, const StoredPicture& source,
-                                        const Mask& mask);
+    // Each of these pictures, but with what `source` has where the mask is painted. Tiles that
+    // several of them share are worked out once, and all cores help with the rest.
+    [[nodiscard]] std::vector<StoredPicture> combine(std::span<const StoredPicture* const> pictures,
+                                                     const StoredPicture& source, const Mask& mask);
 
     // Copies a part of a picture into an image of that size. If the image already holds that
     // part of `before`, except for the area `stale`, only what is different is read. Returns
@@ -91,7 +91,9 @@ private:
     [[nodiscard]] std::uint32_t down() const noexcept;
     [[nodiscard]] Area areaOf(std::size_t tile) const noexcept;
     static std::span<std::byte> pixelsOf(TilePixels& pixels, const Area& tile);
-    [[nodiscard]] const std::byte* storeTile(std::span<const std::byte> pixels);
+    [[nodiscard]] const std::byte* storeTile(std::span<const std::byte> bytes);
+    void combineTile(std::span<const StoredPicture* const> pictures, std::vector<StoredPicture>& combined,
+                     std::size_t place, const std::byte* source, const Mask& mask);
 
     std::uint32_t width_;
     std::uint32_t height_;
@@ -99,7 +101,8 @@ private:
     std::span<std::byte> free_;
     std::uint64_t bytesUsed_ = 0;
 
-    std::vector<TilePixels> latest_;  // rows without gaps, also in the smaller tiles at the edges
+    std::vector<TilePixels> latest_;  // rows without gaps, also in the smaller tiles at the edges.
+                                      // Empty until a picture is added
     StoredPicture latestTiles_;
     std::vector<std::byte> packed_;
     // Packed tiles by their hash, which a set would work out again whenever it grows.

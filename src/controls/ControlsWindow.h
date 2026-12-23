@@ -44,6 +44,9 @@ public:
 
     void setContent(const xaml::UIElement& content);
     void setTitle(const std::wstring& title) const;
+    // What shows while the mouse rests on a control. Not while unseen, because it has a window of
+    // its own.
+    void setTip(const xaml::DependencyObject& control, const std::wstring& words) const;
 
     // Asked before the window closes. Say no to keep it open, for example to ask a question first.
     void onClosing(std::function<bool()> mayClose) { mayClose_ = std::move(mayClose); }
@@ -68,6 +71,7 @@ public:
 
     [[nodiscard]] HWND window() const noexcept { return window_; }
     [[nodiscard]] const WindowsLook& look() const noexcept { return look_.look(); }
+    [[nodiscard]] bool isUnseen() const noexcept { return options_.unseen; }
     // Everything in the window. Dialogs need its XamlRoot.
     [[nodiscard]] const xaml::Controls::Grid& root() const noexcept { return root_; }
 
@@ -75,6 +79,7 @@ private:
     static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
     void dispatch(MSG& message) const;
+    void placeOnScreen() const;
     void fitContent() const;
     void lookAgain();
     void applyLook() const;

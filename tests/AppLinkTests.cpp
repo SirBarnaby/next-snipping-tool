@@ -43,12 +43,6 @@ namespace {
 
 constexpr std::uint64_t Number = 42;
 
-std::wstring thisProgram() {
-    std::array<wchar_t, 1024> name{};
-    GetModuleFileNameW(nullptr, name.data(), static_cast<DWORD>(name.size()));
-    return name.data();
-}
-
 template <typename Holds>
 bool waitFor(Holds holds, snip::Time longest = 20s) {
     return snip::test::waitFor(holds, handleMessages, static_cast<DWORD>(longest / 1ms));
@@ -119,7 +113,7 @@ struct Desk {
         : link(
               Number,
               [this](const Message& message) {
-                  later([this, message] { desk.hear(message, snip::now()); });
+                  later([this, message] { desk.hear(message); });
                   return true;
               },
               [this, mood] {
@@ -130,9 +124,8 @@ struct Desk {
           desk({.recording = Number,
                 .recorded = clip,
                 .saved = {},
-                .later = [this](std::function<void()> what) { later(std::move(what)); },
-                .tell = [this](const SaveDesk::Outcome& outcome) { told.push_back(outcome); }},
-               gif, link) {}
+                .later = [this](std::function<void()> what) { later(std::move(what)); }},
+               gif, link, [this](const SaveDesk::Outcome& outcome) { told.push_back(outcome); }) {}
     ~Desk() {
         if (link.isThere()) {
             CHECK(link.send({.what = What::ComeForward, .recording = 0}) || refuses);
@@ -183,17 +176,17 @@ int delayIn(const std::filesystem::path& file) {
 void savesWithARealApp() {
     Desk desk(L"takes");  // it isn't running yet, so this also starts it
     const std::filesystem::path saved = desk.folder.path / "saved.gif";
-    desk.desk.ask(Task::Save, withDelay(desk.clip, 9), snip::now());
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 9));
     CHECK(desk.untilTold(1) && !desk.told[0].failure);
     CHECK(delayIn(saved) == 9);
-    desk.desk.ask(Task::Save, withDelay(desk.clip, 10), snip::now());
-    desk.desk.ask(Task::Copy, withDelay(desk.clip, 10), snip::now());
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 10));
+    desk.desk.ask(Task::Copy, withDelay(desk.clip, 10));
     CHECK(desk.untilTold(3) && !desk.told[1].failure && !desk.told[2].failure);
     CHECK(delayIn(saved) == 10);
     CHECK(desk.folder.files() == 1);  // nothing of ours is left
 
     const Handle user(CreateFileW(saved.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
-    desk.desk.ask(Task::Save, withDelay(desk.clip, 11), snip::now());
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 11));
     CHECK(desk.untilTold(4) && desk.told[3].failure && desk.told[3].why == SaveFailure::FileInUse);
 }
 
@@ -202,7 +195,7 @@ void keepsTheFileIfTheAppRefuses() {
     desk.refuses = true;
     desk.link.start();
     CHECK(waitFor([&] { return desk.link.isThere(); }));
-    desk.desk.ask(Task::Save, withDelay(desk.clip, 9), snip::now());
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 9));
     CHECK(desk.untilTold(1) && desk.told[0].failure);
     CHECK(desk.folder.files() == 0);  // the edits are still in the window, so the file isn't needed
     // A new app in a better mood takes it.
@@ -218,7 +211,7 @@ void keepsTheFileIfTheAppRefuses() {
 
 void noticesAnAppThatDies() {
     Desk desk(L"dies");
-    desk.desk.ask(Task::Save, withDelay(desk.clip, 9), snip::now());
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 9));
     CHECK(desk.untilTold(1) && desk.told[0].failure && !desk.told[0].why);
     // The app had taken it, so it stays for its next start.
     const auto left = leftBehindIn(desk.folder.path);
@@ -227,7 +220,7 @@ void noticesAnAppThatDies() {
 
 void waitsForAnAppThatIsSilent() {
     Desk desk(L"silent");
-    desk.desk.ask(Task::Save, withDelay(desk.clip, 9), snip::now());
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 9));
     CHECK(!desk.untilTold(1, 2s) && desk.desk.isSaving());  // up to a minute, see SaveDeskTests
 }
 

@@ -80,7 +80,7 @@ void findsTheRightWords() {
     CHECK(framePosition(5, 8) == L"Frame 6 of 8" && frameName(5, 8, Hundredths{90}, L'.') == L"Frame 6 of 8, 0.90 seconds");
     const GifWords gif = gifWords({640, 360}, Hundredths{420}, 1'468'006, L'.');
     CHECK(gif.pixels == L"640 x 360" && gif.length == L"4.20 s" && gif.size == L"1.4 MB");
-    CHECK(gif.name == L"Finished GIF, 640 by 360 pixels, 4.20 s, 1.4 MB");
+    CHECK(gif.name == L"Finished GIF, 640 by 360 pixels, 4.20 seconds, 1.4 MB");
     CHECK(titleWords(L"") == L"Edit GIF" && titleWords(L"D:\\Work\\Recording 1.gif") == L"Recording 1.gif");
 
     const auto save = [](std::optional<SaveFailure> why, const std::wstring& place) {
@@ -90,7 +90,7 @@ void findsTheRightWords() {
     CHECK(save(SaveFailure::DiskFull, L"").why == L"The disk is full.");
     CHECK(save(SaveFailure::DriveGone, L"E:\\a.gif").why == L"Drive E: isn't connected.");
     CHECK(save(SaveFailure::DriveGone, L"").why == L"Try again.");  // nobody knows which drive
-    CHECK(save(SaveFailure::FileInUse, L"E:\\a.gif").why.empty());
+    CHECK(save(SaveFailure::FileInUse, L"E:\\a.gif").why == L"Another app is using this file.");
     CHECK(problemWords({.task = Task::Copy, .why = {}}, L"").what == L"Couldn't copy the GIF.");
 }
 

@@ -76,15 +76,19 @@ void Resizer::resize(const Image& from, Image& to, std::uint32_t top, std::uint3
 
 void Resizer::mixRows(const Image& from, const Part& rows) {
     std::ranges::fill(mixed_, 1 << (WeightBits - ExtraBits - 1));
+    // Copies, or the compiler has to expect that writing changes them, and does one at a time.
+    std::int32_t* const mixed = mixed_.data();
+    const std::size_t count = mixed_.size();
     for (std::size_t i = 0; i < rows.weights.size(); ++i) {
         const std::int32_t weight = rows.weights[i];
-        const std::byte* const row = from.row(static_cast<std::uint32_t>(rows.first + i)).data();
-        for (std::size_t x = 0; x < mixed_.size(); ++x) {
-            mixed_[x] += std::to_integer<std::int32_t>(row[x]) * weight;
+        const auto* const row =
+            reinterpret_cast<const std::uint8_t*>(from.row(static_cast<std::uint32_t>(rows.first + i)).data());
+        for (std::size_t x = 0; x < count; ++x) {
+            mixed[x] += row[x] * weight;
         }
     }
-    for (std::int32_t& value : mixed_) {
-        value >>= WeightBits - ExtraBits;
+    for (std::size_t x = 0; x < count; ++x) {
+        mixed[x] >>= WeightBits - ExtraBits;
     }
 }
 

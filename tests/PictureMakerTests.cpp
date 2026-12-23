@@ -79,7 +79,7 @@ void makesWhatIsWanted() {
     const auto second = maker.find({.frame = clip.frames[1], .before = std::nullopt});
     CHECK(second && colorAt(*second, 50, 50) == 2 && colorAt(*second, 5, 5) == 0xFF0000);
     CHECK(second && second->pixels()[3] == std::byte{0xFF});
-    CHECK(maker.latest() == maker.find({.frame = clip.frames[2], .before = std::nullopt}));
+    CHECK(maker.latest() == maker.find({.frame = clip.frames[0], .before = std::nullopt}));  // the first one wanted
 
     maker.want(lookOf(clip, {100, 60}), {{.frame = clip.frames[1], .before = std::nullopt}});
     CHECK(maker.latest() == second && counter.count() == 3);  // it was made before
@@ -106,6 +106,25 @@ void marksWhatStaysTheSame() {
     CHECK(picture && colorAt(*picture, 5, 5) == PictureMaker::Unchanged && colorAt(*picture, 50, 50) == 2);
     const auto plainOne = maker.find({.frame = clip.frames[1], .before = std::nullopt});
     CHECK(plainOne && colorAt(*plainOne, 5, 5) == 0xFF0000);
+}
+
+// One step on and back again, before the thread has made the other one.
+void staysWithWhatIsWanted() {
+    const Clip clip = dotted(2);
+    Counter counter;
+    PictureMaker maker(10, [&] { counter.add(); });
+    const auto wanted = all(clip);
+    for (int round = 0; round < 200; ++round) {
+        const Look look = lookOf(clip, {100 - static_cast<std::uint32_t>(round) % 50, 60});  // so nothing is made yet
+        const int before = counter.count();
+        maker.want(look, {wanted[0]});
+        CHECK(counter.reaches(before + 1));
+        const auto first = maker.latest();
+        maker.want(look, {wanted[1]});
+        maker.want(look, {wanted[0]});
+        std::this_thread::sleep_for(std::chrono::microseconds(round * 5));
+        CHECK(maker.latest() == first);
+    }
 }
 
 void forgetsTheOldestPictures() {
@@ -162,6 +181,7 @@ void canGoAtAnyTime() {
 int main() {
     makesWhatIsWanted();
     marksWhatStaysTheSame();
+    staysWithWhatIsWanted();
     forgetsTheOldestPictures();
     leavesOutWhatIsGoneAgain();
     canGoAtAnyTime();

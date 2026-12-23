@@ -3,9 +3,14 @@
 #include "recorder/PixelPacker.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
+#include <exception>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <utility>
+#include <vector>
 
 namespace snip::recorder {
 namespace {
@@ -33,6 +38,36 @@ std::uint64_t hashOf(std::span<const std::byte> bytes) {
     return hash;
 }
 
+// Does it for every number below `count`, on as many threads as are worth it.
+template <typename Work>
+void doTogether(std::size_t count, const Work& work) {
+    constexpr std::size_t WorthAThread = 32;  // tiles, which take longer than starting one
+    const std::size_t helpers = std::min<std::size_t>(count / WorthAThread, std::thread::hardware_concurrency());
+    std::atomic<std::size_t> next = 0;
+    std::exception_ptr failure;
+    std::mutex mutex;
+    const auto go = [&] {
+        try {
+            for (std::size_t i = next++; i < count; i = next++) {
+                work(i);
+            }
+        } catch (...) {
+            const std::scoped_lock lock(mutex);
+            failure = std::current_exception();
+        }
+    };
+    {
+        std::vector<std::jthread> threads;
+        for (std::size_t i = 1; i < helpers; ++i) {
+            threads.emplace_back(go);
+        }
+        go();
+    }
+    if (failure) {
+        std::rethrow_exception(failure);
+    }
+}
+
 std::string_view asText(std::span<const std::byte> bytes) {
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
@@ -48,10 +83,7 @@ PictureStore::PictureStore(std::uint32_t width, std::uint32_t height,
                            std::unique_ptr<BlockSource> blocks)
     : width_(width),
       height_(height),
-      blocks_(std::move(blocks)),
-      latest_(std::size_t{across()} * down()) {
-    latestTiles_.tiles.resize(latest_.size());
-}
+      blocks_(std::move(blocks)) {}
 
 std::uint32_t PictureStore::across() const noexcept { return (width_ - 1) / TileSide + 1; }
 std::uint32_t PictureStore::down() const noexcept { return (height_ - 1) / TileSide + 1; }
@@ -80,10 +112,9 @@ std::span<std::byte> PictureStore::pixelsOf(TilePixels& pixels, const Area& tile
 
 // Blinking cursors and hovered buttons go back to how they were, so the same tile often
 // comes again.
-const std::byte* PictureStore::storeTile(std::span<const std::byte> pixels) {
-    packPixels(pixels, packed_);
-    const std::string_view packed = asText(packed_);
-    const std::uint64_t hash = hashOf(packed_);
+const std::byte* PictureStore::storeTile(std::span<const std::byte> bytes) {
+    const std::string_view packed = asText(bytes);
+    const std::uint64_t hash = hashOf(bytes);
     const auto [begin, end] = known_.equal_range(hash);
     const auto same =
         std::find_if(begin, end, [&](const auto& known) { return known.second == packed; });
@@ -94,7 +125,7 @@ const std::byte* PictureStore::storeTile(std::span<const std::byte> pixels) {
         free_ = blocks_->newBlock();
     }
     const std::span<std::byte> place = free_.first(packed.size());
-    std::ranges::copy(packed_, place.begin());
+    std::ranges::copy(bytes, place.begin());
     free_ = free_.subspan(packed.size());
     bytesUsed_ += packed.size();
     known_.emplace(hash, asText(place));
@@ -104,6 +135,10 @@ const std::byte* PictureStore::storeTile(std::span<const std::byte> pixels) {
 StoredPicture PictureStore::add(const Image& image) {
     if (image.width() != width_ || image.height() != height_) {
         throw std::invalid_argument("Every picture of a recording has the same size");
+    }
+    if (latest_.empty()) {
+        latest_.resize(tilesIn(width_, height_));
+        latestTiles_.tiles.resize(latest_.size());
     }
     for (std::size_t i = 0; i < latest_.size(); ++i) {
         const Area tile = areaOf(i);
@@ -118,40 +153,83 @@ StoredPicture PictureStore::add(const Image& image) {
             }
         }
         if (stored == nullptr) {  // new, changed, or there was no room for it last time
-            stored = storeTile(pixels);
+            packPixels(pixels, packed_);
+            stored = storeTile(packed_);
         }
     }
     return latestTiles_;
 }
 
-StoredPicture PictureStore::combine(const StoredPicture& picture, const StoredPicture& source,
-                                    const Mask& mask) {
-    StoredPicture combined = picture;
-    TilePixels buffer;
-    TilePixels otherBuffer;
-    for (std::size_t i = 0; i < combined.tiles.size(); ++i) {
-        const Area tile = areaOf(i);
-        const Area painted = overlap(tile, mask.area());
-        if (painted.empty() || picture.tiles[i] == source.tiles[i]) {
-            continue;
+std::vector<StoredPicture> PictureStore::combine(std::span<const StoredPicture* const> pictures,
+                                                 const StoredPicture& source, const Mask& mask) {
+    std::vector<StoredPicture> combined;
+    combined.reserve(pictures.size());
+    for (const StoredPicture* const picture : pictures) {
+        combined.push_back(*picture);
+    }
+    for (std::size_t place = 0; place < source.tiles.size(); ++place) {
+        combineTile(pictures, combined, place, source.tiles[place], mask);
+    }
+    return combined;
+}
+
+// The tile at one place, in all pictures.
+void PictureStore::combineTile(std::span<const StoredPicture* const> pictures, std::vector<StoredPicture>& combined,
+                               std::size_t place, const std::byte* source, const Mask& mask) {
+    const Area tile = areaOf(place);
+    const Area painted = overlap(tile, mask.area());
+    const std::size_t count = painted.empty() ? 0 : mask.countIn(painted);
+    if (count == 0) {
+        return;
+    }
+    if (count == pixelsInTile(place)) {
+        for (StoredPicture& each : combined) {
+            each.tiles[place] = source;
         }
-        const auto pixels = pixelsOf(buffer, tile);
-        const auto others = pixelsOf(otherBuffer, tile);
-        unpackPixels(picture.tiles[i], pixels);
-        unpackPixels(source.tiles[i], others);
+        return;
+    }
+    TilePixels buffer;
+    const auto others = pixelsOf(buffer, tile);
+    unpackPixels(source, others);
+
+    // Most frames share most of their tiles, so there are few different ones.
+    struct Changed {
+        const std::byte* from;
+        std::vector<std::byte> packed;  // empty if it looks the same as before
+    };
+    std::vector<Changed> changed;
+    std::unordered_map<const std::byte*, const std::byte*> becomes{{source, source}};
+    for (const StoredPicture* const picture : pictures) {
+        if (becomes.try_emplace(picture->tiles[place], nullptr).second) {
+            changed.push_back({.from = picture->tiles[place], .packed = {}});
+        }
+    }
+    doTogether(changed.size(), [&](std::size_t i) {
+        TilePixels mixed;
+        const auto pixels = pixelsOf(mixed, tile);
+        unpackPixels(changed[i].from, pixels);
+        bool isOther = false;
         for (std::uint32_t y = painted.top; y < painted.bottom; ++y) {
             const auto to = rowOf(pixels, tile, painted, y);
             const auto from = rowOf(others, tile, painted, y);
             for (std::uint32_t x = painted.left; x < painted.right; ++x) {
                 if (mask.contains(x, y)) {
                     const std::size_t at = std::size_t{x - painted.left} * Image::BytesPerPixel;
+                    isOther = isOther || std::memcmp(&to[at], &from[at], Image::BytesPerPixel) != 0;
                     std::memcpy(&to[at], &from[at], Image::BytesPerPixel);
                 }
             }
         }
-        combined.tiles[i] = storeTile(pixels);
+        if (isOther) {
+            packPixels(pixels, changed[i].packed);
+        }
+    });
+    for (const Changed& each : changed) {  // one after the other, because they go into one place
+        becomes[each.from] = each.packed.empty() ? each.from : storeTile(each.packed);
     }
-    return combined;
+    for (std::size_t i = 0; i < pictures.size(); ++i) {
+        combined[i].tiles[place] = becomes[pictures[i]->tiles[place]];
+    }
 }
 
 Area PictureStore::read(const StoredPicture& picture, const Area& part, Image& image,

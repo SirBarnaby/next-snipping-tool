@@ -144,6 +144,34 @@ void changesHowLongFramesShow() {
     CHECK(model.clip().frames[3].delay == Hundredths{5});
 }
 
+void nudgesInOneStep() {
+    EditorModel model(recorded(4));
+    model.select(1, true);
+    for (int i = 0; i < 20; ++i) {
+        model.nudgeDelay(Hundredths{1});
+    }
+    CHECK(model.delay() == Hundredths{23});  // from the current one, which had 3
+    model.run(Command::Undo, Now);
+    CHECK(model.clip().frames[0].delay == Hundredths{2} && !isOn(model, Command::Undo));
+    model.run(Command::Redo, Now);
+    model.nudgeDelay(Hundredths{1});  // a new step after that
+    model.run(Command::Undo, Now);
+    CHECK(model.delay() == Hundredths{23});
+
+    model.select(2);
+    model.nudgeDelay(Hundredths{1});
+    model.nudgeDelay(Hundredths{-1});  // back again, so nothing was changed
+    model.nudgeDelay(Hundredths{-1});
+    CHECK(model.delay() == Hundredths{3});
+    model.run(Command::Undo, Now);
+    CHECK(model.delay() == Hundredths{4});
+    model.run(Command::Undo, Now);
+    CHECK(!isOn(model, Command::Undo) && !model.hasUnsavedChanges());
+    model.select(0);
+    model.nudgeDelay(Hundredths{-1});  // it can't be shorter
+    CHECK(!isOn(model, Command::Undo));
+}
+
 void playsAtTheRightTimes() {
     EditorModel model(recorded(3));  // 20, 30 and 40 ms
     CHECK(!model.play(Now) && model.look(Command::Play).words == L"Play");
@@ -346,7 +374,7 @@ void standsAnyOrder() {
         Time time = Now;
         for (int i = 0; i < 200; ++i) {
             time += std::chrono::milliseconds(below(60));
-            switch (below(10)) {
+            switch (below(11)) {
                 case 0: model.select(static_cast<std::size_t>(below(14)), below(2) == 0); break;
                 case 1: model.setDelay(Hundredths{below(100)}); break;
                 case 2: model.dragTrim(below(2) == 0 ? TrimEnd::Start : TrimEnd::End, static_cast<std::size_t>(below(14))); break;
@@ -355,6 +383,7 @@ void standsAnyOrder() {
                 case 5: model.beginStroke({static_cast<double>(below(140)), static_cast<double>(below(90))}); break;
                 case 6: model.endStroke(below(4) != 0); break;
                 case 7: (void)model.play(time); break;
+                case 9: model.nudgeDelay(Hundredths{below(5) - 2}); break;
                 case 8:
                     model.choose({{.first = static_cast<std::size_t>(below(14)), .count = static_cast<std::size_t>(below(3))},
                                   {.first = static_cast<std::size_t>(below(14))}},
@@ -388,6 +417,7 @@ int main() {
     editsFramesThatAreApart();
     deletesFrames();
     changesHowLongFramesShow();
+    nudgesInOneStep();
     playsAtTheRightTimes();
     trimsBothEnds();
     crops();

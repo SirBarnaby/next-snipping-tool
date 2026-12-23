@@ -1,7 +1,6 @@
 #include "recorder/editor/PictureMaker.h"
 
 #include <algorithm>
-#include <cstring>
 #include <utility>
 
 namespace snip::recorder::editor {
@@ -13,17 +12,6 @@ bool looksTheSame(const ClipFrame& a, const ClipFrame& b) { return a.picture == 
 bool looksTheSame(const PictureMaker::Wanted& a, const PictureMaker::Wanted& b) {
     return looksTheSame(a.frame, b.frame) && a.before.has_value() == b.before.has_value() &&
            (!a.before || looksTheSame(*a.before, *b.before));
-}
-
-// The alpha of a recorded picture means nothing, but the window would take it for real.
-void makeOpaque(Image& image) {
-    const auto pixels = image.pixels();
-    for (std::size_t i = 0; i < pixels.size(); i += Image::BytesPerPixel) {
-        std::uint32_t pixel = 0;
-        std::memcpy(&pixel, &pixels[i], sizeof pixel);
-        pixel |= 0xFF000000;
-        std::memcpy(&pixels[i], &pixel, sizeof pixel);
-    }
 }
 
 }  // namespace
@@ -94,10 +82,12 @@ void PictureMaker::work(const std::stop_token& stop) {
         if (look != look_) {
             continue;  // it would have the wrong size or part
         }
-        if (picture) {
-            latest_ = picture;
+        keep(wanted, picture);
+        // Meanwhile somebody may have gone back to one that was made before.
+        const Made* const first = wanted_.empty() ? nullptr : findMade(wanted_.front());
+        if (picture && (!first || first->picture == picture)) {
+            latest_ = std::move(picture);
         }
-        keep(wanted, std::move(picture));
         lock.unlock();
         made_();
         lock.lock();
@@ -107,8 +97,8 @@ void PictureMaker::work(const std::stop_token& stop) {
 // Null if there was too little memory. It isn't tried again until it has left the strip.
 PictureMaker::Picture PictureMaker::make(const Look& look, const Wanted& wanted) {
     try {
+        const Clip clip{.store = look.store, .frames = {}, .view = look.view};
         if (!renderer_ || look != rendered_) {
-            const Clip clip{.store = look.store, .frames = {}, .view = look.view};
             renderer_.emplace(clip, look.size.width, look.size.height);
             before_.reset();
             rendered_ = look;
@@ -116,12 +106,10 @@ PictureMaker::Picture PictureMaker::make(const Look& look, const Wanted& wanted)
         auto picture = std::make_shared<Image>(renderer_->render(wanted.frame));
         if (wanted.before) {
             if (!before_) {
-                const Clip clip{.store = look.store, .frames = {}, .view = look.view};
                 before_.emplace(clip, look.size.width, look.size.height);
             }
             hideUnchanged(*picture, before_->render(*wanted.before), Unchanged);
         }
-        makeOpaque(*picture);
         return picture;
     } catch (...) {
         renderer_.reset();

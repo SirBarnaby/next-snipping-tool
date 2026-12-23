@@ -12,7 +12,6 @@
 #include "ControlsPicture.h"
 
 #include <dwmapi.h>
-#include <psapi.h>
 
 #include <algorithm>
 #include <cstring>
@@ -23,12 +22,6 @@ using probe::ticks;
 using probe::toMs;
 
 namespace {
-
-double privateMb() {
-    PROCESS_MEMORY_COUNTERS_EX counters{};
-    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
-    return static_cast<double>(counters.PrivateUsage) / (1024.0 * 1024.0);
-}
 
 xaml::Controls::NavigationViewItem page(const wchar_t* name, wchar_t glyph) {
     xaml::Controls::NavigationViewItem item;
@@ -118,7 +111,7 @@ void run(const wchar_t* path, bool dark, bool seen) {
     window.show();
     while (toMs(ticks() - start) < (seen ? 4000 : 1500) && window.step(20)) {
     }
-    std::printf("first page: %.0f ms, private memory: %.1f MB\n", loaded, privateMb());
+    std::printf("first page: %.0f ms, private memory: %.1f MB\n", loaded, probe::privateMb());
     if (seen) {
         RECT bounds{};
         DwmGetWindowAttribute(window.window(), DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof bounds);

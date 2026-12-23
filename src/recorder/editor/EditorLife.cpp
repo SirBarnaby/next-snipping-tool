@@ -1,6 +1,5 @@
 #include "recorder/editor/EditorLife.h"
 
-#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -20,25 +19,28 @@ EditorLife::EditorLife(EditorModel& model, SaveDesk::Setup setup, FinishedGif& g
     : model_(model),
       app_(app),
       window_(window),
-      desk_(
-          [&] {
-              setup.tell = [this](const SaveDesk::Outcome& outcome) { hear(outcome); };
-              return std::move(setup);
-          }(),
-          gif, app) {}
+      desk_(std::move(setup), gif, app, [this](const SaveDesk::Outcome& outcome) { hear(outcome); }) {}
 
-void EditorLife::save(Time now) {
-    desk_.ask(Task::Save, model_.clip(), now);
+// An older version that is still on its way would replace what is there.
+bool EditorLife::isSafe() const { return desk_.isSaving() ? desk_.isSaving(model_.clip()) : !model_.hasUnsavedChanges(); }
+
+bool EditorLife::canSave() const { return !isSafe() || (place().empty() && !desk_.isSaving()); }
+
+void EditorLife::save() {
+    desk_.ask(Task::Save, model_.clip());
     window_.tellAboutSaving();
 }
 
-void EditorLife::copy(Time now) { desk_.ask(Task::Copy, model_.clip(), now); }
+void EditorLife::copy() {
+    desk_.ask(Task::Copy, model_.clip());
+    window_.tellAboutSaving();
+}
 
 void EditorLife::close() {
     if (state_ != State::Shown) {
         return;
     }
-    if (model_.hasUnsavedChanges() && !desk_.isSaving(model_.clip())) {
+    if (!isSafe()) {
         state_ = State::Asking;
         window_.askToSave();
     } else {
@@ -46,7 +48,7 @@ void EditorLife::close() {
     }
 }
 
-void EditorLife::answered(Answer answer, Time now) {
+void EditorLife::answered(Answer answer) {
     if (state_ != State::Asking) {
         return;
     }
@@ -55,7 +57,7 @@ void EditorLife::answered(Answer answer, Time now) {
         return;
     }
     if (answer == Answer::Save) {
-        save(now);
+        save();
     }
     leave();
 }
@@ -90,8 +92,8 @@ void EditorLife::comeBack() {
     window_.show();
 }
 
-void EditorLife::hear(const link::Message& message, Time now) {
-    if (message.what == What::ShowEditor || message.what == What::ComeForward) {
+void EditorLife::hear(const link::Message& message) {
+    if (message.what == What::ShowEditor) {
         comeBack();
     } else if (message.what == What::EndEditor) {
         // In any other state it belongs to a card from before, and there are changes to lose.
@@ -100,7 +102,7 @@ void EditorLife::hear(const link::Message& message, Time now) {
             window_.end();
         }
     } else {
-        desk_.hear(message, now);
+        desk_.hear(message);
         endIfDone();
     }
 }
@@ -128,15 +130,23 @@ void EditorLife::hear(const SaveDesk::Outcome& outcome) {
         model_.markSaved(outcome.clip);
     }
     window_.tellAboutSaving();
-
-    // Only the last one counts, and what the app has is its own to talk about.
-    const bool isLost = outcome.task == Task::Save && outcome.failure && *outcome.failure != Failure::Saving;
-    if (state_ != State::Finishing || !isLost || desk_.isSaving()) {
+    if (outcome.task == Task::Copy && !outcome.failure) {
+        window_.tellCopied();
+    }
+    if (state_ != State::Finishing || !outcome.failure) {
+        return;
+    }
+    if (outcome.task == Task::Copy) {
+        comeBack();  // the person counts on having it on the clipboard
+        return;
+    }
+    // Only the last save counts, and what the app has is its own to talk about.
+    if (*outcome.failure == Failure::Saving || desk_.isSaving()) {
         return;
     }
     if (*outcome.failure == Failure::Writing && outcome.why) {
         state_ = State::Waiting;
-        desk_.ask(Task::Complain, outcome.clip, Time{0}, outcome.why);
+        desk_.ask(Task::Complain, outcome.clip, outcome.why);
     } else {
         comeBack();
     }

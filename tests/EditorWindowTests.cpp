@@ -5,12 +5,14 @@
 #include "Check.h"
 #include "EditorSamples.h"
 #include "Narrator.h"
+#include "OnWindows.h"
 #include "recorder/FrameRenderer.h"
 #include "recorder/editor/window/EditorWindow.h"
 #include "win/Clock.h"
 #include "win/Handle.h"
 
-#include <array>
+#include <winrt/Windows.UI.Xaml.Automation.Provider.h>
+
 #include <chrono>
 #include <cstdio>
 #include <functional>
@@ -29,6 +31,8 @@ using snip::Image;
 using snip::SaveFailure;
 using winrt::Windows::System::VirtualKey;
 using What = snip::link::Message::What;
+
+namespace test = snip::test;
 
 namespace {
 
@@ -60,25 +64,13 @@ struct Editor {
         CHECK(until([this] { return window.picture().shown() != nullptr; }));
     }
 
-    // Handles messages until something holds. False if it doesn't in time.
+    // Lets the window go on until something holds. False if it doesn't in time, or the window has
+    // been closed.
     bool until(const std::function<bool()>& holds, std::chrono::milliseconds longest = 10s) {
-        const auto end = std::chrono::steady_clock::now() + longest;
-        while (!holds()) {
-            if (std::chrono::steady_clock::now() > end || !window.step(10)) {
-                return holds();
-            }
-        }
-        return true;
+        return test::waitFor(holds, [this] { return window.step(10); }, static_cast<DWORD>(longest.count()));
     }
-    // Does something as Narrator would, while the window goes on.
     bool asNarrator(const std::function<bool(const Reader&)>& act) {
-        auto done = std::async(std::launch::async, [&, handle = window.window().window()] {
-            const Reader reader(handle);
-            return act(reader);
-        });
-        // What it does may close the window, and then nothing is left to go on.
-        until([&] { return done.wait_for(0s) == std::future_status::ready; }, 20s);
-        return done.get();
+        return test::asNarrator(window.window().window(), [this](const auto& holds) { until(holds, 20s); }, act);
     }
     bool shows(Rgb color) {
         return until([&] { return colorAt(*window.picture().shown(), 0) == color; });
@@ -116,7 +108,7 @@ void tellsNarratorWhatThereIs() {
         CHECK(reader.has(L"Frame 1 of 8, 0.04 seconds", UIA_ListItemControlTypeId));
         CHECK(reader.has(L"Frame 1 of 8, 0.04 seconds", UIA_ImageControlTypeId));
         CHECK(reader.has(L"Start of GIF", UIA_ThumbControlTypeId) && reader.has(L"End of GIF", UIA_ThumbControlTypeId));
-        CHECK(reader.has(L"Finished GIF, 320 by 180 pixels, 0.32 s, 1.4 MB", UIA_GroupControlTypeId));
+        CHECK(reader.has(L"Finished GIF, 320 by 180 pixels, 0.32 seconds, 1.4 MB", UIA_GroupControlTypeId));
         return true;
     }));
 }
@@ -188,6 +180,84 @@ void knowsTheKeys() {
     CHECK(!press(VirtualKey::Escape) && !press(VirtualKey::Enter) && !press(VirtualKey::F1) && !press(VirtualKey::P, true));
     CHECK(press(VirtualKey::S, true) && editor.until([&] { return editor.app.sent.size() == 1; }));
     CHECK(editor.app.sent[0].what == What::SaveGif);
+    CHECK(press(VirtualKey::S, true) && press(VirtualKey::C, true));  // it is on its way already
+    editor.hear(What::GifSaved);
+    CHECK(editor.until([&] { return editor.app.sent.size() == 2; }) && editor.app.sent[1].what == What::CopyGif);
+}
+
+void saysWhatHappens() {
+    Editor editor(recordedFrames(6));
+    editor.app.takes = false;
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        const auto press = [&](const wchar_t* button) { return [&reader, button] { return reader.press(button); }; };
+        CHECK(reader.hearsAfter(L"Frame 2 of 6, 0.04 seconds", press(L"Next frame")));
+        CHECK(reader.hearsAfter(L"Frame 2 of 5, 0.04 seconds", press(L"Delete frame")));
+        CHECK(reader.hearsAfter(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", press(L"Crop")));
+        CHECK(reader.press(L"Cancel"));
+        CHECK(reader.hearsAfter(L"Finishing the GIF", press(L"Save")));
+        CHECK(reader.hearsAfter(L"Couldn't save the changes.\nTry again.", [] { return true; }));
+        return true;
+    }));
+    editor.app.takes = true;
+    CHECK(editor.asNarrator([&](const Reader& reader) {
+        return reader.hearsAfter(L"Copied", [&] {
+            const bool isPressed = reader.press(L"Copy");
+            for (int i = 0; i < 20; ++i) {  // the app's answer only counts once it was asked
+                std::this_thread::sleep_for(20ms);
+                editor.hear(What::GifCopied);
+            }
+            return isPressed;
+        });
+    }));
+}
+
+// What shows but isn't confirmed yet must not get lost.
+void savesWhatWasBegun() {
+    Editor editor(recordedFrames(10));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return SUCCEEDED(reader.find(L"Frame 1 of 10, 0.04 seconds", UIA_ListItemControlTypeId)->SetFocus());
+    }));
+    CHECK(editor.until([&] { return editor.window.strip().isAtFrame(); }) && editor.window.strip().moveFocus(true));
+    CHECK(editor.window.press(VirtualKey::Right, false, false) && editor.model().isTrimming());
+    CHECK(editor.window.press(VirtualKey::S, true, false) && editor.model().clip().frames.size() == 9);
+    CHECK(editor.until([&] { return editor.app.sent.size() == 1; }));
+    editor.hear(What::GifSaved);
+    CHECK(editor.until([&] { return !editor.model().hasUnsavedChanges(); }));
+
+    CHECK(editor.window.press(VirtualKey::Right, false, false) && editor.model().isTrimming());
+    editor.window.run(Command::Undo);  // takes back the trim that shows, and not the one before it
+    CHECK(!editor.model().isTrimming() && editor.model().clip().frames.size() == 9 && !editor.model().hasUnsavedChanges());
+
+    editor.window.run(Command::Crop);
+    CHECK(editor.window.press(VirtualKey::Left, false, true));
+    editor.window.close();
+    CHECK(editor.window.life().isAsking() && editor.model().clip().view.crop.width() == 319);
+}
+
+void fitsWhateverTheSize() {
+    Editor editor(recordedFrames(12));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto list = part<xaml::Controls::ListView>(content, L"Strip");
+    const auto leftIn = [](const xaml::UIElement& element, const xaml::UIElement& whole) {
+        return element.TransformToVisual(whole).TransformPoint({0, 0}).X;
+    };
+    CHECK(editor.until([&] { return list.ContainerFromIndex(3) != nullptr; }));
+    const auto item = list.ContainerFromIndex(3).as<xaml::FrameworkElement>();
+    CHECK(leftIn(item, list) == editor.window.strip().place().leftOf(3) && item.ActualWidth() == 104);
+    CHECK(item.ActualHeight() == 100);
+    editor.window.strip().fit(225);  // large text needs more room below the frames
+    CHECK(editor.until([&] { return item.ActualHeight() == 125; }));
+
+    const auto shows = [&](const wchar_t* name) {
+        return part<xaml::UIElement>(content, name).Visibility() == xaml::Visibility::Visible;
+    };
+    CHECK(shows(L"DelayWords") && shows(L"FinishedWords") && shows(L"Pixels"));
+    const HWND window = editor.window.window().window();
+    SetWindowPos(window, nullptr, 0, 0, MulDiv(640, static_cast<int>(GetDpiForWindow(window)), 96), 600,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    const auto size = part<xaml::FrameworkElement>(content, L"Size");
+    CHECK(editor.until([&] { return content.ActualWidth() < 640 && !shows(L"DelayWords"); }));
+    CHECK(editor.until([&] { return leftIn(size, content) + size.ActualWidth() <= content.ActualWidth(); }));
 }
 
 void cropsAndFreezes() {
@@ -195,7 +265,7 @@ void cropsAndFreezes() {
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Crop"); }));
     CHECK(editor.model().mode() == Mode::Cropping);
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.has(L"Crop area, 320 by 180 pixels", UIA_ImageControlTypeId) && reader.isOn(L"Done") && reader.hasNo(L"Save", UIA_ButtonControlTypeId);
+        return reader.has(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", UIA_ImageControlTypeId) && reader.isOn(L"Done") && reader.hasNo(L"Save", UIA_ButtonControlTypeId);
     }));
     for (int i = 0; i < 20; ++i) {
         CHECK(editor.window.press(VirtualKey::Left, false, true) && editor.window.press(VirtualKey::Up, false, true));
@@ -205,7 +275,7 @@ void cropsAndFreezes() {
     CHECK(editor.window.press(VirtualKey::Enter, false, false) && editor.model().mode() == Mode::Usual);
     CHECK(editor.until([&] { return editor.window.picture().shown()->width() == 300; }));
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.has(L"Finished GIF, 300 by 160 pixels, 0.16 s, 1.4 MB", UIA_GroupControlTypeId);
+        return reader.has(L"Finished GIF, 300 by 160 pixels, 0.16 seconds, 1.4 MB", UIA_GroupControlTypeId);
     }));
 
     editor.window.press(VirtualKey::Right, false, false);
@@ -225,7 +295,7 @@ void trimsWithTheKeyboard() {
     editor.window.picture().focus();
     editor.model().select(4);
     editor.window.press(VirtualKey::Right, false, false);  // the strip follows
-    auto& strip = const_cast<FrameStrip&>(editor.window.strip());
+    FrameStrip& strip = editor.window.strip();
     CHECK(!strip.moveFocus(false));  // it isn't there yet
     CHECK(editor.asNarrator([](const Reader& reader) {
         const auto item = reader.find(L"Frame 6 of 30, 0.04 seconds", UIA_ListItemControlTypeId);
@@ -310,7 +380,9 @@ void savesAndSaysWhatWentWrong() {
     editor.window.run(Command::Delete);
     editor.window.run(Command::Save);
     CHECK(editor.until([&] { return editor.app.sent.size() == 1; }));
-    CHECK(editor.asNarrator([](const Reader& reader) { return reader.has(L"Finishing the GIF", UIA_TextControlTypeId); }));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Finishing the GIF", UIA_TextControlTypeId) && !reader.isOn(L"Save");
+    }));
     editor.hear(What::GifNotSaved, SaveFailure::DiskFull);
     CHECK(editor.until([&] { return editor.window.life().problem().has_value(); }));
     CHECK(editor.asNarrator([](const Reader& reader) {
@@ -323,8 +395,8 @@ void savesAndSaysWhatWentWrong() {
     editor.window.run(Command::DeleteEveryOther);
     editor.files->full = true;
     const HWND window = editor.window.window().window();
-    editor.window.life().save(snip::now());
-    editor.window.life().close();
+    editor.window.run(Command::Save);
+    editor.window.close();
     CHECK(!IsWindowVisible(window));
     CHECK(editor.until([&] { return editor.app.sent.size() == 2; }) && editor.app.sent[1].what == What::GifNotSaved);
     editor.hear(What::ShowEditor);
@@ -333,7 +405,7 @@ void savesAndSaysWhatWentWrong() {
 
     editor.files->full = false;
     editor.window.run(Command::Save);
-    editor.window.life().close();
+    editor.window.close();
     editor.until([] { return false; }, 5s);
     CHECK(editor.window.window().window() == nullptr && editor.app.sent.size() == 3);
 }
@@ -343,6 +415,9 @@ const std::map<std::string, void (*)()> Tests{
     {"editsWithNarrator", editsWithNarrator},
     {"resizes", resizes},
     {"knowsTheKeys", knowsTheKeys},
+    {"saysWhatHappens", saysWhatHappens},
+    {"savesWhatWasBegun", savesWhatWasBegun},
+    {"fitsWhateverTheSize", fitsWhateverTheSize},
     {"cropsAndFreezes", cropsAndFreezes},
     {"trimsWithTheKeyboard", trimsWithTheKeyboard},
     {"playsTheClip", playsTheClip},
@@ -356,21 +431,12 @@ const std::map<std::string, void (*)()> Tests{
 // Each in a process of its own, as in the app: Windows' controls don't take a second window well
 // once the first one was closed.
 bool passesApart(const std::string& name) {
-    std::array<char, MAX_PATH> program{};
-    GetModuleFileNameA(nullptr, program.data(), static_cast<DWORD>(program.size()));
-    std::string command = '"' + std::string(program.data()) + "\" " + name;
-    STARTUPINFOA startup{.cb = sizeof startup};
-    PROCESS_INFORMATION started{};
-    if (!CreateProcessA(program.data(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &started)) {
-        return false;
-    }
-    const snip::Handle thread(started.hThread);
-    const snip::Handle process(started.hProcess);
-    DWORD code = 1;
+    const snip::Handle process = startAgain(thisProgram(), std::wstring(name.begin(), name.end()), 0);
     if (WaitForSingleObject(process.get(), 45'000) != WAIT_OBJECT_0) {
         TerminateProcess(process.get(), 1);
+        WaitForSingleObject(process.get(), INFINITE);
     }
-    return GetExitCodeProcess(process.get(), &code) && code == 0;
+    return exitCodeOf(process) == 0;
 }
 
 int run(void (*test)()) {

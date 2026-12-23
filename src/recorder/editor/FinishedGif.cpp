@@ -29,16 +29,22 @@ private:
 }  // namespace
 
 FinishedGif::FinishedGif(Clip recorded, std::uint64_t recordedBytes, NewFile newFile, gif::EncodingThreads& threads,
-                         std::function<void()> changed, std::chrono::milliseconds wait)
+                         std::function<void()> changed, std::chrono::milliseconds wait, std::function<void()> prepare)
     : recorded_(std::move(recorded)),
       recordedBytes_(recordedBytes),
       newFile_(std::move(newFile)),
       threads_(threads),
       changed_(std::move(changed)),
-      wait_(wait),
+      shortestWait_(wait),
       latest_(recorded_),
-      lastBytes_(recordedBytes) {
-    worker_ = std::jthread([this](const std::stop_token& stop) { work(stop); });
+      lastBytes_(recordedBytes),
+      wait_(wait) {
+    worker_ = std::jthread([this, prepare = std::move(prepare)](const std::stop_token& stop) {
+        if (prepare) {
+            prepare();
+        }
+        work(stop);
+    });
 }
 
 FinishedGif::~FinishedGif() {
@@ -126,8 +132,11 @@ void FinishedGif::work(const std::stop_token& stop) {
         stopWriting_ = std::stop_source{};
         const std::stop_token stopWriting = stopWriting_.get_token();
         lock.unlock();
+        const auto start = std::chrono::steady_clock::now();
         std::optional<Result> result = write(*clip, stopWriting);
+        const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
         lock.lock();
+        wait_ = std::clamp(took / 10, shortestWait_, std::max(shortestWait_, LongestWait));
         writing_.reset();
         if (!result || stop.stop_requested()) {
             continue;  // there is a newer clip

@@ -23,6 +23,8 @@ public:
     [[nodiscard]] bool contains(std::uint32_t x, std::uint32_t y) const noexcept {
         return painted_[std::size_t{y} * width_ + x] != 0;
     }
+    // How many pixels of that area are painted.
+    [[nodiscard]] std::size_t countIn(const Area& area) const noexcept;
     // Holds everything painted, and little else.
     [[nodiscard]] const Area& area() const noexcept { return area_; }
 

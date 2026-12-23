@@ -4,14 +4,6 @@
 #include <utility>
 
 namespace snip::recorder::editor {
-namespace {
-
-// Each editor has a name of its own, so that the app reaches the right one.
-std::wstring nameOf(std::uint64_t recording, const std::wstring& apart) {
-    return apart + L"-" + std::to_wstring(recording);
-}
-
-}  // namespace
 
 EditedGif::EditedGif(const std::filesystem::path& folder)
     : path_(unfinishedGifIn(folder)), file_(std::in_place, path_) {
@@ -47,7 +39,7 @@ AppLink::AppLink(std::uint64_t recording, std::function<bool(const link::Message
             [recording, heard = std::move(heard)](const link::Message& message, HWND) {
                 return message.recording == recording && heard(message);
             },
-            nameOf(recording, apart)),
+            editorName(recording, apart)),
       startApp_(std::move(startApp)),
       apart_(apart) {}
 
@@ -58,13 +50,22 @@ bool AppLink::send(const link::Message& message) {
     return app && link_.send(app, message);
 }
 
-bool showEditor(std::uint64_t recording, const std::wstring& apart) {
-    const HWND editor = link::Link::find(link::Role::Editor, nameOf(recording, apart));
-    if (!editor) {
-        return false;
+std::wstring editorName(std::uint64_t recording, const std::wstring& apart) {
+    return apart + L"-" + std::to_wstring(recording);
+}
+
+bool showEditor(std::uint64_t recording, const std::wstring& apart, DWORD longestMs) {
+    for (const ULONGLONG end = GetTickCount64() + longestMs;; Sleep(20)) {
+        if (const HWND editor = link::Link::find(link::Role::Editor, editorName(recording, apart))) {
+            link::Link::letComeForward(editor);
+            if (link::Link::tell(editor, {.what = link::Message::What::ShowEditor, .recording = recording})) {
+                return true;
+            }
+        }
+        if (GetTickCount64() >= end) {
+            return false;
+        }
     }
-    link::Link::letComeForward(editor);
-    return link::Link::tell(editor, {.what = link::Message::What::ShowEditor, .recording = recording});
 }
 
 Handle openEditor(const Recording& recording, const std::filesystem::path& program,

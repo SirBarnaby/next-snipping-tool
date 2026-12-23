@@ -12,8 +12,10 @@
 #include "recorder/editor/window/PictureView.h"
 #include "recorder/gif/EncodingThreads.h"
 
+#include <cstddef>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace snip::recorder::editor {
@@ -38,17 +40,20 @@ public:
 
     // Something the app says. Only notes it.
     void hear(const link::Message& message);
+    // Windows shuts down. The window is gone after this.
+    void windowsEnds() { life_.windowsEnds(); }
 
     // A key, if the control that has the focus has no use for it. Says whether it was used.
     bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
     void run(Command command);
+    void close();
 
     // For tests and measurements.
-    [[nodiscard]] const controls::ControlsWindow& window() const noexcept { return window_; }
+    [[nodiscard]] controls::ControlsWindow& window() noexcept { return window_; }
     [[nodiscard]] EditorModel& model() noexcept { return model_; }
+    [[nodiscard]] const EditorLife& life() const noexcept { return life_; }
     [[nodiscard]] const PictureView& picture() const noexcept { return picture_; }
-    [[nodiscard]] const FrameStrip& strip() const noexcept { return strip_; }
-    [[nodiscard]] EditorLife& life() noexcept { return life_; }
+    [[nodiscard]] FrameStrip& strip() noexcept { return strip_; }
 
 private:
     struct Button {
@@ -63,14 +68,21 @@ private:
     void show() override;
     void end() override;
     void tellAboutSaving() override;
+    void tellCopied() override;
 
-    void bind();
-    void setTip(const xaml::DependencyObject& control, const std::wstring& words) const;
+    void bindCommands();
+    void bindKeys();
     void bindDelay();
     void bindModes();
     void bindSizes();
+    void bindWords();
+    void bindWindow();
     [[nodiscard]] Later later();
-    [[nodiscard]] Edit edit();
+
+    // Every change of the model goes through here: does it, and shows what is so now.
+    void change(const std::function<void()>& how);
+    // What was begun but not finished counts before anything else is done.
+    void settle();
 
     void refresh();
     void showButtons();
@@ -79,19 +91,22 @@ private:
     void showTimes();
     void showFinished();
     void showProblem();
-    void adaptToWidth();
+    void showProgress();
+    void sayWhereItIs();
+    void fitLook();
+    void fitTimesRow();
 
     void play();
     void setPlaying();
     void goOn();
     void hearKey(const xaml::Input::KeyRoutedEventArgs& key);
+    bool pressWithCtrl(winrt::Windows::System::VirtualKey key, bool shift);
     bool pressInMode(winrt::Windows::System::VirtualKey key, bool shift);
     void takeDelay();
-    void changeDelay(int hundredths);
+    void nudgeDelay(int hundredths);
     [[nodiscard]] bool isTyping() const;
 
     controls::ControlsWindow window_;
-    const bool isUnseen_;
     xaml::Controls::Grid content_;
     app::Inbox inbox_;
     EditorModel model_;
@@ -101,10 +116,13 @@ private:
     std::optional<ProblemWords> ownProblem_;  // one that has nothing to do with saving
 
     std::vector<Button> buttons_;
-    xaml::DispatcherTimer timer_;  // for goOn()
-    winrt::Windows::UI::Xaml::Media::CompositionTarget::Rendering_revoker frames_;  // while it plays
+    xaml::DispatcherTimer timer_;          // for goOn()
+    xaml::DispatcherTimer progressTimer_;  // before it shows, and until "Copied" goes
+    xaml::Media::CompositionTarget::Rendering_revoker frames_;  // while it plays
     controls::SaveQuestion question_;
     winrt::hstring delayShown_;
+    std::wstring said_;            // what Narrator heard last about where it is
+    std::size_t lettersInRow_ = 0;  // of what can get longer beside the times
 
     PictureView picture_;
     FrameStrip strip_;

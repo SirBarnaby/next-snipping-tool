@@ -44,12 +44,17 @@ public:
         std::exception_ptr failure;
     };
 
-    static constexpr std::chrono::milliseconds AfterLastChange{333};
+    // After the last change. Longer if writing the GIF takes long, or it would begin again and
+    // again while somebody edits. Saving never waits.
+    static constexpr std::chrono::milliseconds ShortestWait{333};
+    static constexpr std::chrono::milliseconds LongestWait{3000};
 
     // `changed` is called on a thread of its own whenever size() may say something else. It must
-    // not throw, or destroy this. Keeps using the threads until it is destroyed.
+    // not throw, or destroy this. `prepare` is called there first. Keeps using the threads until it
+    // is destroyed.
     FinishedGif(Clip recorded, std::uint64_t recordedBytes, NewFile newFile, gif::EncodingThreads& threads,
-                std::function<void()> changed, std::chrono::milliseconds wait = AfterLastChange);
+                std::function<void()> changed, std::chrono::milliseconds wait = ShortestWait,
+                std::function<void()> prepare = {});
     ~FinishedGif();
     FinishedGif(const FinishedGif&) = delete;
     FinishedGif& operator=(const FinishedGif&) = delete;
@@ -83,7 +88,7 @@ private:
     NewFile newFile_;
     gif::EncodingThreads& threads_;
     std::function<void()> changed_;
-    std::chrono::milliseconds wait_;
+    const std::chrono::milliseconds shortestWait_;
 
     std::mutex mutex_;  // for everything below
     std::condition_variable_any wake_;
@@ -92,6 +97,7 @@ private:
     std::optional<Result> finished_;  // the latest. Its file is null once somebody has it
     bool isReplaced_ = false;
     std::uint64_t lastBytes_;
+    std::chrono::milliseconds wait_;
     std::vector<Request> requests_;
     std::optional<Clip> writing_;
     std::stop_source stopWriting_;

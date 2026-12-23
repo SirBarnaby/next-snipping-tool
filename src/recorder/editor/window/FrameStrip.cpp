@@ -1,5 +1,6 @@
 #include "recorder/editor/window/FrameStrip.h"
 
+#include "recorder/Background.h"
 #include "recorder/DecimalPoint.h"
 #include "recorder/editor/EditorWords.h"
 #include "text/Text.h"
@@ -7,29 +8,29 @@
 #include <algorithm>
 #include <chrono>
 #include <utility>
-#include <vector>
 
 namespace snip::recorder::editor {
 namespace {
 
 using namespace std::chrono_literals;
 using winrt::Windows::Foundation::IInspectable;
+using winrt::Windows::UI::Core::CoreCursorType;
 using xaml::Controls::ListViewItem;
-using xaml::Controls::Primitives::SelectorItem;
 
-// As in Markup.h.
-constexpr double ItemWidth = 104;
-constexpr double ItemPadding = 4;
-constexpr double EndWidth = 16;
-constexpr double EndMark = 8;
+// As in Markup.h, which a test compares.
 constexpr double PictureWidth = 96;
 constexpr double PictureHeight = 72;
+constexpr double ItemPadding = 4;
+constexpr double ItemWidth = PictureWidth + 2 * ItemPadding;
+constexpr double EndWidth = 32;
+constexpr double EndMark = 8;
+constexpr double EndGap = 4;  // between the mark and the frames
+constexpr double ScrollBar = 24;
+constexpr double TimeHeight = 20;  // of the time below a frame, at the usual text size
 
 constexpr std::size_t PicturesKept = 400;  // about 10 MB at 100% scaling
 constexpr std::size_t MostSingleSteps = 200;
 constexpr auto ScrollStep = 16ms;
-
-void workInTheBackground() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
 
 IInspectable numbered(std::size_t frame) { return winrt::box_value(static_cast<std::uint32_t>(frame)); }
 
@@ -49,21 +50,40 @@ Type findInside(const xaml::DependencyObject& element) {
 
 }  // namespace
 
-FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model, Edit edit, const Later& later)
+FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model, Change change, const Later& later)
     : model_(model),
-      edit_(std::move(edit)),
+      change_(std::move(change)),
       later_(later),
+      row_(part<xaml::Controls::Grid>(window, L"StripRow")),
       list_(part<xaml::Controls::ListView>(window, L"Strip")),
-      start_(part<xaml::Controls::Primitives::Thumb>(window, L"TrimStart")),
-      end_(part<xaml::Controls::Primitives::Thumb>(window, L"TrimEnd")),
+      start_(part<Thumb>(window, L"TrimStart")),
+      end_(part<Thumb>(window, L"TrimEnd")),
+      over_(part<xaml::Controls::Canvas>(window, L"OverStrip")),
       cutBefore_(part<xaml::Shapes::Rectangle>(window, L"CutBefore")),
       cutAfter_(part<xaml::Shapes::Rectangle>(window, L"CutAfter")),
       heldEnd_(part<xaml::Shapes::Rectangle>(window, L"HeldEnd")),
       playing_(part<xaml::Shapes::Rectangle>(window, L"PlayingFrame")),
-      maker_(PicturesKept, [this, later] { later([this] { fillAll(); }); }, workInTheBackground) {
-    AutomationProperties::SetName(list_, text(Text::FrameStrip));
+      maker_(
+          PicturesKept,
+          [this, later] {
+              if (!isTold_.exchange(true)) {  // once for all that come until then
+                  later([this] {
+                      isTold_ = false;
+                      fillAll();
+                  });
+              }
+          },
+          workInTheBackground) {
     setCount(model_.clip().frames.size());
+    bindList();
+    bindEnd(TrimEnd::Start);
+    bindEnd(TrimEnd::End);
+    scrollTimer_.Interval(ScrollStep);
+    scrollTimer_.Tick([this](const auto&, const auto&) { scrollOn(); });
+}
 
+void FrameStrip::bindList() {
+    AutomationProperties::SetName(list_, text(Text::FrameStrip));
     list_.ContainerContentChanging([this](const auto&, const xaml::Controls::ContainerContentChangingEventArgs& change) {
         if (change.InRecycleQueue()) {
             shown_.erase(winrt::get_abi(change.ItemContainer()));
@@ -86,34 +106,49 @@ FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model,
         showEnds();
         wantPicturesSoon();
     });
+}
 
-    for (const TrimEnd end : {TrimEnd::Start, TrimEnd::End}) {
-        const auto& thumb = end == TrimEnd::Start ? start_ : end_;
-        AutomationProperties::SetName(thumb, text(end == TrimEnd::Start ? Text::TrimStart : Text::TrimEnd));
-        AutomationProperties::SetHelpText(thumb, text(Text::DragToTrim));
-        // The thumb keeps the pointer for itself, so these come although they were handled.
-        const auto hear = [&](const xaml::RoutedEvent& event, auto what) {
-            thumb.AddHandler(event,
-                             winrt::box_value(xaml::Input::PointerEventHandler(
-                                 [what](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) { what(pointer); })),
-                             true);
-        };
-        hear(xaml::UIElement::PointerPressedEvent(), [this, end](const auto& pointer) { beginDrag(end, pointer); });
-        hear(xaml::UIElement::PointerMovedEvent(), [this](const auto& pointer) {
-            if (drag_) {
-                drag(pointer.GetCurrentPoint(list_).Position().X);
-            }
-        });
-        hear(xaml::UIElement::PointerReleasedEvent(), [this](const auto&) { endDrag(true); });
-        hear(xaml::UIElement::PointerCaptureLostEvent(), [this](const auto&) { endDrag(false); });
-        thumb.LostFocus([this](const auto&, const auto&) {
-            if (!drag_ && !focusedEnd() && model_.kept().count != model_.clip().frames.size()) {
-                edit_([this] { model_.endTrim(true); });
-            }
-        });
-    }
-    scrollTimer_.Interval(ScrollStep);
-    scrollTimer_.Tick([this](const auto&, const auto&) { scrollOn(); });
+void FrameStrip::bindEnd(TrimEnd end) {
+    const Thumb& thumb = thumbOf(end);
+    AutomationProperties::SetName(thumb, text(end == TrimEnd::Start ? Text::TrimStart : Text::TrimEnd));
+    AutomationProperties::SetHelpText(thumb, text(Text::TrimHelp));
+    // The thumb keeps the pointer for itself, so these come although they were handled.
+    const auto hear = [&](const xaml::RoutedEvent& event, auto what) {
+        thumb.AddHandler(event,
+                         winrt::box_value(xaml::Input::PointerEventHandler(
+                             [what](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) { what(pointer); })),
+                         true);
+    };
+    hear(xaml::UIElement::PointerPressedEvent(), [this, end](const auto& pointer) { beginDrag(end, pointer); });
+    hear(xaml::UIElement::PointerMovedEvent(), [this](const auto& pointer) {
+        if (drag_) {
+            drag(pointer.GetCurrentPoint(list_).Position().X);
+        }
+    });
+    // Letting go makes the thumb give up the pointer itself, so both of these mean the same.
+    const auto letGo = [this](const auto&) {
+        if (drag_) {
+            dropEnd(true);
+            controls::showCursor(CoreCursorType::Arrow);
+        }
+    };
+    hear(xaml::UIElement::PointerReleasedEvent(), letGo);
+    hear(xaml::UIElement::PointerCaptureLostEvent(), letGo);
+    hear(xaml::UIElement::PointerEnteredEvent(), [this](const auto&) {
+        if (model_.mode() == Mode::Usual) {
+            controls::showCursor(CoreCursorType::SizeWestEast);
+        }
+    });
+    hear(xaml::UIElement::PointerExitedEvent(), [this](const auto&) {
+        if (!drag_) {
+            controls::showCursor(CoreCursorType::Arrow);
+        }
+    });
+    thumb.LostFocus([this](const auto&, const auto&) {
+        if (!focusedEnd()) {
+            settle();
+        }
+    });
 }
 
 // ---- What shows ----
@@ -132,7 +167,8 @@ void FrameStrip::follow() {
     }
 }
 
-void FrameStrip::fit() {
+void FrameStrip::fit(int textPercent) {
+    row_.Height(PictureHeight + 2 * ItemPadding + TimeHeight * textPercent / 100 + ScrollBar);
     shown_.clear();
     refresh();
 }
@@ -169,23 +205,23 @@ void FrameStrip::setCount(std::size_t count) {
     isSelecting_ = false;
 }
 
-FrameStrip::Range FrameStrip::filled() const {
-    const auto panel = list_.ItemsPanelRoot().try_as<xaml::Controls::ItemsStackPanel>();
-    return panel ? Range{panel.FirstCacheIndex(), panel.LastCacheIndex()} : Range{};
+xaml::Controls::ItemsStackPanel FrameStrip::panel() const {
+    return list_.ItemsPanelRoot().try_as<xaml::Controls::ItemsStackPanel>();
 }
 
 void FrameStrip::fillAll() {
-    const Range range = filled();
-    for (int i = range.first; i >= 0 && i <= range.last; ++i) {
-        const auto frame = static_cast<std::size_t>(i);
-        const auto item = list_.ContainerFromIndex(i).try_as<SelectorItem>();
-        if (item && frame < model_.clip().frames.size()) {
-            fill(item, frame);
+    const auto items = panel();
+    if (!items) {
+        return;
+    }
+    for (int i = std::max(items.FirstCacheIndex(), 0); i <= items.LastCacheIndex(); ++i) {
+        if (const auto item = list_.ContainerFromIndex(i).try_as<Item>()) {
+            fill(item, static_cast<std::size_t>(i));
         }
     }
 }
 
-void FrameStrip::fill(const SelectorItem& item, std::size_t frame) {
+void FrameStrip::fill(const Item& item, std::size_t frame) {
     const auto& frames = model_.clip().frames;
     const auto parts = item.ContentTemplateRoot().try_as<xaml::Controls::Grid>();
     if (!parts || frame >= frames.size()) {
@@ -196,11 +232,14 @@ void FrameStrip::fill(const SelectorItem& item, std::size_t frame) {
     if (words.Text() != time) {
         words.Text(time);
     }
-    AutomationProperties::SetName(item, frameName(frame, frames.size(), frames[frame].delay, decimalPoint()));
+    if (const std::wstring name = frameName(frame, frames.size(), frames[frame].delay, decimalPoint());
+        AutomationProperties::GetName(item) != name) {
+        AutomationProperties::SetName(item, name);
+    }
     showPicture(item, frame);
 }
 
-void FrameStrip::showPicture(const SelectorItem& item, std::size_t frame) {
+void FrameStrip::showPicture(const Item& item, std::size_t frame) {
     const PictureMaker::Picture picture = maker_.find(wantedFor(frame));
     PictureMaker::Picture& shown = shown_[winrt::get_abi(item)];
     if (picture && picture == shown) {
@@ -209,7 +248,7 @@ void FrameStrip::showPicture(const SelectorItem& item, std::size_t frame) {
     const auto image = item.ContentTemplateRoot().as<xaml::Controls::Grid>().Children().GetAt(0).as<xaml::Controls::Image>();
     if (picture) {
         xaml::Media::Imaging::WriteableBitmap bitmap{nullptr};
-        copyInto(bitmap, *picture);
+        controls::copyInto(bitmap, *picture);
         image.Source(bitmap);
     } else {
         image.Source(nullptr);  // rather none than a wrong one
@@ -234,13 +273,12 @@ void FrameStrip::wantPicturesSoon() {
 // First what is in view, then what comes next to it.
 void FrameStrip::wantPictures() {
     isAsking_ = false;
-    const auto panel = list_.ItemsPanelRoot().try_as<xaml::Controls::ItemsStackPanel>();
-    if (!panel || !list_.XamlRoot()) {
+    const auto items = panel();
+    if (!items || !list_.XamlRoot()) {
         return;
     }
     const View& view = model_.clip().view;
     const double pixel = 1 / list_.XamlRoot().RasterizationScale();
-    look_ = {.store = model_.clip().store, .view = view, .size = PicturePlace(view, PictureWidth, PictureHeight, pixel).pixels()};
     std::vector<PictureMaker::Wanted> wanted;
     const int count = static_cast<int>(model_.clip().frames.size());
     const auto add = [&](int first, int last) {
@@ -248,26 +286,32 @@ void FrameStrip::wantPictures() {
             wanted.push_back(wantedFor(static_cast<std::size_t>(i)));
         }
     };
-    if (panel.FirstVisibleIndex() >= 0) {
-        add(panel.FirstVisibleIndex(), panel.LastVisibleIndex());
-        add(panel.LastVisibleIndex() + 1, panel.LastCacheIndex());
-        add(panel.FirstCacheIndex(), panel.FirstVisibleIndex() - 1);
+    if (items.FirstVisibleIndex() >= 0) {
+        add(items.FirstVisibleIndex(), items.LastVisibleIndex());
+        add(items.LastVisibleIndex() + 1, items.LastCacheIndex());
+        add(items.FirstCacheIndex(), items.FirstVisibleIndex() - 1);
     }
-    maker_.want(look_, std::move(wanted));
+    maker_.want({.store = model_.clip().store,
+                 .view = view,
+                 .size = PicturePlace(view, PictureWidth, PictureHeight, pixel).pixels()},
+                std::move(wanted));
     fillAll();
 }
 
 // ---- Which frames are chosen ----
 
-void FrameStrip::select() {
-    std::vector<FrameRange> now;
+std::vector<FrameRange> FrameStrip::selectedInList() const {
+    std::vector<FrameRange> selected;
     for (const auto& range : list_.SelectedRanges()) {
-        now.push_back({.first = static_cast<std::size_t>(range.FirstIndex()), .count = range.Length()});
+        selected.push_back({.first = static_cast<std::size_t>(range.FirstIndex()), .count = range.Length()});
     }
+    return selected;
+}
+
+void FrameStrip::select() {
     // While it plays a mark goes along, which Narrator doesn't have to read out.
     const std::vector<FrameRange> wanted = model_.isPlaying() ? std::vector<FrameRange>{} : model_.selection();
-    const bool isTrimming = model_.kept().count != model_.clip().frames.size();
-    if (now == wanted || isTrimming) {
+    if (model_.isTrimming() || selectedInList() == wanted) {
         return;
     }
     // The list gives the focus to what is selected, but an end that was moved keeps it.
@@ -279,7 +323,7 @@ void FrameStrip::select() {
     }
     isSelecting_ = false;
     if (end) {
-        (*end == TrimEnd::Start ? start_ : end_).Focus(xaml::FocusState::Programmatic);
+        thumbOf(*end).Focus(xaml::FocusState::Programmatic);
     }
 }
 
@@ -287,16 +331,12 @@ void FrameStrip::hearSelection(const xaml::Controls::SelectionChangedEventArgs& 
     if (isSelecting_) {
         return;
     }
-    std::vector<FrameRange> chosen;
-    for (const auto& range : list_.SelectedRanges()) {
-        chosen.push_back({.first = static_cast<std::size_t>(range.FirstIndex()), .count = range.Length()});
-    }
     // The large picture shows the frame that was added, or the one that the keyboard is at.
     std::size_t current = focusedFrame().value_or(model_.current());
     if (change.AddedItems().Size() == 1) {
         current = winrt::unbox_value<std::uint32_t>(change.AddedItems().GetAt(0));
     }
-    edit_([&] { model_.choose(std::move(chosen), current); });
+    change_([this, chosen = selectedInList(), current] { model_.choose(chosen, current); });
 }
 
 std::optional<std::size_t> FrameStrip::focusedFrame() const {
@@ -316,8 +356,6 @@ std::optional<TrimEnd> FrameStrip::focusedEnd() const {
     return focused && focused == end_ ? std::optional(TrimEnd::End) : std::nullopt;
 }
 
-bool FrameStrip::hasFocus() const { return focusedFrame() || focusedEnd(); }
-
 bool FrameStrip::moveFocus(bool back) {
     const auto end = focusedEnd();
     if (!end && focusedFrame()) {
@@ -326,7 +364,7 @@ bool FrameStrip::moveFocus(bool back) {
             scroller_.ChangeView(back ? 0 : scroller_.ScrollableWidth(), nullptr, nullptr, true);
             list_.UpdateLayout();
         }
-        return (back ? start_ : end_).Focus(xaml::FocusState::Keyboard);
+        return thumbOf(back ? TrimEnd::Start : TrimEnd::End).Focus(xaml::FocusState::Keyboard);
     }
     if (end && back == (*end == TrimEnd::End)) {
         dropEnd(true);
@@ -359,10 +397,11 @@ void FrameStrip::bringIntoView(std::size_t frame) {
     if (left >= 0 && right <= strip.width) {
         return;
     }
-    const double first = frame == 0 ? 0 : strip.scrolled + left;
     const bool atLeft = left < 0 || model_.isPlaying();
-    scroller_.ChangeView(atLeft ? first : strip.scrolled + right - strip.width + (frame + 1 == strip.frames ? EndWidth : 0),
-                         nullptr, nullptr, true);
+    // Next to the first and the last frame the end shows too.
+    const double first = frame == 0 ? 0 : strip.scrolled + left;
+    const double last = strip.scrolled + right - strip.width + (frame + 1 == strip.frames ? EndWidth : 0);
+    scroller_.ChangeView(atLeft ? first : last, nullptr, nullptr, true);
 }
 
 // ---- The two ends ----
@@ -370,7 +409,7 @@ void FrameStrip::bringIntoView(std::size_t frame) {
 void FrameStrip::showEnds() {
     const StripPlace strip = place();
     const FrameRange kept = model_.kept();
-    const bool isTrimming = kept.count != strip.frames || drag_;
+    const bool isTrimming = model_.isTrimming() || drag_;
     const double from = strip.leftOf(kept.first);
     const double to = strip.leftOf(kept.first + kept.count);
     const auto cover = [&](const xaml::Shapes::Rectangle& cut, double left, double right) {
@@ -378,35 +417,41 @@ void FrameStrip::showEnds() {
         right = std::min(right, strip.width);
         xaml::Controls::Canvas::SetLeft(cut, left);
         cut.Width(std::max(right - left, 0.0));
+        cut.Height(over_.ActualHeight());
         cut.Visibility(visibleIf(isTrimming));
     };
     cover(cutBefore_, strip.leftOf(0), from);
     cover(cutAfter_, to, strip.leftOf(strip.frames));
 
-    const std::optional<TrimEnd> held = drag_ ? std::optional(drag_->end) : focusedEnd();
-    const bool isHeld = isTrimming && held;
-    heldEnd_.Visibility(visibleIf(isHeld));
-    if (isHeld) {
-        const bool atStart = *held == TrimEnd::Start;
-        xaml::Controls::Canvas::SetLeft(heldEnd_, atStart ? from - (EndWidth + EndMark) / 2 : to + (EndWidth - EndMark) / 2);
+    std::optional<TrimEnd> held;
+    if (isTrimming) {
+        held = drag_ ? std::optional(drag_->end) : focusedEnd();
     }
-    start_.Opacity(isHeld && *held == TrimEnd::Start ? 0 : 1);
-    end_.Opacity(isHeld && *held == TrimEnd::End ? 0 : 1);
+    heldEnd_.Visibility(visibleIf(held.has_value()));
+    if (held) {
+        xaml::Controls::Canvas::SetLeft(heldEnd_, *held == TrimEnd::Start ? from - EndGap - EndMark : to + EndGap);
+    }
+    start_.Opacity(held == TrimEnd::Start ? 0 : 1);
+    end_.Opacity(held == TrimEnd::End ? 0 : 1);
 
     playing_.Visibility(visibleIf(model_.isPlaying()));
     xaml::Controls::Canvas::SetLeft(playing_, strip.leftOf(model_.current()) + ItemPadding);
+}
+
+std::size_t FrameStrip::frameAt(TrimEnd end) const noexcept {
+    const FrameRange kept = model_.kept();
+    return end == TrimEnd::Start ? kept.first : kept.first + kept.count - 1;
 }
 
 void FrameStrip::beginDrag(TrimEnd end, const xaml::Input::PointerRoutedEventArgs& pointer) {
     if (model_.mode() != Mode::Usual) {
         return;
     }
-    const auto& thumb = end == TrimEnd::Start ? start_ : end_;
+    const Thumb& thumb = thumbOf(end);
     thumb.Focus(xaml::FocusState::Pointer);
     const double x = pointer.GetCurrentPoint(list_).Position().X;
     const StripPlace strip = place();
-    const double own = strip.leftOf(end == TrimEnd::Start ? 0 : strip.frames);
-    drag_ = {.end = end, .grabbed = x - own, .x = x};
+    drag_ = {.end = end, .grabbed = x - strip.leftOf(end == TrimEnd::Start ? 0 : strip.frames), .x = x};
     thumb.CapturePointer(pointer.Pointer());
     drag(x);
     scrollTimer_.Start();
@@ -417,16 +462,8 @@ void FrameStrip::drag(double x) {
     const StripPlace strip = place();
     const double at = x - drag_->grabbed;
     const std::size_t frame = drag_->end == TrimEnd::Start ? strip.firstFrom(at) : strip.lastUntil(at);
-    const FrameRange kept = model_.kept();
-    if (frame != (drag_->end == TrimEnd::Start ? kept.first : kept.first + kept.count - 1)) {
-        edit_([&] { model_.dragTrim(drag_->end, frame); });
-    }
-}
-
-void FrameStrip::endDrag(bool counts) {
-    if (std::exchange(drag_, std::nullopt)) {
-        scrollTimer_.Stop();
-        edit_([&] { model_.endTrim(counts); });
+    if (frame != frameAt(drag_->end)) {
+        change_([&] { model_.dragTrim(drag_->end, frame); });
     }
 }
 
@@ -448,20 +485,27 @@ bool FrameStrip::moveEnd(int by) {
     if (!end) {
         return false;
     }
-    const FrameRange kept = model_.kept();
-    const std::size_t now = *end == TrimEnd::Start ? kept.first : kept.first + kept.count - 1;
+    const std::size_t now = frameAt(*end);
     if (by > 0 || now > 0) {
-        edit_([&] { model_.dragTrim(*end, now + static_cast<std::size_t>(by)); });
+        change_([&] { model_.dragTrim(*end, now + static_cast<std::size_t>(by)); });
     }
     return true;
 }
 
 bool FrameStrip::dropEnd(bool counts) {
-    if (!focusedEnd() || model_.kept().count == model_.clip().frames.size()) {
+    const bool wasDragged = std::exchange(drag_, std::nullopt).has_value();
+    scrollTimer_.Stop();
+    if (!wasDragged && !model_.isTrimming()) {
         return false;
     }
-    edit_([&] { model_.endTrim(counts); });
+    change_([&] { model_.endTrim(counts); });
     return true;
+}
+
+void FrameStrip::settle() {
+    if (!drag_ && model_.isTrimming()) {
+        dropEnd(true);
+    }
 }
 
 }  // namespace snip::recorder::editor

@@ -26,7 +26,8 @@ public:
         virtual void hide() = 0;
         virtual void show() = 0;  // and to the front, also when it shows already
         virtual void end() = 0;
-        virtual void tellAboutSaving() = 0;  // problem() or isSaving() may say something else
+        virtual void tellAboutSaving() = 0;  // problem() or isBusy() may say something else
+        virtual void tellCopied() = 0;
     };
 
     // What went wrong last. The app says nothing about it as long as the window shows.
@@ -35,20 +36,20 @@ public:
         std::optional<SaveFailure> why;
     };
 
-    // Uses all of these until it is destroyed. `setup` needs no `tell`.
+    // Uses all of these until it is destroyed.
     EditorLife(EditorModel& model, SaveDesk::Setup setup, FinishedGif& gif, SaveDesk::App& app, Window& window);
 
     // ---- The person ----
 
-    void save(Time now);
-    void copy(Time now);
+    void save();
+    void copy();
     void close();
-    void answered(Answer answer, Time now);
+    void answered(Answer answer);
     void forgetProblem();
 
     // ---- The app ----
 
-    void hear(const link::Message& message, Time now);
+    void hear(const link::Message& message);
     // Windows shuts down, and nothing may hold it up.
     void windowsEnds();
 
@@ -56,7 +57,10 @@ public:
     std::optional<Time> goOn(Time now);
 
     [[nodiscard]] const std::optional<Problem>& problem() const noexcept { return problem_; }
-    [[nodiscard]] bool isSaving() const { return desk_.isSaving(); }
+    // Whether a GIF is on its way to the file or the clipboard.
+    [[nodiscard]] bool isBusy() const noexcept { return desk_.isBusy(); }
+    // Whether there is anything to save that isn't saved already, or on its way.
+    [[nodiscard]] bool canSave() const;
     [[nodiscard]] bool isAsking() const noexcept { return state_ == State::Asking; }
     // Where the app has the GIF.
     [[nodiscard]] const std::wstring& place() const noexcept { return desk_.saved().place; }
@@ -71,6 +75,8 @@ private:
     };
 
     void hear(const SaveDesk::Outcome& outcome);
+    // Whether the GIF will be what the window shows, if nothing more is done.
+    [[nodiscard]] bool isSafe() const;
     void leave();
     void comeBack();
     void endIfDone();

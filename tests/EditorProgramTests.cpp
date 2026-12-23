@@ -17,17 +17,15 @@
 #include "recorder/RecordingFiles.h"
 #include "recorder/RecordingNumber.h"
 #include "recorder/editor/AppLink.h"
-#include "recorder/editor/window/Edit.h"
+#include "recorder/editor/window/RunEditor.h"
 
 #include <windows.h>
 
-#include <array>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <future>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -48,12 +46,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-std::wstring thisProgram() {
-    std::array<wchar_t, 1024> name{};
-    GetModuleFileNameW(nullptr, name.data(), static_cast<DWORD>(name.size()));
-    return name.data();
-}
-
 Setup setupFor(const std::wstring& name) {
     const fs::path folder = fs::temp_directory_path() / name;
     return {.places = {.ownFolder = (folder / L"own").wstring(),
@@ -64,7 +56,7 @@ Setup setupFor(const std::wstring& name) {
             .signIn = L"Software\\" + name + L"\\SignIn",
             .classes = L"Software\\" + name + L"\\Classes",
             .startSelf = [name](const std::wstring& words) { return app::startSelf(name + L" " + words); },
-            .edit = recorder::editor::edit};
+            .edit = recorder::editor::runEditor};
 }
 
 App::Doors closedDoors() {
@@ -136,12 +128,7 @@ struct Journey {
         return found;
     }
     bool asNarrator(HWND window, const std::function<bool(const Reader&)>& act) {
-        auto done = std::async(std::launch::async, [&] {
-            const Reader reader(window);
-            return act(reader);
-        });
-        until([&] { return done.wait_for(0s) == std::future_status::ready; }, 30000);
-        return done.get();
+        return test::asNarrator(window, [this](const auto& holds) { until(holds, 30000); }, act);
     }
     bool hasEnded(const Handle& process) {
         return until([&] { return WaitForSingleObject(process.get(), 0) == WAIT_OBJECT_0; }) && exitCodeOf(process) == 0;
@@ -213,7 +200,7 @@ void saysThatTheFileIsInUse() {
                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     CHECK(journey.asNarrator(window, [](const Reader& reader) {
         return deleteOneFrame(reader) && reader.press(L"Save") &&
-               reader.has(L"Couldn't save. Another app is using this file. Close it there and save again.", UIA_TextControlTypeId);
+               reader.has(L"Couldn't save the changes.\nAnother app is using this file.", UIA_TextControlTypeId);
     }));
     CHECK(IsWindowVisible(window) && journey.framesSaved() == 4);
     PostMessageW(window, WM_CLOSE, 0, 0);
@@ -257,7 +244,7 @@ void doesNotHoldUpWindows() {
     const Handle editor = journey.open();
     const HWND window = journey.windowOf(editor);
     CHECK(journey.asNarrator(window, deleteOneFrame));
-    CHECK(app::Session::end(journey.name + L"-" + std::to_wstring(journey.recording.number)));
+    CHECK(app::Session::end(recorder::editor::editorName(journey.recording.number, journey.name)));
     CHECK(journey.hasEnded(editor));  // without asking about the changes
     CHECK(journey.framesSaved() == 4 && journey.leftInRecordings() == 1);
 }

@@ -3,6 +3,7 @@
 
 #include "Check.h"
 #include "GifSamples.h"
+#include "OnWindows.h"
 #include "recorder/FrameRenderer.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/SharedRecording.h"
@@ -41,12 +42,6 @@ constexpr DWORD Killed = 99;
 constexpr std::uint32_t Width = 200;
 constexpr std::uint32_t Height = 150;
 constexpr int Frames = 5;
-
-std::filesystem::path thisProgram() {
-    std::array<wchar_t, 1024> name{};
-    GetModuleFileNameW(nullptr, name.data(), static_cast<DWORD>(name.size()));
-    return name.data();
-}
 
 class TestFolder {
 public:
@@ -221,7 +216,7 @@ DWORD recordAndDie(const std::filesystem::path& folder) {
 void wouldNoticeALeak() {
     const TestFolder folder;
     const Secret secret;
-    std::wstring command = commandLine({thisProgram().wstring(), L"edit", folder.path.wstring(), secret.asArgument(), L"0", L"0"});
+    std::wstring command = commandLine({thisProgram(), L"edit", folder.path.wstring(), secret.asArgument(), L"0", L"0"});
     STARTUPINFOW startup{.cb = sizeof startup};
     PROCESS_INFORMATION started{};
     CHECK(CreateProcessW(thisProgram().c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,

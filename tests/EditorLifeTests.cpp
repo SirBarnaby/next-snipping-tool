@@ -30,12 +30,14 @@ public:
     }
     void end() override { hasEnded = true; }
     void tellAboutSaving() override { ++told; }
+    void tellCopied() override { ++copied; }
 
     bool isShown = true;
     bool hasEnded = false;
     int asked = 0;
     int shown = 0;  // again
     int told = 0;
+    int copied = 0;
 };
 
 struct Editor {
@@ -45,8 +47,7 @@ struct Editor {
                {.recording = 42,
                 .recorded = clip,
                 .saved = {.place = L"first.gif", .stamp = 1},
-                .later = clock.later(),
-                .tell = {}},
+                .later = clock.later()},
                gif, app, window) {}
 
     template <typename Holds>
@@ -57,12 +58,12 @@ struct Editor {
         return until([&] { return app.sent.size() >= count; });
     }
     void hear(What what, SaveFailure why = {}) {
-        life.hear({.what = what, .recording = 42, .why = why, .saved = {.place = L"saved.gif", .stamp = 7}}, clock.now);
+        life.hear({.what = what, .recording = 42, .why = why, .saved = {.place = L"saved.gif", .stamp = 7}});
     }
     void edit() { model.setDelay(*model.delay() + Hundredths{1}); }
     void closeAndSave() {
         life.close();
-        life.answered(Answer::Save, clock.now);
+        life.answered(Answer::Save);
     }
 
     Clip clip = recorded();
@@ -78,6 +79,7 @@ struct Editor {
 
 void closesAtOnceWithoutChanges() {
     Editor editor;
+    CHECK(!editor.life.canSave());  // it is saved as it is
     editor.life.close();
     CHECK(editor.window.hasEnded && editor.window.asked == 0);
 }
@@ -88,12 +90,12 @@ void asksAboutChanges() {
     editor.life.close();
     editor.life.close();  // the question is still open
     CHECK(editor.window.asked == 1 && editor.window.isShown && !editor.window.hasEnded);
-    editor.life.answered(Answer::Cancel, editor.clock.now);
+    editor.life.answered(Answer::Cancel);
     CHECK(editor.window.isShown && !editor.window.hasEnded && editor.app.sent.empty());
-    editor.life.answered(Answer::DontSave, editor.clock.now);  // nobody has asked
+    editor.life.answered(Answer::DontSave);  // nobody has asked
     CHECK(!editor.window.hasEnded);
     editor.life.close();
-    editor.life.answered(Answer::DontSave, editor.clock.now);
+    editor.life.answered(Answer::DontSave);
     CHECK(editor.window.asked == 2 && editor.window.hasEnded && editor.app.sent.empty());
 }
 
@@ -110,31 +112,69 @@ void savesHiddenAndEnds() {
 void asksNothingWhileTheClipIsBeingSaved() {
     Editor editor;
     editor.edit();
-    editor.life.save(editor.clock.now);
-    CHECK(editor.life.isSaving());
+    editor.life.save();
+    CHECK(editor.life.isBusy() && !editor.life.canSave());
     editor.life.close();
     CHECK(editor.window.asked == 0 && !editor.window.isShown && !editor.window.hasEnded);
     CHECK(editor.until([&] { return editor.window.hasEnded; }));
 
     Editor another;
     another.edit();
-    another.life.save(another.clock.now);
+    another.life.save();
     another.edit();  // goes on after it
     another.life.close();
     CHECK(another.window.asked == 1);
-    another.life.answered(Answer::DontSave, another.clock.now);
+    another.life.answered(Answer::DontSave);
     CHECK(!another.window.isShown && !another.window.hasEnded);  // the first one is still to be saved
     CHECK(another.until([&] { return another.window.hasEnded; }) && another.app.sent.size() == 1);
 }
 
 void waitsForACopy() {
     Editor editor;
-    editor.life.copy(editor.clock.now);
+    editor.life.copy();
     editor.life.close();
     CHECK(!editor.window.isShown && !editor.window.hasEnded);
     CHECK(editor.untilSent(1) && !editor.window.hasEnded);  // it may say that it has no such GIF
     editor.hear(What::GifCopied);
-    CHECK(editor.window.hasEnded);
+    CHECK(editor.window.hasEnded && editor.window.copied == 1);
+}
+
+// The changes were only for the clipboard, so nobody saves them. But they must get there.
+void comesBackIfACopyFails() {
+    Editor editor;
+    editor.edit();
+    editor.files->full = true;
+    editor.life.copy();
+    editor.life.close();
+    editor.life.answered(Answer::DontSave);
+    CHECK(!editor.window.isShown);
+    CHECK(editor.until([&] { return editor.window.isShown; }) && !editor.window.hasEnded && editor.window.copied == 0);
+    CHECK(editor.life.problem()->task == Task::Copy && editor.life.problem()->why == SaveFailure::DiskFull);
+
+    Editor refused;
+    refused.life.copy();
+    CHECK(refused.untilSent(1));
+    refused.hear(What::GifNotSaved);  // the app has no such GIF any more, so the editor writes it
+    refused.life.close();
+    CHECK(refused.untilSent(2));
+    refused.hear(What::GifNotSaved, SaveFailure::NoPermission);
+    CHECK(refused.window.isShown && refused.life.problem()->task == Task::Copy);
+}
+
+// What is on its way would replace what the person has gone back to.
+void asksIfAnOlderVersionIsOnItsWay() {
+    Editor editor;
+    editor.edit();
+    editor.life.save();
+    editor.model.run(Command::Undo, editor.clock.now);
+    CHECK(!editor.model.hasUnsavedChanges() && editor.life.canSave());
+    editor.life.close();
+    CHECK(editor.window.asked == 1 && !editor.window.hasEnded);
+    editor.life.answered(Answer::Save);
+    CHECK(editor.untilSent(1));
+    editor.hear(What::GifSaved);
+    CHECK(editor.until([&] { return editor.window.hasEnded; }));
+    CHECK(editor.app.sent.size() == 2 && editor.app.sent[1].what == What::SaveGif && !editor.app.sent[1].file.empty());
 }
 
 void staysHiddenWhenTheDiskIsFull() {
@@ -205,7 +245,7 @@ void comesBackIfTheAppIsGone() {
 void saysWhatWentWrong() {
     Editor editor;
     editor.edit();
-    editor.life.save(editor.clock.now);
+    editor.life.save();
     CHECK(editor.untilSent(1));
     editor.hear(What::GifNotSaved, SaveFailure::FileInUse);
     CHECK(editor.window.isShown && editor.life.problem()->why == SaveFailure::FileInUse && editor.model.hasUnsavedChanges());
@@ -215,7 +255,7 @@ void saysWhatWentWrong() {
     CHECK(editor.life.place() == L"saved.gif");
 
     editor.app.takes = false;
-    editor.life.copy(editor.clock.now);
+    editor.life.copy();
     CHECK(editor.until([&] { return editor.life.problem().has_value(); }) && editor.life.problem()->task == Task::Copy);
     editor.life.forgetProblem();
     CHECK(!editor.life.problem());
@@ -226,7 +266,7 @@ void saysWhatWentWrong() {
 void leavesAnOldFailureToTheApp() {
     Editor editor;
     editor.edit();
-    editor.life.save(editor.clock.now);
+    editor.life.save();
     CHECK(editor.untilSent(1));
     editor.edit();
     editor.closeAndSave();
@@ -243,6 +283,8 @@ int main() {
     savesHiddenAndEnds();
     asksNothingWhileTheClipIsBeingSaved();
     waitsForACopy();
+    comesBackIfACopyFails();
+    asksIfAnOlderVersionIsOnItsWay();
     staysHiddenWhenTheDiskIsFull();
     endsWithTheCard();
     comesBackIfTheAppIsGone();

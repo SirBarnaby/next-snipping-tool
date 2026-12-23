@@ -15,6 +15,17 @@ void EditHistory::change(Clip clip) {
     ++current_;
 }
 
+bool EditHistory::amend(Clip clip) {
+    steps_.resize(current_ + 1);
+    if (canUndo() && clip == steps_[current_ - 1]) {
+        steps_.pop_back();
+        --current_;
+        return false;
+    }
+    steps_[current_] = std::move(clip);
+    return true;
+}
+
 void EditHistory::undo() noexcept {
     if (canUndo()) {
         --current_;

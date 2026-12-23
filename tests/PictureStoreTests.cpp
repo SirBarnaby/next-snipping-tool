@@ -2,6 +2,7 @@
 #include "GifSamples.h"
 #include "recorder/PictureStore.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <new>
@@ -137,11 +138,15 @@ void combinesWhereTheMaskIsPainted() {
     const StoredPicture storedOne = store.add(one);
     const StoredPicture storedOther = store.add(other);
     Mask mask(300, 200);
-    CHECK(store.combine(storedOne, storedOther, mask) == storedOne);
+    const auto combine = [&](const StoredPicture& picture, const StoredPicture& source) {
+        const std::array pictures{&picture};
+        return store.combine(pictures, source, mask).front();
+    };
+    CHECK(combine(storedOne, storedOther) == storedOne);
     mask.paint({10, 10}, {150, 90}, 24);
     mask.paint({299, 199}, {299, 199}, 7);
 
-    const StoredPicture combined = store.combine(storedOne, storedOther, mask);
+    const StoredPicture combined = combine(storedOne, storedOther);
     Image read(300, 200);
     store.read(combined, store.area(), read);
     CHECK(sameColors(read, paint(300, 200, [&](std::uint32_t x, std::uint32_t y) {
@@ -150,7 +155,43 @@ void combinesWhereTheMaskIsPainted() {
 
     store.read(storedOne, store.area(), read);
     CHECK(sameColors(read, one));
-    CHECK(store.combine(storedOne, storedOne, mask) == storedOne);
+    CHECK(combine(storedOne, storedOne) == storedOne);
+}
+
+// As in the editor, whose store knows none of the tiles that the app has stored.
+void combinesManyAtOnce() {
+    Random random(11);
+    PictureStore app(300, 200);
+    std::vector<Image> images;
+    std::vector<StoredPicture> stored;
+    for (int i = 0; i < 120; ++i) {
+        images.push_back(i % 3 == 2 ? images.back() : mixedPicture(random, 300, 200));  // some come twice
+        stored.push_back(app.add(images.back()));
+    }
+    std::vector<const StoredPicture*> pictures;
+    for (const StoredPicture& each : stored) {
+        pictures.push_back(&each);
+    }
+    PictureStore editor(300, 200);
+    Mask mask(300, 200);
+    mask.paint({60, 60}, {200, 130}, 90);  // whole tiles inside, parts at the edge
+    const auto combined = editor.combine(pictures, stored[5], mask);
+    CHECK(combined.size() == stored.size() && combined[5] == stored[5] && combined[1] == combined[2]);
+    Image read(300, 200);
+    for (std::size_t i = 0; i < combined.size(); i += 7) {
+        editor.read(combined[i], editor.area(), read);
+        CHECK(sameColors(read, paint(300, 200, [&](std::uint32_t x, std::uint32_t y) {
+            return colorAt(mask.contains(x, y) ? images[5] : images[i], x, y);
+        })));
+    }
+
+    // Two pictures that look alike there, stored apart: nothing is changed, so it is no edit.
+    PictureStore other(300, 200);
+    const StoredPicture again = other.add(images[5]);
+    CHECK(again != stored[5]);
+    Mask small(300, 200);
+    small.paint({30, 30}, {30, 30}, 20);
+    CHECK(editor.combine(std::array{&again}, stored[5], small).front() == again);
 }
 
 void refusesAnotherSize() {
@@ -167,6 +208,7 @@ int main() {
     staysReadableWhenFull();
     readsAPart();
     combinesWhereTheMaskIsPainted();
+    combinesManyAtOnce();
     refusesAnotherSize();
     return checkResult();
 }

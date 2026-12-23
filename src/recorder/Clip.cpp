@@ -5,6 +5,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace snip::recorder {
 namespace {
@@ -80,10 +81,17 @@ void Clip::freeze(FrameRange range, const Mask& mask) {
     checkRange(range);
     const std::size_t source = range.first == 0 ? 0 : range.first - 1;
     const auto stays = frames[source].picture;
-    for (std::size_t i = source + 1; i < range.first + range.count; ++i) {
-        StoredPicture frozen = store->combine(*frames[i].picture, *stays, mask);
-        if (frozen != *frames[i].picture) {  // or painting over what never moves would be an edit
-            frames[i].picture = std::make_shared<const StoredPicture>(std::move(frozen));
+    const std::size_t first = source + 1;
+    const std::size_t end = range.first + range.count;
+    std::vector<const StoredPicture*> pictures;
+    for (std::size_t i = first; i < end; ++i) {
+        pictures.push_back(frames[i].picture.get());
+    }
+    std::vector<StoredPicture> frozen = store->combine(pictures, *stays, mask);
+    for (std::size_t i = first; i < end; ++i) {
+        StoredPicture& now = frozen[i - first];
+        if (now != *frames[i].picture) {  // or painting over what never moves would be an edit
+            frames[i].picture = std::make_shared<const StoredPicture>(std::move(now));
         }
     }
 }

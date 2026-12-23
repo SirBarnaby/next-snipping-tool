@@ -54,8 +54,12 @@ private:
     std::wstring apart_;
 };
 
-// Shows the editor of that recording and brings it to the front, unless there is none.
-[[nodiscard]] bool showEditor(std::uint64_t recording, const std::wstring& apart = {});
+// Each editor has a name of its own, by which the others find it.
+[[nodiscard]] std::wstring editorName(std::uint64_t recording, const std::wstring& apart);
+
+// Shows the editor of that recording and brings it to the front. False if there is none, also not
+// within that time.
+[[nodiscard]] bool showEditor(std::uint64_t recording, const std::wstring& apart = {}, DWORD longestMs = 0);
 
 // For the app: starts `program` with these words as the editor of the recording, and hands that
 // over. Null if there is an editor for it already, which comes to the front then.

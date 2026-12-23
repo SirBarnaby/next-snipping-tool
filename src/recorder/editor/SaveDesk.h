@@ -8,11 +8,15 @@
 
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
 
 namespace snip::recorder::editor {
+
+// What a person can do something about. Nothing for any other failure.
+[[nodiscard]] std::optional<SaveFailure> knownFailure(const std::exception_ptr& failure);
 
 // Brings finished GIFs to the app, which alone decides where they go. One after the other, while
 // editing goes on. For one thread, and it never waits.
@@ -55,25 +59,24 @@ public:
         link::Message::Saved saved;
         // Has something done on the thread of the desk, a little later. Comes from any thread.
         std::function<void(std::function<void()>)> later;
-        // How it went. A save that failed can still succeed afterwards, when the app has tried
-        // again. Then it tells again.
-        std::function<void(const Outcome&)> tell;
     };
 
-    // Uses all of these until it is destroyed.
-    SaveDesk(Setup setup, FinishedGif& gif, App& app);
+    // `tell` hears how it went. A save that failed can still succeed afterwards, when the app has
+    // tried again. Then it hears that too. All of these are used until this is destroyed.
+    SaveDesk(Setup setup, FinishedGif& gif, App& app, std::function<void(const Outcome&)> tell);
     SaveDesk(const SaveDesk&) = delete;
     SaveDesk& operator=(const SaveDesk&) = delete;
 
     // For Task::Complain there is `why`.
-    void ask(Task task, const Clip& clip, Time now, std::optional<SaveFailure> why = std::nullopt);
+    void ask(Task task, const Clip& clip, std::optional<SaveFailure> why = std::nullopt);
     // An answer of the app.
-    void hear(const link::Message& message, Time now);
+    void hear(const link::Message& message);
     // Goes on with what is waiting. Call it again at the time it returns, if any.
     std::optional<Time> goOn(Time now);
 
     // Where the app has the GIF.
     [[nodiscard]] const link::Message::Saved& saved() const noexcept { return setup_.saved; }
+    [[nodiscard]] bool isBusy() const noexcept { return !jobs_.empty(); }
     // Whether that clip is on its way, and nothing newer that would be saved over it.
     [[nodiscard]] bool isSaving(const Clip& clip) const;
     [[nodiscard]] bool isSaving() const;
@@ -96,18 +99,20 @@ private:
         std::wstring path;
         int refusals = 0;
         std::optional<Time> started;  // when the app was started for this
-        Time next{0};                 // when to do something again
+        Time next{0};                 // when to do something again. At once, to begin with
         Time gaveUpAt{0};
     };
 
-    void begin(Job& job, Time now);
-    void take(const FinishedGif::Result& result, Time now);
+    void begin(Job& job);
+    void take(const FinishedGif::Result& result);
     void reach(Job& job, Time now);
-    void end(std::optional<Failure> failure, std::optional<SaveFailure> why, Time now);
+    void end(std::optional<Failure> failure = std::nullopt, std::optional<SaveFailure> why = std::nullopt);
+    void appHasNow(const Clip& clip, const link::Message::Saved& where);
 
     Setup setup_;
     FinishedGif& gif_;
     App& app_;
+    std::function<void(const Outcome&)> tell_;
     std::optional<Clip> appHas_;  // the clip whose GIF the app has at setup_.saved
     std::optional<Clip> refused_;  // what the app has but couldn't save yet
     std::deque<Job> jobs_;         // the first one is being done

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 
 namespace snip::recorder {
 namespace {
@@ -49,6 +50,15 @@ void Mask::paint(Point from, Point to, double size) {
             }
         }
     }
+}
+
+std::size_t Mask::countIn(const Area& area) const noexcept {
+    std::size_t count = 0;
+    for (std::uint32_t y = area.top; y < area.bottom; ++y) {
+        const auto row = painted_.begin() + static_cast<std::ptrdiff_t>(std::size_t{y} * width_);
+        count += static_cast<std::size_t>(std::count(row + area.left, row + area.right, std::uint8_t{1}));
+    }
+    return count;
 }
 
 }  // namespace snip::recorder

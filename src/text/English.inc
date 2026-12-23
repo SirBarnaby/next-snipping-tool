@@ -84,8 +84,7 @@ SNIP_TEXT(RecordingStarted, L"Recording started")
 SNIP_TEXT(RecordingResumed, L"Recording resumed")
 
 // Preview of a GIF, first line
-SNIP_TEXT(CouldNotRecord, L"Couldn't start recording. Try again.")
-SNIP_TEXT(CouldNotRecordDiskFull, L"Couldn't start recording. The disk is full.")
+SNIP_TEXT(CouldNotRecord, L"Couldn't start recording.")
 SNIP_TEXT(RecordingCanceled, L"Recording canceled")
 SNIP_TEXT(NothingRecorded, L"Nothing was recorded")
 SNIP_TEXT(FinishingGif, L"Finishing the GIF")
@@ -134,7 +133,7 @@ SNIP_TEXT(Shorter, L"Shorter")
 SNIP_TEXT(DragToTrim, L"Drag to trim")
 SNIP_TEXT(FreezeHelp, L"Paint over what should stay still.")
 SNIP_TEXT(BrushSize, L"Brush size")
-SNIP_TEXT(ShowChangesNote, L"Green marks what stays the same. It isn't in the GIF.")
+SNIP_TEXT(ShowChangesNote, L"Green marks what stays the same. The green isn't in the GIF.")
 SNIP_TEXT(FinishedGif, L"Finished GIF")
 
 // Frame editor: for Narrator, where the words on the screen say too little
@@ -144,17 +143,19 @@ SNIP_TEXT(FrameStrip, L"Frames")
 SNIP_TEXT(FrameName, L"Frame {0} of {1}, {2} seconds")
 SNIP_TEXT(TrimStart, L"Start of GIF")
 SNIP_TEXT(TrimEnd, L"End of GIF")
-SNIP_TEXT(FinishedGifName, L"Finished GIF, {0} by {1} pixels, {2}, {3}")
+SNIP_TEXT(TrimHelp, L"Use the arrow keys to trim.")
+SNIP_TEXT(CropAreaPlace, L"Crop area, {0} by {1} pixels, {2} from the left, {3} from the top")
+SNIP_TEXT(FinishedGifName, L"Finished GIF, {0} by {1} pixels, {2} seconds, {3}")
 
 // Frame editor: keys, for the tooltips
-SNIP_TEXT(SpaceKey, L"Space")
+SNIP_TEXT(SpaceKey, L"Spacebar")
 SNIP_TEXT(LeftKey, L"Left arrow")
 SNIP_TEXT(RightKey, L"Right arrow")
 
 // Frame editor: closing and saving
 SNIP_TEXT(SaveChangesQuestion, L"Do you want to save changes to this GIF?")
 SNIP_TEXT(CouldNotCopyGif, L"Couldn't copy the GIF.")
-SNIP_TEXT(GifInUse, L"Couldn't save. Another app is using this file. Close it there and save again.")
+SNIP_TEXT(CouldNotFreeze, L"Couldn't freeze this part.")
 
 // Everywhere
 SNIP_TEXT(Copy, L"Copy")

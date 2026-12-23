@@ -54,8 +54,7 @@ ControlsWindow::ControlsWindow(const Options& options)
     if (options.unseen) {
         winrt::check_hresult(DwmSetWindowAttribute(window_, DWMWA_CLOAK, &yes, sizeof yes));
     }
-    SetWindowPos(window_, nullptr, 0, 0, scaledFor(window_, options.size.width), scaledFor(window_, options.size.height),
-                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    placeOnScreen();
 
     source_ = xaml::Hosting::DesktopWindowXamlSource();
     const auto native = source_.as<IDesktopWindowXamlSourceNative>();
@@ -92,6 +91,12 @@ void ControlsWindow::setTitle(const std::wstring& title) const {
     SetWindowTextW(window_, title.c_str());
 }
 
+void ControlsWindow::setTip(const xaml::DependencyObject& control, const std::wstring& words) const {
+    if (!options_.unseen) {
+        xaml::Controls::ToolTipService::SetToolTip(control, winrt::box_value(words));
+    }
+}
+
 void ControlsWindow::show() const {
     fitContent();
     ShowWindow(island_, SW_SHOW);
@@ -99,6 +104,9 @@ void ControlsWindow::show() const {
 }
 
 void ControlsWindow::bringForward() const {
+    if (options_.unseen) {
+        return;
+    }
     if (IsIconic(window_)) {
         ShowWindow(window_, SW_RESTORE);
     }
@@ -199,6 +207,20 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
         default: break;
     }
     return DefWindowProcW(window, message, wide, data);
+}
+
+// As large as it wants to be, but whole on the screen, which is small if everything on it is large.
+void ControlsWindow::placeOnScreen() const {
+    MONITORINFO monitor{.cbSize = sizeof monitor};
+    RECT place{};
+    if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor) || !GetWindowRect(window_, &place)) {
+        return;
+    }
+    const RECT& room = monitor.rcWork;
+    const LONG width = std::min<LONG>(scaledFor(window_, options_.size.width), room.right - room.left);
+    const LONG height = std::min<LONG>(scaledFor(window_, options_.size.height), room.bottom - room.top);
+    SetWindowPos(window_, nullptr, std::clamp(place.left, room.left, room.right - width),
+                 std::clamp(place.top, room.top, room.bottom - height), width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void ControlsWindow::fitContent() const {
