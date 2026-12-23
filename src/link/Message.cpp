@@ -7,7 +7,7 @@ namespace snip::link {
 namespace {
 
 // Changes whenever the meaning of a message does.
-constexpr std::uint32_t Version = 0x534E0002;
+constexpr std::uint32_t Version = 0x534E0003;
 constexpr std::size_t LongestFile = 32768;  // as long as a path can be in Windows
 
 struct Header {
@@ -46,7 +46,7 @@ std::optional<Message> unpack(std::span<const std::byte> bytes) {
     }
     std::memcpy(&header, bytes.data(), sizeof header);
     const auto letters = bytes.subspan(sizeof header);
-    if (header.version != Version || header.what > static_cast<std::uint32_t>(Message::What::GifNotSaved) ||
+    if (header.version != Version || header.what > static_cast<std::uint32_t>(Message::What::EndEditor) ||
         header.why > static_cast<std::uint32_t>(SaveFailure::FileInUse) || header.fileLetters > LongestFile ||
         header.placeLetters > LongestFile ||
         letters.size() != (std::size_t{header.fileLetters} + header.placeLetters) * sizeof(wchar_t)) {

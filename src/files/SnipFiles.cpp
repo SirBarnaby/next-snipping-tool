@@ -114,8 +114,14 @@ void SnipFiles::findLeft() {
             continue;
         }
         const SnipNumber snip = static_cast<SnipNumber>(left_.size()) + 1;
-        left_.push_back({.snip = snip, .folder = note->folder, .ownFile = ownFile});
-        items_[snip] = {.picture = {}, .stem = note->stem, .ownFile = ownFile, .fileTime = note->fileTime, .saved = {}};
+        left_.push_back({.snip = snip, .folder = note->folder, .ownFile = ownFile, .recording = note->recording});
+        items_[snip] = {.picture = {},
+                        .stem = note->stem,
+                        .ownFile = ownFile,
+                        .fileTime = note->fileTime,
+                        .recording = note->recording,
+                        .saved = {},
+                        .isLeft = true};
     }
 }
 
@@ -123,22 +129,30 @@ void SnipFiles::add(SnipNumber snip, std::shared_ptr<const Image> picture, std::
                     std::optional<Folder> folder) {
     hand([this, snip, picture = std::move(picture), stem = std::move(stem), taken, folder = std::move(folder)] {
         Item& item = items_[snip];
-        item = {.picture = picture, .stem = stem, .ownFile = {}, .fileTime = taken.fileTime, .saved = {}};
+        item = {.picture = picture, .stem = stem, .ownFile = {}, .fileTime = taken.fileTime, .recording = 0, .saved = {}};
         if (folder) {
             deliver(snip, item, *folder);
-        } else if (keep(snip, item)) {
+        } else if (keep(snip, item, nullptr)) {
             item.picture.reset();
         }
     });
 }
 
-void SnipFiles::addFile(SnipNumber snip, std::wstring file, std::wstring stem, Moment taken,
+void SnipFiles::addFile(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring stem, Moment taken,
                         std::optional<Folder> folder) {
-    hand([this, snip, file = std::move(file), stem = std::move(stem), taken, folder = std::move(folder)] {
+    hand([this, snip, recording, file = std::move(file), stem = std::move(stem), taken, folder = std::move(folder)] {
         Item& item = items_[snip];
-        item = {.picture = {}, .stem = stem, .ownFile = {}, .fileTime = taken.fileTime, .saved = {}};
-        if (takeIn(snip, item, file) && folder) {
-            deliver(snip, item, *folder);
+        item = {.picture = {},
+                .stem = stem,
+                .ownFile = {},
+                .fileTime = taken.fileTime,
+                .recording = recording,
+                .saved = {}};
+        if (takeIn(snip, item, file, folder ? &*folder : nullptr)) {
+            dropWaiting(snip, recording);
+            if (folder) {
+                deliver(snip, item, *folder);
+            }
         }
     });
 }
@@ -152,65 +166,106 @@ void SnipFiles::save(const SaveJob& job) {
     });
 }
 
-void SnipFiles::saveAgain(SnipNumber snip, std::wstring file, const Saved& before, Moment changed) {
-    hand([this, snip, file = std::move(file), before, changed] {
+void SnipFiles::saveAgain(SnipNumber snip, std::uint64_t recording, std::wstring file, const Saved& before,
+                          Moment changed) {
+    hand([this, snip, recording, file = std::move(file), before, changed] {
         Item& item = items_[snip];
         const std::wstring old = item.ownFile;
-        item = {.picture = {}, .stem = stemOf(before.place), .ownFile = {}, .fileTime = changed.fileTime, .saved = before};
-        if (!takeIn(snip, item, file)) {
+        item = {.picture = {},
+                .stem = stemOf(before.place),
+                .ownFile = {},
+                .fileTime = changed.fileTime,
+                .recording = recording,
+                .saved = before};
+        const std::wstring path = folderOf(before.place);
+        const Folder folder{.path = path, .name = path.substr(path.rfind(L'\\') + 1)};
+        if (!takeIn(snip, item, file, &folder)) {
             item.ownFile = old;  // the version before is still safe
             return;
         }
-        deliverAgain(snip, item);
-        // The new version has taken over, also what was still waiting.
+        // The new version takes over, also from one that was still waiting.
         if (!old.empty()) {
             DeleteFileW((old + NoteEnding).c_str());
         }
+        dropWaiting(snip, recording);
+        deliverAgain(snip, item);
     });
 }
 
-// Writes our own copy if there is none yet.
-bool SnipFiles::keep(SnipNumber snip, Item& item) {
+// A place in our own folder that nothing has. Only this thread puts anything there.
+std::wstring SnipFiles::freePlace(const std::wstring& stem, const std::wstring& ending) const {
+    std::wstring name = stem;
+    for (;; name = nextName(name)) {
+        std::wstring path = ownFolder_ + L"\\" + name + ending;
+        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            return path;
+        }
+    }
+}
+
+// Writes our own copy if there is none yet. The note comes first. If everything stops between
+// the two, the note says something about nothing, which is harmless. The other way round the
+// snip would lie here and never get to its folder.
+bool SnipFiles::keep(SnipNumber snip, Item& item, const Folder* folder) {
     if (!item.ownFile.empty()) {
-        return true;
+        return !folder || note(item.ownFile, item, *folder) == ERROR_SUCCESS;
     }
-    Written own{.error = ERROR_NOT_ENOUGH_MEMORY, .path = {}};
-    try {
-        own = writeInto(ownFolder_, item.stem, L".png", toPng(*item.picture), item.fileTime, write_);
-    } catch (const std::exception&) {
-        // Too little memory to pack it. That is told like a disk without room.
+    const std::wstring place = freePlace(item.stem, L".png");
+    DWORD error = folder ? note(place, item, *folder) : ERROR_SUCCESS;
+    if (error == ERROR_SUCCESS) {
+        try {
+            const Written own =
+                writeInto(ownFolder_, stemOf(place), L".png", toPng(*item.picture), item.fileTime, write_);
+            error = own.error;
+        } catch (const std::exception&) {
+            error = ERROR_DISK_FULL;  // too little memory to pack it, which is told in the same way
+        }
     }
-    if (own.error != ERROR_SUCCESS) {
-        events_.notKept(snip, own.path.empty() && own.error == ERROR_NOT_ENOUGH_MEMORY ? SaveFailure::DiskFull
-                                                                                       : reasonFor(own.error, ownFolder_));
+    if (error != ERROR_SUCCESS) {
+        DeleteFileW((place + NoteEnding).c_str());
+        events_.notKept(snip, reasonFor(error, ownFolder_));
         return false;
     }
-    item.ownFile = own.path;
-    events_.kept(snip, own.path);
+    item.ownFile = place;
+    events_.kept(snip, place);
     return true;
 }
 
-// Moves a finished file into our own folder, where its note would be found after a crash.
-bool SnipFiles::takeIn(SnipNumber snip, Item& item, const std::wstring& file) {
-    std::wstring name = item.stem;
-    for (;; name = nextName(name)) {
-        const std::wstring path = ownFolder_ + L"\\" + name + endingOf(file);
-        if (MoveFileExW(file.c_str(), path.c_str(), 0)) {
-            item.ownFile = path;
-            events_.kept(snip, path);
-            return true;
-        }
-        const DWORD error = GetLastError();
-        if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) {
-            events_.failed(snip, reasonFor(error, ownFolder_));
-            return false;
+// Moves a finished file into our own folder. Its note comes first here as well.
+bool SnipFiles::takeIn(SnipNumber snip, Item& item, const std::wstring& file, const Folder* folder) {
+    const std::wstring place = freePlace(item.stem, endingOf(file));
+    DWORD error = folder ? note(place, item, *folder) : ERROR_SUCCESS;
+    if (error == ERROR_SUCCESS && !MoveFileExW(file.c_str(), place.c_str(), 0)) {
+        error = GetLastError();
+    }
+    if (error != ERROR_SUCCESS) {
+        DeleteFileW((place + NoteEnding).c_str());
+        events_.failed(snip, reasonFor(error, ownFolder_));
+        return false;
+    }
+    item.ownFile = place;
+    events_.kept(snip, place);
+    return true;
+}
+
+// The same GIF was handed over twice, so only the newer one goes on.
+void SnipFiles::dropWaiting(SnipNumber newOne, std::uint64_t recording) {
+    if (recording == 0) {
+        return;
+    }
+    for (auto& [snip, item] : items_) {
+        if (snip != newOne && item.recording == recording && !item.ownFile.empty()) {
+            DeleteFileW((item.ownFile + NoteEnding).c_str());
+            DeleteFileW(item.ownFile.c_str());
+            item = {};
         }
     }
 }
 
-DWORD SnipFiles::note(const Item& item, const Folder& folder) {
-    const std::wstring words = write({.folder = folder, .stem = item.stem, .fileTime = item.fileTime});
-    const std::wstring path = item.ownFile + NoteEnding;
+DWORD SnipFiles::note(const std::wstring& ownFile, const Item& item, const Folder& folder) {
+    const std::wstring words =
+        write({.folder = folder, .stem = item.stem, .fileTime = item.fileTime, .recording = item.recording});
+    const std::wstring path = ownFile + NoteEnding;
     const std::wstring unfinished = path + UnfinishedEnding;
     const DWORD error = write_(unfinished, bytesOf(words));
     if (error != ERROR_SUCCESS) {
@@ -221,17 +276,17 @@ DWORD SnipFiles::note(const Item& item, const Folder& folder) {
 }
 
 void SnipFiles::deliver(SnipNumber snip, Item& item, const Folder& folder) {
-    const bool kept = keep(snip, item);
-    if (!kept && item.picture == nullptr) {
+    const bool kept = keep(snip, item, &folder);
+    if (!kept && !item.picture) {
+        if (!item.ownFile.empty()) {
+            events_.failed(snip, SaveFailure::DiskFull);  // not even room for the note
+        }
         return;
     }
     // Without room for our own copy the chosen folder may still have some, so it is tried.
     std::vector<std::byte> bytes;
     std::wstring ending = L".png";
     if (kept) {
-        if (note(item, folder) != ERROR_SUCCESS) {
-            events_.notKept(snip, SaveFailure::DiskFull);  // it would be lost in a crash
-        }
         if (isHurrying_) {
             return;  // its note takes care of the rest at the next start
         }
@@ -249,6 +304,9 @@ void SnipFiles::deliver(SnipNumber snip, Item& item, const Folder& folder) {
     // After a crash it may be there already, and only the note was still to be removed.
     const std::wstring wanted = folder.path + (folder.path.ends_with(L'\\') ? L"" : L"\\") + item.stem + ending;
     isDelivering_ = true;
+    if (std::exchange(item.isLeft, false)) {
+        removeUnfinished(wanted);  // nobody else would ever tidy up in that folder
+    }
     Written file{.error = ERROR_SUCCESS, .path = wanted};
     if (stampOf(wanted) == 0 || sizeOf(wanted) != bytes.size() || readWhole(wanted) != bytes) {
         file = writeInto(folder.path, item.stem, ending, bytes, item.fileTime, write_);
@@ -285,10 +343,10 @@ void SnipFiles::deliverAgain(SnipNumber snip, Item& item) {
     if (file.error != ERROR_SUCCESS) {
         // It waits for that folder like any other. A file that is in use there keeps its name,
         // and this one gets its own beside it.
-        (void)note(item, {.path = folder, .name = folder.substr(folder.rfind(L'\\') + 1)});
         events_.failed(snip, reasonFor(file.error, folder));
         return;
     }
+    DeleteFileW((item.ownFile + NoteEnding).c_str());
     item.saved = {.place = file.path, .stamp = stampOf(file.path)};
     events_.saved(snip, item.saved);
 }

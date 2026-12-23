@@ -17,6 +17,10 @@ void comesOutAsItWentIn() {
                                 .stamp = 0x01DC730000000001ull}};
     CHECK(unpack(pack(all)) == all);
     CHECK(unpack(pack({})) == Message{});
+    for (const What what : {What::ShowEditor, What::EndEditor}) {
+        const Message toEditor{.what = what, .recording = 42};
+        CHECK(unpack(pack(toEditor)) == toEditor);
+    }
     const Message onlyPlace{.what = What::GifSaved, .saved = {.place = L"D:\\a.gif", .stamp = 5}};
     CHECK(unpack(pack(onlyPlace)) == onlyPlace);
     const Message longest{.what = What::SaveGif, .file = std::wstring(32000, L'x'), .saved = {.place = std::wstring(32000, L'y')}};

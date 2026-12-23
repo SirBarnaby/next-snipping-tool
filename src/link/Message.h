@@ -26,7 +26,16 @@ struct Message {
         // The app's answers, when it is done. `saved` is where the GIF is now.
         GifSaved,
         GifCopied,
-        GifNotSaved,  // see `why`. The app keeps the file and tries again
+        // See `why`. From the app: it keeps the file and tries again. From an editor whose window
+        // is hidden already: the new GIF couldn't be written, and the one before is untouched.
+        GifNotSaved,
+
+        // To an editor whose window is hidden, or behind others. Its changes are still there. Call
+        // letComeForward() first.
+        ShowEditor,
+        // To an editor that has said GifNotSaved: drop the changes and end without asking. Only
+        // for when the card about that is closed.
+        EndEditor,
     };
 
     What what{};

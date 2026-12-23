@@ -158,6 +158,20 @@ Written writeOver(const std::wstring& path, std::span<const std::byte> bytes, st
     return {.error = error, .path = {}};
 }
 
+void removeUnfinished(const std::wstring& path) noexcept {
+    // Its name has the number of the process that wrote it, which is gone.
+    WIN32_FIND_DATAW found{};
+    HANDLE search = FindFirstFileW((path + L".*" + UnfinishedEnding).c_str(), &found);
+    if (search == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    const std::wstring_view folder = std::wstring_view(path).substr(0, path.rfind(L'\\') + 1);
+    do {
+        DeleteFileW((std::wstring(folder) + found.cFileName).c_str());
+    } while (FindNextFileW(search, &found));
+    FindClose(search);
+}
+
 std::uint64_t stampOf(const std::wstring& path) noexcept {
     WIN32_FILE_ATTRIBUTE_DATA about{};
     return GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &about) ? join(about.ftLastWriteTime) : 0;
