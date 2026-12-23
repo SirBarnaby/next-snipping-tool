@@ -23,7 +23,7 @@ public:
     explicit PictureReader(graphics::Device device) : device_(std::move(device)) {}
 
     // `area` is in pixels of the screen and must lie on it. `reuse` saves getting memory anew
-    // if it has the right size. Waits for the graphics chip.
+    // if it has the right size. Returns when the graphics chip is done, and holds up nobody else.
     [[nodiscard]] Image read(const ScreenPicture& picture, const Rect& area, Image reuse = {});
 
 private:

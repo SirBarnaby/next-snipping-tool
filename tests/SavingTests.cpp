@@ -1,0 +1,211 @@
+#include "Check.h"
+#include "core/Saving.h"
+
+#include <algorithm>
+#include <string>
+
+using snip::Card;
+using snip::Folder;
+using snip::SaveFailure;
+using snip::SaveJob;
+using snip::Saving;
+using snip::SnipNumber;
+
+namespace {
+
+const Folder Screenshots{L"C:\\Users\\me\\Pictures\\Screenshots", L"Screenshots"};
+const Folder ClientWork{L"D:\\Client work", L"Client work"};
+const Folder Receipts{L"C:\\Receipts", L"Receipts"};
+
+// "first line / second line | button, button", as a person would read it.
+std::wstring shown(const Saving& saving, bool likeWindows = false) {
+    const auto card = saving.card(likeWindows);
+    if (!card) {
+        return L"nothing";
+    }
+    std::wstring result;
+    for (const auto& line : card->lines) {
+        result += (result.empty() ? L"" : L" / ") + line.words();
+    }
+    result += L" |";
+    for (const auto& offer : card->offers) {
+        result += (&offer == &card->offers.front() ? L" " : L", ") + offer.label.words();
+    }
+    return result;
+}
+
+// Takes a snip whose file, if any, is written at once.
+std::optional<SaveJob> take(Saving& saving, SnipNumber number) {
+    auto job = saving.snipTaken(number);
+    if (job) {
+        saving.saved(job->snip);
+    }
+    return job;
+}
+
+void copiesOnlyAtFirst() {
+    Saving saving(Screenshots);
+    CHECK(shown(saving) == L"nothing");
+    CHECK(!saving.snipTaken(1));
+    CHECK(shown(saving) == L"Copied | Save to Screenshots, Pin, Draw");
+    CHECK(shown(saving, true) == L"Copied |");
+}
+
+void theSeriesAndThePrivateSnip() {
+    // The user's own case: a series into one folder, then something that must not land there.
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    for (SnipNumber number = 1; number <= 14; ++number) {
+        const auto job = take(saving, number);
+        CHECK(job && job->folder == ClientWork && job->snip == number);
+    }
+    CHECK(shown(saving) == L"14 saved to Client work | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving, true) == L"14 saved to Client work | Stop saving");
+
+    saving.choose({});
+    CHECK(shown(saving) == L"Saving stopped | Undo, Open folder");
+    CHECK(shown(saving, true) == L"Saving stopped | Undo, Open folder");
+
+    CHECK(!take(saving, 15));
+    CHECK(shown(saving) == L"Copied. Saving is off. | Save this too, Pin, Draw");
+    CHECK(shown(saving, true) == L"Copied. Saving is off. | Save this too");
+    saving.cardClosed();
+    CHECK(shown(saving) == L"nothing");
+    CHECK(saving.saveTheseToo().empty());  // too late, and nobody was asked again
+
+    CHECK(!take(saving, 16));
+    CHECK(shown(saving) == L"Copied | Save to Client work, Pin, Draw");
+    CHECK(!saving.chosen());
+}
+
+void savesTheOnesTakenSince() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)take(saving, 1);
+    saving.choose({});
+    for (SnipNumber number = 2; number <= 4; ++number) {
+        (void)take(saving, number);
+    }
+    CHECK(shown(saving) == L"Copied. Saving is off. | Save these 3 too, Pin, Draw");
+    const auto jobs = saving.saveTheseToo();
+    CHECK((jobs == std::vector<SaveJob>{{2, ClientWork}, {3, ClientWork}, {4, ClientWork}}));
+    CHECK(shown(saving) == L" | Pin, Draw, Move");  // no word before the files are there
+    std::ranges::for_each(jobs, [&](const SaveJob& job) { saving.saved(job.snip); });
+    CHECK(shown(saving) == L"3 saved to Client work | Pin, Draw, Move");
+    CHECK(!saving.chosen());  // saving stays off
+}
+
+void undoTurnsSavingBackOn() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)take(saving, 1);
+    saving.movedLast(Receipts);  // changes the last used folder, not the chosen one
+    saving.choose({});
+    saving.undoStop();
+    CHECK(saving.chosen() == ClientWork);
+    CHECK(shown(saving) == L"nothing");
+    CHECK(take(saving, 2)->folder == ClientWork);
+    CHECK(shown(saving) == L"Saved to Client work | Stop saving, Pin, Draw, Move");
+}
+
+void countsFromOneAgain() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)take(saving, 1);
+    (void)take(saving, 2);
+    saving.cardClosed();
+    (void)take(saving, 3);
+    CHECK(shown(saving) == L"Saved to Client work | Stop saving, Pin, Draw, Move");
+    saving.choose(Receipts);
+    (void)take(saving, 4);
+    CHECK(shown(saving) == L"Saved to Receipts | Stop saving, Pin, Draw, Move");
+}
+
+void savesOneWithoutASeries() {
+    Saving saving(Screenshots);
+    CHECK(!saving.saveLast());  // no snip yet
+    (void)take(saving, 1);
+    const auto job = saving.saveLast();
+    CHECK((job == SaveJob{1, Screenshots}));
+    CHECK(!saving.saveLast());  // no second file
+    saving.saved(1);
+    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move");
+    CHECK(!saving.chosen());
+    saving.movedLast(Receipts);
+    CHECK(shown(saving) == L"Saved to Receipts | Pin, Draw, Move");
+    (void)take(saving, 2);
+    CHECK(shown(saving) == L"Copied | Save to Receipts, Pin, Draw");
+}
+
+void losesNothingWhenSavingFails() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)take(saving, 1);
+    for (SnipNumber number = 2; number <= 6; ++number) {
+        CHECK(saving.snipTaken(number).has_value());
+        saving.failed(number, SaveFailure::DriveGone);
+    }
+    CHECK(saving.waiting() == 5);
+    CHECK(shown(saving) == L"Couldn't save to Client work. / Drive D: isn't connected. / 5 snips not saved yet | Choose a folder");
+    CHECK(shown(saving, true) == shown(saving));
+    CHECK(saving.card(false)->staysOpen);
+
+    // Neither another folder, stopping nor closing the card moves or drops what waits.
+    saving.choose(Receipts);
+    CHECK(take(saving, 7)->folder == Receipts);
+    saving.choose({});
+    saving.cardClosed();
+    (void)take(saving, 8);
+    CHECK(saving.waiting() == 5);
+    CHECK(saving.tryAgain(Receipts).empty());
+
+    const auto jobs = saving.tryAgain(ClientWork);
+    CHECK(jobs.size() == 5 && jobs.front() == (SaveJob{2, ClientWork}));
+    saving.failed(2, SaveFailure::DriveGone);  // not back after all; it was said before
+    CHECK(shown(saving) == L"Copied | Save to Receipts, Pin, Draw");
+    saving.cardClosed();
+    std::ranges::for_each(jobs, [&](const SaveJob& job) { saving.saved(job.snip); });
+    CHECK(saving.waiting() == 0);
+    CHECK(shown(saving) == L"5 saved to Client work | Pin, Draw, Move");
+}
+
+void sendsWaitingSnipsElsewhereOnlyWhenAsked() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)saving.snipTaken(1);
+    saving.failed(1, SaveFailure::FolderGone);
+    CHECK(shown(saving) == L"Couldn't save to Client work. / The folder was moved or deleted. | Choose a folder");
+    const auto jobs = saving.chooseForWaiting(Receipts);
+    CHECK((jobs == std::vector<SaveJob>{{1, Receipts}}));
+    CHECK(saving.chosen() == Receipts);  // or the next one would fail too
+    saving.saved(1);
+    CHECK(shown(saving) == L"Saved to Receipts | Stop saving, Pin, Draw, Move");
+}
+
+void aFastSeriesNeverWaits() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    for (SnipNumber number = 1; number <= 20; ++number) {
+        CHECK((saving.snipTaken(number) == SaveJob{number, ClientWork}));
+    }
+    CHECK(shown(saving) == L" | Stop saving, Pin, Draw, Move");
+    for (SnipNumber number = 1; number <= 20; ++number) {
+        saving.saved(number);
+    }
+    CHECK(shown(saving) == L"20 saved to Client work | Stop saving, Pin, Draw, Move");
+}
+
+}  // namespace
+
+int main() {
+    copiesOnlyAtFirst();
+    theSeriesAndThePrivateSnip();
+    savesTheOnesTakenSince();
+    undoTurnsSavingBackOn();
+    countsFromOneAgain();
+    savesOneWithoutASeries();
+    losesNothingWhenSavingFails();
+    sendsWaitingSnipsElsewhereOnlyWhenAsked();
+    aFastSeriesNeverWaits();
+    return snip::test::checkResult();
+}

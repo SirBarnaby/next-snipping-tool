@@ -54,6 +54,12 @@ Three checkers tried to refute it. What changes the design:
 - **Capture.** Don't wait inside `AcquireNextFrame` on a device that also draws. Layered windows are fine. The view must work by keyboard without focus, because Windows refuses focus over an open menu.
 - **Clipboard.** Put the picture on it at once and for real, promise only the file, and replace the promise when the file is closed. Give each snip a number, so a late file never lands on a newer snip. The clipboard's file is our own copy, not the one in the chosen folder.
 
+## Built since, tested without a screen
+
+- `keys/KeyListener` with its rules in `core/SnipKeys`. It has never met Windows' own shortcut yet; `probes/sandbox` is ready for that.
+- `core/Saving`: where snips go and what the preview says, with failures, waiting snips and leaving a series.
+- `text/English.inc`, `theme/Look.h` and `theme/AccentLine`. For any accent, a line with its edge has a contrast of at least 3.3 to 1 on the dimmed screen. Where nothing is dimmed, as around a recording, this PC's blue falls to 2.1 to 1 on middle gray.
+
 ## Not run
 
 - Win+Shift+S, Win+Shift+0 to 9 and the clipboard: they need Windows Sandbox, which needs a restart.
