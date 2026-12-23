@@ -189,20 +189,10 @@ void EditorWindow::bindDelay() {
         delay.SelectAll();
     });
     // Before the box gets them, because it keeps some for itself.
-    delay.PreviewKeyDown([this, delay](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
-        const VirtualKey pressed = key.Key();
-        if (pressed == VirtualKey::Enter) {
-            takeDelay();
-            delay.SelectAll();
-        } else if (pressed == VirtualKey::Escape) {
-            delay.Text(delayShown_);
-            delay.SelectAll();
-        } else if (pressed == VirtualKey::Up || pressed == VirtualKey::Down) {
-            nudgeDelay(pressed == VirtualKey::Up ? 1 : -1);
-        } else {
-            return;
+    delay.PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
+        if (pressInDelay(key.Key())) {
+            key.Handled(true);
         }
-        key.Handled(true);
     });
     for (const auto& [name, label, by] :
          {std::tuple(L"Longer", Text::Longer, 1), std::tuple(L"Shorter", Text::Shorter, -1)}) {
@@ -242,7 +232,6 @@ void EditorWindow::bindSizes() {
 // What never changes.
 void EditorWindow::bindWords() {
     part<xaml::Controls::TextBlock>(content_, L"FinishedWords").Text(text(Text::FinishedGif));
-    part<xaml::Controls::TextBlock>(content_, L"NoteWords").Text(text(Text::ShowChangesNote));
     const auto close = part<xaml::Controls::Button>(content_, L"CloseProblem");
     AutomationProperties::SetName(close, text(Text::Close));
     window_.setTip(close, std::wstring(text(Text::Close)));
@@ -346,6 +335,22 @@ bool EditorWindow::press(VirtualKey key, bool ctrl, bool shift) {
         case VirtualKey::End: change([&] { model_.select(last, shift); }); return true;
         case VirtualKey::Enter: return strip_.dropEnd(true);
         case VirtualKey::Escape: return strip_.dropEnd(false);
+        default: return false;
+    }
+}
+
+bool EditorWindow::pressInDelay(VirtualKey key) {
+    switch (key) {
+        case VirtualKey::Enter:
+            takeDelay();
+            picture_.focus();  // or Delete would be for the box, and not for the frame
+            return true;
+        case VirtualKey::Escape:
+            part<xaml::Controls::TextBox>(content_, L"Delay").Text(delayShown_);
+            picture_.focus();
+            return true;
+        case VirtualKey::Up:
+        case VirtualKey::Down: nudgeDelay(key == VirtualKey::Up ? 1 : -1); return true;
         default: return false;
     }
 }
@@ -467,10 +472,11 @@ void EditorWindow::showMode() {
     const Area& crop = model_.cropFrame();
     part<xaml::Controls::TextBlock>(content_, L"ModeWords")
         .Text(mode == Mode::Freezing
-                  ? winrt::hstring(text(Text::FreezeHelp))
+                  ? winrt::hstring(text(model_.canFreeze() ? Text::FreezeHelp : Text::FreezeFirst))
                   : winrt::hstring(text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())})));
-    const bool showsChanges = model_.look(Command::ShowChanges).isChecked && mode != Mode::Cropping;
-    part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(showsChanges));
+    part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(model_.look(Command::ShowChanges).isChecked));
+    part<xaml::Controls::TextBlock>(content_, L"NoteWords")
+        .Text(text(model_.comparedWith() || model_.isPlaying() ? Text::ShowChangesNote : Text::ShowChangesFirst));
 }
 
 void EditorWindow::showTimes() {

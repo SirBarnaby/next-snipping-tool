@@ -136,8 +136,10 @@ SNIP_TEXT(Longer, L"Longer")
 SNIP_TEXT(Shorter, L"Shorter")
 SNIP_TEXT(DragToTrim, L"Drag to trim")
 SNIP_TEXT(FreezeHelp, L"Paint over what should stay still.")
+SNIP_TEXT(FreezeFirst, L"Nothing comes before the first frame. Choose a later one.")
 SNIP_TEXT(BrushSize, L"Brush size")
 SNIP_TEXT(ShowChangesNote, L"Green marks what stays the same. The green isn't in the GIF.")
+SNIP_TEXT(ShowChangesFirst, L"Everything in the first frame is new, so nothing is green.")
 SNIP_TEXT(FinishedGif, L"Finished GIF")
 
 // Frame editor: for Narrator, where the words on the screen say too little

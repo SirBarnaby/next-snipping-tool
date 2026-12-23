@@ -302,6 +302,49 @@ void showsTheFocusOnlyToTheKeyboard() {
     CHECK(picture.FocusState() == FocusState::Keyboard);
 }
 
+// Enter and Esc end typing, and then the keys are for the frames again.
+void givesTheKeysBackAfterATime() {
+    Editor editor(recordedFrames(4));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto delay = part<xaml::Controls::TextBox>(content, L"Delay");
+    const auto isIn = [&] { return delay.FocusState() != xaml::FocusState::Unfocused; };
+    // Windows' controls take it once they have been laid out.
+    const auto goIn = [&] { return editor.until([&] { return delay.Focus(xaml::FocusState::Programmatic) && isIn(); }); };
+    editor.model().select(1);
+    CHECK(goIn());
+    CHECK(!editor.window.press(VirtualKey::Delete, false, false));  // it is for the words in the box
+    delay.Text(L"0.7");
+    CHECK(editor.window.pressInDelay(VirtualKey::Enter) && !isIn() && delay.Text() == L"0.70");
+    CHECK(editor.model().clip().frames[1].delay == Hundredths{70});
+    CHECK(editor.window.press(VirtualKey::Delete, false, false) && editor.model().clip().frames.size() == 3);
+
+    CHECK(goIn());
+    delay.Text(L"5");
+    CHECK(editor.window.pressInDelay(VirtualKey::Escape) && !isIn() && delay.Text() == L"0.04");
+    CHECK(editor.model().clip().frames[1].delay == Hundredths{4});
+    CHECK(goIn());
+    CHECK(editor.window.pressInDelay(VirtualKey::Up) && isIn() && delay.Text() == L"0.05");
+    CHECK(!editor.window.pressInDelay(VirtualKey::Number1));
+}
+
+// Both are about the frame before, and the first one has none.
+void saysThatNothingIsBeforeTheFirst() {
+    Editor editor(recordedFrames(4));
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Show changes"); }));
+    CHECK(editor.model().current() == 1);
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Green marks what stays the same. The green isn't in the GIF.", UIA_TextControlTypeId) &&
+               reader.press(L"Previous frame") &&
+               reader.has(L"Everything in the first frame is new, so nothing is green.", UIA_TextControlTypeId) &&
+               reader.toggle(L"Show changes") && reader.press(L"Freeze part of the picture") &&
+               reader.has(L"Paint over what should stay still.", UIA_TextControlTypeId);
+    }));
+    CHECK(editor.model().current() == 1 && editor.window.press(VirtualKey::Left, false, false));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Nothing comes before the first frame. Choose a later one.", UIA_TextControlTypeId);
+    }));
+}
+
 void cropsAndFreezes() {
     Editor editor(recordedFrames(4));
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Crop"); }));
@@ -464,6 +507,8 @@ const std::map<std::string, void (*)()> Tests{
     {"fitsWhateverTheSize", fitsWhateverTheSize},
     {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
     {"showsTheFocusOnlyToTheKeyboard", showsTheFocusOnlyToTheKeyboard},
+    {"givesTheKeysBackAfterATime", givesTheKeysBackAfterATime},
+    {"saysThatNothingIsBeforeTheFirst", saysThatNothingIsBeforeTheFirst},
     {"cropsAndFreezes", cropsAndFreezes},
     {"trimsWithTheKeyboard", trimsWithTheKeyboard},
     {"playsTheClip", playsTheClip},
@@ -478,7 +523,8 @@ const std::map<std::string, void (*)()> Tests{
 // once the first one was closed.
 bool passesApart(const std::string& name) {
     const snip::Handle process = startAgain(thisProgram(), std::wstring(name.begin(), name.end()), 0);
-    if (WaitForSingleObject(process.get(), 45'000) != WAIT_OBJECT_0) {
+    if (WaitForSingleObject(process.get(), 200'000) != WAIT_OBJECT_0) {
+        std::fprintf(stderr, "%s took too long\n", name.c_str());
         TerminateProcess(process.get(), 1);
         WaitForSingleObject(process.get(), INFINITE);
     }

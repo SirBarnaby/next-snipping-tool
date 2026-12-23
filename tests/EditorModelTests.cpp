@@ -333,12 +333,63 @@ void freezesStrokeByStroke() {
 void showsWhatChanged() {
     EditorModel model(recorded(3));
     CHECK(!model.comparedWith());
+    model.run(Command::ShowChanges, Now);  // nothing is before the first, so it goes on to the second
+    CHECK(model.look(Command::ShowChanges).isChecked && model.comparedWith() == 0U && isSelected(model, 1, 1));
+    model.select(0);
+    CHECK(!model.comparedWith());
     model.run(Command::ShowChanges, Now);
-    CHECK(model.look(Command::ShowChanges).isChecked);
-    CHECK(!model.comparedWith());  // there is nothing before the first
+    CHECK(model.current() == 0);  // turned off it stays where it is
     model.select(2);
-    CHECK(model.comparedWith() == 1U);
+    model.run(Command::ShowChanges, Now);
+    CHECK(model.comparedWith() == 1U && model.current() == 2);
     CHECK(!isOn(model, Command::Undo) && !model.hasUnsavedChanges());  // it only shows
+
+    EditorModel playing(recorded(3));
+    playing.run(Command::Play, Now);
+    playing.run(Command::ShowChanges, Now);
+    CHECK(playing.isPlaying() && playing.current() == 0);
+}
+
+// The first frame has nothing before it that could stay.
+void freezesFromTheSecondFrameOn() {
+    EditorModel model(recorded(3));
+    model.run(Command::Freeze, Now);
+    CHECK(isSelected(model, 1, 1) && model.canFreeze());
+    model.beginStroke({5, 5});
+    model.endStroke(true);
+    CHECK(isOn(model, Command::Undo) && colorOf(model, 1, 5, 5) == 1);
+    model.run(Command::PreviousFrame, Now);
+    CHECK(!model.canFreeze());
+    model.beginStroke({5, 5});
+    CHECK(!model.stroke());
+    model.selectAll();
+    CHECK(model.canFreeze());
+    model.beginStroke({5, 5});
+    model.endStroke(true);
+    CHECK(colorOf(model, 2, 5, 5) == 1);
+}
+
+// A button that can't be used and still looks chosen would say that it does something.
+void showsNothingAsChosenThatIsOff() {
+    Clip clip = recorded(3);
+    for (ClipFrame& frame : clip.frames) {
+        frame.pointer = {};
+    }
+    EditorModel model(clip);
+    CHECK(model.clip().view.showsPointer);
+    CHECK(!isOn(model, Command::ShowPointer) && !model.look(Command::ShowPointer).isChecked);
+
+    EditorModel shorter(recorded(3));
+    CHECK(shorter.look(Command::ShowPointer).isChecked);
+    shorter.run(Command::PlayBackAndForth, Now);
+    shorter.run(Command::ShowChanges, Now);
+    shorter.run(Command::Delete, Now);
+    CHECK(!shorter.look(Command::PlayBackAndForth).isChecked && shorter.look(Command::ShowChanges).isChecked);
+    shorter.run(Command::Delete, Now);
+    CHECK(!shorter.look(Command::ShowChanges).isChecked && !shorter.comparedWith());
+    shorter.run(Command::Undo, Now);
+    shorter.run(Command::Undo, Now);
+    CHECK(shorter.look(Command::PlayBackAndForth).isChecked && shorter.look(Command::ShowChanges).isChecked);
 }
 
 void knowsWhatIsNotSaved() {
@@ -381,13 +432,11 @@ void goesOnFromWhatWasSaved() {
 void staysCalmWithOneFrame() {
     EditorModel model(recorded(1));
     for (const Command off : {Command::Delete, Command::DeleteEveryOther, Command::PlayBackAndForth, Command::Play,
-                              Command::NextFrame, Command::PreviousFrame, Command::ShowChanges, Command::Undo}) {
+                              Command::NextFrame, Command::PreviousFrame, Command::ShowChanges, Command::Undo, Command::Freeze}) {
         CHECK(!isOn(model, off));
         model.run(off, Now);
     }
-    model.run(Command::Freeze, Now);
-    model.beginStroke({10, 10});
-    model.endStroke(true);  // there is no frame before it to take anything from
+    CHECK(model.mode() == Mode::Usual);
     CHECK(!isOn(model, Command::Undo) && !model.hasUnsavedChanges());
 }
 
@@ -452,6 +501,8 @@ int main() {
     freezesStrokeByStroke();
     showsWhatChanged();
     knowsWhatIsNotSaved();
+    freezesFromTheSecondFrameOn();
+    showsNothingAsChosenThatIsOff();
     goesOnFromWhatWasSaved();
     staysCalmWithOneFrame();
     standsAnyOrder();

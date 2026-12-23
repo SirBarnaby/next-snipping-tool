@@ -47,6 +47,8 @@ public:
 
     // A key, if the control that has the focus has no use for it. Says whether it was used.
     bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
+    // The same for the box with the time, before it gets the key itself.
+    bool pressInDelay(winrt::Windows::System::VirtualKey key);
     void run(Command command);
     void close();
 

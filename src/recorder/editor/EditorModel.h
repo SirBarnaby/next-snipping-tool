@@ -112,6 +112,8 @@ public:
 
     // ---- Freeze: a stroke counts when it is let go ----
 
+    // Freezing keeps what the frame before shows, and the first one alone has none.
+    [[nodiscard]] bool canFreeze() const noexcept { return !isOnlyFirst(); }
     [[nodiscard]] int brushSize() const noexcept { return brushSize_; }
     void setBrushSize(int size) noexcept;
     void beginStroke(Mask::Point at);
@@ -143,6 +145,8 @@ private:
     void leaveOff() noexcept;
     void step(std::ptrdiff_t by);
     void keepSelectionInside() noexcept;
+    [[nodiscard]] bool isOnlyFirst() const noexcept { return selection_.size() == 1 && selection_.front() == FrameRange{}; }
+    void goPastTheFirst();
     void beginMode(Mode mode);
     void endMode(bool counts);
 

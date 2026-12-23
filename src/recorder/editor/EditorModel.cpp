@@ -66,8 +66,8 @@ bool EditorModel::isOn(Command command) const {
         case Command::Redo: return usual ? history_.canRedo() : strokesUndone_ > 0;
         case Command::Delete: return usual && selectedCount() < frames;
         case Command::Crop:
-        case Command::Resize:
-        case Command::Freeze: return usual;
+        case Command::Resize: return usual;
+        case Command::Freeze: return usual && frames > 1;
         case Command::ShowPointer:
             return usual && std::ranges::any_of(clip().frames, [](const ClipFrame& frame) {
                        return frame.pointer.shape != nullptr;
@@ -88,9 +88,10 @@ bool EditorModel::isOn(Command command) const {
 
 bool EditorModel::isChecked(Command command) const {
     switch (command) {
-        case Command::ShowPointer: return clip().view.showsPointer;
-        case Command::ShowChanges: return showsChanges_;
-        case Command::PlayBackAndForth: return clip().playsBackAndForth;
+        // One that can't be used now isn't on either, or it would look as if it did something.
+        case Command::ShowPointer: return clip().view.showsPointer && isOn(command);
+        case Command::ShowChanges: return showsChanges_ && isOn(command);
+        case Command::PlayBackAndForth: return clip().playsBackAndForth && isOn(command);
         case Command::Crop: return mode_ == Mode::Cropping;
         case Command::Freeze: return mode_ == Mode::Freezing;
         default: return false;
@@ -136,12 +137,16 @@ void EditorModel::run(Command command, Time now) {
             break;
         case Command::Freeze:
             beginMode(Mode::Freezing);
+            goPastTheFirst();
             break;
         case Command::ShowPointer:
             change([](Clip& clip) { clip.view.showsPointer = !clip.view.showsPointer; });
             break;
         case Command::ShowChanges:
             showsChanges_ = !showsChanges_;
+            if (showsChanges_ && !isPlaying()) {
+                goPastTheFirst();
+            }
             break;
         case Command::DeleteEveryOther: {
             const std::size_t stays = current_ / 2;
@@ -246,6 +251,13 @@ void EditorModel::choose(std::vector<FrameRange> frames, std::size_t current) {
 void EditorModel::selectAll() {
     select(0);
     select(clip().frames.size() - 1, true);
+}
+
+// For what is about the frame before. A person who turns it on at the first one would see nothing.
+void EditorModel::goPastTheFirst() {
+    if (isOnlyFirst()) {
+        select(1);
+    }
 }
 
 void EditorModel::step(std::ptrdiff_t by) { select(current_ + static_cast<std::size_t>(by)); }
@@ -356,7 +368,7 @@ void EditorModel::dragCrop(const Area& from, CropGrip grip, int right, int down)
 void EditorModel::setBrushSize(int size) noexcept { brushSize_ = std::clamp(size, SmallestBrush, LargestBrush); }
 
 void EditorModel::beginStroke(Mask::Point at) {
-    if (mode_ == Mode::Freezing) {
+    if (mode_ == Mode::Freezing && canFreeze()) {
         stroke_.emplace(clip().store->width(), clip().store->height());
         strokeAt_ = at;
         moveStroke(at);

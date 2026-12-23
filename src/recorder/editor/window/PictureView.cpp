@@ -128,7 +128,7 @@ void PictureView::refresh() {
     showLatest();  // it may have been made before
     showCropFrame();
     showStroke();
-    if (model_.mode() != Mode::Freezing) {
+    if (model_.mode() != Mode::Freezing || !model_.canFreeze()) {
         showBrush(std::nullopt);
     }
     if (const std::wstring now = name(); AutomationProperties::GetName(whole_) != now) {
@@ -214,6 +214,9 @@ void PictureView::press(const xaml::Input::PointerRoutedEventArgs& pointer) {
         }
     } else if (model_.mode() == Mode::Freezing) {
         model_.beginStroke(place_->toRecorded(at.X, at.Y));
+        if (!model_.stroke()) {
+            return;
+        }
         stroke_.Points().Clear();
         stroke_.Points().Append(at);
         stroke_.Points().Append({at.X + 0.01F, at.Y});  // a line without length wouldn't show
@@ -245,7 +248,7 @@ void PictureView::move(const xaml::Input::PointerRoutedEventArgs& pointer) {
         }
     } else if (model_.mode() == Mode::Cropping) {
         controls::showCropCursor(gripUnder(at, isFinger(pointer)));
-    } else if (model_.mode() == Mode::Freezing) {
+    } else if (model_.mode() == Mode::Freezing && model_.canFreeze()) {
         showBrush(at);
     }
 }
