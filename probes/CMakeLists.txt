@@ -45,6 +45,9 @@ snip_add_probe(ShortcutTest snip_keys dwmapi)
 # Shows nothing. Keeps the processor busy for a minute with made-up pictures.
 snip_add_probe(RecordingSpeed snip_recorder)
 
+# What a recording costs while it runs, with a made-up screen on the graphics chip
+snip_add_probe(RecordingCost snip_recorder d3d11 dxgi ole32)
+
 # Records the screen for twelve seconds and saves nothing of what it saw. Shows a small moving
 # window meanwhile.
 snip_add_probe(RecordScreen snip_recorder dwmapi gdi32 shell32)
