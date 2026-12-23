@@ -1,5 +1,6 @@
 #include "settings/SettingsWindow.h"
 
+#include "core/FileNames.h"
 #include "core/Saving.h"
 #include "text/Text.h"
 #include "ui/Paint.h"
@@ -43,11 +44,13 @@ TextBlock write(const winrt::hstring& what, double size, bool quiet = false) {
     return block;
 }
 
-// "D:\\Client work" as people call it, and what is wrong with it if it isn't there.
-std::wstring lastPart(const std::wstring& path) {
-    const std::size_t end = path.find_last_not_of(L'\\');
-    const std::size_t line = end == std::wstring::npos ? end : path.rfind(L'\\', end);
-    return line == std::wstring::npos || path[end] == L':' ? path : path.substr(line + 1, end - line);
+ToggleSwitch makeSwitch(Text label, bool on) {
+    ToggleSwitch toggle;
+    toggle.Header(winrt::box_value(words(label)));
+    toggle.OnContent(winrt::box_value(words(Text::On)));
+    toggle.OffContent(winrt::box_value(words(Text::Off)));
+    toggle.IsOn(on);
+    return toggle;
 }
 
 bool isGone(const std::wstring& path) {
@@ -188,11 +191,7 @@ void SettingsWindow::add(const Panel& page, const PageRow& row) {
         case Kind::Look: addLooks(page); break;
         case Kind::GifRate: addGifRate(page, row); break;
         case Kind::StartAtSignIn: {
-            ToggleSwitch toggle;
-            toggle.Header(winrt::box_value(words(row.label)));
-            toggle.OnContent(winrt::box_value(words(Text::On)));
-            toggle.OffContent(winrt::box_value(words(Text::Off)));
-            toggle.IsOn(doors_.startsAtSignIn());
+            const ToggleSwitch toggle = makeSwitch(row.label, doors_.startsAtSignIn());
             toggle.Toggled([this](const auto& sender, const auto&) {
                 const bool on = sender.template as<ToggleSwitch>().IsOn();
                 if (on != doors_.startsAtSignIn()) {
@@ -212,11 +211,7 @@ void SettingsWindow::add(const Panel& page, const PageRow& row) {
 void SettingsWindow::addSwitch(const Panel& page, const PageRow& row) {
     StackPanel both;
     both.Spacing(4);
-    ToggleSwitch toggle;
-    toggle.Header(winrt::box_value(words(row.label)));
-    toggle.OnContent(winrt::box_value(words(Text::On)));
-    toggle.OffContent(winrt::box_value(words(Text::Off)));
-    toggle.IsOn(settings_.*row.value);
+    const ToggleSwitch toggle = makeSwitch(row.label, settings_.*row.value);
     both.Children().Append(toggle);
     if (row.help) {
         both.Children().Append(write(words(*row.help), 12, true));
@@ -361,7 +356,7 @@ void SettingsWindow::listFolders(const Panel& list) {
         if (path.empty()) {
             continue;
         }
-        const std::wstring name = lastPart(path);
+        const std::wstring name = folderName(path);
         StackPanel row;
         row.Orientation(Orientation::Horizontal);
         row.Spacing(12);

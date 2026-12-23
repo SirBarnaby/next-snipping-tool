@@ -11,16 +11,6 @@ namespace snip::app {
 using Button = Card::Button;
 using What = link::Message::What;
 
-std::wstring folderName(const std::wstring& path) {
-    const std::size_t end = path.find_last_not_of(L'\\');
-    if (end == std::wstring::npos) {
-        return path;
-    }
-    const std::wstring whole = path.substr(0, end + 1);
-    const std::size_t line = whole.rfind(L'\\');
-    return whole.back() == L':' || line == std::wstring::npos ? path : whole.substr(line + 1);
-}
-
 App::App(Places places, Doors doors)
     : places_(std::move(places)),
       doors_(std::move(doors)),

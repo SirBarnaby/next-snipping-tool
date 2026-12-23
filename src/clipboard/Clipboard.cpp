@@ -1,6 +1,6 @@
 #include "clipboard/Clipboard.h"
 
-#include "win/Handle.h"
+#include "win/HiddenWindow.h"
 
 #include <shlobj.h>
 
@@ -10,7 +10,6 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -122,12 +121,14 @@ std::vector<char> readFile(const std::wstring& path) {
 }  // namespace
 
 Clipboard::Clipboard(Copied copied) : copied_(std::move(copied)) {
-    std::promise<DWORD> started;
-    auto error = started.get_future();
+    std::promise<void> started;
+    auto hasStarted = started.get_future();
     thread_ = std::thread([this, promise = std::move(started)]() mutable { run(std::move(promise)); });
-    if (const DWORD code = error.get(); code != ERROR_SUCCESS) {
+    try {
+        hasStarted.get();
+    } catch (...) {
         thread_.join();
-        throw std::system_error(static_cast<int>(code), std::system_category(), "a window for the clipboard");
+        throw;
     }
 }
 
@@ -351,18 +352,12 @@ LRESULT CALLBACK Clipboard::onMessage(HWND window, UINT message, WPARAM wide, LP
     return DefWindowProcW(window, message, wide, data);
 }
 
-void Clipboard::run(std::promise<DWORD> started) noexcept {
-    WNDCLASSW description{};
-    description.lpfnWndProc = onMessage;
-    description.hInstance = GetModuleHandleW(nullptr);
-    description.lpszClassName = WindowClass;
-    RegisterClassW(&description);  // may be there already
-    window_ = CreateWindowExW(0, WindowClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, description.hInstance, nullptr);
-    if (window_) {
-        SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-    }
-    started.set_value(window_ ? ERROR_SUCCESS : GetLastError());
-    if (!window_) {
+void Clipboard::run(std::promise<void> started) noexcept {
+    try {
+        window_ = makeHiddenWindow(WindowClass, onMessage, this, Hears::Messages);
+        started.set_value();
+    } catch (...) {
+        started.set_exception(std::current_exception());
         return;
     }
     MSG message;

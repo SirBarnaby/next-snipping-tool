@@ -1,6 +1,6 @@
 #include "app/Session.h"
 
-#include "win/Handle.h"
+#include "win/HiddenWindow.h"
 
 #include <wtsapi32.h>
 
@@ -29,22 +29,10 @@ bool isLocked() noexcept {
     return reinterpret_cast<const WTSINFOEXW*>(memory)->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
 }
 
-Session::Session(Events events, const std::wstring& apart) : events_(std::move(events)) {
-    const std::wstring name = WindowClass + apart;
-    WNDCLASSW description{};
-    description.lpfnWndProc = onMessage;
-    description.hInstance = GetModuleHandleW(nullptr);
-    description.lpszClassName = name.c_str();
-    if (!RegisterClassW(&description) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        throwLastError("RegisterClass");
-    }
-    // Never shown, but a real window: message-only ones don't hear that Windows shuts down.
-    window_ = CreateWindowExW(WS_EX_TOOLWINDOW, name.c_str(), L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
-                              description.hInstance, nullptr);
-    if (!window_) {
-        throwLastError("a window for the session");
-    }
-    SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+Session::Session(Events events, const std::wstring& apart)
+    : events_(std::move(events)),
+      // A message-only window wouldn't hear that Windows shuts down.
+      window_(makeHiddenWindow(WindowClass + apart, onMessage, this, Hears::Broadcasts)) {
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);
     // It may have been started again after a fault while the PC is locked.
     set(Locked, isLocked());

@@ -52,7 +52,7 @@ public:
 
 private:
     static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
-    void run(std::promise<DWORD> started) noexcept;
+    void run(std::promise<void> started) noexcept;
     void hand(std::function<void()> work);
     void work();
 

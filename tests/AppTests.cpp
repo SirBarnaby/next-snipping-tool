@@ -355,8 +355,9 @@ void worksWhileAFolderIsChosen() {
     };
     tested.picked = place.at(L"Receipts");
     tested.app.pressed(Button::Move);
-    CHECK(asked == 1 && tested.waitFor([&] { return place.count(L"Receipts") == 1; }));
-    CHECK(place.count(L"Screenshots") == 0 && tested.app.saving().lastUsed() == place.at(L"Receipts"));
+    // For a moment it is in both, so that it is never in neither.
+    CHECK(asked == 1 && tested.waitFor([&] { return place.count(L"Receipts") == 1 && place.count(L"Screenshots") == 0; }));
+    CHECK(tested.app.saving().lastUsed() == place.at(L"Receipts"));
     CHECK(tested.shown().starts_with(L"Copied "));  // still about the newer one
 }
 

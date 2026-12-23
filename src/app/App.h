@@ -149,7 +149,4 @@ private:
     std::unique_ptr<link::Link> link_;
 };
 
-// The last part of a path, as people call the folder. "D:\" stays as it is.
-[[nodiscard]] std::wstring folderName(const std::wstring& path);
-
 }  // namespace snip::app

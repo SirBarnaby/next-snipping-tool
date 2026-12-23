@@ -460,7 +460,7 @@ int writeUntilEnded(const fs::path& own, const fs::path& work) {
 
 void losesNothingInACrash(const TestFolder& test, const wchar_t* program) {
     std::size_t waited = 0;
-    for (const DWORD after : {120, 177, 231, 333}) {
+    for (const DWORD after : {40, 97, 151, 253}) {
         const fs::path own = test / (L"crash own " + std::to_wstring(after)).c_str();
         const fs::path work = test / (L"crash work " + std::to_wstring(after)).c_str();
         fs::create_directories(work);
@@ -471,6 +471,11 @@ void losesNothingInACrash(const TestFolder& test, const wchar_t* program) {
         CHECK(CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process));
         CloseHandle(process.hThread);
         const Handle child(process.hProcess);
+        // Counted from its first snip. On a busy PC a process can take longer than this to start.
+        const ULONGLONG longest = GetTickCount64() + 10000;
+        while (namesIn(own).empty() && GetTickCount64() < longest) {
+            Sleep(1);
+        }
         Sleep(after);
         TerminateProcess(child.get(), 1);
         WaitForSingleObject(child.get(), 5000);

@@ -1,6 +1,6 @@
 #include "link/Link.h"
 
-#include "win/Handle.h"
+#include "win/HiddenWindow.h"
 
 #include <utility>
 
@@ -19,22 +19,9 @@ std::wstring className(Role role, const std::wstring& apart) {
 
 }  // namespace
 
-Link::Link(Role role, Heard heard, const std::wstring& apart) : heard_(std::move(heard)) {
-    const std::wstring name = className(role, apart);
-    WNDCLASSW description{};
-    description.lpfnWndProc = onMessage;
-    description.hInstance = GetModuleHandleW(nullptr);
-    description.lpszClassName = name.c_str();
-    if (!RegisterClassW(&description) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        throwLastError("RegisterClass");
-    }
-    // A window that only gets messages. It is never on the screen and in no list of windows.
-    window_ = CreateWindowExW(0, name.c_str(), L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, description.hInstance, nullptr);
-    if (!window_) {
-        throwLastError("a window for messages");
-    }
-    SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-}
+Link::Link(Role role, Heard heard, const std::wstring& apart)
+    : heard_(std::move(heard)),
+      window_(makeHiddenWindow(className(role, apart), onMessage, this, Hears::Messages)) {}
 
 Link::~Link() {
     DestroyWindow(window_);

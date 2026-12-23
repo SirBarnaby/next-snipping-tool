@@ -98,6 +98,8 @@ if(MSVC)
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
   add_library(snip_controls STATIC src/controls/ControlsWindow.cpp)
   target_link_libraries(snip_controls PUBLIC snip_settings dwmapi user32 windowsapp)
+  # These headers take most of the build otherwise.
+  target_precompile_headers(snip_controls PRIVATE src/controls/Xaml.h)
   function(snip_use_controls target)
     target_link_libraries(${target} PRIVATE snip_controls)
     target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/controls/Controls.manifest)
@@ -106,6 +108,7 @@ if(MSVC)
   # The settings window. It runs in a process of its own.
   add_library(snip_settings_window STATIC src/settings/SettingsWindow.cpp)
   target_link_libraries(snip_settings_window PUBLIC snip_controls snip_ui)
+  target_precompile_headers(snip_settings_window PRIVATE src/controls/Xaml.h)
   target_compile_definitions(snip_settings_window PUBLIC SNIP_VERSION="${PROJECT_VERSION}")
 
   # The shortcut and the keys while an area is chosen.

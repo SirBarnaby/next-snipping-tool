@@ -1,6 +1,6 @@
 #include "app/Shell.h"
 
-#include "app/App.h"
+#include "core/FileNames.h"
 #include "core/StartOrder.h"
 #include "text/Text.h"
 #include "win/Com.h"

@@ -18,6 +18,8 @@ using link::Link;
 using link::Message;
 using link::Role;
 
+constexpr DWORD LongestStartMs = 5000;  // for another process of ours that is only just starting
+
 struct Ole {
     Ole() { require(OleInitialize(nullptr), "OleInitialize"); }
     ~Ole() { OleUninitialize(); }
@@ -102,7 +104,6 @@ int runApp(const StartOrder& order, const Setup& setup) {
     const OnlyOne only(L"SnippingApp" + setup.places.apart);
     if (!only.isFirst()) {
         // It runs already. Someone who starts it by hand wants to see its settings.
-        constexpr DWORD LongestStartMs = 5000;
         if (!order.isQuiet) {
             (void)bringForward(Role::App, setup.places.apart, LongestStartMs);
         }
@@ -149,7 +150,6 @@ int runApp(const StartOrder& order, const Setup& setup) {
 int runSettings(const Setup& setup) {
     const OnlyOne only(L"SnippingSettings" + setup.places.apart);
     if (!only.isFirst()) {
-        constexpr DWORD LongestStartMs = 5000;
         (void)bringForward(Role::Settings, setup.places.apart, LongestStartMs);
         return 0;
     }

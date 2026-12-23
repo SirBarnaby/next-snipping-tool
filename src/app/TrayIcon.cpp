@@ -1,7 +1,7 @@
 #include "app/TrayIcon.h"
 
 #include "ui/Sample.h"
-#include "win/Handle.h"
+#include "win/HiddenWindow.h"
 
 #include <shellapi.h>
 #include <windowsx.h>
@@ -72,23 +72,10 @@ std::wstring menuWords(const std::wstring& words) {
 }
 
 TrayIcon::TrayIcon(std::function<std::vector<TrayItem>()> ask, std::function<void(const TrayItem&)> chosen)
-    : ask_(std::move(ask)), chosen_(std::move(chosen)) {
-    WNDCLASSW description{};
-    description.lpfnWndProc = onMessage;
-    description.hInstance = GetModuleHandleW(nullptr);
-    description.lpszClassName = WindowClass;
-    if (!RegisterClassW(&description) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        throwLastError("RegisterClass");
-    }
-    // Never shown, but a real window: message-only ones don't hear that the taskbar was made
-    // again, and can't come to the front for the menu.
-    window_ = CreateWindowExW(WS_EX_TOOLWINDOW, WindowClass, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
-                              description.hInstance, nullptr);
-    if (!window_) {
-        throwLastError("a window for the icon");
-    }
-    SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-}
+    : ask_(std::move(ask)),
+      chosen_(std::move(chosen)),
+      // A message-only window wouldn't hear that the taskbar was made again.
+      window_(makeHiddenWindow(WindowClass, onMessage, this, Hears::Broadcasts)) {}
 
 TrayIcon::~TrayIcon() {
     hide();

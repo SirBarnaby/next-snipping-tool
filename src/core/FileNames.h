@@ -34,4 +34,7 @@ private:
 // after _3.
 [[nodiscard]] std::wstring nextName(const std::wstring& stem);
 
+// The last part of a path, as people call the folder. "D:\" stays as it is.
+[[nodiscard]] std::wstring folderName(const std::wstring& path);
+
 }  // namespace snip
