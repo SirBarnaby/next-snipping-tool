@@ -50,13 +50,15 @@ if(MSVC)
     ForbiddenWindows.cpp
     KeepAwake.cpp
     NoticeWindow.cpp
+    PlayingGif.cpp
     RecorderBar.cpp
     RecordingFiles.cpp
     RecordingSession.cpp
     ScreenFollower.cpp
     editor/AppLink.cpp
-    editor/SharedRecording.cpp)
-  target_link_libraries(snip_recorder PUBLIC snip_link snip_screen snip_settings snip_ui comctl32 dwmapi uiautomationcore wtsapi32)
+    editor/SharedRecording.cpp
+    gif/GifFrames.cpp)
+  target_link_libraries(snip_recorder PUBLIC snip_link snip_screen snip_settings snip_ui comctl32 dwmapi ole32 propsys shlwapi uiautomationcore windowscodecs wtsapi32)
 
   # The editor's window. A program with it also needs snip_use_controls().
   add_library(snip_editor STATIC
