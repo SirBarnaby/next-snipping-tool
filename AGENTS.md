@@ -41,6 +41,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 - Make one `Controls` first, then the window. Give it content with `setContent()`, then `show()` and `run()`. In CMake call `snip_use_controls(target)`, which adds the manifest that Windows insists on.
 - It follows light and dark, scaling, size, Tab going round, Alt+F4 and menus that close when the window moves. `onClosing()` can keep it open to ask a question first. Dialogs need `root().XamlRoot()`.
+- `onWindowsEnds()` says what would be lost when Windows shuts down. Windows then waits, and the window asks as if it were closed by hand.
 - With `unseen` it works without ever reaching the screen, which the tests use. Tips come through `setTip()`, because they have windows of their own.
 - `controls/Parts.h` has small helpers: finding a part by its name, the mouse pointer, what Narrator should say by itself, and an `Image` for the window. `CropFrameView` draws the frame for cropping, `SaveQuestion` asks before closing.
 - Such a process ends with `Controls::endProcess()` and not by returning, once everything of ours is done. Otherwise it hangs inside Windows now and then, without a window, and that window can't be opened again.
@@ -50,6 +51,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 `link::Link` (`src/link/Link.h`) carries a `Message` from one process to another. Settings don't go this way: they are in the registry, where everyone hears of a change.
 
 - `send()` says whether the other side has taken the message. Whoever hears one only notes what to do and answers later.
+- `GifNotSaved` from the app comes in three kinds. By itself: the app has the file and tries again. With `isLost`: it couldn't even keep the file, so the changes are only in the editor. With `isCopy`: it was for the clipboard, and nobody tries that again.
 - The app alone decides where a finished GIF goes. The editor writes it into the app's own folder, closes it and sends `SaveGif` or `CopyGif`. Once that is taken, the file is the app's. The answer says where the GIF is now, in `saved`.
 - The editor sends the last `saved` back with every save, so an app that was started again knows the place too. The app writes over that file only if its stamp is still the same. Otherwise it is someone else's, and the GIF gets a name of its own beside it.
 - If the app is gone, the editor keeps the file, starts the app and sends again.
@@ -61,7 +63,10 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 - Everything happens on the main thread. What other threads report comes through `Inbox`, in order.
 - Whatever opens something, such as a folder picker or another process, is a door that is handed in. So tests go through whole journeys without anything appearing.
-- A finished recording comes in through `gifTaken()`. What the editor hands over comes through the link.
+- Each version of a snip or GIF says what it is: as it was taken, a new one to save, or one only for the clipboard. The last kind never changes where the snip is saved or waits to be.
+- `app/RecorderSide` is where the recorder and the app meet, each in its own words. The app hears `gifStopped()` at once and `gifFinished()` when the file is there. The card never says "Copied" before that, and a GIF that is late never replaces anything newer.
+- `capture::Screens` has the one capture of each screen. Whoever wants pictures takes it from there.
+- What the editor hands over comes through the link.
 - `app::run()` (`src/app/Program.h`) is what the process does, as the app, the settings window or the GIF editor. The editor goes in there, beside `runSettings()`. The app starts it through `Editors`, which notices one that ends by a fault: any exit code but 0 counts as one.
 - A test runs the same code in processes of its own with a `Setup` that has other places.
 

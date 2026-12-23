@@ -1,9 +1,11 @@
 #pragma once
 
 #include "core/Card.h"
+#include "text/Text.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <utility>
@@ -47,6 +49,11 @@ enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkG
 // and the changes with it.
 [[nodiscard]] Card changesNotSavedCard(std::optional<SaveFailure> why, bool isSnip = false);
 
+// A recording was canceled. Undo finishes it, as Stop would have.
+[[nodiscard]] Card canceledCard();
+// There is no GIF. `what` says it, and `why` is there if the person can do something about it.
+[[nodiscard]] Card noGifCard(Text what, std::optional<SaveFailure> why);
+
 // What the person says when a window with changes is closed.
 enum class SaveAnswer { Save, DontSave, Cancel };
 
@@ -63,13 +70,33 @@ public:
 
     // The mouse was let go. What is chosen at this moment counts.
     [[nodiscard]] std::optional<SaveJob> snipTaken(SnipNumber snip);
+
+    // ---- a GIF. Its recording is over at once, and its file comes a while later
+    // What is chosen at this moment counts here too. `note` says why it ended, if nobody asked it to.
+    void gifStopped(SnipNumber gif, std::wstring note);
+    void gifTakesLong() noexcept { isSlow_ = true; }  // so the card says what it waits for
+    enum class Clipboard { Copied, HasNewer };
+    // The file is there. If something newer is on the clipboard, or another card has come, the GIF
+    // gets a card of its own once that one is closed.
+    [[nodiscard]] std::optional<SaveJob> gifFinished(SnipNumber gif, Clipboard clipboard);
+    void gifFailed(SnipNumber gif);  // there is none
+    // A crash had left it. It is saved if a folder is chosen, and otherwise has a card of its own.
+    [[nodiscard]] std::optional<SaveJob> gifFound(SnipNumber gif, std::wstring note);
+    [[nodiscard]] bool isFinishing(SnipNumber gif) const noexcept;
+    // Whether it has a card of its own, or will have one.
+    [[nodiscard]] bool hasOwnCard(SnipNumber gif) const noexcept;
+    // The GIF that has a card of its own, while that is the one that shows.
+    [[nodiscard]] std::optional<SnipNumber> ownCard() const noexcept;
+    void ownCardCopied();
+
     // Whether the newest snip got onto the clipboard. Without word of it, it did.
     void copied(bool worked) noexcept { isCopied_ = worked; }
 
     // The buttons.
     void undoStop();
     [[nodiscard]] std::vector<SaveJob> saveTheseToo();
-    [[nodiscard]] std::optional<SaveJob> saveLast();  // Save, and its shortcut. Saving stays as it is
+    [[nodiscard]] std::optional<SaveJob> saveLast();  // the shortcut for it. Saving stays as it is
+    [[nodiscard]] std::optional<SaveJob> saveShown();  // Save on the card, which may be about an older GIF
     // The same for one that an editor hands over and that has no file yet.
     [[nodiscard]] SaveJob saveOnce(SnipNumber snip);
     // A new version is written over its file in that folder. Nobody has to be told unless that
@@ -82,6 +109,8 @@ public:
     // What became of a job.
     void saved(SnipNumber snip);
     void failed(SnipNumber snip, SaveFailure why);
+    // A new version couldn't even be kept, so everything is as it was before saveOnce() or saveAgain().
+    void takenBack(SnipNumber snip);
     // One that was still waiting when the app ended. It is tried again like any other.
     void goOn(const SaveJob& left);
     // Everything that waits, for another try.
@@ -99,13 +128,28 @@ public:
 private:
     // The card below a failure card, which covers it until it is closed.
     enum class Showing { Nothing, Copied, Counting, Stopped };
-    enum class State { Kept, Writing, Waiting, Saved };
+    enum class State {
+        Unfinished,  // a GIF without its file. If it has a folder it goes there then
+        Kept,
+        Writing,
+        Waiting,
+        Saved,
+    };
     struct Snip {
         SnipNumber number;
         State state;
         Folder folder;  // unless only kept
         SaveFailure why{};
         bool isAgain = false;  // its file is there, and only a newer version is on its way
+        State before = State::Kept;  // a newer version came
+        std::wstring note;           // why a recording ended by itself
+        bool isOnlyReady = false;    // a GIF that isn't on the clipboard, because something newer is
+    };
+    // A GIF that came too late for the card it had.
+    struct OwnCard {
+        SnipNumber gif;
+        bool wasFound;
+        bool isCopied = false;
     };
 
     [[nodiscard]] Snip* find(SnipNumber number) noexcept;
@@ -115,6 +159,10 @@ private:
     void startCount(const Folder& folder);
     [[nodiscard]] bool isSinceStopping(const Snip& snip) const noexcept;
     [[nodiscard]] Card failureCard() const;
+    [[nodiscard]] Card cardOf(const OwnCard& own) const;
+    // The first line, or none as long as there is nothing to say, and then why a recording ended.
+    void write(Card& card, std::wstring words) const;
+    void open(std::optional<Folder> folder);
 
     std::optional<Folder> chosen_;
     Folder lastUsed_;
@@ -123,6 +171,8 @@ private:
     Showing showing_ = Showing::Nothing;
     bool failureOpen_ = false;
     bool isCopied_ = true;
+    bool isSlow_ = false;  // the newest GIF
+    std::deque<OwnCard> own_;
     Folder countFolder_;
     std::size_t count_ = 0;
     Folder stopped_;  // what was chosen before saving was stopped

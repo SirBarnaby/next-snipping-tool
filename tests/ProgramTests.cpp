@@ -4,15 +4,18 @@
 // The test starts itself for the others, with the name of its places before the usual words.
 
 #include "Check.h"
+#include "GifSamples.h"
 #include "OnWindows.h"
 #include "app/Program.h"
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "files/Png.h"
+#include "recorder/RecordingFiles.h"
 #include "settings/SettingsStore.h"
 
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -39,7 +42,8 @@ Setup setupFor(const std::wstring& name) {
                        .isTest = true},
             .signIn = L"Software\\" + name + L"\\SignIn",
             .classes = L"Software\\" + name + L"\\Classes",
-            .startSelf = [name](const std::wstring& words) { return startSelf(name + L" " + words); }};
+            .startSelf = [name](const std::wstring& words) { return startSelf(name + L" " + words); },
+            .firstWords = {name}};
 }
 
 template <typename Holds>
@@ -184,6 +188,34 @@ void savesWhereFileExplorerSays(const Setup& setup) {
     CHECK(Session::end(name) && endsWell(app));
 }
 
+void findsWhatACrashLeft(const Setup& setup) {
+    // A recording was running when the app went. Its GIF is there up to the last whole frame, and
+    // goes into the folder that is chosen now.
+    const fs::path work = fs::temp_directory_path() / setup.places.apart / L"Recorded";
+    fs::create_directories(work);
+    const fs::path recordings = fs::path(setup.places.ownFolder) / L"Recordings";
+    fs::create_directories(recordings);
+    auto gif = test::encode({{.picture = test::plain(8, 8, 0xFF0000), .delay = test::Hundredths{10}}});
+    gif.pop_back();  // the byte that ends it
+    std::ofstream(recorder::unfinishedGifIn(recordings), std::ios::binary)
+        .write(reinterpret_cast<const char*>(gif.data()), static_cast<std::streamsize>(gif.size()));
+    const SettingsStore store(setup.places.registry);
+    const FolderSettings before = store.loadFolders();
+    FolderSettings chosen = before;
+    chosen.chosen = work.wstring();
+    store.saveFolders(chosen, before);
+
+    const Handle app = setup.startSelf(QuietWord);
+    const auto isSaved = [&] {
+        const auto files = fs::directory_iterator(work);
+        return std::any_of(begin(files), end(files), [](const auto& file) { return file.path().extension() == L".gif"; });
+    };
+    CHECK(waitFor(isSaved));
+    CHECK(fs::is_empty(recordings));
+    CHECK(Session::end(setup.places.apart) && endsWell(app));
+    store.saveFolders(before, chosen);
+}
+
 void opensADrawingOnce(const Setup& setup) {
     const fs::path file = fs::temp_directory_path() / setup.places.apart / L"a.png";
     std::ofstream(file, std::ios::binary) << "no picture";
@@ -248,6 +280,7 @@ int wmain(int argc, wchar_t** argv) {
     runsOnce(setup);
     opensItsSettingsAtTheFirstStart(setup);
     savesWhereFileExplorerSays(setup);
+    findsWhatACrashLeft(setup);
     opensADrawingOnce(setup);
     return snip::test::checkResult();
 }

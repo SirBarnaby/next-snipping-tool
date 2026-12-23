@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace snip::app {
 
@@ -16,6 +17,9 @@ struct Setup {
     std::wstring signIn;   // see SignIn
     std::wstring classes;  // see ExplorerMenu
     std::function<Handle(const std::wstring& words)> startSelf;
+    // What stands before all other words when it is started like this. The recorder starts its
+    // editor by itself, because it hands over more than words.
+    std::vector<std::wstring> firstWords = {};
     // Is the GIF editor, until that is closed. It comes with the recorder, which this part of the
     // program doesn't know.
     std::function<int(const StartOrder& order, const Setup& setup)> edit;

@@ -196,7 +196,8 @@ void SaveDesk::hear(const link::Message& message) {
         if (job.task == Task::Save) {
             refused_ = job.clip;
         }
-        end(Failure::Saving, message.why);
+        // If it was only the clipboard, `why` says nothing.
+        end(Failure::Saving, message.isCopy && !message.isLost ? std::nullopt : std::optional(message.why));
     } else if (saved && job.task == Task::Save) {
         appHasNow(job.clip, message.saved);
         end();

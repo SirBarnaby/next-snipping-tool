@@ -28,10 +28,11 @@ public:
         Image picture;
         std::uint64_t snip = 0;  // the app's number for it
         link::Message::Saved saved;
+        bool isChanged = false;  // the picture shows more than the saved file
         std::wstring registry;  // remembers the pen
         bool isUnseen = false;
         // Those of DrawLife, without what the window does itself.
-        std::function<std::variant<std::wstring, SaveFailure>(const Image& picture)> write;
+        std::function<DrawLife::Written(const Image& picture)> write;
         std::function<void(const std::wstring& file)> remove;
         std::function<bool()> isAppThere;
         std::function<bool(const link::Message& message)> send;
@@ -68,6 +69,7 @@ private:
 
     void bind();
     void bindCropFrame();
+    [[nodiscard]] DrawLife::Written write(const Sheet& sheet) const;
     void step(const std::function<void()>& change);  // something was done, so everything is shown anew
     void showInk();
     void showSheet();

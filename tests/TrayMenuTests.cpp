@@ -87,6 +87,10 @@ void understandsHowItIsStarted() {
     CHECK((read({L"--draw", L"77", L"C:\\Own\\a b.png", L"5", L"D:\\Work\\a.png"}) ==
            StartOrder{.as = As::Drawing, .snip = snip}));
     CHECK(wordsFor(snip) == L"--draw 77 \"C:\\Own\\a b.png\" 5 \"D:\\Work\\a.png\"");
+    StartOrder::Snip changed = snip;
+    changed.isChanged = true;
+    CHECK(wordsFor(changed) == wordsFor(snip) + L" --changed");
+    CHECK(read({L"--draw", L"77", snip.file, L"5", snip.saved.place, L"--changed"}).snip == changed);
     CHECK(read({L"--draw", L"77", L"a.png"}).snip.saved.place.empty() && read({L"--draw", L"0", L"a.png"}) == StartOrder{});
     CHECK(read({L"--save-here"}) == StartOrder{} && read({L"--save-here", L""}) == StartOrder{});
 }

@@ -327,6 +327,18 @@ void tellsOfANewVersionOnlyIfItFails() {
     saving.saved(1);  // that was told, so its end is too
     CHECK(shown(saving).starts_with(L"Saved to Client work"));
 
+    // The new version couldn't even be kept. So nothing waits, and there is nothing to tell.
+    const std::wstring earlier = shown(saving);
+    saving.saveAgain(1, ClientWork);
+    saving.takenBack(1);
+    CHECK(saving.waiting() == 0 && shown(saving) == earlier);
+    Saving fresh(Screenshots);
+    (void)take(fresh, 1);
+    fresh.cardClosed();
+    (void)fresh.saveOnce(1);
+    fresh.takenBack(1);
+    CHECK(shown(fresh) == L"nothing" && fresh.waiting() == 0 && fresh.saveLast());  // it can still be saved
+
     // The newest is still the newest, whatever comes back.
     (void)take(saving, 5);
     saving.saveAgain(2, Receipts);
@@ -374,6 +386,100 @@ void saysThatCopyingFailed() {
     CHECK(shown(saving) == L"Copied. Saving is off. | Save this too, Pin, Draw");
 }
 
+using Clip = Saving::Clipboard;
+constexpr wchar_t Locked[] = L"Stopped when the PC was locked.";
+
+void aGifTakesAWhile() {
+    // Clipboard only. Nothing is said to be copied before it is.
+    Saving saving(Screenshots);
+    saving.gifStopped(1, {});
+    CHECK(shown(saving) == L" | Save to Screenshots, Pin, Draw" && saving.card()->staysOpen && saving.isFinishing(1));
+    saving.gifTakesLong();
+    CHECK(shown(saving) == L"Finishing the GIF | Save to Screenshots, Pin, Draw");
+    CHECK(!saving.gifFinished(1, Clip::Copied));
+    CHECK(shown(saving) == L"Copied | Save to Screenshots, Pin, Draw" && !saving.card()->staysOpen && !saving.isFinishing(1));
+    CHECK((saving.saveLast() == SaveJob{1, Screenshots}));
+
+    // Save was pressed before the file was there.
+    saving.gifStopped(2, Locked);
+    CHECK(shown(saving) == std::wstring(Locked) + L" | Save to Screenshots, Pin, Draw");
+    CHECK(!saving.saveShown());
+    CHECK((saving.gifFinished(2, Clip::Copied) == SaveJob{2, Screenshots}));
+    saving.saved(2);
+    CHECK(shown(saving) == L"Saved to Screenshots / Stopped when the PC was locked. | Pin, Draw, Move");
+    (void)take(saving, 3);
+    CHECK(shown(saving) == L"Copied | Save to Screenshots, Pin, Draw");  // that was only about the GIF
+
+    // Its card was closed while it was still being finished.
+    saving.gifStopped(4, {});
+    saving.cardClosed();
+    CHECK(shown(saving) == L"nothing" && !saving.gifFinished(4, Clip::Copied));
+    CHECK(shown(saving) == L"Copied | Save to Screenshots, Pin, Draw");
+}
+
+void aGifCountsInItsSeries() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)take(saving, 1);
+    saving.gifStopped(2, {});
+    CHECK(shown(saving) == L" | Stop saving, Pin, Draw, Move");
+    saving.gifTakesLong();
+    CHECK(shown(saving) == L"Finishing the GIF | Stop saving, Pin, Draw, Move");
+    saving.choose({});  // what was chosen at Stop counts
+    (void)take(saving, 3);
+    CHECK((saving.gifFinished(2, Clip::HasNewer) == SaveJob{2, ClientWork}));
+    saving.saved(2);
+    CHECK(shown(saving) == L"Copied. Saving is off. | Save this too, Pin, Draw");
+    CHECK(!saving.chosen());
+}
+
+void aLateGifHasACardOfItsOwn() {
+    Saving saving(Screenshots);
+    saving.gifStopped(1, {});
+    (void)take(saving, 2);
+    CHECK(!saving.gifFinished(1, Clip::HasNewer) && !saving.ownCard());
+    CHECK(shown(saving) == L"Copied | Save to Screenshots, Pin, Draw");  // the newer one goes first
+    saving.cardClosed();
+    CHECK(saving.ownCard() == 1);
+    CHECK(shown(saving) == L"GIF ready | Copy, Save to Screenshots, Pin, Draw");
+    CHECK(shown(saving, true) == L"GIF ready | Copy, Save to Screenshots");
+    saving.ownCardCopied();
+    CHECK(shown(saving) == L"Copied | Save to Screenshots, Pin, Draw");
+    CHECK((saving.saveShown() == SaveJob{1, Screenshots}));
+    saving.saved(1);
+    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move" && !saving.ownCard());
+    saving.cardClosed();
+    CHECK(shown(saving) == L"nothing");
+
+    // Something was copied in another program since Stop, and no snip has come.
+    saving.gifStopped(3, {});
+    CHECK(!saving.gifFinished(3, Clip::HasNewer));
+    CHECK(shown(saving) == L"GIF ready | Copy, Save to Screenshots, Pin, Draw");
+    (void)take(saving, 4);  // it waits until that card is closed, and can still be saved
+    saving.cardClosed();
+    CHECK(saving.ownCard() == 3 && (saving.saveShown() == SaveJob{3, Screenshots}));
+}
+
+void aRecordingCanComeToNothing() {
+    Saving saving(Screenshots);
+    saving.gifStopped(1, {});
+    saving.gifFailed(1);
+    CHECK(shown(saving) == L"nothing" && !saving.isFinishing(1));
+    saving.choose(ClientWork);
+    (void)take(saving, 2);
+    saving.gifStopped(3, {});
+    saving.gifFailed(3);
+    CHECK(shown(saving) == L"Saved to Client work | Stop saving, Pin, Draw, Move");
+
+    // What a crash has left goes where a snip would go now, or has a card of its own.
+    CHECK((saving.gifFound(4, Locked) == SaveJob{4, ClientWork}));
+    saving.saved(4);
+    CHECK(shown(saving) == L"2 saved to Client work / Stopped when the PC was locked. | Stop saving, Pin, Draw, Move");
+    Saving off(Screenshots);
+    CHECK(!off.gifFound(1, Locked));
+    CHECK(shown(off) == L"Recording found / Stopped when the PC was locked. | Copy, Save to Screenshots, Pin, Draw");
+}
+
 }  // namespace
 
 int main() {
@@ -397,5 +503,9 @@ int main() {
     goesOnAfterARestart();
     savesOnceForTheEditor();
     aFastSeriesNeverWaits();
+    aGifTakesAWhile();
+    aGifCountsInItsSeries();
+    aLateGifHasACardOfItsOwn();
+    aRecordingCanComeToNothing();
     return snip::test::checkResult();
 }

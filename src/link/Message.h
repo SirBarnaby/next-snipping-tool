@@ -27,7 +27,8 @@ struct Message {
         // The app's answers, when it is done. `saved` is where the GIF is now.
         GifSaved,
         GifCopied,
-        // See `why`. From the app: it keeps the file and tries again. From an editor whose window
+        // See `why`. From the app: it keeps the file and tries again, unless one of the two below
+        // says something else. From an editor whose window
         // is hidden already: the new GIF couldn't be written, and the one before is untouched.
         GifNotSaved,
 
@@ -45,6 +46,11 @@ struct Message {
     // it was taken.
     bool isSnip = false;
     SaveFailure why{};
+    // With the app's GifNotSaved. It was to be copied, and nobody tries that again. Without isLost
+    // another program had the clipboard, so `why` says nothing.
+    bool isCopy = false;
+    // The app couldn't even keep the file, so the changes are only where they were made.
+    bool isLost = false;
     std::wstring file;
 
     using Saved = SavedFile;

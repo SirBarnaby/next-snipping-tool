@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -24,7 +25,11 @@ struct Sheet {
 // and neither does a stroke: it is there or not.
 class Drawing {
 public:
-    explicit Drawing(const Rect& picture) : picture_(picture), steps_{{.strokes = {}, .crop = picture}}, saved_(steps_[0]) {}
+    // With `isChanged` the picture itself has changes that aren't saved yet.
+    explicit Drawing(const Rect& picture, bool isChanged = false)
+        : picture_(picture),
+          steps_{{.strokes = {}, .crop = picture}},
+          saved_(isChanged ? std::nullopt : std::optional(steps_[0])) {}
 
     [[nodiscard]] const Rect& picture() const noexcept { return picture_; }
     [[nodiscard]] const Sheet& now() const noexcept { return steps_[current_]; }
@@ -44,7 +49,7 @@ public:
 
     // The app has it like this now. More may have been drawn meanwhile.
     void saved(const Sheet& sheet) { saved_ = sheet; }
-    [[nodiscard]] bool isChanged() const noexcept { return now() != saved_; }
+    [[nodiscard]] bool isChanged() const noexcept { return saved_ != now(); }
 
 private:
     void change(Sheet sheet);
@@ -52,7 +57,7 @@ private:
     Rect picture_;
     std::vector<Sheet> steps_;
     std::size_t current_ = 0;
-    Sheet saved_;
+    std::optional<Sheet> saved_;
 };
 
 }  // namespace snip::draw

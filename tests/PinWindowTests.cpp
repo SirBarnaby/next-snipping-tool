@@ -126,6 +126,15 @@ void looksLikeTheSnip() {
 
     freeform.pin.setPicture(plain(0xFF00FF00, 80, 60));  // cropped in the window for drawing
     CHECK((freeform.pin.shape().area() == Rect{300, 200, 380, 260}));
+
+    // Mostly over the edge of the screen, and then cropped. Some of it still shows.
+    Tested atEdge;
+    atEdge.send(WM_LBUTTONDOWN, MK_LBUTTON, 20, 20);
+    atEdge.send(WM_MOUSEMOVE, MK_LBUTTON, 20 - 300 - 170, 20);
+    atEdge.send(WM_LBUTTONUP, 0, 20, 20);
+    const int before = atEdge.pin.shape().area().right;
+    atEdge.pin.setPicture(plain(0xFF00FF00, 60, 60));
+    CHECK(before > 0 && atEdge.pin.shape().area().right > 0);
 }
 
 void saysHowQuickItIs() {

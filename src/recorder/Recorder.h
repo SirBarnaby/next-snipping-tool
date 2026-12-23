@@ -94,8 +94,10 @@ public:
     // to be whole. Whoever gets the reports needn't answer.
     [[nodiscard]] Rescue rescue(std::chrono::milliseconds longest);
 
-    [[nodiscard]] bool isOver();
+    // Why it is over. Nothing while it goes on.
+    [[nodiscard]] std::optional<RecordingEnd> ending();
     [[nodiscard]] bool isCanceled();
+    [[nodiscard]] Hundredths length();  // of the GIF so far
     [[nodiscard]] Effort effort();
 
 private:

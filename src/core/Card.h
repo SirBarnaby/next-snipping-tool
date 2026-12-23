@@ -9,7 +9,20 @@ struct Settings;
 
 // What the preview says and offers, in finished words.
 struct Card {
-    enum class Button { SaveTo, StopSaving, SaveTheseToo, ChooseFolder, Undo, OpenFolder, EditAgain, Pin, Draw, Move };
+    enum class Button {
+        SaveTo,
+        StopSaving,
+        SaveTheseToo,
+        ChooseFolder,
+        Undo,
+        OpenFolder,
+        EditAgain,
+        UndoCancel,  // of a recording
+        Copy,
+        Pin,
+        Draw,
+        Move,
+    };
     struct Offer {
         Button button{};
         std::wstring words;
