@@ -144,6 +144,15 @@ SNIP_TEXT(TrimEnd, L"End of GIF")
 SNIP_TEXT(CropArea, L"Crop area, {0} by {1} pixels")
 SNIP_TEXT(FinishedGifName, L"Finished GIF, {0} by {1} pixels, {2}, {3}")
 
+// Frame editor: keys, for the tooltips
+SNIP_TEXT(CtrlKey, L"Ctrl+{0}")
+SNIP_TEXT(DeleteKey, L"Delete")
+SNIP_TEXT(SpaceKey, L"Space")
+SNIP_TEXT(LeftKey, L"Left arrow")
+SNIP_TEXT(RightKey, L"Right arrow")
+SNIP_TEXT(EnterKey, L"Enter")
+SNIP_TEXT(EscKey, L"Esc")
+
 // Frame editor: closing and saving
 SNIP_TEXT(SaveChangesQuestion, L"Do you want to save changes to this GIF?")
 SNIP_TEXT(DontSave, L"Don't save")

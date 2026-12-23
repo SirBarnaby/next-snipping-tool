@@ -24,6 +24,10 @@ snip_use_controls(NativeSettings)
 # Draws the preview, the toolbar and the panel into files. Shows nothing.
 snip_add_probe(Pictures snip_recorder snip_ui gdi32 ole32 windowscodecs)
 
+# Opens the GIF editor with a made-up recording, unseen, to look at it and to time it.
+snip_add_probe(EditGif snip_editor d3d11 dxgi gdi32 ole32 uiautomationcore windowscodecs)
+snip_use_controls(EditGif)
+
 # Hangs a small square of its own on purpose and takes it away again.
 snip_add_probe(StuckWindow d3d11 dcomp dwmapi dxgi gdi32)
 

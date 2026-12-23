@@ -149,7 +149,7 @@ void standsAnyDamage() {
         Bytes damaged = handed.list;
         for (unsigned i = 0; i <= numbers() % 6; ++i) {
             const std::size_t at = numbers() % (damaged.size() - 4);
-            const std::uint32_t value = numbers() % 3 == 0 ? numbers() : numbers() % 300;
+            const auto value = static_cast<std::uint32_t>(numbers() % 3 == 0 ? numbers() : numbers() % 300);
             std::memcpy(&damaged[at], &value, sizeof value);
         }
         ++(canBeUsed(damaged, handed.file) ? used : refused);

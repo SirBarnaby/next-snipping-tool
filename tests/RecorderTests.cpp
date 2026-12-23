@@ -344,7 +344,7 @@ void canBeThrownAwayAnyTime() {
                                    .kept = [&](const Clip&, const std::exception_ptr&) { ++reports; },
                                    .written = [&](const std::exception_ptr&) { ++reports; }});
                 for (int i = 0; i < moment; ++i) {
-                    recorder.look(Start, {}, [&](const Image&) {
+                    recorder.look(Start, {}, [i](const Image&) {
                         std::this_thread::sleep_for(1ms);
                         return plain(Width, Height, static_cast<Rgb>(i));
                     });
@@ -400,12 +400,14 @@ public:
 
 void rescuesNothingAfterACancel() {
     MemorySink sink;
-    Desk desk(sink);
-    desk.show(0ms, 0x102030);
-    desk.recorder.cancel(Start + 100ms);
-    CHECK(rescueElsewhere(desk.recorder, 20s) == Recorder::Rescue::Nothing);
-    CHECK(sink.file.empty() || sink.file.back() != std::byte{0x3B});
-    CHECK(desk.result.order.empty());
+    {
+        Desk desk(sink);
+        desk.show(0ms, 0x102030);
+        desk.recorder.cancel(Start + 100ms);
+        CHECK(rescueElsewhere(desk.recorder, 20s) == Recorder::Rescue::Nothing);
+        CHECK(desk.result.order.empty());
+    }
+    CHECK(sink.file.empty() || sink.file.back() != std::byte{0x3B});  // nobody writes any more
 
     MemorySink empty;
     Desk withoutFrame(empty);
@@ -423,10 +425,10 @@ void rescuesNothingAfterACancel() {
 class SlowDisk final : public GifSink {
 public:
     void append(std::span<const std::byte> bytes) override {
-        const std::scoped_lock lock(mutex_);
         if (pieces_++ > 1) {
-            std::this_thread::sleep_for(150ms);
+            std::this_thread::sleep_for(150ms);  // before the lock, or file() would hardly ever get it
         }
+        const std::scoped_lock lock(mutex_);
         inner_.append(bytes);
     }
     void replaceStart(std::span<const std::byte> bytes) override {
