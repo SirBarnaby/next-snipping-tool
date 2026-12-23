@@ -26,9 +26,9 @@
 #include <cstdlib>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -74,6 +74,27 @@ bool isThrownAwayAfterwards() {
     const bool isSandbox = GetUserNameW(name, &size) && std::wstring(name) == L"WDAGUtilityAccount";
     // GitHub can also run on somebody's own PC, and that one says "self-hosted".
     return isSandbox || (environment(L"GITHUB_ACTIONS") == L"true" && environment(L"RUNNER_ENVIRONMENT") == L"github-hosted");
+}
+
+// Empty if Windows doesn't tell, as for programs of an administrator.
+std::wstring programOf(HWND window) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    const HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    wchar_t path[MAX_PATH]{};
+    DWORD size = MAX_PATH;
+    const bool isKnown = handle && QueryFullProcessImageNameW(handle, 0, path, &size);
+    if (handle) {
+        CloseHandle(handle);
+    }
+    return isKnown ? path : L"";
+}
+
+bool liesIn(const std::wstring& path, const wchar_t* folderInWindows) {
+    wchar_t windows[MAX_PATH]{};
+    GetWindowsDirectoryW(windows, MAX_PATH);
+    const std::wstring folder = std::wstring(windows) + folderInWindows;
+    return _wcsnicmp(path.c_str(), folder.c_str(), folder.size()) == 0;
 }
 
 // Windows Server has no tool for snips, so there is nothing to compare with.
@@ -173,21 +194,7 @@ private:
         SendInput(1, &input, sizeof input);
     }
     // Windows' snipping tool, its search and Start, all of which lie in one folder.
-    static bool isWindowsOwn(HWND window) {
-        DWORD process = 0;
-        GetWindowThreadProcessId(window, &process);
-        const HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
-        wchar_t path[MAX_PATH]{};
-        DWORD size = MAX_PATH;
-        const bool isKnown = handle && QueryFullProcessImageNameW(handle, 0, path, &size);
-        if (handle) {
-            CloseHandle(handle);
-        }
-        wchar_t windows[MAX_PATH]{};
-        GetWindowsDirectoryW(windows, MAX_PATH);
-        const std::wstring folder = std::wstring(windows) + L"\\SystemApps\\";
-        return isKnown && _wcsnicmp(path, folder.c_str(), folder.size()) == 0;
-    }
+    static bool isWindowsOwn(HWND window) { return liesIn(programOf(window), L"\\SystemApps\\"); }
     static bool isUnlocked() {
         const HDESK desktop = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
         wchar_t name[32]{};
@@ -234,9 +241,9 @@ void tap(WORD code) {
     key(code, false);
 }
 
-// The windows a person could see now, and the one in front.
-std::set<std::wstring> visibleWindows() {
-    std::set<std::wstring> found;
+// The windows a person could see now, and the one in front, each with the program that it is from.
+std::map<std::wstring, std::wstring> visibleWindows() {
+    std::map<std::wstring, std::wstring> found;
     const auto name = [](HWND window) {
         wchar_t kind[128]{};
         wchar_t title[128]{};
@@ -257,35 +264,42 @@ std::set<std::wstring> visibleWindows() {
         },
         0);
     for (HWND window : windows) {
-        found.insert(name(window));
+        found.emplace(name(window), programOf(window));
     }
     if (HWND front = GetForegroundWindow()) {
-        found.insert(L"in front: " + name(front));
+        found.emplace(L"in front: " + name(front), programOf(front));
     }
     return found;
 }
 
-// What a run of keys brings up. Closes it again with Esc.
+// What a run of keys brings up of Windows, or of Microsoft's apps that come with it. Closes it again
+// with Esc. Other programs on somebody's PC open windows whenever they like.
 std::vector<std::wstring> appearsAfter(const std::function<void()>& keys) {
     tap(VK_ESCAPE);
     std::this_thread::sleep_for(500ms);
     const auto before = visibleWindows();
     keys();
-    std::set<std::wstring> seen;
+    std::map<std::wstring, std::wstring> seen;
     for (int i = 0; i < 15; ++i) {
         std::this_thread::sleep_for(100ms);
-        for (const auto& window : visibleWindows()) {
+        for (const auto& [window, program] : visibleWindows()) {
             if (!before.contains(window)) {
-                seen.insert(window);
+                seen.emplace(window, program);
             }
         }
     }
     tap(VK_ESCAPE);
     std::this_thread::sleep_for(300ms);
-    for (const auto& window : seen) {
-        say("        came up: %ls\n", window.c_str());
+    std::vector<std::wstring> ofWindows;
+    for (const auto& [window, program] : seen) {
+        const bool counts = program.empty() || liesIn(program, L"\\") || program.find(L"\\WindowsApps\\Microsoft") != std::wstring::npos;
+        say("        came up: %ls, from %ls%s\n", window.c_str(), program.empty() ? L"a program unknown" : program.c_str(),
+            counts ? "" : ", which has nothing to do with it");
+        if (counts) {
+            ofWindows.push_back(window);
+        }
     }
-    return {seen.begin(), seen.end()};
+    return ofWindows;
 }
 
 void winShiftS() {
