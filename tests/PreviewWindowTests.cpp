@@ -1,0 +1,214 @@
+// Uses the real preview, which never reaches the screen here. It is pressed by messages to its own
+// window, never by real input.
+
+#include "Check.h"
+#include "core/Saving.h"
+#include "ui/PreviewWindow.h"
+#include "win/OutOfPictures.h"
+
+#include <chrono>
+#include <string>
+#include <vector>
+
+using namespace snip;
+using namespace snip::ui;
+using namespace std::chrono_literals;
+
+namespace {
+
+const Rect Snipped{100, 100, 500, 400};
+
+std::shared_ptr<const Image> picture() {
+    Image image(400, 300);
+    for (std::byte& value : image.pixels()) {
+        value = std::byte{0xFF};
+    }
+    return std::make_shared<const Image>(std::move(image));
+}
+
+void handleMessages(std::chrono::milliseconds time) {
+    const ULONGLONG end = GetTickCount64() + static_cast<ULONGLONG>(time.count());
+    do {
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            DispatchMessageW(&message);
+        }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 5, QS_ALLINPUT);
+    } while (GetTickCount64() < end);
+}
+
+struct Tested {
+    explicit Tested(PreviewStay::Time stay = 60s) : window(events(), {.leastStay = stay, .unseen = true}) {
+        WindowsLook look = readWindowsLook();
+        window.setLook(look, false);
+    }
+
+    PreviewWindow::Events events() {
+        return {.pressed = [this](Card::Button button) { heard.push_back(L"button " + std::to_wstring(static_cast<int>(button))); },
+                .clicked = [this] { heard.emplace_back(L"click"); },
+                .draggedOut = [this] { heard.emplace_back(L"drag"); },
+                .menuWanted = [this](POINT) { heard.emplace_back(L"menu"); },
+                .closed = [this] { heard.emplace_back(L"closed"); }};
+    }
+
+    void send(UINT message, Point at) { SendMessageW(window.window(), message, 0, MAKELPARAM(at.x, at.y)); }
+    void click(Point at) {
+        send(WM_LBUTTONDOWN, at);
+        send(WM_LBUTTONUP, at);
+    }
+    static Point middle(const Rect& rect) { return {(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2}; }
+
+    std::vector<std::wstring> heard;
+    PreviewWindow window;
+};
+
+Card seriesCard() {
+    Saving saving({L"C:\\Screenshots", L"Screenshots"});
+    saving.choose(Folder{L"D:\\Client work", L"Client work"});
+    (void)saving.snipTaken(1);
+    saving.saved(1);
+    return saving.card().value();
+}
+
+std::wstring buttonName(Card::Button button) {
+    return L"button " + std::to_wstring(static_cast<int>(button));
+}
+
+void isNoOrdinaryWindow() {
+    Tested tested;
+    HWND window = tested.window.window();
+    CHECK(!IsWindowVisible(window));
+    const HWND before = GetForegroundWindow();
+    tested.window.show(seriesCard(), picture(), Snipped);
+    handleMessages(50ms);
+    CHECK(IsWindowVisible(window) && tested.window.isVisible());
+    CHECK(GetForegroundWindow() == before);  // nobody loses the keyboard
+    CHECK(SendMessageW(window, WM_MOUSEACTIVATE, 0, 0) == MA_NOACTIVATE);
+    CHECK(isOutOfPictures(window));
+    const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    CHECK((style & WS_EX_TOOLWINDOW) != 0 && (style & WS_EX_TOPMOST) != 0 && (style & WS_EX_APPWINDOW) == 0);
+
+    RECT place{};
+    GetWindowRect(window, &place);
+    MONITORINFO about{};
+    about.cbSize = sizeof about;
+    GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &about);
+    CHECK(place.right < about.rcWork.right && place.bottom < about.rcWork.bottom && place.left > about.rcWork.right / 2);
+    CHECK(place.right - place.left == tested.window.layout().size.width);
+}
+
+void hearsEachButtonOnce() {
+    Tested tested;
+    tested.window.show(seriesCard(), picture(), Snipped);
+    const auto buttons = tested.window.layout().buttons;
+    CHECK(buttons.size() == 4);
+    tested.click(Tested::middle(buttons[0].place));
+    CHECK(tested.heard.empty());  // too soon after it came up under the pointer
+    Sleep(GetDoubleClickTime() + 30);
+    for (const auto& button : buttons) {
+        tested.click(Tested::middle(button.place));
+    }
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::StopSaving), buttonName(Card::Button::Pin),
+                                       buttonName(Card::Button::Draw), buttonName(Card::Button::Move)}));
+    tested.heard.clear();
+    tested.send(WM_LBUTTONDOWN, Tested::middle(buttons[0].place));
+    tested.send(WM_LBUTTONUP, Tested::middle(buttons[1].place));  // slid off, so it doesn't count
+    CHECK(tested.heard.empty());
+
+    // The same buttons again, as during a series, can be pressed right away.
+    tested.window.show(seriesCard(), picture(), Snipped);
+    tested.click(Tested::middle(buttons[1].place));
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
+}
+
+void tellsClicksSwipesAndDrags() {
+    Tested tested;
+    tested.window.show(seriesCard(), picture(), Snipped);
+    const Point on = Tested::middle(tested.window.layout().picture);
+    tested.click(on);
+    tested.send(WM_RBUTTONUP, on);
+    CHECK((tested.heard == std::vector<std::wstring>{L"click", L"menu"}));
+    tested.heard.clear();
+
+    tested.send(WM_LBUTTONDOWN, on);
+    tested.send(WM_MOUSEMOVE, {on.x + 40, on.y});
+    tested.send(WM_LBUTTONUP, {on.x + 40, on.y});
+    CHECK(tested.heard.empty() && tested.window.isVisible());  // not far enough, so it goes back
+    RECT place{};
+    GetWindowRect(tested.window.window(), &place);
+    const LONG home = place.left;
+
+    tested.send(WM_LBUTTONDOWN, on);
+    tested.send(WM_MOUSEMOVE, {on.x, on.y - 60});
+    CHECK((tested.heard == std::vector<std::wstring>{L"drag"}));
+    tested.send(WM_LBUTTONUP, {on.x, on.y - 60});
+    CHECK(tested.heard.size() == 1);  // no click after it
+    tested.heard.clear();
+
+    tested.send(WM_LBUTTONDOWN, on);
+    tested.send(WM_MOUSEMOVE, {on.x + 150, on.y});
+    GetWindowRect(tested.window.window(), &place);
+    CHECK(place.left == home + 150);  // it follows the pointer
+    tested.send(WM_LBUTTONUP, {on.x + 150, on.y});
+    CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !tested.window.isVisible());
+
+    tested.heard.clear();
+    tested.window.show(seriesCard(), picture(), Snipped);
+    GetWindowRect(tested.window.window(), &place);
+    CHECK(place.left == home);
+    tested.click(Tested::middle(tested.window.layout().close));
+    CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !IsWindowVisible(tested.window.window()));
+}
+
+void goesWhenItsTimeIsUp() {
+    ULONG seconds = 0;
+    SystemParametersInfoW(SPI_GETMESSAGEDURATION, 0, &seconds, 0);
+    Tested tested(100ms);
+    Card failure = seriesCard();
+    failure.staysOpen = true;
+    tested.window.show(failure, picture(), Snipped);
+    handleMessages(300ms);
+    CHECK(tested.window.isVisible() && tested.heard.empty());
+    tested.window.setSnipping(true);
+    CHECK(!IsWindowVisible(tested.window.window()));
+    tested.window.setSnipping(false);
+    CHECK(IsWindowVisible(tested.window.window()));
+    if (seconds > 10) {
+        std::puts("Windows' notifications stay for long here, so the end of its time was not waited for");
+        return;
+    }
+    tested.window.show(seriesCard(), nullptr, {});  // only the words change
+    CHECK(!tested.window.layout().picture.empty());
+    const ULONGLONG start = GetTickCount64();
+    while (tested.heard.empty() && GetTickCount64() - start < 12000) {
+        handleMessages(20ms);
+    }
+    CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !tested.window.isVisible());
+    CHECK(GetTickCount64() - start >= seconds * 1000ull);  // at least as long as Windows' own
+}
+
+void saysHowQuickItIs() {
+    Tested tested;
+    Image large(1920, 1080);
+    const auto screen = std::make_shared<const Image>(std::move(large));
+    std::vector<double> times;
+    for (int i = 0; i < 20; ++i) {
+        const auto start = std::chrono::steady_clock::now();
+        tested.window.show(seriesCard(), i % 2 == 0 ? screen : picture(), Snipped);
+        times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
+    std::ranges::sort(times);
+    std::printf("showing it takes %.1f ms, slowest of 20: %.1f ms\n", times[10], times.back());
+}
+
+}  // namespace
+
+int main() {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    isNoOrdinaryWindow();
+    hearsEachButtonOnce();
+    tellsClicksSwipesAndDrags();
+    goesWhenItsTimeIsUp();
+    saysHowQuickItIs();
+    return test::checkResult();
+}

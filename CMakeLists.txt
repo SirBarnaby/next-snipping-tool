@@ -33,6 +33,7 @@ add_library(snip_core STATIC
   src/core/Card.cpp
   src/core/FileNames.cpp
   src/core/Image.cpp
+  src/core/PreviewStay.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp
   src/core/SnipKeys.cpp
@@ -80,8 +81,8 @@ if(MSVC)
   target_link_libraries(snip_link PUBLIC snip_core user32)
 
   # What the app draws.
-  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp)
-  target_link_libraries(snip_ui PUBLIC snip_core d2d1 dwrite)
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/PreviewWindow.cpp)
+  target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite shcore)
 
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
   add_library(snip_controls STATIC src/controls/ControlsWindow.cpp)
