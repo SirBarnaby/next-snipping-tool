@@ -62,6 +62,7 @@ Handed handOver() {
     for (int i = 0; i < 6; ++i) {
         if (i % 2 == 0) {
             setColor(image, random.below(100 * 70), random.color());
+            setColor(image, 45, 40, static_cast<Rgb>(i + 1));  // where the brush goes later
         }
         const bool repeats = i % 2 != 0;
         clip.frames.push_back(

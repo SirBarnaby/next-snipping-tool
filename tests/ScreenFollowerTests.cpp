@@ -3,6 +3,7 @@
 #include "GifSamples.h"
 #include "recorder/ScreenFollower.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -74,10 +75,10 @@ struct Desk {
             ScreenPicture{.texture = nullptr, .screen = where, .appeared = Start + at});
         const std::vector<Rect> areas = changed;
         const int before = recorder.effort().frames;
-        const int readsBefore = reads;
+        const bool concernsUs = !isLocked && std::ranges::any_of(areas, [](const Rect& each) { return !each.intersected(Part).empty(); });
         follower.take({.picture = picture, .pictureChanged = !areas.empty(), .changed = areas, .pointer = pointer});
         // Lets the recorder catch up, so that no look takes the place of another.
-        for (int i = 0; i < 5 || (reads > readsBefore && recorder.effort().frames == before); ++i) {
+        for (int i = 0; i < 5 || (i < 100 && concernsUs && recorder.effort().frames == before); ++i) {
             std::this_thread::sleep_for(1ms);
         }
     }

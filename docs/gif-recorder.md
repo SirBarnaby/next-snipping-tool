@@ -117,9 +117,43 @@ The editor is Snipping.exe, started with `--edit`, the number of the recording a
 
 `EditorModel` knows and does everything that has to do with the clip, and `EditorLife` when the window hides, comes back and ends. Neither knows the window. `EditorWindow` shows what they say, all of it after each change, so no two parts can say different things. The large picture and the small ones are each made by a `PictureMaker` on a thread of its own. The strip is a list of Windows' own, and only what is in view, and one view to both sides, has a picture.
 
-Measured on the test PC with 3,000 frames of 1920x1080, unseen: the window is there with its first picture after 0.15 to 0.3 seconds, the strip after 0.4. The editor takes 44 MB, and as much after a while of editing. Its thread is busy for 1 to 3 ms with a step to another frame. After a jump the strip has its pictures again within 0.14 seconds.
+What was begun counts: a time that was typed, an end that was moved or a crop frame that shows are part of the GIF when it is saved, copied or closed, also without Enter.
 
-`EditGif` in `probes/` measures this, lists everything in the window as Narrator finds it, and takes pictures of the window while the display is on.
+Measured on the test PC with 3,000 frames of 1920x1080, unseen:
+
+| What | Time |
+|---|---|
+| Window with its first picture | 0.2 to 0.3 s |
+| Strip with all pictures in view | 0.2 to 0.4 s |
+| Thread of the window busy, for a step, a deleted frame or Undo | 1 ms, at most 5 ms |
+| Strip filled again after a jump | 0.04 s |
+| Freezing a clock in all frames | 13 ms |
+| Freezing a wide line in all frames | 30 ms |
+| Freezing a wide line in 300 frames of a video, where every tile is new | 0.6 s |
+| Large picture of a 4K frame where every tile is new | 53 ms, so such a clip plays with about 20 frames a second |
+
+The editor takes 64 MB, 16 MB of it for the list of frames, and 80 MB after a while of editing.
+
+`EditGif` in `probes/` measures this and lists everything in the window as Narrator finds it. It can also take pictures of the window, which Windows doesn't always draw while nobody sees it.
+
+### To look at on the screen
+
+Everything here works in tests without a screen. These are the things that only eyes, ears and a hand can judge, in the order in which to go through them. "Unsure" means that a review expected a problem.
+
+1. The window as it opens: 1048 by 788 with title, commands, picture, times and strip, whole on the screen. Light, dark, high contrast, and a change between them while it is open. No black edges while it is made larger (unsure).
+2. The commands: spacing, icons, disabled ones, "Previous frame" without a gray box at the first frame, and what goes into the "..." menu in a narrow window. The list of sizes under Resize, and all tooltips.
+3. The picture at its real size and fitted, sharp at 100%, 125%, 150% and 200%.
+4. The strip: scrolling with the wheel, a touchpad and a finger, the pictures that come in, and a selection with Shift and Ctrl.
+5. Playing: even, and the mark that goes along in the strip. Then minimized and back.
+6. Trimming with the mouse at both ends (unsure): the pointer over a handle, letting go, Esc while holding it, and the way to the far end of a long clip.
+7. Cropping: grips, pointers at sides and corners, the dimmed part, arrow keys. The pointer is an arrow again after Enter.
+8. Freezing: the round brush under the pointer, a quick stroke, and the moment when it is let go.
+9. The box for the time: no X inside, up and down arrow keys (unsure), holding Longer, and a click on another frame while something is typed.
+10. "Finishing the GIF" and "Copied" over the picture, an error row, and the question at closing, also answered with a very quick Enter.
+11. The keyboard alone: Tab through everything, the line around what has the focus, and Tab from the strip to its ends.
+12. Narrator through all of it. Whether it says "6 of 8" twice in the strip, and whether it reads the whole question at closing (both unsure).
+13. Windows' text size at 150% and 225%: nothing cut off below the frames and in the row of times.
+14. The editor from the card: Edit, Edit again while it is open, closing with Save, and a full disk.
 
 ## Native look
 
@@ -310,4 +344,6 @@ Resizing uses a sinc filter in a Hamming window. Against sharper filters it save
 - Clip editing: every operation and its undo, on small made-up clips.
 - `RecordingPipeline` with a slow disk, a full disk, no memory left, and thrown away halfway. In each case the frames that were kept must be in the file or in the clip.
 - `FrameRenderer`: frames in any order must look the same as each on its own.
+- The editor's window: real, but unseen, and used the way Narrator does it, with what it would read out. Each test has a process of its own.
+- The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.

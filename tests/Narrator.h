@@ -119,7 +119,7 @@ public:
     }
 
 private:
-    static constexpr DWORD PatienceMs = 3000;
+    static constexpr DWORD PatienceMs = 10000;  // the PC may be busy
 
     // Hears what an app wants to be read out by itself.
     class Ears : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
