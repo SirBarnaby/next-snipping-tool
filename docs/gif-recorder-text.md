@@ -1,43 +1,13 @@
 # Text of the GIF recorder
 
-American spelling. "Whole" is a fixed line. "Parts" is a line with values put in: translate the full line and let the order change. Never join two rows. Names ending in One and Other are singular and plural. Tooltips repeat Text, and Narrator reads it unless its column says otherwise. Taken from the app, so not listed: Copied, Saved to {0}, {0} saved to {1}, Saving stopped, Copied. Saving is off., the saving failures, Stop saving, Save to {0}, Pin, Move, Undo, Redo, Copy, Save, Cancel, Delete, Choose a folder, Reset this page, Another app uses this shortcut. Numbers alone (0:06, 13.6 KB, 400 × 400) are formatted by the system and need no row.
+The words the app shows are in `src/text/English.inc`, also those of the bar, the tray menu and the preview of a GIF. This list only keeps what the frame editor and the settings page will need. A line moves over there when its window is built, with what Narrator says as a row of its own.
+
+American spelling. "Whole" is a fixed line. "Parts" is a line with values put in: translate the full line and let the order change. Never join two rows. Names ending in One and Other are singular and plural. Tooltips repeat Text, and Narrator reads it unless its column says otherwise. Already there, so not listed: Play, Pause, Undo, Copy, Save, Cancel, Delete. To be shared with the app: Redo, Reset this page. Numbers alone (0:06, 13.6 KB, 400 × 400) are formatted by the system and need no row.
+
+On the card of a GIF, the second line says why a recording ended by itself. It shows in every look, also Like Windows, and the first line stays the normal one, such as Saved to Client work.
 
 | Name | Where it shows | Text | Narrator says | Whole or parts, and notes |
 |---|---|---|---|---|
-| recordGif | Toolbar button; General, toolbar buttons; Shortcuts page | Record a GIF | | Whole |
-| tooltipWithShortcut | Tooltip of any button that has a shortcut | {0} ({1}) | | Parts: button name, current shortcut. Share it with the app |
-| trayRecording | Tray icon tooltip | Recording a GIF | | Whole |
-| trayPaused | Tray icon tooltip | Recording paused | | Whole |
-| stop | Bar button; tray menu | Stop | Stop recording | Whole |
-| pause | Bar button; tray menu | Pause | Pause recording | Whole |
-| resume | Bar button; tray menu; replaces Pause | Resume | Resume recording | Whole |
-| cancelRecording | Bar button; tray menu | Cancel | Cancel recording | Whole. Asks nothing |
-| barName | Bar, as its window name | (not shown) | Recording controls | Whole |
-| barTime | Bar, the running time | (number) | Recording time | Whole. Read only when asked for |
-| barSize | Bar, tooltip of the size | GIF size so far | | Whole |
-| paused | Bar, beside the time | Paused | Paused | Whole. Said when it happens |
-| sayStarted | Narrator only | (not shown) | Recording started | Whole |
-| sayResumed | Narrator only | (not shown) | Recording resumed | Whole |
-| notAllowed | Bar | A window here doesn't allow recording. It will be black in the GIF. | | Whole |
-| startFailed | Preview | Couldn't start recording. Try again. | | Whole |
-| startFailedDiskFull | Preview | Couldn't start recording. The disk is full. | | Whole |
-| recordingCanceled | Preview | Recording canceled | | Whole. Button: Undo |
-| nothingRecorded | Preview | Nothing was recorded | | Whole. Nothing is copied or saved |
-| finishingGif | Preview; editor after Save or Copy | Finishing the GIF | | Whole. Only when it takes over a second |
-| gifReady | Preview, own card for a GIF that finished late while saving is off | GIF ready | | Whole. Buttons: Copy, Save to {0}, Edit |
-| editGif | Preview button | Edit | Edit GIF | Whole |
-| gifPictureOne | Preview picture | (not shown) | GIF, 1 second | Whole |
-| gifPictureOther | Preview picture | (not shown) | GIF, {0} seconds | Parts: length, such as 6 or 0.4 |
-| stoppedSleep | Preview, second line | Stopped when the PC went to sleep. | | Whole. The first line stays the normal one, such as Saved to Client work. Shown in every look, also Like Windows. Same for the next five |
-| stoppedLocked | Preview, second line | Stopped when the PC was locked. | | Whole |
-| stoppedScreenChanged | Preview, second line | Stopped because the screen changed. | | Whole |
-| stoppedDiskFull | Preview, second line | Stopped because the disk is full. | | Whole |
-| stoppedCrash | Preview at the next start, second line | Stopped when the app closed unexpectedly. | | Whole |
-| stoppedRestarted | Preview, second line | Stopped because the app restarted. | | Whole. The app was stuck, see "If the app gets stuck" in gif-recorder.md |
-| stoppedEarly | Preview, second line | Stopped early. | | Whole. Any other cause |
-| recordingFound | Preview at the next start, first line | Recording found | | Whole. When no folder is chosen. Button: Save |
-| play | Editor button; preview picture when Windows animations are off | Play | | Whole |
-| pausePlaying | Editor button, replaces Play | Pause | | Whole |
 | previousFrame | Editor button | Previous frame | | Whole |
 | nextFrame | Editor button | Next frame | | Whole |
 | framePosition | Editor, beside the play buttons | Frame {0} of {1} | | Parts: frame number, number of frames |
@@ -71,4 +41,3 @@ American spelling. "Whole" is a fixed line. "Parts" is a line with values put in
 | framesPerSecond | GIF page | Frames per second | | Whole. Choices are the numbers 10, 20, 33, 50 |
 | framesPerSecondHelp | GIF page | Higher looks smoother and makes larger files. | | Whole |
 | showPointerHelp | GIF page, below Show pointer | You can change this later for each GIF. | | Whole |
-| gifFileName | Name of the file | Recording {0} {1}.gif | | Parts: 2026-12-22, 211529. Fixed form, not the PC's date format. A second one in the same second ends in _2 before .gif, then _3 |

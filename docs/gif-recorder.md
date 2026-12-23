@@ -21,7 +21,7 @@ The green is not a chroma key. It marks pixels that did not change since the fra
 
 gifski is the quality reference for photo-like clips. It is AGPL, so it is used only as a program to compare against. None of its code is read or copied.
 
-All text is in [gif-recorder-text.md](gif-recorder-text.md), until the app's own text file takes it over.
+The words are in `src/text/English.inc`. Those for the editor and the settings page wait in [gif-recorder-text.md](gif-recorder-text.md).
 
 ## Recording, as the person sees it
 
@@ -56,6 +56,7 @@ While it is made, a recording lies in the folder `Recordings` in the app's own f
 - `{...}.unfinished.gif`, with a new number each time, is the GIF. Once it is finished, it gets its real name. One that is there when the app starts was left by a crash: `gif::finishGif` cuts it after its last whole frame and adds the end.
 - `{...}`, without an ending, holds the pictures. Windows deletes it with the last program that uses it, also after a crash.
 - A canceled recording deletes its GIF when the card with Undo goes, and only by that name, which nobody else uses.
+- When a recording has been saved or thrown away, nothing of it is left in the folder.
 
 ### If the app gets stuck
 

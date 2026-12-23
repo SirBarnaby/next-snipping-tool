@@ -56,6 +56,55 @@ SNIP_TEXT(Draw, L"Draw")
 SNIP_TEXT(Move, L"Move")
 SNIP_TEXT(Undo, L"Undo")
 
+// Recording a GIF. The bar beside the recorded area, and the tray menu
+SNIP_TEXT(RecordGif, L"Record a GIF")
+SNIP_TEXT(Pause, L"Pause")
+SNIP_TEXT(Resume, L"Resume")
+SNIP_TEXT(Stop, L"Stop")
+SNIP_TEXT(Paused, L"Paused")
+SNIP_TEXT(GifSizeSoFar, L"GIF size so far")
+SNIP_TEXT(CannotRecordWindow, L"A window here doesn't allow recording. It will be black in the GIF.")
+SNIP_TEXT(RecordingGif, L"Recording a GIF")
+SNIP_TEXT(RecordingPaused, L"Recording paused")
+
+// The same for Narrator, where the words on the button say too little
+SNIP_TEXT(RecordingControls, L"Recording controls")
+SNIP_TEXT(RecordingTime, L"Recording time")
+SNIP_TEXT(PauseRecording, L"Pause recording")
+SNIP_TEXT(ResumeRecording, L"Resume recording")
+SNIP_TEXT(StopRecording, L"Stop recording")
+SNIP_TEXT(CancelRecording, L"Cancel recording")
+SNIP_TEXT(RecordingStarted, L"Recording started")
+SNIP_TEXT(RecordingResumed, L"Recording resumed")
+
+// Preview of a GIF, first line
+SNIP_TEXT(CouldNotRecord, L"Couldn't start recording. Try again.")
+SNIP_TEXT(CouldNotRecordDiskFull, L"Couldn't start recording. The disk is full.")
+SNIP_TEXT(RecordingCanceled, L"Recording canceled")
+SNIP_TEXT(NothingRecorded, L"Nothing was recorded")
+SNIP_TEXT(FinishingGif, L"Finishing the GIF")
+SNIP_TEXT(GifReady, L"GIF ready")
+SNIP_TEXT(RecordingFound, L"Recording found")
+
+// Preview of a GIF, second line when the recording ended by itself
+SNIP_TEXT(StoppedAsleep, L"Stopped when the PC went to sleep.")
+SNIP_TEXT(StoppedLocked, L"Stopped when the PC was locked.")
+SNIP_TEXT(StoppedScreenChanged, L"Stopped because the screen changed.")
+SNIP_TEXT(StoppedDiskFull, L"Stopped because the disk is full.")
+SNIP_TEXT(StoppedRestarted, L"Stopped because the app restarted.")
+SNIP_TEXT(StoppedClosed, L"Stopped when the app closed unexpectedly.")
+SNIP_TEXT(StoppedEarly, L"Stopped early.")
+
+// Preview of a GIF, button and picture. The picture's are for Narrator
+SNIP_TEXT(Edit, L"Edit")
+SNIP_TEXT(EditGif, L"Edit GIF")
+SNIP_TEXT(Play, L"Play")
+SNIP_TEXT(GifPictureOne, L"GIF, 1 second")
+SNIP_TEXT(GifPictureOther, L"GIF, {0} seconds")
+
+// Name of the file: the date as 2026-12-22 and the time as 211529
+SNIP_TEXT(GifFileName, L"Recording {0} {1}.gif")
+
 // Everywhere
 SNIP_TEXT(Copy, L"Copy")
 SNIP_TEXT(Delete, L"Delete")
