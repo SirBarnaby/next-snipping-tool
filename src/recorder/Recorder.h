@@ -93,6 +93,7 @@ public:
     // to be whole. Whoever gets the reports needn't answer.
     [[nodiscard]] Rescue rescue(std::chrono::milliseconds longest);
 
+    [[nodiscard]] bool isOver();
     [[nodiscard]] bool isCanceled();
     [[nodiscard]] Effort effort();
 

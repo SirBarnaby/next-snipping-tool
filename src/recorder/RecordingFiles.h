@@ -34,6 +34,10 @@ private:
     std::vector<std::unique_ptr<void, Unmapper>> views_;
 };
 
+// A new name for a GIF that is being made, such as {...}.unfinished.gif. One that is still there
+// when the app starts was left behind by a crash, see gif::finishGif().
+[[nodiscard]] std::filesystem::path unfinishedGifIn(const std::filesystem::path& folder);
+
 // The GIF while it is being written. Windows has every frame as soon as it is written, so a
 // crash of the app loses none of them.
 class GifFile final : public gif::GifSink {

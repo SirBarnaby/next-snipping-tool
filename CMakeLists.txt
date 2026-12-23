@@ -63,9 +63,6 @@ add_library(snip_recorder STATIC
   src/recorder/gif/NearestColors.cpp
   src/recorder/gif/Picture.cpp)
 target_link_libraries(snip_recorder PUBLIC snip_core Threads::Threads)
-if(WIN32)
-  target_sources(snip_recorder PRIVATE src/recorder/RecordingFiles.cpp)
-endif()
 
 # What needs Windows but no window of its own: handles, the graphics chip and the screen.
 if(MSVC)
@@ -78,6 +75,13 @@ if(MSVC)
     src/graphics/Device.cpp
     src/win/OutOfPictures.cpp)
   target_link_libraries(snip_screen PUBLIC snip_core d3d11 dxgi gdi32 user32 winmm)
+
+  target_sources(snip_recorder PRIVATE
+    src/recorder/KeepAwake.cpp
+    src/recorder/NoticeWindow.cpp
+    src/recorder/RecordingFiles.cpp
+    src/recorder/RecordingSession.cpp)
+  target_link_libraries(snip_recorder PUBLIC snip_screen wtsapi32)
 endif()
 
 enable_testing()

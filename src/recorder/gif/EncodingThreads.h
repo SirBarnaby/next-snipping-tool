@@ -18,6 +18,9 @@ namespace snip::recorder::gif {
 // Works on several frames at once. Frames start in the order they are given.
 class EncodingThreads {
 public:
+    // How many threads to encode with on a PC with that many cores.
+    [[nodiscard]] static std::size_t countFor(std::size_t cores) noexcept;
+
     // `prepareThread` runs first on each thread, to set its name and priority.
     explicit EncodingThreads(std::size_t count, const std::function<void()>& prepareThread = {});
 

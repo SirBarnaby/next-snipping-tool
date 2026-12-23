@@ -6,6 +6,10 @@
 
 namespace snip::recorder::gif {
 
+std::size_t EncodingThreads::countFor(std::size_t cores) noexcept {
+    return std::max<std::size_t>(cores / 2, 2);
+}
+
 EncodingThreads::EncodingThreads(std::size_t count, const std::function<void()>& prepareThread) {
     threads_.reserve(count);
     for (std::size_t i = 0; i < std::max<std::size_t>(count, 1); ++i) {

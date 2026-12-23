@@ -57,6 +57,12 @@ std::span<std::byte> FileBlocks::newBlock() {
     return block;
 }
 
+std::filesystem::path unfinishedGifIn(const std::filesystem::path& folder) {
+    std::filesystem::path name = unusedName(folder);
+    name += L".unfinished.gif";
+    return name;
+}
+
 GifFile::GifFile(const std::filesystem::path& path)
     : file_(createFile(path, FILE_SHARE_READ, FILE_ATTRIBUTE_NORMAL)) {}
 
