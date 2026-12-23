@@ -266,6 +266,10 @@ void EditorWindow::bindWindow() {
         inbox_.add([this] { close(); });  // not from inside the message, because this may end the window
         return false;
     });
+    window_.onWindowsEnds([this] {
+        takeWhatShows();
+        return life_.holdsUpWindows() ? std::wstring(text(Text::GifNotSavedYet)) : std::wstring{};
+    });
     window_.onLookChanged([this](const WindowsLook&) { fitLook(); });
     content_.SizeChanged([this](const auto&, const auto&) { fitTimesRow(); });
 }
@@ -292,11 +296,16 @@ void EditorWindow::settle() {
     strip_.settle();
 }
 
-void EditorWindow::close() {
+// What is only begun, but looks done to the person.
+void EditorWindow::takeWhatShows() {
     settle();
     if (model_.mode() == Mode::Cropping) {
-        run(Command::Done);  // what the frame shows is what the person sees as done
+        run(Command::Done);
     }
+}
+
+void EditorWindow::close() {
+    takeWhatShows();
     life_.close();
     goOn();
 }
@@ -611,13 +620,23 @@ void EditorWindow::askToSave() {
 }
 
 void EditorWindow::hide() {
-    if (model_.isPlaying()) {
-        run(Command::Play);
-    }
+    stopPlaying();
     ShowWindow(window_.window(), SW_HIDE);
 }
 
+void EditorWindow::freeze() {
+    stopPlaying();
+    EnableWindow(window_.window(), FALSE);
+}
+
+void EditorWindow::stopPlaying() {
+    if (model_.isPlaying()) {
+        run(Command::Play);
+    }
+}
+
 void EditorWindow::show() {
+    EnableWindow(window_.window(), TRUE);
     window_.show();
     window_.bringForward();
     showProblem();

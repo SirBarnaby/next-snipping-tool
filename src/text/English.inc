@@ -154,6 +154,8 @@ SNIP_TEXT(RightKey, L"Right arrow")
 
 // Frame editor: closing and saving
 SNIP_TEXT(SaveChangesQuestion, L"Do you want to save changes to this GIF?")
+// Windows shows this one while it waits to shut down
+SNIP_TEXT(GifNotSavedYet, L"Your GIF isn't saved yet.")
 SNIP_TEXT(CouldNotCopyGif, L"Couldn't copy the GIF.")
 SNIP_TEXT(CouldNotFreeze, L"Couldn't freeze this part.")
 

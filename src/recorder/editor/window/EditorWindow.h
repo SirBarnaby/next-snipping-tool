@@ -65,6 +65,7 @@ private:
     // ---- EditorLife::Window ----
     void askToSave() override;
     void hide() override;
+    void freeze() override;
     void show() override;
     void end() override;
     void tellAboutSaving() override;
@@ -83,6 +84,8 @@ private:
     void change(const std::function<void()>& how);
     // What was begun but not finished counts before anything else is done.
     void settle();
+    void takeWhatShows();
+    void stopPlaying();
 
     void refresh();
     void showButtons();

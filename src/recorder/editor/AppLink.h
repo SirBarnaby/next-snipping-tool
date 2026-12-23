@@ -28,6 +28,7 @@ public:
     void replaceStart(std::span<const std::byte> bytes) override { file_->replaceStart(bytes); }
     [[nodiscard]] std::wstring close() override;
     void giveAway() noexcept override;
+    void takeBack() noexcept override { isGiven_ = false; }
 
 private:
     std::filesystem::path path_;

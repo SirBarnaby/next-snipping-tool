@@ -42,7 +42,7 @@ public:
     };
 
     enum class Failure {
-        Writing,   // there is no new GIF
+        Writing,   // there is no new GIF, or the app had no room for it
         Reaching,  // the app isn't there, or didn't take it
         Saving,    // the app has it and tries again by itself
     };
@@ -80,8 +80,8 @@ public:
     // Whether that clip is on its way, and nothing newer that would be saved over it.
     [[nodiscard]] bool isSaving(const Clip& clip) const;
     [[nodiscard]] bool isSaving() const;
-    // Whether nothing here is needed any more: a file that the app has taken is safe with it,
-    // whatever it answers.
+    // Whether nothing here is needed any more. A file that the app has taken is safe with it if it
+    // doesn't say at once that it couldn't keep it.
     [[nodiscard]] bool isAllHandedOver() const noexcept;
 
     // Windows is shutting down. A GIF that is finished but not taken yet stays for the next start
@@ -95,17 +95,19 @@ private:
         Clip clip;
         std::optional<SaveFailure> why;
         State state = State::New;
-        std::shared_ptr<NewGif> file;  // until the app has it. Null if it has the GIF already
+        std::shared_ptr<NewGif> file;  // null if the app has the GIF already
         std::wstring path;
         int refusals = 0;
         std::optional<Time> started;  // when the app was started for this
         Time next{0};                 // when to do something again. At once, to begin with
-        Time gaveUpAt{0};
+        Time takenAt{0};
+        bool isKept = false;  // the app would have said by now if it weren't
     };
 
     void begin(Job& job);
     void take(const FinishedGif::Result& result);
     void reach(Job& job, Time now);
+    void hearNo(Job& job, const link::Message& message);
     void end(std::optional<Failure> failure = std::nullopt, std::optional<SaveFailure> why = std::nullopt);
     void appHasNow(const Clip& clip, const link::Message::Saved& where);
 

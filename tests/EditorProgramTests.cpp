@@ -254,6 +254,20 @@ void doesNotHoldUpWindows() {
     CHECK(journey.framesSaved() == 4 && journey.leftInRecordings() == 1);
 }
 
+void hasWindowsWaitForChanges() {
+    Journey journey(L"waiting");
+    const Handle editor = journey.open();
+    const HWND window = journey.windowOf(editor);
+    const auto mayWindowsEnd = [&] { return SendMessageW(window, WM_QUERYENDSESSION, 0, 0) != 0; };
+    CHECK(mayWindowsEnd());
+    CHECK(journey.asNarrator(window, deleteOneFrame));
+    CHECK(!mayWindowsEnd());
+    CHECK(journey.asNarrator(window, [](const Reader& reader) {
+        return reader.has(L"Do you want to save changes to this GIF?", UIA_TextControlTypeId) && reader.press(L"Save");
+    }));
+    CHECK(journey.hasEnded(editor) && journey.framesSaved() == 3);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -268,5 +282,6 @@ int wmain(int argc, wchar_t** argv) {
     opensOnce();
     startsTheAppAgain();
     doesNotHoldUpWindows();
+    hasWindowsWaitForChanges();
     return checkResult();
 }

@@ -117,7 +117,9 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - The size of the finished GIF, always visible. While it is worked out again, the old number stays in gray.
 - Copy, Save. The app alone decides where the GIF goes: over the file it saved before, if that is still the same one, or as with Save on the card.
 - Closing with changes that aren't saved asks first, with Save, Don't save and Cancel. With Save the window goes at once, and the process ends when the app has the new GIF. If it can't be written, the app's card says why and offers Edit, which brings the window back with all changes. If the app can't be reached, the window comes back by itself.
-- While Windows shuts down nothing asks and nothing waits. The GIF from before stays as it was.
+- If Windows shuts down while the window is open with changes that aren't saved, Windows says so and waits, and the window asks as when it is closed. It stays in view until the app has the new GIF, because Windows waits for no program without a window. If the person shuts down anyway, or the battery is about to run out, nothing asks: the GIF from before stays as it was.
+- An editor whose window is closed holds nothing up. A new GIF that is finished but not taken yet is found at the next start.
+- The process ends only once the app has said what became of the new GIF, or has had three seconds to say that it had no room for it. Then the changes are still there, and the app's card leads back to them.
 
 The unedited frames are kept as long as the preview card, a pin or the editor needs them, and no longer.
 

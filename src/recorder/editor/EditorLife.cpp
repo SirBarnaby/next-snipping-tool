@@ -54,6 +54,7 @@ void EditorLife::answered(Answer answer) {
     }
     state_ = State::Shown;
     if (answer == Answer::Cancel) {
+        windowsWaits_ = false;
         return;
     }
     if (answer == Answer::Save) {
@@ -70,7 +71,7 @@ void EditorLife::forgetProblem() {
 void EditorLife::leave() {
     state_ = State::Finishing;
     if (!desk_.isAllHandedOver()) {
-        window_.hide();
+        windowsWaits_ ? window_.freeze() : window_.hide();
     }
     endIfDone();
 }
@@ -88,6 +89,7 @@ void EditorLife::comeBack() {
     }
     if (state_ != State::Asking) {
         state_ = State::Shown;
+        windowsWaits_ = false;
     }
     window_.show();
 }
@@ -105,6 +107,12 @@ void EditorLife::hear(const link::Message& message) {
         desk_.hear(message);
         endIfDone();
     }
+}
+
+bool EditorLife::holdsUpWindows() {
+    const bool isInView = state_ == State::Shown || state_ == State::Asking;
+    windowsWaits_ = isInView && (model_.hasUnsavedChanges() || desk_.isSaving());
+    return windowsWaits_;
 }
 
 void EditorLife::windowsEnds() {

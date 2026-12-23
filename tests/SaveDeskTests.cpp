@@ -47,6 +47,11 @@ struct Desk {
     void answer(What what, const std::wstring& place = {}, SaveFailure why = {}) {
         desk.hear({.what = what, .recording = 42, .why = why, .saved = {.place = place, .stamp = 7}});
     }
+    // The app couldn't even keep the file.
+    void lose(Task task, SaveFailure why) {
+        desk.hear({.what = What::GifNotSaved, .recording = 42, .why = why, .isCopy = task == Task::Copy, .isLost = true});
+    }
+    void sayClipboardIsBusy() { desk.hear({.what = What::GifNotSaved, .recording = 42, .isCopy = true}); }
 
     Clip clip = recorded();
     std::shared_ptr<Files::Kept> files = std::make_shared<Files::Kept>();
@@ -155,7 +160,7 @@ void writesWhatTheAppHasNoMore() {
     Desk desk;
     desk.desk.ask(Task::Copy, desk.clip);
     CHECK(desk.untilSent(1) && desk.app.sent[0].file.empty());
-    desk.answer(What::GifNotSaved, {}, SaveFailure::FolderGone);
+    desk.lose(Task::Copy, SaveFailure::FolderGone);
     CHECK(desk.told.empty() && desk.untilSent(2));
     CHECK(desk.app.sent[1].what == What::CopyGif && desk.app.sent[1].file == L"gif 1");
     desk.answer(What::GifCopied);
@@ -166,8 +171,40 @@ void writesWhatTheAppHasNoMore() {
     desk.answer(What::GifSaved, L"new.gif");
     desk.desk.ask(Task::Copy, withDelay(desk.clip, 9));
     CHECK(desk.untilSent(4));
-    desk.answer(What::GifNotSaved);  // with a file of its own there is nothing left to try
-    CHECK(desk.told.size() == 3 && desk.told[2].failure == Failure::Saving);
+    desk.lose(Task::Copy, SaveFailure::DiskFull);  // with a file of its own there is nothing left to try
+    CHECK(desk.told.size() == 3 && desk.told[2].failure == Failure::Writing && desk.told[2].why == SaveFailure::DiskFull);
+}
+
+void takesBackWhatTheAppHasNoRoomFor() {
+    Desk desk;
+    const Clip edited = withDelay(desk.clip, 9);
+    desk.desk.ask(Task::Save, edited);
+    CHECK(desk.untilSent(1));
+    desk.lose(Task::Copy, SaveFailure::NoPermission);  // about one from before
+    CHECK(desk.told.empty());
+    desk.lose(Task::Save, SaveFailure::DiskFull);
+    CHECK(desk.told.size() == 1 && desk.told[0].failure == Failure::Writing && desk.told[0].why == SaveFailure::DiskFull);
+    CHECK(desk.files->given == 0 && desk.files->deleted == 1 && desk.desk.isAllHandedOver());
+    desk.answer(What::GifSaved, L"another.gif");  // the app doesn't try this one again
+    CHECK(desk.told.size() == 1 && desk.desk.saved().place == L"first.gif");
+    desk.desk.ask(Task::Save, edited);
+    CHECK(desk.untilSent(2));
+    desk.answer(What::GifSaved, L"first.gif");
+    CHECK(desk.told.size() == 2 && !desk.told[1].failure && desk.files->given == 1);
+}
+
+// The file is all right, so it isn't written once more.
+void saysThatTheClipboardIsBusy() {
+    Desk desk;
+    desk.desk.ask(Task::Copy, desk.clip);
+    CHECK(desk.untilSent(1) && desk.app.sent[0].file.empty());
+    desk.sayClipboardIsBusy();
+    CHECK(desk.told.size() == 1 && desk.told[0].failure == Failure::Saving && !desk.told[0].why && desk.files->made == 0);
+    // While one waits to be saved, news about a copy isn't about that.
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 9));
+    CHECK(desk.untilSent(2));
+    desk.sayClipboardIsBusy();
+    CHECK(desk.told.size() == 1 && desk.desk.isSaving());
 }
 
 void savesAnUnchangedGifThatHasNoFile() {
@@ -185,7 +222,10 @@ void knowsWhenItIsNotNeededAnyMore() {
     CHECK(desk.desk.isAllHandedOver() && !desk.desk.isSaving());
     desk.desk.ask(Task::Save, edited);
     CHECK(desk.desk.isSaving(edited) && !desk.desk.isSaving(desk.clip) && !desk.desk.isAllHandedOver());
-    CHECK(desk.untilSent(1) && desk.desk.isAllHandedOver() && desk.desk.isSaving());  // the app has the file
+    CHECK(desk.untilSent(1) && !desk.desk.isAllHandedOver());  // the app has the file, and may have no room for it
+    const Time sent = desk.now;
+    CHECK(desk.until([&] { return desk.desk.isAllHandedOver(); }) && desk.desk.isSaving() && desk.told.empty());
+    CHECK(desk.now - sent >= 3s && desk.now - sent < 4s);
     desk.desk.ask(Task::Copy, edited);
     CHECK(!desk.desk.isAllHandedOver() && desk.desk.isSaving(edited));
     desk.answer(What::GifSaved, L"first.gif");
@@ -267,6 +307,8 @@ int main() {
     startsTheAppIfItIsGone();
     complainsToTheApp();
     writesWhatTheAppHasNoMore();
+    takesBackWhatTheAppHasNoRoomFor();
+    saysThatTheClipboardIsBusy();
     savesAnUnchangedGifThatHasNoFile();
     knowsWhenItIsNotNeededAnyMore();
     givesUpOnAnAppThatRefuses();

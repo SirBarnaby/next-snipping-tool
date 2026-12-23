@@ -62,6 +62,7 @@ struct Files {
         void replaceStart(std::span<const std::byte>) override {}
         std::wstring close() override { return L"gif " + std::to_wstring(number_); }
         void giveAway() noexcept override { isGiven_ = true; }
+        void takeBack() noexcept override { isGiven_ = false; }
 
     private:
         std::shared_ptr<Kept> kept_;
