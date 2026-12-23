@@ -58,6 +58,7 @@ add_library(snip_recorder STATIC
   src/recorder/gif/FramePainter.cpp
   src/recorder/gif/GifEncoder.cpp
   src/recorder/gif/GifFormat.cpp
+  src/recorder/gif/GifRepair.cpp
   src/recorder/gif/LzwPacker.cpp
   src/recorder/gif/NearestColors.cpp
   src/recorder/gif/Picture.cpp)

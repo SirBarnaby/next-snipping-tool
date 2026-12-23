@@ -24,6 +24,7 @@ snip_add_test(GifReaderTests gif_reader)
 
 snip_add_test(LzwPackerTests gif_reader snip_recorder)
 snip_add_test(GifEncoderTests gif_reader snip_recorder)
+snip_add_test(GifRepairTests gif_reader snip_recorder)
 snip_add_test(FrameClockTests snip_recorder)
 snip_add_test(PictureStoreTests snip_recorder)
 snip_add_test(PointerTests snip_recorder)
