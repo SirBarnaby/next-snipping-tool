@@ -45,6 +45,8 @@ add_library(snip_recorder STATIC
   src/recorder/PictureStore.cpp
   src/recorder/PixelPacker.cpp
   src/recorder/Pointer.cpp
+  src/recorder/PointerTracker.cpp
+  src/recorder/Recorder.cpp
   src/recorder/RecordingControl.cpp
   src/recorder/RecordingPipeline.cpp
   src/recorder/Resizer.cpp

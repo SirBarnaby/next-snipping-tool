@@ -1,0 +1,419 @@
+#include "Check.h"
+#include "GifReader.h"
+#include "GifSamples.h"
+#include "recorder/FrameRenderer.h"
+#include "recorder/PointerTracker.h"
+#include "recorder/Recorder.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <future>
+#include <memory>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <thread>
+#include <utility>
+#include <vector>
+
+using namespace std::chrono_literals;
+using namespace snip::test;
+using snip::Image;
+using snip::recorder::Clip;
+using snip::recorder::FrameRenderer;
+using snip::recorder::PictureStore;
+using snip::recorder::PointerPlace;
+using snip::recorder::PointerTracker;
+using snip::recorder::Recorder;
+using snip::recorder::RecordingEnd;
+using snip::recorder::ShortestDelay;
+using snip::recorder::gif::EncodingThreads;
+using snip::recorder::gif::GifSink;
+using Time = Recorder::Time;
+
+namespace {
+
+constexpr std::uint32_t Width = 40;
+constexpr std::uint32_t Height = 30;
+constexpr Time Start = 1000s;
+
+struct Result {
+    std::string order;  // the first letter of each report
+    std::optional<RecordingEnd> ended;
+    Clip clip;
+    std::exception_ptr keepingFailed;
+    std::exception_ptr writingFailed;
+};
+
+// A recorder in front of a made-up screen, on a clock that only goes when it is told to.
+struct Desk {
+    explicit Desk(GifSink& sink)
+        : recorder({.store = std::make_shared<PictureStore>(Width, Height),
+                    .step = Hundredths{5},
+                    .redraw = 1ms,
+                    .now = [this] { return Recorder::Moment{.time = time, .asleep = asleep}; },
+                    .prepareWriting = {}},
+                   sink, threads,
+                   {.ended =
+                        [this](RecordingEnd reason) {
+                            result.order += 'e';
+                            result.ended = reason;
+                            isOver = true;
+                        },
+                    .kept =
+                        [this](Clip clip, std::exception_ptr failure) {
+                            result.order += 'k';
+                            result.clip = std::move(clip);
+                            result.keepingFailed = std::move(failure);
+                            kept.set_value();
+                        },
+                    .written =
+                        [this](std::exception_ptr failure) {
+                            result.writingFailed = std::move(failure);
+                            written.set_value();
+                        }}) {}
+
+    // The whole area gets this color. Returns once that is recorded.
+    void show(Time at, Rgb color, const PointerPlace& pointer = {}) {
+        const int before = recorder.effort().frames;
+        look(at, color, pointer);
+        waitForMoreThan(before);
+    }
+    void waitForMoreThan(int frames) {
+        while (recorder.effort().frames <= frames) {
+            std::this_thread::sleep_for(1ms);
+        }
+    }
+    void look(Time at, Rgb color, const PointerPlace& pointer = {}) {
+        time = Start + at;
+        recorder.look(time, pointer, [color](Image image) {
+            image = plain(image.width(), image.height(), color);
+            return image;
+        });
+    }
+    void movePointer(Time at, const PointerPlace& pointer) {
+        time = Start + at;
+        recorder.look(std::nullopt, pointer, {});
+    }
+    Result finished() {
+        kept.get_future().wait();
+        written.get_future().wait();
+        return std::move(result);
+    }
+
+    std::atomic<Time> time = Start;
+    std::atomic<Time> asleep = Time{0};
+    std::atomic<bool> isOver = false;  // by itself
+    Result result;
+    std::promise<void> kept;
+    std::promise<void> written;
+    EncodingThreads threads{2};
+    Recorder recorder;  // last, so that it ends before the rest goes
+};
+
+Rgb colorOf(const Clip& clip, std::size_t frame) {
+    return colorAt(FrameRenderer(clip).render(clip.frames.at(frame)), 0);
+}
+
+std::vector<int> delaysOf(const Clip& clip) {
+    std::vector<int> delays;
+    for (const auto& frame : clip.frames) {
+        delays.push_back(frame.delay.count());
+    }
+    return delays;
+}
+
+void recordsWhatItIsShown() {
+    const auto arrow = whiteSquare(3);
+    MemorySink sink;
+    Desk desk(sink);
+    desk.show(5ms, 0x112233);
+    desk.show(100ms, 0x445566);
+    desk.movePointer(200ms, {.shape = arrow, .left = 10, .top = 10});
+    desk.waitForMoreThan(2);
+    desk.recorder.pause(Start + 300ms);
+    desk.look(400ms, 0x999999);  // not recorded
+    desk.time = Start + 10s;
+    desk.recorder.resume();
+    desk.show(10s + 100ms, 0x778899, {.shape = arrow, .left = 10, .top = 10});
+    desk.recorder.stop(Start + 10s + 250ms);
+    const Result result = desk.finished();
+    CHECK(!result.keepingFailed && !result.writingFailed && !result.ended);
+    CHECK(delaysOf(result.clip) == std::vector<int>({10, 10, 20, 15}));
+    CHECK(colorOf(result.clip, 0) == 0x112233);
+    CHECK(colorOf(result.clip, 1) == 0x445566);
+    CHECK(result.clip.frames[2].pointer.shape == arrow);
+    CHECK(colorOf(result.clip, 3) == 0x778899);
+    CHECK(readGif(sink.file).frames.size() == 4);
+    CHECK(desk.recorder.effort().leftOut == 0);
+}
+
+// What is on the screen when Stop is pressed is in the GIF, also when nobody has read it yet.
+void waitsForTheLastLook() {
+    for (int round = 0; round < 50; ++round) {
+        MemorySink sink;
+        Desk desk(sink);
+        desk.show(0ms, 0x000001);
+        desk.look(100ms, 0x000002);
+        desk.recorder.stop(Start + 150ms);
+        const Result result = desk.finished();
+        CHECK(delaysOf(result.clip) == std::vector<int>({10, 5}));
+        CHECK(colorOf(result.clip, 1) == 2);
+    }
+}
+
+void keepsTheNewestWhenReadingIsSlow() {
+    MemorySink sink;
+    Desk desk(sink);
+    desk.show(0ms, 0x000001);
+    std::promise<void> reading;
+    std::promise<void> go;
+    desk.time = Start + 100ms;
+    desk.recorder.look(desk.time.load(), {}, [&](const Image&) {
+        reading.set_value();
+        go.get_future().wait();
+        return plain(Width, Height, 0x000002);
+    });
+    reading.get_future().wait();
+    desk.look(200ms, 0x000003);
+    desk.look(300ms, 0x000004);
+    desk.movePointer(400ms, {.shape = whiteSquare(1), .left = 5, .top = 5});  // with the picture before
+    go.set_value();
+    desk.recorder.stop(Start + 500ms);
+    const Result result = desk.finished();
+    CHECK(delaysOf(result.clip) == std::vector<int>({10, 30, 10}));
+    CHECK(colorOf(result.clip, 1) == 2);
+    CHECK(colorOf(result.clip, 2) == 4);
+    CHECK(result.clip.frames[2].pointer.shape != nullptr);
+    CHECK(desk.recorder.effort().leftOut == 2);
+}
+
+// Undo has to give exactly what Stop would have given.
+void finishesACanceledRecording() {
+    const auto record = [](bool cancels) {
+        MemorySink sink;
+        Desk desk(sink);
+        desk.show(0ms, 0x102030);
+        desk.show(100ms, 0x405060);
+        if (cancels) {
+            desk.recorder.cancel(Start + 300ms);
+            CHECK(desk.recorder.isCanceled());
+            desk.look(400ms, 0xFFFFFF);
+            desk.recorder.endUnseen(RecordingEnd::Locked);  // it was over before
+            std::this_thread::sleep_for(20ms);
+            CHECK(desk.result.order.empty());
+            desk.time = Start + 5s;
+            desk.recorder.takeBackCancel();
+            desk.recorder.takeBackCancel();
+        } else {
+            desk.recorder.stop(Start + 300ms);
+        }
+        const Result result = desk.finished();
+        CHECK(delaysOf(result.clip) == std::vector<int>({10, 20}));
+        CHECK(!result.ended);
+        return sink.file;
+    };
+    CHECK(record(true) == record(false));
+}
+
+void saysWhyItEndedByItself() {
+    MemorySink sink;
+    Desk desk(sink);
+    desk.show(0ms, 0x102030);
+    desk.time = Start + 1s;
+    desk.recorder.lose();
+    desk.time = Start + 2s;
+    desk.recorder.endUnseen(RecordingEnd::Locked);
+    desk.recorder.stop(Start + 3s);
+    const Result result = desk.finished();
+    CHECK(result.order == "ek");
+    CHECK(result.ended == RecordingEnd::Locked);
+    CHECK(delaysOf(result.clip) == std::vector<int>({100}));
+    CHECK(readGif(sink.file).frames.at(0).delay == 100);
+}
+
+void leavesSleepOut() {
+    MemorySink sink;
+    Desk desk(sink);
+    desk.show(0ms, 0x102030);
+    desk.asleep = Time{3h};
+    desk.look(3h + 2s, 0x405060);  // the first that anybody hears of the sleep
+    const Result result = desk.finished();
+    CHECK(result.ended == RecordingEnd::Slept);
+    CHECK(delaysOf(result.clip) == std::vector<int>({200}));
+    CHECK(sameColors(readGif(sink.file).frames.at(0).picture, plain(Width, Height, 0x102030)));
+}
+
+// Fails after so many bytes, with the reason that Windows gives for it.
+class FullPartition final : public GifSink {
+public:
+    void append(std::span<const std::byte> bytes) override {
+        if (bytes.size() > room_) {
+            throw std::system_error(std::make_error_code(std::errc::no_space_on_device));
+        }
+        room_ -= bytes.size();
+    }
+    void replaceStart(std::span<const std::byte>) override {}
+
+private:
+    std::size_t room_ = 1500;
+};
+
+void endsWhenTheDiskIsFull() {
+    FullPartition sink;
+    Desk desk(sink);
+    Rgb color = 1;
+    desk.show(0ms, color);
+    for (Time at = 100ms; !desk.isOver; at += 100ms) {  // the screen goes on until it is over
+        desk.look(at, ++color);
+        std::this_thread::sleep_for(1ms);
+    }
+    const Result result = desk.finished();
+    CHECK(result.order == "ek");
+    CHECK(result.ended == RecordingEnd::DiskFull);
+    CHECK(result.writingFailed && !result.keepingFailed);
+    CHECK(!result.clip.frames.empty() && colorOf(result.clip, 0) == 1);
+}
+
+void endsWhenReadingFails() {
+    MemorySink sink;
+    Desk desk(sink);
+    desk.show(0ms, 0x102030);
+    desk.time = Start + 1s;
+    desk.recorder.look(desk.time.load(), {},
+                       [](const Image&) -> Image { throw std::runtime_error("the graphics chip was reset"); });
+    const Result result = desk.finished();
+    CHECK(result.order == "ek");
+    CHECK(result.ended == RecordingEnd::Failed);
+    CHECK(!result.keepingFailed && !result.writingFailed);
+    // The lost picture had its place in time already, and that lasts at least two hundredths.
+    CHECK(delaysOf(result.clip) == std::vector<int>({102}));
+    CHECK(readGif(sink.file).frames.size() == 1);
+}
+
+void endsWithoutAFrame() {
+    MemorySink sink;
+    Desk desk(sink);
+    desk.recorder.lose();
+    desk.recorder.stop(Start + 1s);
+    const Result result = desk.finished();
+    CHECK(result.clip.frames.empty() && !result.keepingFailed && !result.writingFailed);
+    CHECK(sink.file.empty());
+}
+
+void canBeThrownAwayAnyTime() {
+    for (int moment = 0; moment < 5; ++moment) {
+        for (const auto wait : {0ms, 2ms}) {
+            MemorySink sink;
+            std::atomic<int> reports = 0;
+            {
+                EncodingThreads threads(2);
+                Recorder recorder({.store = std::make_shared<PictureStore>(Width, Height),
+                                   .step = Hundredths{5},
+                                   .redraw = 1ms,
+                                   .now = [] { return Recorder::Moment{.time = Start}; },
+                                   .prepareWriting = {}},
+                                  sink, threads,
+                                  {.ended = [&](RecordingEnd) { ++reports; },
+                                   .kept = [&](const Clip&, const std::exception_ptr&) { ++reports; },
+                                   .written = [&](const std::exception_ptr&) { ++reports; }});
+                for (int i = 0; i < moment; ++i) {
+                    recorder.look(Start, {}, [&](const Image&) {
+                        std::this_thread::sleep_for(1ms);
+                        return plain(Width, Height, static_cast<Rgb>(i));
+                    });
+                }
+                if (moment == 3) {
+                    recorder.pause(Start);
+                } else if (moment == 4) {
+                    recorder.cancel(Start);
+                }
+                std::this_thread::sleep_for(wait);
+            }
+            CHECK(reports == 0);
+        }
+    }
+}
+
+// ---- The pointer ----
+
+snip::capture::PointerShape square(std::uint32_t side, unsigned char value) {
+    return {.kind = snip::capture::PointerShape::Kind::Color,
+            .width = side,
+            .height = side,
+            .stride = std::size_t{side} * 4,
+            .hotspot = {},
+            .bytes = std::vector<std::byte>(std::size_t{side} * side * 4, static_cast<std::byte>(value))};
+}
+
+void placesThePointer() {
+    PointerTracker tracker({100, 50, 300, 150});
+    const auto shape = std::make_shared<const snip::capture::PointerShape>(square(8, 0xFF));
+    const PointerPlace inside = tracker.placeOf({.shape = shape, .corner = {120, 60}, .visible = true});
+    CHECK(inside.shape && inside.shape->width() == 8 && inside.left == 20 && inside.top == 10);
+    const PointerPlace edge = tracker.placeOf({.shape = shape, .corner = {93, 43}, .visible = true});
+    CHECK(edge.shape && edge.left == -7 && edge.top == -7);
+
+    const PointerPlace nowhere;
+    CHECK(tracker.placeOf({.shape = shape, .corner = {120, 60}, .visible = false}) == nowhere);
+    CHECK(tracker.placeOf({.shape = nullptr, .corner = {120, 60}, .visible = true}) == nowhere);
+    CHECK(tracker.placeOf({.shape = shape, .corner = {92, 60}, .visible = true}) == nowhere);
+    CHECK(tracker.placeOf({.shape = shape, .corner = {120, 150}, .visible = true}) == nowhere);
+
+    // The same arrow again after another shape is still the same.
+    const auto other = std::make_shared<const snip::capture::PointerShape>(square(8, 0x80));
+    const auto again = std::make_shared<const snip::capture::PointerShape>(square(8, 0xFF));
+    CHECK(tracker.placeOf({.shape = other, .corner = {120, 60}, .visible = true}) != inside);
+    CHECK(tracker.placeOf({.shape = again, .corner = {120, 60}, .visible = true}) == inside);
+
+    auto broken = square(8, 0xFF);
+    broken.bytes.resize(10);
+    const auto brokenShape = std::make_shared<const snip::capture::PointerShape>(std::move(broken));
+    CHECK(tracker.placeOf({.shape = brokenShape, .corner = {120, 60}, .visible = true}) == nowhere);
+
+    // An animated pointer may not pile up.
+    for (unsigned i = 0; i < 200; ++i) {
+        const auto frame = std::make_shared<const snip::capture::PointerShape>(
+            square(4, static_cast<unsigned char>(i)));
+        CHECK(tracker.placeOf({.shape = frame, .corner = {120, 60}, .visible = true}).shape != nullptr);
+    }
+}
+
+void readsEveryKindOfPointer() {
+    using Kind = snip::capture::PointerShape::Kind;
+    PointerTracker tracker({0, 0, 4, 1});
+    const auto drawn = [&](Kind kind, std::uint32_t width, std::size_t stride, std::vector<std::byte> bytes) {
+        const auto shape = std::make_shared<const snip::capture::PointerShape>(snip::capture::PointerShape{
+            .kind = kind, .width = width, .height = 1, .stride = stride, .hotspot = {}, .bytes = std::move(bytes)});
+        Image image = plain(1, 1, 0x204060);
+        const PointerPlace place = tracker.placeOf({.shape = shape, .corner = {0, 0}, .visible = true});
+        place.shape->draw(image, 0, 0);
+        return colorAt(image, 0);
+    };
+    const std::vector<std::byte> white(4, std::byte{0xFF});
+    CHECK(drawn(Kind::Color, 1, 4, white) == 0xFFFFFF);
+    CHECK(drawn(Kind::MaskedColor, 1, 4, white) == 0xDFBF9F);
+    CHECK(drawn(Kind::Monochrome, 8, 1, {std::byte{0xFF}, std::byte{0xFF}}) == 0xDFBF9F);
+}
+
+}  // namespace
+
+int main() {
+    recordsWhatItIsShown();
+    waitsForTheLastLook();
+    keepsTheNewestWhenReadingIsSlow();
+    finishesACanceledRecording();
+    saysWhyItEndedByItself();
+    leavesSleepOut();
+    endsWhenTheDiskIsFull();
+    endsWhenReadingFails();
+    endsWithoutAFrame();
+    canBeThrownAwayAnyTime();
+    placesThePointer();
+    readsEveryKindOfPointer();
+    return checkResult();
+}
