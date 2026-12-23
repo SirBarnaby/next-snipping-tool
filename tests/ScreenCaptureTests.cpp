@@ -112,6 +112,28 @@ void knowsItsPartOfTheDesktop() {
     CHECK(left.part({0, 100, 50, 150}).empty());
 }
 
+void tellsWhatIsNews() {
+    using snip::capture::isNews;
+    CHECK(isNews({}, Loss::Screen) && isNews({}, Loss::Graphics));
+    CHECK(!isNews(Loss::Screen, Loss::Screen));  // the same loss, found again by each try
+    CHECK(isNews(Loss::Screen, Loss::Graphics));  // or a recording would go on with a still picture
+    CHECK(!isNews(Loss::Graphics, Loss::Graphics) && !isNews(Loss::Graphics, Loss::Screen));
+}
+
+void triesOftenOnlyWhileRefused() {
+    using namespace snip::capture;
+    Time refused = FirstRetry;
+    Time failing = FirstRetry;
+    for (int i = 0; i < 10; ++i) {
+        refused = nextRetry(refused, true);
+        failing = nextRetry(failing, false);
+        CHECK(refused == FirstRetry);
+        CHECK(failing <= LastRetry);
+    }
+    CHECK(failing == LastRetry);
+    CHECK(nextRetry(failing, true) == FirstRetry);  // an admin prompt after a longer loss
+}
+
 void followersComeAndGo(ScreenCapture& capture) {
     Listener staying;
     const auto stays = capture.follow(staying);
@@ -127,6 +149,8 @@ void followersComeAndGo(ScreenCapture& capture) {
 
 int main() {
     knowsItsPartOfTheDesktop();
+    tellsWhatIsNews();
+    triesOftenOnlyWhileRefused();
     const auto screens = findScreens();
     if (screens.empty()) {
         std::puts("no screen, so nothing else was tested");
