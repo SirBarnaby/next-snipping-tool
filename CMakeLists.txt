@@ -20,6 +20,7 @@ target_compile_options(snip_options INTERFACE /W4 /WX /permissive- /utf-8 /EHsc 
 target_link_options(snip_options INTERFACE /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA)
 
 add_library(snip_core STATIC
+  src/core/Card.cpp
   src/core/Image.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp

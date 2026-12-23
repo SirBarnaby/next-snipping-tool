@@ -1,5 +1,6 @@
 #include "Check.h"
 #include "core/Saving.h"
+#include "core/Settings.h"
 
 #include <algorithm>
 #include <string>
@@ -19,17 +20,20 @@ const Folder Receipts{L"C:\\Receipts", L"Receipts"};
 
 // "first line / second line | button, button", as a person would read it.
 std::wstring shown(const Saving& saving, bool likeWindows = false) {
-    const auto card = saving.card(likeWindows);
+    auto card = saving.card();
     if (!card) {
         return L"nothing";
     }
+    snip::Settings settings;
+    snip::applyLook(settings, likeWindows ? snip::Look::LikeWindows : snip::Look::WithExtras);
+    snip::keepWantedButtons(*card, settings);
     std::wstring result;
     for (const auto& line : card->lines) {
-        result += (result.empty() ? L"" : L" / ") + line.words();
+        result += (result.empty() ? L"" : L" / ") + line;
     }
     result += L" |";
     for (const auto& offer : card->offers) {
-        result += (&offer == &card->offers.front() ? L" " : L", ") + offer.label.words();
+        result += (&offer == &card->offers.front() ? L" " : L", ") + offer.words;
     }
     return result;
 }
@@ -148,12 +152,15 @@ void losesNothingWhenSavingFails() {
     CHECK(saving.waiting() == 5);
     CHECK(shown(saving) == L"Couldn't save to Client work. / Drive D: isn't connected. / 5 snips not saved yet | Choose a folder");
     CHECK(shown(saving, true) == shown(saving));
-    CHECK(saving.card(false)->staysOpen);
+    CHECK(saving.card()->staysOpen && !saving.card()->hasMark);  // the mark means that saving works
 
     // Neither another folder, stopping nor closing the card moves or drops what waits.
     saving.choose(Receipts);
     CHECK(take(saving, 7)->folder == Receipts);
     saving.choose({});
+    CHECK(shown(saving).starts_with(L"Couldn't save"));
+    saving.cardClosed();
+    CHECK(shown(saving) == L"Saving stopped | Undo, Open folder");  // was covered until now
     saving.cardClosed();
     (void)take(saving, 8);
     CHECK(saving.waiting() == 5);
@@ -195,6 +202,43 @@ void aNewFolderForWaitingSnipsLeavesALaterChoiceAlone() {
     }
 }
 
+void aFailureHidesNothingElse() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)saving.snipTaken(1);
+    saving.failed(1, SaveFailure::DiskFull);
+    CHECK(shown(saving) == L"Couldn't save to Client work. / The disk is full. | Choose a folder");
+    saving.choose({});
+    (void)take(saving, 2);
+    (void)take(saving, 3);
+    saving.cardClosed();
+    CHECK(shown(saving) == L"Copied. Saving is off. | Save these 2 too, Pin, Draw");
+    CHECK((saving.saveTheseToo() == std::vector<SaveJob>{{2, ClientWork}, {3, ClientWork}}));
+}
+
+void offersOnlySnipsTakenAfterStopping() {
+    Saving saving(Screenshots);
+    (void)take(saving, 1);  // copied only, before any folder was chosen
+    saving.choose(ClientWork);
+    saving.choose({});
+    CHECK(shown(saving) == L"Saving stopped | Undo, Open folder");
+    CHECK(saving.saveTheseToo().empty());
+    CHECK((saving.saveLast() == SaveJob{1, Screenshots}));  // the shortcut still knows it
+}
+
+void hidesOnlyWhatIsSwitchedOff() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)take(saving, 1);
+    snip::Settings settings;
+    settings.previewPin = settings.previewMove = false;
+    auto card = saving.card().value();
+    CHECK(card.hasMark);
+    snip::keepWantedButtons(card, settings);
+    CHECK(card.offers.size() == 2 && card.offers[0].button == Card::Button::StopSaving &&
+          card.offers[1].button == Card::Button::Draw);
+}
+
 void aFastSeriesNeverWaits() {
     Saving saving(Screenshots);
     saving.choose(ClientWork);
@@ -220,6 +264,9 @@ int main() {
     losesNothingWhenSavingFails();
     sendsWaitingSnipsElsewhereOnlyWhenAsked();
     aNewFolderForWaitingSnipsLeavesALaterChoiceAlone();
+    aFailureHidesNothingElse();
+    offersOnlySnipsTakenAfterStopping();
+    hidesOnlyWhatIsSwitchedOff();
     aFastSeriesNeverWaits();
     return snip::test::checkResult();
 }

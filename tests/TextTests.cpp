@@ -126,6 +126,9 @@ void putsValuesIn() {
     CHECK(text(Text::SavedOther, {L"7", L"Client work"}) == L"7 saved to Client work");
     CHECK(text(Text::SavedOne, {L"{1} & 100%"}) == L"Saved to {1} & 100%");  // a folder may have any name
     CHECK(snip::test::throws<std::invalid_argument>([] { (void)text(Text::SavedOther, {L"7"}); }));
+    CHECK(snip::countedText(1, Text::SavedOne, Text::SavedOther, L"Receipts") == L"Saved to Receipts");
+    CHECK(snip::countedText(12, Text::SavedOne, Text::SavedOther, L"Receipts") == L"12 saved to Receipts");
+    CHECK(snip::countedText(1, Text::WaitingOne, Text::WaitingOther) == L"1 snip not saved yet");
 }
 
 }  // namespace

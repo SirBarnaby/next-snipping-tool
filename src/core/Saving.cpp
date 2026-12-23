@@ -1,7 +1,8 @@
 #include "core/Saving.h"
 
+#include "text/Text.h"
+
 #include <algorithm>
-#include <utility>
 
 namespace snip {
 
@@ -9,69 +10,54 @@ namespace {
 
 using Button = Card::Button;
 
-Text reason(SaveFailure why) {
+std::wstring reason(SaveFailure why, const Folder& folder) {
     switch (why) {
-        case SaveFailure::DiskFull: return Text::DiskFull;
-        case SaveFailure::NoPermission: return Text::NoPermission;
-        case SaveFailure::DriveGone: return Text::DriveGone;
-        case SaveFailure::NetworkGone: return Text::NetworkGone;
-        default: return Text::FolderGone;
+        case SaveFailure::DiskFull: return std::wstring(text(Text::DiskFull));
+        case SaveFailure::NoPermission: return std::wstring(text(Text::NoPermission));
+        case SaveFailure::DriveGone: return text(Text::DriveGone, {folder.path.substr(0, 2)});
+        case SaveFailure::NetworkGone: return std::wstring(text(Text::NetworkGone));
+        default: return std::wstring(text(Text::FolderGone));
     }
 }
 
-// "One" or "Other", with the number only in the second.
-Line counted(std::size_t count, Text one, Text other, std::vector<std::wstring> values = {}) {
-    if (count != 1) {
-        values.insert(values.begin(), std::to_wstring(count));
-    }
-    return {.name = count == 1 ? one : other, .values = std::move(values)};
+void offer(Card& card, Button button, std::wstring words, bool aboutSaving) {
+    card.offers.push_back({.button = button, .words = std::move(words), .aboutSaving = aboutSaving});
+}
+
+void offerPinAndDraw(Card& card) {
+    offer(card, Button::Pin, std::wstring(text(Text::Pin)), false);
+    offer(card, Button::Draw, std::wstring(text(Text::Draw)), false);
 }
 
 }  // namespace
-
-std::wstring Line::words() const {
-    std::wstring result(text(name));
-    if (!values.empty()) {
-        // text() takes a fixed list, and no line has more than two values.
-        result = values.size() == 1 ? text(name, {values[0]}) : text(name, {values[0], values[1]});
-    }
-    return result;
-}
 
 void Saving::choose(std::optional<Folder> folder) {
     if (chosen_ == folder) {
         return;
     }
     const auto before = std::exchange(chosen_, std::move(folder));
-    if (showing_ == Showing::Failed) {
-        // It keeps saying so until it is closed.
-        stopped_ = before.value_or(stopped_);
+    if (chosen_) {
+        showing_ = Showing::Nothing;  // the next snip opens a new card
         return;
     }
-    if (!chosen_) {
-        stopped_ = *before;
-        sinceStopping_.clear();
-        showing_ = Showing::Stopped;
-    } else {
-        // The next snip opens a new card, and counts from one.
-        showing_ = Showing::Nothing;
-        cardCount_ = 0;
-    }
+    showing_ = Showing::Stopped;
+    stopped_ = *before;
+    lastBeforeStopping_ = snips_.empty() ? 0 : snips_.back().number;
 }
 
 std::optional<SaveJob> Saving::snipTaken(SnipNumber number) {
-    forgetFinished();
+    // Only snips that something can still happen to are remembered.
+    std::erase_if(snips_, [this](const Snip& snip) {
+        return snip.state == State::Saved || (snip.state == State::Kept && !isSinceStopping(snip));
+    });
     snips_.push_back({.number = number, .state = State::Kept, .folder = {}});
     if (chosen_) {
-        if (showing_ != Showing::Failed && (showing_ != Showing::Series || cardFolder_ != *chosen_)) {
-            startCount(Showing::Series, *chosen_);
+        if (showing_ != Showing::Counting || countFolder_ != *chosen_) {
+            startCount(*chosen_);
         }
         return save(snips_.back(), *chosen_);
     }
-    if (showing_ == Showing::Stopped || showing_ == Showing::AfterStopping) {
-        sinceStopping_.push_back(number);
-        showing_ = Showing::AfterStopping;
-    } else if (showing_ != Showing::Failed) {
+    if (showing_ != Showing::Stopped) {
         showing_ = Showing::Copied;
     }
     return std::nullopt;
@@ -80,20 +66,19 @@ std::optional<SaveJob> Saving::snipTaken(SnipNumber number) {
 void Saving::undoStop() {
     if (showing_ == Showing::Stopped) {
         chosen_ = stopped_;
-        startCount(Showing::Nothing, stopped_);
+        showing_ = Showing::Nothing;
     }
 }
 
 std::vector<SaveJob> Saving::saveTheseToo() {
     std::vector<SaveJob> jobs;
-    if (showing_ != Showing::AfterStopping) {
-        return jobs;
-    }
-    startCount(Showing::Saved, stopped_);
-    for (const SnipNumber number : std::exchange(sinceStopping_, {})) {
-        if (Snip* const snip = find(number); snip && snip->state == State::Kept) {
-            jobs.push_back(save(*snip, stopped_));
+    for (Snip& snip : snips_) {
+        if (isSinceStopping(snip)) {
+            jobs.push_back(save(snip, stopped_));
         }
+    }
+    if (!jobs.empty()) {
+        startCount(stopped_);
     }
     return jobs;
 }
@@ -103,7 +88,7 @@ std::optional<SaveJob> Saving::saveLast() {
     if (snips_.empty() || snips_.back().state != State::Kept) {
         return std::nullopt;
     }
-    startCount(Showing::Saved, lastUsed_);
+    startCount(lastUsed_);
     return save(snips_.back(), lastUsed_);
 }
 
@@ -111,23 +96,23 @@ void Saving::movedLast(const Folder& folder) {
     lastUsed_ = folder;
     if (!snips_.empty() && snips_.back().state == State::Saved) {
         snips_.back().folder = folder;
-        startCount(Showing::Saved, folder);
-        cardCount_ = 1;
+        startCount(folder);
+        count_ = 1;
     }
 }
 
 std::vector<SaveJob> Saving::chooseForWaiting(const Folder& folder) {
     std::vector<SaveJob> jobs;
-    startCount(Showing::Saved, folder);
     for (Snip& snip : snips_) {
         if (snip.state == State::Waiting) {
             if (chosen_ == snip.folder) {
                 chosen_ = folder;  // or the next snip would fail the same way
-                showing_ = Showing::Series;
             }
             jobs.push_back(save(snip, folder));
         }
     }
+    failureOpen_ = false;
+    startCount(folder);
     return jobs;
 }
 
@@ -137,25 +122,23 @@ void Saving::saved(SnipNumber number) {
         return;
     }
     snip->state = State::Saved;
-    if (showing_ == Showing::Failed && waiting() == 0) {
-        startCount(Showing::Saved, snip->folder);
-    } else if (showing_ == Showing::Nothing) {
-        // A snip that had waited is safe now, which is worth a card of its own.
-        startCount(Showing::Saved, snip->folder);
+    const auto isCounted = [&] { return showing_ == Showing::Counting && countFolder_ == snip->folder; };
+    // A snip that had waited is safe now, which is worth a card of its own.
+    if (!isCounted() && (showing_ == Showing::Nothing || (failureOpen_ && showing_ != Showing::Stopped))) {
+        startCount(snip->folder);
     }
-    if (snip->folder == cardFolder_) {
-        ++cardCount_;
+    if (isCounted()) {
+        ++count_;
     }
+    failureOpen_ = failureOpen_ && waiting() > 0;
 }
 
 void Saving::failed(SnipNumber number, SaveFailure why) {
     if (Snip* const snip = find(number)) {
-        const bool isNew = snip->state != State::Waiting;
+        // One that fails again was told about before.
+        failureOpen_ = failureOpen_ || snip->state != State::Waiting;
         snip->state = State::Waiting;
         snip->why = why;
-        if (isNew) {
-            showing_ = Showing::Failed;
-        }
     }
 }
 
@@ -170,89 +153,66 @@ std::vector<SaveJob> Saving::tryAgain(const Folder& folder) const {
 }
 
 std::size_t Saving::waiting() const noexcept {
-    return static_cast<std::size_t>(
-        std::ranges::count_if(snips_, [](const Snip& snip) { return snip.state == State::Waiting; }));
+    return static_cast<std::size_t>(std::ranges::count(snips_, State::Waiting, &Snip::state));
 }
 
 void Saving::cardClosed() {
+    // If saving was stopped under a failure card, nobody has seen that yet, nor its Undo.
+    if (std::exchange(failureOpen_, false) && showing_ == Showing::Stopped) {
+        return;
+    }
     showing_ = Showing::Nothing;
-    cardCount_ = 0;
-    sinceStopping_.clear();
 }
 
-std::optional<Card> Saving::card(bool likeWindows) const {
+std::optional<Card> Saving::card() const {
+    if (failureOpen_) {
+        return failureCard();
+    }
     Card card;
-    const auto offer = [&](Button button, Text label, std::vector<std::wstring> values = {}) {
-        card.offers.push_back({.button = button, .label = {.name = label, .values = std::move(values)}});
-    };
-    const auto offerPinAndDraw = [&] {
-        if (!likeWindows) {
-            offer(Button::Pin, Text::Pin);
-            offer(Button::Draw, Text::Draw);
-        }
-    };
-    const auto offerMove = [&] {
-        if (!likeWindows) {
-            offer(Button::Move, Text::Move);
-        }
-    };
-    const auto sayCount = [&] {
-        if (cardCount_ > 0) {
-            card.lines.push_back(counted(cardCount_, Text::SavedOne, Text::SavedOther, {cardFolder_.name}));
-        }
-    };
-
     switch (showing_) {
         case Showing::Nothing: return std::nullopt;
         case Showing::Copied:
-            card.lines.push_back({.name = Text::Copied, .values = {}});
-            if (!likeWindows) {
-                offer(Button::SaveTo, Text::SaveTo, {lastUsed_.name});
+            card.lines.emplace_back(text(Text::Copied));
+            offer(card, Button::SaveTo, text(Text::SaveTo, {lastUsed_.name}), true);
+            offerPinAndDraw(card);
+            break;
+        case Showing::Counting:
+            if (count_ > 0) {
+                card.lines.push_back(countedText(count_, Text::SavedOne, Text::SavedOther, countFolder_.name));
             }
-            offerPinAndDraw();
-            break;
-        case Showing::Series:
-            sayCount();
-            offer(Button::StopSaving, Text::StopSaving);
-            offerPinAndDraw();
-            offerMove();
-            break;
-        case Showing::Stopped:
-            card.lines.push_back({.name = Text::SavingStopped, .values = {}});
-            offer(Button::Undo, Text::Undo);
-            offer(Button::OpenFolder, Text::OpenFolder);
-            break;
-        case Showing::AfterStopping: {
-            card.lines.push_back({.name = Text::CopiedSavingOff, .values = {}});
-            card.offers.push_back({.button = Button::SaveTheseToo,
-                                   .label = counted(sinceStopping_.size(), Text::SaveThisToo, Text::SaveTheseToo)});
-            offerPinAndDraw();
-            break;
-        }
-        case Showing::Saved:
-            sayCount();
-            offerPinAndDraw();
-            offerMove();
-            break;
-        case Showing::Failed: {
-            const auto last = std::ranges::find_if(snips_.rbegin(), snips_.rend(),
-                                                   [](const Snip& snip) { return snip.state == State::Waiting; });
-            if (last == snips_.rend()) {
-                return std::nullopt;
+            card.hasMark = chosen_.has_value();
+            if (chosen_) {
+                offer(card, Button::StopSaving, std::wstring(text(Text::StopSaving)), true);
             }
-            card.lines.push_back({.name = Text::CouldNotSave, .values = {last->folder.name}});
-            card.lines.push_back({.name = reason(last->why), .values = {}});
-            if (last->why == SaveFailure::DriveGone) {
-                card.lines.back().values.push_back(last->folder.path.substr(0, 2));
+            offerPinAndDraw(card);
+            offer(card, Button::Move, std::wstring(text(Text::Move)), false);
+            break;
+        case Showing::Stopped: {
+            const auto since = static_cast<std::size_t>(
+                std::ranges::count_if(snips_, [this](const Snip& snip) { return isSinceStopping(snip); }));
+            if (since == 0) {
+                card.lines.emplace_back(text(Text::SavingStopped));
+                offer(card, Button::Undo, std::wstring(text(Text::Undo)), true);
+                offer(card, Button::OpenFolder, std::wstring(text(Text::OpenFolder)), true);
+            } else {
+                card.lines.emplace_back(text(Text::CopiedSavingOff));
+                offer(card, Button::SaveTheseToo, countedText(since, Text::SaveThisToo, Text::SaveTheseToo), true);
+                offerPinAndDraw(card);
             }
-            if (waiting() > 1) {
-                card.lines.push_back(counted(waiting(), Text::WaitingOne, Text::WaitingOther));
-            }
-            offer(Button::ChooseFolder, Text::ChooseFolder);
-            card.staysOpen = true;
             break;
         }
     }
+    return card;
+}
+
+Card Saving::failureCard() const {
+    // It is only open while a snip waits.
+    const Snip& last = *std::ranges::find(snips_.rbegin(), snips_.rend(), State::Waiting, &Snip::state);
+    Card card{.lines = {text(Text::CouldNotSave, {last.folder.name}), reason(last.why, last.folder)}, .staysOpen = true};
+    if (waiting() > 1) {
+        card.lines.push_back(countedText(waiting(), Text::WaitingOne, Text::WaitingOther));
+    }
+    offer(card, Button::ChooseFolder, std::wstring(text(Text::ChooseFolder)), true);
     return card;
 }
 
@@ -268,18 +228,14 @@ SaveJob Saving::save(Snip& snip, const Folder& folder) {
     return {.snip = snip.number, .folder = folder};
 }
 
-void Saving::startCount(Showing showing, const Folder& folder) {
-    showing_ = showing;
-    cardFolder_ = folder;
-    cardCount_ = 0;
+void Saving::startCount(const Folder& folder) {
+    showing_ = Showing::Counting;
+    countFolder_ = folder;
+    count_ = 0;
 }
 
-// Only snips that something can still happen to are remembered.
-void Saving::forgetFinished() {
-    std::erase_if(snips_, [this](const Snip& snip) {
-        const bool offered = std::ranges::find(sinceStopping_, snip.number) != sinceStopping_.end();
-        return snip.state == State::Saved || (snip.state == State::Kept && !offered);
-    });
+bool Saving::isSinceStopping(const Snip& snip) const noexcept {
+    return showing_ == Showing::Stopped && snip.state == State::Kept && snip.number > lastBeforeStopping_;
 }
 
 }  // namespace snip

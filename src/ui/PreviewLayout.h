@@ -1,9 +1,8 @@
 #pragma once
 
+#include "core/Card.h"
 #include "core/Rect.h"
-#include "core/Saving.h"
 
-#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -31,7 +30,8 @@ struct PreviewLayout {
 
     Size size;
     int fontSize = 0;
-    Rect mark;     // empty unless saving is on
+    int closeIconSize = 0;
+    Rect mark;     // empty if the card has none
     Rect picture;  // shows the whole snip, never larger than it is
     Rect close;
     std::vector<Words> lines;
@@ -40,9 +40,8 @@ struct PreviewLayout {
 
 struct PreviewSettings {
     unsigned dpi = 96;
-    int textPercent = 100;  // Windows' own text size, 100 to 225
-    bool likeWindows = false;
-    bool savingIsOn = false;
+    int textPercent = 100;          // Windows' own text size, 100 to 225
+    bool sizeOfWindowsOwn = false;  // as large as Windows' own notification
 };
 
 // How much room words take at a font size, broken into lines that are no wider than `width`.

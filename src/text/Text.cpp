@@ -39,4 +39,8 @@ std::wstring text(Text name, std::initializer_list<std::wstring_view> values) {
     return result;
 }
 
+std::wstring countedText(std::size_t count, Text one, Text other, std::wstring_view value) {
+    return count == 1 ? text(one, {value}) : text(other, {std::to_wstring(count), value});
+}
+
 }  // namespace snip

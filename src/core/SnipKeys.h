@@ -73,46 +73,34 @@ private:
     [[nodiscard]] bool isRepeat(const KeyEvent& event) noexcept;
 
     bool prepared_ = false;
-    std::array<bool, 256> held_{};
     std::array<bool, 256> taken_{};
-    std::array<std::chrono::milliseconds, 256> lastDown_{};
+    std::array<std::optional<std::chrono::milliseconds>, 256> lastDown_{};  // of the keys held now
 };
 
-// Notices when the view stops responding. Then every key must go through, so that a fault of
-// ours can't lock the keyboard. The view answers each action it is given.
-class AnswerWatch {
+// What the listener knows about the snip view, which lives on another thread. The view answers
+// each action with its number once it is done with it.
+class ViewWatch {
 public:
+    // A view that takes longer gets no keys, so that a fault of ours can't lock the keyboard.
     static constexpr std::chrono::milliseconds Patience{500};
     // By then the dimmed picture has covered the screen for too long, so the program must go.
     static constexpr std::chrono::milliseconds GivesUp{3000};
 
-    void asked(std::chrono::milliseconds now) noexcept {
-        if (asked_++ == seen_) {
-            waitingSince_ = now;
-        }
-    }
-
-    // `answered` is how many actions the view has answered since the start.
-    [[nodiscard]] bool isAnswering(std::uint32_t answered, std::chrono::milliseconds now) noexcept {
-        return waited(answered, now) < Patience;
-    }
-    [[nodiscard]] bool isStuck(std::uint32_t answered, std::chrono::milliseconds now) noexcept {
-        return waited(answered, now) >= GivesUp;
-    }
+    // Returns the number to answer with.
+    [[nodiscard]] std::uint32_t asked(KeyAction::Kind kind, std::chrono::milliseconds now) noexcept;
+    // `ready` and `open` are what the view said last, `answered` the newest number it gave back.
+    [[nodiscard]] SnipKeys::View view(bool ready, bool open, std::uint32_t answered,
+                                      std::chrono::milliseconds now) noexcept;
+    [[nodiscard]] bool isStuck(std::uint32_t answered, std::chrono::milliseconds now) noexcept;
     [[nodiscard]] bool isWaiting(std::uint32_t answered) const noexcept { return asked_ != answered; }
 
 private:
-    [[nodiscard]] std::chrono::milliseconds waited(std::uint32_t answered, std::chrono::milliseconds now) noexcept {
-        if (answered != seen_) {
-            seen_ = answered;
-            waitingSince_ = now;
-        }
-        return asked_ == seen_ ? std::chrono::milliseconds{} : now - waitingSince_;
-    }
+    [[nodiscard]] std::chrono::milliseconds waited(std::uint32_t answered, std::chrono::milliseconds now) noexcept;
 
     std::uint32_t asked_ = 0;
     std::uint32_t seen_ = 0;
     std::chrono::milliseconds waitingSince_{};
+    bool opening_ = false;  // a snip was started, and the view hasn't said yet that it is open
 };
 
 }  // namespace snip

@@ -134,11 +134,11 @@ class Heard {
 public:
     std::unique_ptr<KeyListener> listen(SilentKey silent = {}, bool answers = true) {
         auto listener = std::make_unique<KeyListener>(
-            [this, answers](KeyAction action) {
+            [this, answers](KeyAction action, std::uint32_t number) {
                 const std::scoped_lock lock(mutex_);
                 actions_.push_back(action.kind);
                 if (answers && current_) {
-                    current_->answer();
+                    current_->answer(number);
                 }
             },
             [this] { ++timesStuck_; }, silent);

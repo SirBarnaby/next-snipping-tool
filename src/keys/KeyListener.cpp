@@ -1,7 +1,5 @@
 #include "keys/KeyListener.h"
 
-#include "win/Handle.h"
-
 #include <system_error>
 #include <utility>
 
@@ -29,17 +27,14 @@ bool eitherHeld(DWORD left, DWORD right, DWORD heard) noexcept {
 
 }  // namespace
 
-KeyListener::KeyListener(std::function<void(KeyAction)> heard, std::function<void()> stuck, SilentKey silentKey)
+KeyListener::KeyListener(Heard heard, std::function<void()> stuck, SilentKey silentKey)
     : heard_(std::move(heard)), stuck_(std::move(stuck)), silentKey_(silentKey) {
-    const Handle started(CreateEventW(nullptr, TRUE, FALSE, nullptr));
-    if (!started) {
-        throwLastError("CreateEvent");
-    }
-    thread_ = std::thread([this, event = started.get()] { run(event); });
-    WaitForSingleObject(started.get(), INFINITE);
-    if (startError_ != ERROR_SUCCESS) {
+    std::promise<DWORD> started;
+    auto error = started.get_future();
+    thread_ = std::thread([this, promise = std::move(started)]() mutable { run(std::move(promise)); });
+    if (const DWORD code = error.get(); code != ERROR_SUCCESS) {
         thread_.join();
-        throw std::system_error(static_cast<int>(startError_), std::system_category(), "SetWindowsHookEx");
+        throw std::system_error(static_cast<int>(code), std::system_category(), "SetWindowsHookEx");
     }
 }
 
@@ -52,20 +47,19 @@ void KeyListener::startAgain() noexcept {
     PostThreadMessageW(threadId_, StartAgain, 0, 0);
 }
 
-void KeyListener::run(HANDLE started) noexcept {
+void KeyListener::run(std::promise<DWORD> started) noexcept {
     listener = this;
     threadId_ = GetCurrentThreadId();
     MSG message;
     PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);  // so that messages can be posted to it
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, onKey, GetModuleHandleW(nullptr), 0);
-    startError_ = hook ? ERROR_SUCCESS : GetLastError();
-    SetEvent(started);
+    started.set_value(hook ? ERROR_SUCCESS : GetLastError());
     if (!hook) {
         return;
     }
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-        if (message.message == StartAgain && !message.hwnd) {
+        if (message.message == StartAgain) {
             // The new one first, so that no key is missed in between.
             if (HHOOK next = SetWindowsHookExW(WH_KEYBOARD_LL, onKey, GetModuleHandleW(nullptr), 0)) {
                 UnhookWindowsHookEx(std::exchange(hook, next));
@@ -114,17 +108,16 @@ bool KeyListener::takes(const KBDLLHOOKSTRUCT& key) noexcept {
                          .ctrl = eitherHeld(VK_LCONTROL, VK_RCONTROL, key.vkCode),
                          .alt = eitherHeld(VK_LMENU, VK_RMENU, key.vkCode),
                          .time = time};
-    const bool answers = watch_.isAnswering(answered_, time);
-    const auto decision = keys_.hear(event, {.ready = ready_ && answers, .open = open_ && answers});
+    const auto decision = keys_.hear(event, watch_.view(ready_, open_, answered_, time));
+    // The action first, since a person waits for it. Everything else fits in before Win goes up.
+    if (decision.action) {
+        heard_(*decision.action, watch_.asked(decision.action->kind, time));
+    }
     if (decision.hideFromStart) {
         hideFromStart();
     }
-    if (decision.action) {
-        watch_.asked(time);
-        if (timer_ == 0) {
-            timer_ = SetTimer(nullptr, 0, static_cast<UINT>(AnswerWatch::Patience.count()), nullptr);
-        }
-        heard_(*decision.action);
+    if (decision.action && timer_ == 0) {
+        timer_ = SetTimer(nullptr, 0, static_cast<UINT>(ViewWatch::Patience.count()), nullptr);
     }
     return decision.take;
 }

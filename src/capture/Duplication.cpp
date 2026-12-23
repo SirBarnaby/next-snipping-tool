@@ -6,10 +6,6 @@ namespace snip::capture {
 
 namespace {
 
-Rect toRect(const RECT& rect) {
-    return {rect.left, rect.top, rect.right, rect.bottom};
-}
-
 PointerShape toShape(const DXGI_OUTDUPL_POINTER_SHAPE_INFO& info, std::vector<std::byte> bytes) {
     PointerShape shape;
     shape.width = info.Width;
@@ -48,12 +44,12 @@ std::optional<Duplication::Loan> Duplication::next() {
     }
     require(got, "AcquireNextFrame");
     // Made before anything can fail, so that the picture is always given back.
-    Loan loan(duplication_.Get());
-    loan.pointerChanged_ = readPointer(info);
+    Loan loan{.from{duplication_.Get()}};
+    loan.pointerChanged = readPointer(info);
     if (info.LastPresentTime.QuadPart != 0) {
-        require(resource.As(&loan.picture_), "the picture of the screen");
-        loan.appeared_ = fromTicks(info.LastPresentTime.QuadPart);
-        loan.changed_ = readChanges(info);
+        require(resource.As(&loan.picture), "the picture of the screen");
+        loan.appeared = fromTicks(info.LastPresentTime.QuadPart);
+        loan.changed = readChanges(info);
     }
     return loan;
 }

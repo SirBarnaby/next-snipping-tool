@@ -12,6 +12,9 @@ using namespace snip::look;
 
 namespace {
 
+// The brightest thing there is on the dimmed screen.
+constexpr int DimmedWhite = 255 - Dim.alpha;
+
 Color gray(int level) {
     const auto value = static_cast<std::uint8_t>(level);
     return {value, value, value};
@@ -35,7 +38,7 @@ void linesShowOnTheDimmedScreen() {
             for (int blue = 0; blue <= 255; blue += 15) {
                 const Color accent{static_cast<std::uint8_t>(red), static_cast<std::uint8_t>(green),
                                    static_cast<std::uint8_t>(blue)};
-                worst = std::min(worst, worstContrast(accent, 102));  // white under a 60% dim
+                worst = std::min(worst, worstContrast(accent, DimmedWhite));
                 worstUndimmed = std::min(worstUndimmed, worstContrast(accent, 255));
             }
         }
@@ -43,7 +46,7 @@ void linesShowOnTheDimmedScreen() {
     std::printf("least contrast of a line for any accent: %.2f dimmed, %.2f not dimmed\n", worst, worstUndimmed);
     CHECK(worst >= 3.0);
     const Color windowsBlue = rgb(0x0078D7);
-    std::printf("Windows' own blue: %.2f dimmed, %.2f not dimmed\n", worstContrast(windowsBlue, 102),
+    std::printf("Windows' own blue: %.2f dimmed, %.2f not dimmed\n", worstContrast(windowsBlue, DimmedWhite),
                 worstContrast(windowsBlue, 255));
 }
 

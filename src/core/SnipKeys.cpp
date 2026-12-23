@@ -155,18 +155,42 @@ SnipKeys::Decision SnipKeys::hearModifier(const KeyEvent& event, bool repeat) no
 }
 
 bool SnipKeys::isRepeat(const KeyEvent& event) noexcept {
-    const bool wasHeld = std::exchange(held_[event.key], event.down);
-    const auto before = lastDown_[event.key];
-    if (event.down) {
-        lastDown_[event.key] = event.time;
-    }
-    return event.down && wasHeld && event.time - before < LongestRepeat;
+    const auto before = std::exchange(lastDown_[event.key], event.down ? std::optional(event.time) : std::nullopt);
+    return event.down && before && event.time - *before < LongestRepeat;
 }
 
 void SnipKeys::forget() noexcept {
     prepared_ = false;
-    held_.fill(false);
     taken_.fill(false);
+    lastDown_.fill(std::nullopt);
+}
+
+std::uint32_t ViewWatch::asked(KeyAction::Kind kind, std::chrono::milliseconds now) noexcept {
+    if (asked_ == seen_) {
+        waitingSince_ = now;
+    }
+    opening_ = opening_ || kind == Kind::Snip;
+    return ++asked_;
+}
+
+SnipKeys::View ViewWatch::view(bool ready, bool open, std::uint32_t answered, std::chrono::milliseconds now) noexcept {
+    const bool answers = waited(answered, now) < Patience;
+    // Once everything is answered, what the view said about itself counts again. Until then the
+    // keys right after the shortcut are for the view that is about to open.
+    opening_ = opening_ && isWaiting(answered);
+    return {.ready = ready && answers, .open = (open || opening_) && answers};
+}
+
+bool ViewWatch::isStuck(std::uint32_t answered, std::chrono::milliseconds now) noexcept {
+    return waited(answered, now) >= GivesUp;
+}
+
+std::chrono::milliseconds ViewWatch::waited(std::uint32_t answered, std::chrono::milliseconds now) noexcept {
+    if (answered != seen_) {
+        seen_ = answered;
+        waitingSince_ = now;
+    }
+    return isWaiting(answered) ? now - waitingSince_ : std::chrono::milliseconds{};
 }
 
 }  // namespace snip

@@ -1,4 +1,5 @@
 #include "Check.h"
+#include "core/Saving.h"
 #include "theme/Look.h"
 #include "ui/PreviewLayout.h"
 
@@ -22,11 +23,11 @@ Size measure(std::wstring_view words, int fontSize, int width) {
     return {std::min(length, perLine) * letter, lines * fontSize * 4 / 3};
 }
 
-std::vector<Card> everyCard(const std::wstring& name, bool likeWindows) {
+std::vector<Card> everyCard(const std::wstring& name) {
     const Folder folder{L"D:\\" + name, name};
     std::vector<Card> cards;
     Saving saving(folder);
-    const auto keep = [&] { cards.push_back(saving.card(likeWindows).value()); };
+    const auto keep = [&] { cards.push_back(saving.card().value()); };
     (void)saving.snipTaken(1);
     keep();
     saving.choose(folder);
@@ -80,12 +81,12 @@ void checkSound(const PreviewLayout& layout) {
 void fitsWhateverComes() {
     const std::wstring longName(180, L'x');
     for (const std::wstring& name : {std::wstring(L"Client work"), std::wstring(L"R&D"), longName}) {
-        for (const bool likeWindows : {false, true}) {
-            for (const Card& card : everyCard(name, likeWindows)) {
+        for (const bool large : {false, true}) {
+            for (const Card& card : everyCard(name)) {
                 for (const unsigned dpi : {96u, 120u, 144u, 192u, 288u}) {
                     for (const int text : {100, 150, 225}) {
                         for (const Size snip : {Size{1920, 1080}, Size{400, 400}, Size{1, 1}, Size{3000, 4}, Size{6, 2000}}) {
-                            checkSound(layOutPreview(card, snip, {dpi, text, likeWindows, true}, measure));
+                            checkSound(layOutPreview(card, snip, {dpi, text, large}, measure));
                         }
                     }
                 }
@@ -95,8 +96,8 @@ void fitsWhateverComes() {
 }
 
 void leavesRoomBelowLargeText() {
-    for (const Card& card : everyCard(L"Client work", false)) {
-        const auto layout = layOutPreview(card, {300, 500}, {96, 225, false, true}, measure);
+    for (const Card& card : everyCard(L"Client work")) {
+        const auto layout = layOutPreview(card, {300, 500}, {96, 225, false}, measure);
         CHECK(layout.picture.top >= layout.lines.back().place.bottom + look::preview::Gap);
         CHECK(layout.buttons.front().place.top >= layout.picture.bottom + look::preview::Gap);
     }
@@ -110,7 +111,7 @@ void keepsButtonsStillDuringASeries() {
         (void)saving.snipTaken(number);
         saving.saved(number);
         const Size snip{100 + static_cast<int>(number) * 90, 900 - static_cast<int>(number) * 70};
-        const auto layout = layOutPreview(saving.card(false).value(), snip, {96, 100, false, true}, measure);
+        const auto layout = layOutPreview(saving.card().value(), snip, {}, measure);
         places.push_back(layout.buttons.front().place);
     }
     CHECK(std::ranges::all_of(places, [&](const Rect& place) { return place == places.front(); }));
@@ -119,11 +120,12 @@ void keepsButtonsStillDuringASeries() {
 void neverMakesASnipLarger() {
     Saving saving(Usual);
     (void)saving.snipTaken(1);
-    const Card card = saving.card(false).value();
+    const Card card = saving.card().value();
     const auto small = layOutPreview(card, {40, 30}, {}, measure).picture;
     CHECK(small.width() == 40 && small.height() == 30);
     const auto wide = layOutPreview(card, {1920, 1080}, {}, measure).picture;
-    CHECK(wide.width() <= look::preview::Width && wide.width() * 1080 / 1920 - wide.height() <= 1);
+    CHECK(wide.left == 0 && wide.width() == look::preview::Width);  // from edge to edge
+    CHECK(wide.width() * 1080 / 1920 - wide.height() <= 1);
 }
 
 }  // namespace

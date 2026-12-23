@@ -40,6 +40,10 @@ struct Rect {
         return both.empty() ? Rect{} : both;
     }
 
+    [[nodiscard]] constexpr Rect moved(std::int32_t x, std::int32_t y) const noexcept {
+        return {left + x, top + y, right + x, bottom + y};
+    }
+
     // The smallest area that holds both.
     [[nodiscard]] constexpr Rect united(const Rect& other) const noexcept {
         if (empty() || other.empty()) {

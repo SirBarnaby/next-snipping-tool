@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <thread>
 
 namespace snip::keys {
@@ -24,19 +25,21 @@ struct SilentKey {
 // that Windows then stops calling the listener while a window of ours has the focus.
 class KeyListener {
 public:
+    using Heard = std::function<void(KeyAction action, std::uint32_t number)>;
+
     // Both are called on the listener's thread. `heard` may only pass the action on, because the
     // whole PC waits for the key. `stuck` comes once if answers stay away for three seconds. The
     // program should then start itself again, which takes a dimmed picture off the screen.
-    KeyListener(std::function<void(KeyAction)> heard, std::function<void()> stuck, SilentKey silentKey = {});
+    KeyListener(Heard heard, std::function<void()> stuck, SilentKey silentKey = {});
     ~KeyListener();
     KeyListener(const KeyListener&) = delete;
     KeyListener& operator=(const KeyListener&) = delete;
 
     void setReady(bool ready) noexcept { ready_ = ready; }
     void setOpen(bool open) noexcept { open_ = open; }
-    // To be called once for each action, when it is done with. If the answers stop coming, all
-    // keys go through.
-    void answer() noexcept { ++answered_; }
+    // The view is done with this action and all before it. Call setOpen() first if it opens or
+    // closes the view. If the answers stop coming, all keys go through.
+    void answer(std::uint32_t number) noexcept { answered_ = number; }
 
     // Windows ends a listener that was slow, without telling. Call this after the PC was locked
     // or asleep.
@@ -47,9 +50,9 @@ private:
     [[nodiscard]] bool takes(const KBDLLHOOKSTRUCT& key) noexcept;
     void hideFromStart() const noexcept;
     void checkAnswers() noexcept;
-    void run(HANDLE started) noexcept;
+    void run(std::promise<DWORD> started) noexcept;
 
-    std::function<void(KeyAction)> heard_;
+    Heard heard_;
     std::function<void()> stuck_;
     SilentKey silentKey_;
     std::atomic<bool> ready_ = false;
@@ -57,10 +60,9 @@ private:
     std::atomic<std::uint32_t> answered_ = 0;
 
     SnipKeys keys_;  // these three only on the thread
-    AnswerWatch watch_;
+    ViewWatch watch_;
     UINT_PTR timer_ = 0;  // only runs while an answer is awaited
 
-    DWORD startError_ = ERROR_SUCCESS;
     DWORD threadId_ = 0;
     std::thread thread_;
 };

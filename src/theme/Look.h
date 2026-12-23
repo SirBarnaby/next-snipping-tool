@@ -24,8 +24,7 @@ constexpr Color rgb(std::uint32_t value, double opacity = 1) noexcept {
 }
 
 constexpr int scaled(int size, unsigned dpi) noexcept {
-    const int result = static_cast<int>((static_cast<unsigned>(size) * dpi + 48) / 96);
-    return size > 0 && result == 0 ? 1 : result;
+    return static_cast<int>((static_cast<unsigned>(size) * dpi + 48) / 96);
 }
 
 // Follows Windows' own choices of light and dark. High contrast uses the system's colors instead.
@@ -83,7 +82,7 @@ inline constexpr int Gap = 4;  // between buttons
 inline constexpr int Mark = 12;  // the square in the accent color, while saving is on
 inline constexpr int Close = 40;
 inline constexpr int CloseIcon = 10;
-inline constexpr int PictureHeight = 135;
+inline constexpr int PictureHeight = 155;  // a whole 16:9 screen from edge to edge
 inline constexpr int PictureHeightLikeWindows = 180;
 inline constexpr int Button = 32;
 inline constexpr int BesideWords = 12;  // in a button, at least

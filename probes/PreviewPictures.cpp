@@ -5,9 +5,9 @@
 #include "Picture.h"
 
 #include "core/Saving.h"
+#include "core/Settings.h"
 #include "ui/PreviewPainter.h"
 
-#include <cmath>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -45,11 +45,10 @@ struct Shot {
 
 // All shots side by side on a gray that stands for the desktop.
 void save(const std::vector<Shot>& shots, Size snip, const std::filesystem::path& file) {
-    ComPtr<IWICImagingFactory> factory;
-    probe::require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "WIC");
+    const auto factory = probe::pictureFactory();
     ComPtr<ID2D1Factory> d2d;
     probe::require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()), "D2D1CreateFactory");
-    const PreviewPainter painter;
+    PreviewPainter painter;
     const auto measure = [&](std::wstring_view words, int size, int width) { return painter.measure(words, size, width); };
 
     std::vector<PreviewLayout> layouts;
@@ -87,18 +86,7 @@ void save(const std::vector<Shot>& shots, Size snip, const std::filesystem::path
     }
     probe::require(pageTarget->EndDraw(), "drawing the page");
 
-    ComPtr<IWICStream> stream;
-    probe::require(factory->CreateStream(&stream), "stream");
-    probe::require(stream->InitializeFromFilename(file.c_str(), GENERIC_WRITE), "file");
-    ComPtr<IWICBitmapEncoder> encoder;
-    probe::require(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder), "encoder");
-    probe::require(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "encoder set-up");
-    ComPtr<IWICBitmapFrameEncode> frame;
-    probe::require(encoder->CreateNewFrame(&frame, nullptr), "frame");
-    probe::require(frame->Initialize(nullptr), "frame set-up");
-    probe::require(frame->WriteSource(page.Get(), nullptr), "pixels");
-    probe::require(frame->Commit(), "frame commit");
-    probe::require(encoder->Commit(), "commit");
+    probe::savePng(*factory.Get(), *page.Get(), file.c_str());
 }
 
 }  // namespace
@@ -114,9 +102,11 @@ int wmain(int argc, wchar_t** argv) {
         const Folder work{L"D:\\Client work", L"Client work"};
         std::vector<Shot> dark;
         Saving saving({L"C:\\Screenshots", L"Screenshots"});
-        const auto keep = [&](std::vector<Shot>& shots, PreviewSettings settings, bool isDark) {
-            settings.savingIsOn = saving.chosen().has_value();
-            shots.push_back({saving.card(settings.likeWindows).value(), settings, isDark});
+        const auto keep = [&](std::vector<Shot>& shots, const PreviewSettings& settings, bool isDark) {
+            Settings chosen;
+            applyLook(chosen, settings.sizeOfWindowsOwn ? Look::LikeWindows : Look::WithExtras);
+            shots.push_back({saving.card().value(), settings, isDark});
+            keepWantedButtons(shots.back().card, chosen);
         };
         (void)saving.snipTaken(1);
         keep(dark, {}, true);
@@ -128,10 +118,10 @@ int wmain(int argc, wchar_t** argv) {
         keep(dark, {}, true);
         std::vector<Shot> variants;
         keep(variants, {}, false);
-        keep(variants, {96, 100, true, true}, true);
-        keep(variants, {144, 100, false, true}, true);
+        keep(variants, {96, 100, true}, true);
+        keep(variants, {144, 100}, true);
         std::vector<Shot> large;
-        keep(large, {96, 200, false, true}, true);
+        keep(large, {96, 200}, true);
         saving.choose({});
         keep(dark, {}, true);
         for (SnipNumber number = 10; number < 13; ++number) {
@@ -145,7 +135,7 @@ int wmain(int argc, wchar_t** argv) {
             saving.failed(number, SaveFailure::FolderGone);
         }
         keep(dark, {}, true);
-        keep(large, {96, 200, false, true}, true);
+        keep(large, {96, 200}, true);
         save(dark, {1200, 760}, folder / L"preview-states.png");
         save(variants, {1200, 760}, folder / L"preview-variants.png");
         save(large, {300, 500}, folder / L"preview-large-text.png");

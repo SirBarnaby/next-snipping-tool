@@ -14,4 +14,7 @@ struct Device {
 
 [[nodiscard]] Device createDevice(IDXGIAdapter* adapter);
 
+// A texture for pixels of the screen. Readable ones can be brought into memory, the others drawn.
+[[nodiscard]] ComPtr<ID3D11Texture2D> makeTexture(const Device& device, UINT width, UINT height, bool readable);
+
 }  // namespace snip::graphics

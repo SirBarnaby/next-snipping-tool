@@ -265,29 +265,59 @@ void leavesWindowsItsOwnKeys() {
 }
 
 void noticesWhenTheViewHangs() {
-    snip::AnswerWatch watch;
-    CHECK(watch.isAnswering(0, 0ms));
-    watch.asked(1000ms);
-    CHECK(watch.isAnswering(0, 1400ms));
-    CHECK(!watch.isAnswering(0, 1500ms));
-    CHECK(watch.isAnswering(1, 1600ms));  // it answered after all
+    snip::ViewWatch watch;
+    const auto isOpen = [&](std::uint32_t answered, std::chrono::milliseconds now) {
+        const SnipKeys::View view = watch.view(true, true, answered, now);
+        CHECK(view.ready == view.open);  // both or none
+        return view.open;
+    };
+    CHECK(isOpen(0, 0ms));
+    CHECK(watch.asked(Kind::Unused, 1000ms) == 1);
+    CHECK(isOpen(0, 1400ms));
+    CHECK(!isOpen(0, 1500ms));
+    CHECK(isOpen(1, 1600ms));  // it answered after all
 
     // Slow but alive: each answer starts the wait again.
-    watch.asked(2000ms);
-    watch.asked(2100ms);
-    watch.asked(2200ms);
-    CHECK(watch.isAnswering(2, 2400ms));
-    CHECK(watch.isAnswering(3, 2800ms));
-    CHECK(!watch.isAnswering(3, 3300ms));
-    CHECK(watch.isAnswering(4, 3400ms));
-    CHECK(watch.isAnswering(4, 99000ms));
+    (void)watch.asked(Kind::Unused, 2000ms);
+    (void)watch.asked(Kind::Unused, 2100ms);
+    (void)watch.asked(Kind::Unused, 2200ms);
+    CHECK(isOpen(2, 2400ms));
+    CHECK(isOpen(3, 2800ms));
+    CHECK(!isOpen(3, 3300ms));
+    CHECK(isOpen(4, 3400ms));
+    CHECK(isOpen(4, 99000ms));
     CHECK(!watch.isWaiting(4) && !watch.isStuck(4, 99000ms));
 
-    watch.asked(100000ms);
+    (void)watch.asked(Kind::Unused, 100000ms);
     CHECK(watch.isWaiting(4));
     CHECK(!watch.isStuck(4, 102900ms));
     CHECK(watch.isStuck(4, 103000ms));
-    CHECK(!watch.isStuck(5, 103100ms));}
+    CHECK(!watch.isStuck(5, 103100ms));
+}
+
+void aForgottenAnswerDoesNoHarm() {
+    snip::ViewWatch watch;
+    (void)watch.asked(Kind::Prepare, 0ms);  // never answered by itself
+    const std::uint32_t second = watch.asked(Kind::Release, 100ms);
+    CHECK(!watch.isWaiting(second));
+    CHECK(watch.view(true, false, second, 5000ms).ready && !watch.isStuck(second, 5000ms));
+}
+
+void keysRightAfterTheShortcutAreOurs() {
+    snip::ViewWatch watch;
+    CHECK(!watch.view(true, false, 0, 0ms).open);
+    const std::uint32_t snip = watch.asked(Kind::Snip, 0ms);
+    CHECK(watch.view(true, false, 0, 5ms).open);  // the view hasn't got to it yet
+    const std::uint32_t number = watch.asked(Kind::Folder, 5ms);
+    CHECK(watch.view(true, true, snip, 9ms).open);
+    CHECK(watch.view(true, true, number, 12ms).open);
+    CHECK(!watch.view(true, false, number, 900ms).open);  // closed again
+
+    (void)watch.asked(Kind::Snip, 1000ms);
+    CHECK(!watch.view(true, false, 3, 1010ms).open);  // it refused, and says so
+    (void)watch.asked(Kind::Snip, 2000ms);
+    CHECK(!watch.view(true, false, 3, 2600ms).open);  // it hangs
+}
 
 }  // namespace
 
