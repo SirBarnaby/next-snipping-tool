@@ -259,7 +259,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                 (void)recordings->finishWithin(ForRecordings);
                                 app->doWaiting();
                                 app->finish();
-                            }},
+                            },
+                        .screenOff = [&app](bool isOff) { app->setScreenOff(isOff); }},
         setup.places.apart);
     const Stage* const stage = setup.stage.get();
     if (!setup.places.isTest || stage) {

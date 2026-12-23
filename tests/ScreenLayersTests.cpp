@@ -2,6 +2,7 @@
 // screen.
 
 #include "Check.h"
+#include "Printed.h"
 #include "capture/Screen.h"
 #include "view/ScreenLayers.h"
 
@@ -21,10 +22,7 @@ namespace {
 constexpr Rect Screen{4000, 100, 4400, 400};  // where no screen is
 
 std::uint32_t pixel(const Image& image, int x, int y) {
-    std::uint32_t value = 0;
-    std::memcpy(&value, image.row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * Image::BytesPerPixel,
-                sizeof value);
-    return value & 0xFFFFFF;
+    return test::pixelOf(image, x, y) & 0xFFFFFF;
 }
 
 Image plain(std::uint32_t color, int width, int height) {
@@ -49,25 +47,7 @@ struct Tested {
     }
     ~Tested() { DestroyWindow(window); }
 
-    // As Windows puts it together, over black where nothing is.
-    [[nodiscard]] Image print() const {
-        DwmFlush();
-        DwmFlush();
-        BITMAPINFO info{};
-        info.bmiHeader = {sizeof(BITMAPINFOHEADER), Screen.width(), -Screen.height(), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-        void* bits = nullptr;
-        HDC const memory = CreateCompatibleDC(nullptr);
-        HBITMAP const bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        HGDIOBJ const before = SelectObject(memory, bitmap);
-        CHECK(PrintWindow(window, memory, PW_RENDERFULLCONTENT));
-        GdiFlush();
-        Image image(static_cast<std::uint32_t>(Screen.width()), static_cast<std::uint32_t>(Screen.height()));
-        std::memcpy(image.pixels().data(), bits, image.pixels().size());
-        SelectObject(memory, before);
-        DeleteObject(bitmap);
-        DeleteDC(memory);
-        return image;
-    }
+    [[nodiscard]] Image print() const { return test::printed(window); }
 
     HWND window = nullptr;
 };

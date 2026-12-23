@@ -4,20 +4,29 @@
 
 namespace snip::app {
 
-void Pins::add(SnipNumber snip, std::shared_ptr<const Image> picture, const Rect& where, const std::wstring& name) {
+void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture, const Rect& where, const std::wstring& name) {
     if (const auto known = pins_.find(snip); known != pins_.end()) {
         // Asked for once more, so it is wanted. This is also how the keys get to it.
-        known->second->bringForward();
+        known->second.window->bringForward();
         focus(snip);
         return;
     }
-    pins_[snip] = std::make_unique<ui::PinWindow>(
+    Pin pin;
+    pin.window = std::make_unique<ui::PinWindow>(
         painter_,
         ui::PinWindow::Events{.closed = [this, snip] { doors_.later([this, snip] { close(snip); }); },
                               .menuWanted = [this, snip](POINT at) { doors_.openMenu(snip, at); },
-                              .copyWanted = [this, snip] { doors_.copy(snip); }},
+                              .copyWanted = [this, snip] { doors_.copy(snip); },
+                              .clicked = [this, snip] { playOrPause(snip); }},
         std::move(picture), where, look_,
-        ui::PinWindow::Options{.name = name, .onEveryDesktop = onEveryDesktop_, .unseen = isUnseen_});
+        ui::PinWindow::Options{
+            .name = name, .onEveryDesktop = onEveryDesktop_, .plays = kind == Kind::Gif, .unseen = isUnseen_});
+    if (kind == Kind::Gif) {
+        // For those who have told Windows that they don't want things to move.
+        pin.gif = std::make_unique<PinnedGif>(*pin.window, doors_.later, !look_.animations);
+        pin.gif->setResting(rests_ != 0);
+    }
+    pins_[snip] = std::move(pin);
 }
 
 void Pins::close(SnipNumber snip) {
@@ -30,7 +39,7 @@ void Pins::closeAll() {
 
 void Pins::toRealSize(SnipNumber snip) {
     if (const auto known = pins_.find(snip); known != pins_.end()) {
-        known->second->toRealSize();
+        known->second.window->toRealSize();
     }
 }
 
@@ -42,27 +51,53 @@ void Pins::focus(SnipNumber snip) const {
 
 void Pins::setPicture(SnipNumber snip, std::shared_ptr<const Image> picture) {
     if (const auto known = pins_.find(snip); known != pins_.end()) {
-        known->second->setPicture(std::move(picture));
+        known->second.window->setPicture(std::move(picture));
+    }
+}
+
+void Pins::play(SnipNumber snip, const std::filesystem::path& file) {
+    if (const auto known = pins_.find(snip); known != pins_.end() && known->second.gif) {
+        known->second.gif->play(file);
+    }
+}
+
+void Pins::playOrPause(SnipNumber snip) {
+    if (const auto known = pins_.find(snip); known != pins_.end() && known->second.gif) {
+        known->second.gif->setPaused(!known->second.gif->isPaused());
+    }
+}
+
+std::optional<bool> Pins::isPlaying(SnipNumber snip) const {
+    const auto known = pins_.find(snip);
+    return known == pins_.end() || !known->second.gif ? std::nullopt : std::optional(!known->second.gif->isPaused());
+}
+
+void Pins::rest(Rest reason, bool on) {
+    rests_ = on ? rests_ | static_cast<unsigned>(reason) : rests_ & ~static_cast<unsigned>(reason);
+    for (const auto& [snip, pin] : pins_) {
+        if (pin.gif) {
+            pin.gif->setResting(rests_ != 0);
+        }
     }
 }
 
 void Pins::setLook(const WindowsLook& look) {
     look_ = look;
     for (const auto& [snip, pin] : pins_) {
-        pin->setLook(look);
+        pin.window->setLook(look);
     }
 }
 
 void Pins::setOnEveryDesktop(bool onEveryDesktop) {
     onEveryDesktop_ = onEveryDesktop;
     for (const auto& [snip, pin] : pins_) {
-        pin->setOnEveryDesktop(onEveryDesktop);
+        pin.window->setOnEveryDesktop(onEveryDesktop);
     }
 }
 
 const ui::PinWindow* Pins::find(SnipNumber snip) const noexcept {
     const auto known = pins_.find(snip);
-    return known == pins_.end() ? nullptr : known->second.get();
+    return known == pins_.end() ? nullptr : known->second.window.get();
 }
 
 }  // namespace snip::app

@@ -549,7 +549,8 @@ void SettingsWindow::addLive(const Panel& page, bool preview) {
     refreshers_.push_back([this, picture, room, preview] {
         const unsigned dpi = GetDpiForWindow(window_.window());
         const int textPercent = window_.look().textPercent;
-        const ui::Colors colors{.palette = window_.look().windows, .accent = window_.look().accent};
+        // Each as it will look, and the two can differ.
+        const ui::Colors colors{.palette = preview ? window_.look().windows : window_.look().apps, .accent = window_.look().accent};
         const ui::MeasureWords measure = [this](std::wstring_view what, int size, int width) {
             return fonts_.measure(what, size, width);
         };

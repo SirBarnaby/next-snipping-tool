@@ -204,17 +204,23 @@ Rect SnipScene::toolbarPlace() const noexcept {
     const Rect& screen = home_.area;
     // Too long for a small screen, it starts at the left, so that the kinds can still be reached.
     const int left = std::max(screen.left, screen.left + (screen.width() - toolbar_.size.width) / 2);
-    const int top = screen.top + look::scaled(look::toolbar::FromTop, home_.dpi);
+    const int top = screen.top + toolbar_.fromTop;
     return {left, top, left + toolbar_.size.width, top + toolbar_.size.height};
 }
 
+// A mouse that is thrown to the edge of the screen above a button means that button.
+Point SnipScene::belowEdge(Point at) const noexcept {
+    return {at.x, home_.area.contains(at) ? std::max(at.y, home_.area.top + toolbar_.fromTop) : at.y};
+}
+
 bool SnipScene::isOnToolbar() const noexcept {
-    return showsToolbar() && toolbarPlace().contains(pointer());
+    return showsToolbar() && toolbarPlace().contains(belowEdge(pointer()));
 }
 
 std::optional<std::size_t> SnipScene::hoveredButton() const noexcept {
     const Rect corner = toolbarPlace();
-    return isOnToolbar() ? ui::buttonAt(toolbar_.buttons, {pointer().x - corner.left, pointer().y - corner.top})
+    const Point at = belowEdge(pointer());
+    return isOnToolbar() ? ui::buttonAt(toolbar_.buttons, {at.x - corner.left, at.y - corner.top})
                          : std::nullopt;
 }
 

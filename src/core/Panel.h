@@ -11,7 +11,7 @@
 namespace snip {
 
 // The colors around a place in a picture, row by row and as 0xRRGGBB, for a magnifier with
-// `side` pixels in each direction. Beyond the edge it goes on with the last pixel.
+// `side` pixels in each direction. Beyond the edge there is nothing, which is black.
 void colorsAround(const Image& picture, Point at, int side, std::span<std::uint32_t> colors);
 
 // Where the panel stands so that it doesn't cover the pointer: to the lower right of it, and on

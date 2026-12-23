@@ -194,7 +194,7 @@ void showPreview(const Alone& alone, const std::filesystem::path& folder) {
 
 void showPin(const Alone& alone, const std::filesystem::path& folder) {
     ui::PinPainter painter;
-    ui::PinWindow pin(painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .copyWanted = [] {}},
+    ui::PinWindow pin(painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .copyWanted = [] {}, .clicked = [] {}},
                       std::make_shared<const Image>(ui::samplePage(600, 400)), {300, 250, 900, 650}, readWindowsLook(),
                       {.name = L"Pin"});
     wait(alone, 600);

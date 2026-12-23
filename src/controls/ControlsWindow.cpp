@@ -1,5 +1,6 @@
 #include "controls/ControlsWindow.h"
 
+#include "win/EvenIfItFails.h"
 #include "win/Handle.h"
 
 #include <dwmapi.h>
@@ -27,7 +28,7 @@ Controls::Controls() {
 }
 
 Controls::~Controls() {
-    manager_.Close();
+    evenIfItFails([this] { manager_.Close(); });
     // What is still on its way inside the controls gets done, or it would be done too late.
     MSG message;
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -87,7 +88,7 @@ ControlsWindow::ControlsWindow(const Options& options)
 }
 
 ControlsWindow::~ControlsWindow() {
-    source_.Close();
+    evenIfItFails([this] { source_.Close(); });
     if (window_) {
         DestroyWindow(window_);
     }

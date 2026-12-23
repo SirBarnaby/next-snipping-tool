@@ -29,6 +29,7 @@ struct ToolbarState {
 struct ToolbarStyle {
     int button;
     int icon;
+    int fromTop;       // of the screen
     bool fillsChosen;  // with the accent color, instead of a line below
 };
 [[nodiscard]] ToolbarStyle pickedStyle() noexcept;
@@ -51,6 +52,7 @@ struct ToolbarLayout {
     };
 
     Size size;
+    int fromTop = 0;
     int iconSize = 0;
     int arrowSize = 0;
     int fontSize = 0;

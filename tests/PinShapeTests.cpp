@@ -88,11 +88,13 @@ void offersWhatMakesSense() {
         }
         return result;
     };
-    CHECK((kinds(pinMenu(true, true, 1)) == std::vector{What::Copy, What::Draw, What::Close}));
-    CHECK((kinds(pinMenu(true, false, 3)) ==
+    CHECK((kinds(pinMenu({})) == std::vector{What::Copy, What::Draw, What::Close}));
+    CHECK((kinds(pinMenu({.isPlaying = {}, .isActualSize = false, .pins = 3})) ==
            std::vector{What::Copy, What::Draw, What::ActualSize, What::Close, What::CloseAll}));
-    CHECK(kinds(pinMenu(false, true, 1)) == std::vector{What::Close});
-    CHECK(!pinMenu(false, true, 1)[0].startsGroup && pinMenu(true, true, 1)[2].startsGroup);
+    CHECK((kinds(pinMenu({.isPlaying = true})) == std::vector{What::Pause, What::Copy, What::Close}));
+    CHECK((kinds(pinMenu({.isPlaying = false, .canEdit = true, .isActualSize = false})) ==
+           std::vector{What::Play, What::Copy, What::Edit, What::ActualSize, What::Close}));
+    CHECK(!pinMenu({})[0].startsGroup && pinMenu({})[2].startsGroup);
 }
 
 }  // namespace

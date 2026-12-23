@@ -6,8 +6,8 @@ namespace snip::graphics {
 
 Device createDevice(IDXGIAdapter* adapter) {
     Device result;
-    require(D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-                              D3D11_SDK_VERSION, &result.device, nullptr, &result.context),
+    require(D3D11CreateDevice(adapter, adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                              D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &result.device, nullptr, &result.context),
             "D3D11CreateDevice");
     ComPtr<ID3D11Multithread> threads;
     require(result.context.As(&threads), "ID3D11Multithread");
