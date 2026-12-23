@@ -4,6 +4,7 @@
 #include "app/RecorderSide.h"
 #include "app/Session.h"
 #include "app/Shell.h"
+#include "app/SnipSide.h"
 #include "clipboard/Clipboard.h"
 #include "clipboard/MemoryBoard.h"
 #include "draw/DrawWindow.h"
@@ -16,6 +17,7 @@
 
 #include <ole2.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <map>
@@ -125,6 +127,25 @@ private:
     std::vector<std::unique_ptr<Open>> open_;
 };
 
+void record(const Rect& area, capture::Screens& screens, App& app, recorder::Recordings& recordings) {
+    const auto all = screens.known();
+    const auto found = std::ranges::find_if(all, [&](const auto& each) { return each.screen.area.intersected(area) == area; });
+    if (found == all.end() || !found->capture) {
+        app.gifFailed(0, noGifCard(Text::CouldNotRecord, std::nullopt));
+        return;
+    }
+    recorder::ScreenSource source = recorder::sourceFrom(*found->capture, found->device);
+    source.follow = [capture = found->capture, follow = std::move(source.follow)](capture::Follower& follower) {
+        return follow(follower);  // which needs the capture for as long as this is there
+    };
+    const Settings& settings = app.settings();
+    (void)recordings.start({.area = area,
+                            .showsPointer = settings.gifPointer,
+                            .framesPerSecond = settings.gifFramesPerSecond,
+                            .stopShortcut = settings.gifKeys.isOn ? keysOf(settings.gifKeys) : std::wstring{}},
+                           std::move(source));
+}
+
 int runApp(const StartOrder& order, const Setup& setup) {
     const OnlyOne only(L"SnippingApp" + setup.places.apart);
     if (!only.isFirst()) {
@@ -146,13 +167,22 @@ int runApp(const StartOrder& order, const Setup& setup) {
     std::unique_ptr<App> app;
     std::unique_ptr<recorder::Recordings> recordings;  // goes before the app, which its threads talk to
     std::unique_ptr<Session> session;
+    capture::Screens screens;
+    std::unique_ptr<SnipSide> snips;  // the first to go, since it talks to all the others
     const ExplorerMenu explorerMenu(setup.classes);
     Editors editors([&app](std::uint64_t recording, bool wasSnip, bool crashed) {
         app->later([&app, recording, wasSnip, crashed] { app->editorEnded(recording, crashed, wasSnip); });
     });
     std::vector<Shortcuts::Action> actions;
     if (!setup.places.isTest) {  // nor may a test take the keys of the person at the PC
-        actions = {{&Settings::pinKeys, [&app] { app->pinLast(); }}, {&Settings::saveKeys, [&app] { app->saveLast(); }}};
+        actions = {{&Settings::pinKeys, [&app] { app->pinLast(); }},
+                   {&Settings::saveKeys, [&app] { app->saveLast(); }},
+                   // The same keys start a recording and stop it.
+                   {&Settings::gifKeys, [&recordings, &snips] {
+                        if (!recordings->stop(now()) && snips) {
+                            snips->startRecording();
+                        }
+                    }}};
     }
     Shortcuts shortcuts(std::move(actions), setup.places.registry);
     app = std::make_unique<App>(
@@ -167,8 +197,19 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .showMenu = [&session](POINT at, const auto& lines) { return showMenu(session->window(), at, lines); },
                    .showInExplorer = [&explorerMenu](bool shown) { explorerMenu.show(shown); },
                    .useShortcuts = [&shortcuts](const Settings& settings) { shortcuts.use(settings); },
+                   .changed =
+                       [&snips] {
+                           if (snips) {
+                               snips->appChanged();
+                           }
+                       },
                    .openSettings = [&setup] { openSettings(setup); },
-                   .startSnip = [] {},
+                   .startSnip =
+                       [&snips] {
+                           if (snips) {
+                               snips->startSnip();
+                           }
+                       },
                    .draw =
                        [&setup, &editors](const StartOrder::Snip& snip) {
                            if (!bringForward(Role::Editor, drawingName(setup, snip.taken), 0)) {
@@ -199,7 +240,13 @@ int runApp(const StartOrder& order, const Setup& setup) {
         recorderEvents([&app]() -> App& { return *app; }));
     recordings->findLeftBehind();
     session = std::make_unique<Session>(
-        Session::Events{.away = [&app](bool away) { app->setAway(away); },
+        Session::Events{.away =
+                            [&app, &snips](bool away) {
+                                if (snips) {
+                                    snips->setAway(away);
+                                }
+                                app->setAway(away);
+                            },
                         .ending =
                             [&app, &recordings] {
                                 // Windows gives five seconds for all of it, and app->finish() takes up to two.
@@ -209,6 +256,11 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                 app->finish();
                             }},
         setup.places.apart);
+    if (!setup.places.isTest) {  // a test must not listen to the keys of the person at the PC
+        snips = std::make_unique<SnipSide>(*app, screens,
+                                           SnipSide::Doors{.record = [&](const Rect& area) { record(area, screens, *app, *recordings); },
+                                                           .openSettings = [&setup] { openSettings(setup); }});
+    }
     if (!order.folder.empty()) {
         app->chooseFolder(folderAt(order.folder));
     }
@@ -216,6 +268,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
         openSettings(setup);
     }
     app->run();
+    snips.reset();
     return 0;
 }
 

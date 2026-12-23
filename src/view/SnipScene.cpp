@@ -70,12 +70,18 @@ void SnipScene::press() {
     if (isOnToolbar()) {
         pressed_ = hoveredButton();
     } else {
+        pressedAt_ = pointer();
         choosing_.press();
     }
 }
 
 std::optional<SnipScene::Wish> SnipScene::release() {
     if (choosing_.isDrawing()) {
+        const bool isClick = pressedAt_ == pointer();
+        if (facts_.isRecording && isClick && kind() == SnipKind::Rectangle) {
+            choosing_.setKind(SnipKind::Window);
+            choosing_.press();
+        }
         choosing_.release();
         return std::nullopt;
     }
@@ -109,7 +115,7 @@ std::optional<SnipScene::Wish> SnipScene::act(const KeyAction& action) {
     const bool hasPanel = lookOf(facts_.settings) != Look::LikeWindows;
     if (action.kind == Kind::Panel && hasPanel) {
         facts_.settings.showPanel = !facts_.settings.showPanel;
-        return Wish{.what = Do::KeepPanel};
+        return Wish{.what = Do::KeepPanel, .number = facts_.settings.showPanel ? 1 : 0};
     }
     if ((action.kind == Kind::Toolbar || action.kind == Kind::Panel) && showsToolbar()) {
         const auto chosen = std::ranges::find(toolbar_.buttons, true, &ui::ToolbarLayout::ButtonPlace::isChosen);
@@ -143,6 +149,7 @@ void SnipScene::moveFocus(int by) noexcept {
 std::optional<SnipScene::Wish> SnipScene::choose(std::size_t button) {
     const auto kindIs = [&](SnipKind kind) {
         choosing_.setKind(kind);
+        facts_.isRecording = facts_.isRecording && kind != SnipKind::Freeform;  // a GIF has straight sides
         focused_.reset();  // the arrow keys are for the area now
         layOutToolbar();
         return std::nullopt;
@@ -158,11 +165,18 @@ std::optional<SnipScene::Wish> SnipScene::choose(std::size_t button) {
             choosing_.setKind(SnipKind::FullScreen);
             (void)choosing_.act(KeyAction::Kind::Choose, false);
             return std::nullopt;
-        case ToolbarButton::Gif: return Wish{.what = Do::Record};
+        case ToolbarButton::Gif:
+            if (!facts_.isRecording && kind() == SnipKind::Freeform) {
+                choosing_.setKind(SnipKind::Rectangle);
+            }
+            facts_.isRecording = !facts_.isRecording;
+            focused_.reset();
+            layOutToolbar();
+            return std::nullopt;
         case ToolbarButton::Folder: return Wish{.what = Do::FolderMenu, .below = below};
         case ToolbarButton::Panel:
             facts_.settings.showPanel = !facts_.settings.showPanel;
-            return Wish{.what = Do::KeepPanel};
+            return Wish{.what = Do::KeepPanel, .number = facts_.settings.showPanel ? 1 : 0};
         case ToolbarButton::Delay: return Wish{.what = Do::DelayMenu, .below = below};
         default: choosing_.leave(); return std::nullopt;
     }
@@ -170,7 +184,7 @@ std::optional<SnipScene::Wish> SnipScene::choose(std::size_t button) {
 
 void SnipScene::layOutToolbar() {
     toolbar_ = ui::layOutToolbar(ui::toolbarButtons(facts_.settings, facts_.folder.has_value()),
-                                 {.chosen = buttonFor(kind()), .folder = facts_.folder}, facts_.style, home_.dpi,
+                                 {.chosen = buttonFor(kind()), .records = facts_.isRecording, .folder = facts_.folder}, facts_.style, home_.dpi,
                                  facts_.textPercent, facts_.measure);
 }
 

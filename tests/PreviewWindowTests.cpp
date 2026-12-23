@@ -177,9 +177,9 @@ void goesWhenItsTimeIsUp() {
         std::puts("Windows' notifications stay for long here, so the end of its time was not waited for");
         return;
     }
+    const ULONGLONG start = GetTickCount64();  // before, because a busy PC may take a while for it
     tested.window.show(seriesCard(), nullptr, {});  // only the words change
     CHECK(!tested.window.layout().picture.empty());
-    const ULONGLONG start = GetTickCount64();
     while (tested.heard.empty() && GetTickCount64() - start < 12000) {
         handleMessages(20ms);
     }

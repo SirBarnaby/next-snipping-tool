@@ -3,6 +3,7 @@
 #include "core/StartOrder.h"
 #include "core/PreviewMenu.h"
 #include "core/TrayMenu.h"
+#include "core/ViewMenus.h"
 
 #include <string>
 #include <vector>
@@ -110,6 +111,21 @@ void offersWhatCanBeDone() {
     CHECK(previewMenu(true, false).back().startsGroup && !previewMenu(false, false).back().startsGroup);
 }
 
+void saysTheSameWhileAnAreaIsChosen() {
+    using ViewDo = ViewItem::Do;
+    const TrayState state{.folders = {{1, L"Client work"}, {4, L"Receipts"}}, .chosen = L"Receipts", .chosenNumber = 4};
+    const auto items = folderMenu(state);
+    CHECK(items.size() == 5 && items[0].words == L"Clipboard only\t0" && !items[0].isChosen);
+    CHECK(items[1].words == L"Client work\t1" && items[1].startsGroup && !items[1].isChosen);
+    CHECK(items[2].what == ViewDo::Folder && items[2].number == 4 && items[2].isChosen && !items[2].startsGroup);
+    CHECK(items[3].words == L"Folder open in Explorer\tE" && items[3].startsGroup && items[4].what == ViewDo::ChooseFolder);
+    const auto elsewhere = folderMenu({.folders = {}, .chosen = L"Holiday"});
+    CHECK(elsewhere.size() == 4 && elsewhere[1].words == L"Holiday" && elsewhere[1].isChosen && elsewhere[1].number == 0);
+    CHECK(folderMenu({})[0].isChosen);
+    CHECK(delayMenu()[0].words == L"Snip in 3 seconds" && delayMenu().back().number == 10);
+    CHECK(toolbarMenu()[0].what == ViewDo::Settings);
+}
+
 }  // namespace
 
 int main() {
@@ -118,5 +134,6 @@ int main() {
     looksAfterWhatGoesOn();
     showsItselfWhenNeeded();
     understandsHowItIsStarted();
+    saysTheSameWhileAnAreaIsChosen();
     return snip::test::checkResult();
 }

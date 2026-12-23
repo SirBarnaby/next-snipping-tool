@@ -21,6 +21,7 @@ enum class ToolbarButton { Rectangle, Freeform, Window, FullScreen, Gif, Folder,
 
 struct ToolbarState {
     ToolbarButton chosen = ToolbarButton::Rectangle;
+    bool records = false;  // the button for a GIF is chosen as well
     std::optional<std::wstring> folder;  // its name, or nothing for the clipboard only
 };
 
@@ -45,6 +46,8 @@ struct ToolbarLayout {
         std::wstring words;
         Rect wordsPlace;
         Rect arrow;
+
+        friend bool operator==(const ButtonPlace&, const ButtonPlace&) = default;
     };
 
     Size size;
@@ -54,6 +57,8 @@ struct ToolbarLayout {
     bool fillsChosen = false;
     std::vector<ButtonPlace> buttons;
     std::vector<Rect> separators;
+
+    friend bool operator==(const ToolbarLayout&, const ToolbarLayout&) = default;
 };
 
 [[nodiscard]] ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const ToolbarState& state,

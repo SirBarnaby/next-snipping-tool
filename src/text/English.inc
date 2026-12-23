@@ -12,6 +12,7 @@ SNIP_TEXT(FullScreenSnip, L"Full screen snip")
 SNIP_TEXT(PanelButton, L"Panel")
 SNIP_TEXT(DelayButton, L"Delay")
 SNIP_TEXT(WhereSnipsGo, L"Where snips go: {0}")
+SNIP_TEXT(SnipLater, L"Snip in {0} seconds")
 SNIP_TEXT(TooltipWithShortcut, L"{0} ({1})")
 
 // Panel

@@ -87,7 +87,7 @@ void takesTheShortcutInAnyOrder() {
         CHECK(keyboard.release('S').take);
         CHECK(!keyboard.release(second).take);
         CHECK(!keyboard.release(first).take);
-        CHECK((kinds(keyboard) == std::vector{Kind::Prepare, Kind::Snip}));
+        CHECK((kinds(keyboard) == std::vector{Kind::Prepare, Kind::Snip, Kind::Release}));
     }
 }
 
@@ -123,7 +123,7 @@ void takesOtherKeysInstead() {
     CHECK(!keyboard.press(LeftAlt).take);
     const auto snip = keyboard.press('P');
     CHECK(snip.take && snip.hideFromStart);  // or letting Alt go would open a menu
-    CHECK((kinds(keyboard) == std::vector{Kind::Prepare, Kind::Snip}));
+    CHECK((kinds(keyboard) == std::vector{Kind::Prepare, Kind::Snip}));  // both are still held
 
     Keyboard oneKey;
     oneKey.view.shortcut = {.key = snip::key::PrintScreen};
@@ -190,6 +190,7 @@ void takesItsKeysWhileChoosing() {
                                                       {Kind::Folder, 9},
                                                       {Kind::ExplorerFolder},
                                                       {Kind::Panel},
+                                                      {Kind::Release},  // Win and Shift, not the view
                                                       {Kind::Folder, 3}}));
 }
 

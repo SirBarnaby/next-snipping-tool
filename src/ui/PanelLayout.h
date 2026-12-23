@@ -30,6 +30,8 @@ struct PanelLayout {
     struct Cell {
         Rect place;
         look::Color color;
+
+        friend bool operator==(const Cell&, const Cell&) = default;
     };
     struct Row {
         Rect label;
@@ -38,6 +40,8 @@ struct PanelLayout {
         look::Color swatchColor;
         Rect value;
         std::wstring valueWords;
+
+        friend bool operator==(const Row&, const Row&) = default;
     };
 
     Size size;  // nothing if every part is switched off
@@ -46,6 +50,8 @@ struct PanelLayout {
     std::vector<Cell> cells;
     std::vector<Rect> middle;  // the line around the pixel that points
     std::vector<Row> rows;
+
+    friend bool operator==(const PanelLayout&, const PanelLayout&) = default;
 };
 
 // The panel keeps its size while the numbers change, so it doesn't jump about.

@@ -53,6 +53,7 @@ if(MSVC)
   snip_add_test(ScreenCaptureTests snip_screen)
   snip_add_test(SnipPictureTests snip_screen)
   snip_add_test(ScreenLayersTests snip_screen powrprof wtsapi32)
+  snip_add_test(SnipViewTests snip_view)
   snip_add_test(SnipWindowsTests snip_screen)
 endif()
 

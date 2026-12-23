@@ -21,6 +21,9 @@ struct Colors {
 struct Pointed {
     std::optional<std::size_t> button;
     bool pressed = false;
+    std::optional<std::size_t> focused;  // the one that the keys are for
+
+    friend bool operator==(const Pointed&, const Pointed&) = default;
 };
 
 void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colors, ID2D1Bitmap* snip,

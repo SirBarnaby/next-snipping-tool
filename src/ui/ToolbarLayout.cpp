@@ -86,7 +86,7 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
         ToolbarLayout::ButtonPlace place{.button = each,
                                          .place = {x, 0, x + button, button},
                                          .glyph = glyphOf(each, state.folder.has_value()),
-                                         .isChosen = each == state.chosen};
+                                         .isChosen = each == state.chosen || (state.records && each == ToolbarButton::Gif)};
         place.icon = middleOf(place.place, layout.iconSize);
         if (each == ToolbarButton::Folder) {
             place.words = state.folder.value_or(std::wstring(text(Text::ClipboardOnly)));

@@ -161,10 +161,8 @@ void movesWhatWasDrawnOnce(const graphics::Device& device) {
     CHECK(pixel(seen, 399, 299) == 0 && pixel(seen, 60, 25) == 0);
 
     // A line by hand grows bit by bit.
-    Image line = plain(0, 400, 300);
     const auto dot = [&](int x, int y) {
-        std::fill_n(reinterpret_cast<std::uint32_t*>(line.pixels().data()) + y * 400 + x, 4, 0xFF00FFFF);
-        layers.drawFreeform(line, {x, y, x + 4, y + 1});
+        layers.drawFreeform(plain(0xFF00FFFF, 4, 1), {Screen.left + x, Screen.top + y});
         layers.show();
     };
     dot(20, 20);
@@ -174,6 +172,9 @@ void movesWhatWasDrawnOnce(const graphics::Device& device) {
     layers.removeFreeform();
     layers.show();
     CHECK(pixel(tested.print(), 21, 20) == 0);
+    dot(200, 200);  // another line, without the one before
+    seen = tested.print();
+    CHECK(pixel(seen, 201, 200) == 0x00FFFF && pixel(seen, 21, 20) == 0);
 }
 
 void costsNextToNothing(const graphics::Device& device) {

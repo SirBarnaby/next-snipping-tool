@@ -50,6 +50,7 @@ add_library(snip_core STATIC
   src/core/SnipKeys.cpp
   src/core/StartOrder.cpp
   src/core/TrayMenu.cpp
+  src/core/ViewMenus.cpp
   src/core/WaitingNote.cpp
   src/draw/DrawLife.cpp
   src/draw/Drawing.cpp
@@ -75,10 +76,12 @@ if(MSVC)
     src/capture/Screens.cpp
     src/graphics/Device.cpp
     src/view/ScreenLayers.cpp
+    src/view/Shot.cpp
     src/view/SnipPicture.cpp
+    src/win/Inbox.cpp
     src/win/OutOfPictures.cpp
     src/win/SnipWindows.cpp)
-  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dcomp dwmapi dxgi gdi32 user32 winmm)
+  target_link_libraries(snip_screen PUBLIC snip_core d3d11 dcomp dwmapi dxgi gdi32 shcore user32 winmm)
 
   # What the user has chosen, in the app and in Windows.
   add_library(snip_settings STATIC
@@ -102,6 +105,10 @@ if(MSVC)
   # What the app draws.
   add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/PinWindow.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp)
   target_link_libraries(snip_ui PUBLIC snip_screen snip_settings d2d1 dwmapi dwrite ole32 shcore windowscodecs)
+
+  # The dimmed screen on which an area is chosen.
+  add_library(snip_view STATIC src/view/SnipView.cpp)
+  target_link_libraries(snip_view PUBLIC snip_ui)
 
   # Windows' own controls in a window of ours. Whatever uses it needs snip_use_controls.
   add_library(snip_controls STATIC
@@ -138,7 +145,6 @@ if(MSVC)
   # What the main program is made of, apart from its main().
   add_library(snip_app STATIC
     src/app/App.cpp
-    src/app/Inbox.cpp
     src/app/Menu.cpp
     src/app/Pins.cpp
     src/app/Program.cpp
@@ -146,9 +152,11 @@ if(MSVC)
     src/app/Session.cpp
     src/app/Shell.cpp
     src/app/Shortcuts.cpp
+    src/app/SnipSide.cpp
     src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC
     snip_clipboard snip_draw snip_files snip_keys snip_link snip_recorder snip_settings snip_settings_window snip_ui
+    snip_view
     advapi32 ole32 shell32 user32 windowscodecs wtsapi32)
 
   # The program. Its name for people stands in the text file and nowhere else.

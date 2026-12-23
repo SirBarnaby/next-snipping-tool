@@ -220,15 +220,17 @@ void ScreenLayers::placePanel(std::optional<Point> corner) {
     put(panel_, corner);
 }
 
-void ScreenLayers::drawFreeform(const Image& picture, const Rect& changed) {
-    const Rect part = changed.intersected({0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())});
-    if (!part.empty()) {
-        // The first part of a new line comes with everything around it, which is still empty.
-        const bool isFirst = freeform_.shown == nullptr;
-        draw(freeform_, picture,
-             isFirst ? Rect{0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())} : part);
+void ScreenLayers::drawFreeform(const Image& part, Point corner) {
+    const Image nothing = freeform_.shown ? Image{} : Image(static_cast<std::uint32_t>(screen_.width()), static_cast<std::uint32_t>(screen_.height()));
+    if (!freeform_.shown) {
+        draw(freeform_, nothing, {0, 0, screen_.width(), screen_.height()});  // the line before is gone
         put(freeform_, Point{screen_.left, screen_.top});
     }
+    const Rect place{corner.x - screen_.left, corner.y - screen_.top, corner.x - screen_.left + static_cast<int>(part.width()),
+                     corner.y - screen_.top + static_cast<int>(part.height())};
+    const Drawing drawing(*freeform_.surface.Get(), place);
+    device_.context->UpdateSubresource(drawing.texture(), 0, &drawing.box(), part.pixels().data(), static_cast<UINT>(part.stride()), 0);
+    isNew_ = true;
 }
 void ScreenLayers::removeFreeform() {
     setContent(freeform_, nullptr);

@@ -1,0 +1,154 @@
+#include "app/SnipSide.h"
+
+#include "app/Menu.h"
+#include "app/Shell.h"
+#include "core/ViewMenus.h"
+
+#include <chrono>
+#include <utility>
+
+namespace snip::app {
+
+using namespace std::chrono_literals;
+using view::SnipScene;
+using view::SnipView;
+
+namespace {
+
+// Windows lets a menu fade away, and it must not be in the snip.
+constexpr std::chrono::milliseconds MenuFades{300};
+
+}  // namespace
+
+SnipSide::SnipSide(App& app, capture::Screens& screens, Doors doors) : app_(app), doors_(std::move(doors)), state_(app.trayState()) {
+    view_ = std::make_unique<SnipView>([&screens] { return view::sightsOf(screens.look()); }, viewDoors(), known());
+    keys_ = std::make_unique<keys::KeyListener>(
+        [this](KeyAction action, std::uint32_t number) {
+            // This is Windows waiting for a key, so nothing is done here.
+            view_->hear(action, [this, number] {
+                if (auto* const listener = listener_.load()) {
+                    listener->answer(number);
+                }
+            });
+        },
+        // The program could start itself again here. That waits until it is certain that a window
+        // that hangs can be taken off the screen. The keys go through to everyone else meanwhile.
+        [] {});
+    listener_ = keys_.get();
+    keys_->setShortcut(app_.settings().takeKeys);
+    keys_->setOpen(isHearing_);
+    keys_->setReady(isReady_);
+}
+
+SnipSide::~SnipSide() {
+    listener_ = nullptr;
+    keys_.reset();
+    view_.reset();
+}
+
+SnipView::Known SnipSide::known() const {
+    return {.settings = app_.settings(), .folder = app_.trayState().chosen, .look = app_.look()};
+}
+
+SnipView::Doors SnipSide::viewDoors() {
+    return {.ready =
+                [this](bool isReady) {
+                    isReady_ = isReady;
+                    if (auto* const listener = listener_.load()) {
+                        listener->setReady(isReady);
+                    }
+                },
+            .open = [this](bool isOpen) { app_.later([this, isOpen] { app_.setSnipping(isOpen); }); },
+            .hears =
+                [this](bool isHearing) {
+                    isHearing_ = isHearing;
+                    if (auto* const listener = listener_.load()) {
+                        listener->setOpen(isHearing);
+                    }
+                },
+            .taken =
+                [this](SnipView::Snip snip) {
+                    app_.later([this, snip = std::move(snip)] { (void)app_.snipTaken(snip.picture, snip.where); });
+                },
+            .record = [this](const Rect& area) { app_.later([this, area] { doors_.record(area); }); },
+            .wished = [this](const SnipScene::Wish& wish) { app_.later([this, wish] { doWish(wish); }); },
+            .ask = [this](const SnipScene::Wish& wish, HWND owner) { ask(wish, owner); },
+            .movePointer = [](Point to) { SetCursorPos(to.x, to.y); }};
+}
+
+void SnipSide::startSnip() {
+    view_->openLater(MenuFades);
+}
+
+void SnipSide::startRecording() {
+    view_->open(SnipView::Purpose::Recording);
+}
+
+void SnipSide::appChanged() {
+    {
+        const std::scoped_lock lock(mutex_);
+        state_ = app_.trayState();
+    }
+    keys_->setShortcut(app_.settings().takeKeys);
+    view_->know(known());
+}
+
+void SnipSide::setAway(bool away) {
+    if (away) {
+        view_->close();
+    } else {
+        keys_->startAgain();  // Windows may have ended it meanwhile, without a word
+    }
+}
+
+void SnipSide::doWish(const SnipScene::Wish& wish) {
+    using Do = SnipScene::Wish::Do;
+    switch (wish.what) {
+        case Do::ChooseNumber: app_.chooseNumber(wish.number); return;
+        case Do::ExplorerFolder:
+            if (const auto path = folderInExplorer()) {
+                app_.chooseFolder(folderAt(*path));
+            }
+            return;
+        case Do::KeepPanel: app_.showPanel(wish.number != 0); return;
+        default: return;
+    }
+}
+
+// On the view's thread, which waits for the menu.
+void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
+    using Do = SnipScene::Wish::Do;
+    TrayState state;
+    {
+        const std::scoped_lock lock(mutex_);
+        state = state_;
+    }
+    const auto items = wish.what == Do::FolderMenu ? folderMenu(state) : wish.what == Do::DelayMenu ? delayMenu() : toolbarMenu();
+    const auto chosen = showMenu(owner, {wish.below.left, wish.below.bottom}, linesOf(items), Opens::Below);
+    if (!chosen) {
+        return;
+    }
+    const ViewItem& item = items[*chosen];
+    switch (item.what) {
+        case ViewItem::Do::ClipboardOnly: app_.later([this] { app_.chooseFolder(std::nullopt); }); return;
+        case ViewItem::Do::Folder:
+            if (item.number != 0) {
+                app_.later([this, number = item.number] { app_.chooseNumber(number); });
+            }
+            return;
+        case ViewItem::Do::ExplorerFolder: app_.later([this] { doWish({.what = Do::ExplorerFolder}); }); return;
+        case ViewItem::Do::ChooseFolder:
+            // Over the dimmed screen, so that the snip goes on afterwards.
+            if (const auto path = pickFolder(owner)) {
+                app_.later([this, folder = folderAt(*path)] { app_.chooseFolder(folder); });
+            }
+            return;
+        case ViewItem::Do::SnipLater: view_->openLater(std::chrono::seconds(item.number)); return;
+        default:
+            view_->close();
+            app_.later([this] { doors_.openSettings(); });
+            return;
+    }
+}
+
+}  // namespace snip::app

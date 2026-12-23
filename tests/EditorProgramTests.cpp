@@ -68,6 +68,7 @@ App::Doors closedDoors() {
             .showMenu = [](POINT, const auto&) { return std::nullopt; },
             .showInExplorer = [](bool) {},
             .useShortcuts = [](const Settings&) {},
+            .changed = [] {},
             .openSettings = [] {},
             .startSnip = [] {},
             .draw = [](const StartOrder::Snip&) {},

@@ -16,6 +16,9 @@ namespace snip::app {
 // Windows' own window for choosing a folder. Nothing if it was closed. COM must be initialized.
 [[nodiscard]] std::optional<std::wstring> pickFolder(HWND owner);
 void openFolder(const std::wstring& path);
+// The folder in the topmost window of File Explorer. Nothing if there is none, or if it shows
+// something that isn't a folder on a disk. COM must be initialized.
+[[nodiscard]] std::optional<std::wstring> folderInExplorer();
 // Into the Recycle Bin. Where there is none, as on a network drive, Windows asks first. False if
 // the file is still there.
 [[nodiscard]] bool recycle(const std::wstring& path);

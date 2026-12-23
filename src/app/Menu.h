@@ -26,7 +26,9 @@ template <typename Item>
 
 // Windows' own menu. Returns which line was chosen, once it is closed. `owner` is a real window
 // of ours, which comes to the front for it.
-[[nodiscard]] std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines);
+enum class Opens { Above, Below };
+[[nodiscard]] std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines,
+                                                  Opens opens = Opens::Above);
 
 // Windows takes one & in a menu for the letter to press, so a folder "R&D" needs two.
 [[nodiscard]] std::wstring menuWords(const std::wstring& words);

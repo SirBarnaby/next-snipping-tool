@@ -15,7 +15,7 @@ std::wstring menuWords(const std::wstring& words) {
     return result;
 }
 
-std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines) {
+std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines, Opens opens) {
     const Owned<HMENU, DestroyMenu> menu(CreatePopupMenu());
     for (std::size_t i = 0; i < lines.size(); ++i) {
         if (lines[i].startsGroup) {
@@ -29,7 +29,7 @@ std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<Menu
     SetForegroundWindow(owner);
     const UINT side = GetSystemMetrics(SM_MENUDROPALIGNMENT) != 0 ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
     const auto chosen = static_cast<std::size_t>(TrackPopupMenuEx(
-        menu.get(), side | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, owner, nullptr));
+        menu.get(), side | (opens == Opens::Above ? TPM_BOTTOMALIGN : TPM_TOPALIGN) | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, owner, nullptr));
     PostMessageW(owner, WM_NULL, 0, 0);
     return chosen > 0 && chosen <= lines.size() ? std::optional(chosen - 1) : std::nullopt;
 }

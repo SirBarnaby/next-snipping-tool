@@ -13,6 +13,8 @@ namespace snip::ui {
 struct Size {
     int width = 0;
     int height = 0;
+
+    friend bool operator==(const Size&, const Size&) = default;
 };
 
 // How much room words take at a font size, broken into lines that are no wider than `width`.
