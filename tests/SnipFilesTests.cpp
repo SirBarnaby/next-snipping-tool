@@ -1,0 +1,449 @@
+// Writes real files, in a folder of its own under the user's temporary files, which is removed
+// again. One test ends a process in the middle of its work.
+
+#include "Check.h"
+#include "files/Png.h"
+#include "files/SnipFiles.h"
+#include "win/Handle.h"
+
+#include <aclapi.h>
+#include <objbase.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+using namespace snip;
+using namespace snip::files;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+
+namespace {
+
+class TestFolder {
+public:
+    TestFolder() : path_(fs::temp_directory_path() / (L"SnippingTest" + std::to_wstring(GetCurrentProcessId()))) {
+        fs::create_directories(path_);
+    }
+    ~TestFolder() {
+        std::error_code ignored;
+        fs::remove_all(path_, ignored);
+    }
+    TestFolder(const TestFolder&) = delete;
+    TestFolder& operator=(const TestFolder&) = delete;
+    [[nodiscard]] fs::path operator/(const wchar_t* name) const { return path_ / name; }
+
+private:
+    fs::path path_;
+};
+
+std::shared_ptr<const Image> picture(std::uint8_t shade, std::uint32_t width = 60, std::uint32_t height = 40) {
+    Image image(width, height);
+    for (std::size_t i = 0; i < image.pixels().size(); ++i) {
+        image.pixels()[i] = i % 4 == 3 ? std::byte{0xFF} : std::byte{shade};
+    }
+    return std::make_shared<const Image>(std::move(image));
+}
+
+// Everything that was reported, for looking at once the work is done.
+struct Report {
+    std::mutex mutex;
+    std::map<SnipNumber, std::wstring> kept;
+    std::map<SnipNumber, Saved> saved;
+    std::map<SnipNumber, SaveFailure> failed;
+    std::vector<SnipNumber> notKept;
+    std::vector<SnipNumber> savedInOrder;
+
+    SnipFiles::Events events() {
+        return {.kept =
+                    [this](SnipNumber snip, const std::wstring& file) {
+                        const std::scoped_lock lock(mutex);
+                        kept[snip] = file;
+                    },
+                .notKept =
+                    [this](SnipNumber snip, SaveFailure) {
+                        const std::scoped_lock lock(mutex);
+                        notKept.push_back(snip);
+                    },
+                .saved =
+                    [this](SnipNumber snip, const Saved& where) {
+                        const std::scoped_lock lock(mutex);
+                        saved[snip] = where;
+                        savedInOrder.push_back(snip);
+                        failed.erase(snip);
+                    },
+                .failed =
+                    [this](SnipNumber snip, SaveFailure why) {
+                        const std::scoped_lock lock(mutex);
+                        failed[snip] = why;
+                    }};
+    }
+};
+
+Folder folderAt(const fs::path& path) {
+    return {.path = path.wstring(), .name = path.filename().wstring()};
+}
+
+std::vector<std::wstring> namesIn(const fs::path& folder) {
+    std::vector<std::wstring> names;
+    if (fs::exists(folder)) {
+        for (const auto& entry : fs::directory_iterator(folder)) {
+            names.push_back(entry.path().filename().wstring());
+        }
+    }
+    std::ranges::sort(names, [](const std::wstring& a, const std::wstring& b) {
+        return CompareStringEx(LOCALE_NAME_INVARIANT, SORT_DIGITSASNUMBERS, a.c_str(), -1, b.c_str(), -1, nullptr, nullptr,
+                               0) == CSTR_LESS_THAN;
+    });
+    return names;
+}
+
+bool isWholePng(const fs::path& file) {
+    const auto bytes = readWhole(file.wstring());
+    constexpr std::byte End[] = {std::byte{0x49}, std::byte{0x45}, std::byte{0x4E}, std::byte{0x44}};
+    return bytes && bytes->size() > 60 && std::equal(std::begin(End), std::end(End), bytes->end() - 8);
+}
+
+void savesAFastSeries(const TestFolder& test) {
+    const fs::path work = test / L"series";
+    fs::create_directories(work);
+    Report report;
+    const Moment taken = Moment::now();
+    {
+        SnipFiles files((test / L"own1").wstring(), report.events());
+        FileNames names;
+        const auto start = std::chrono::steady_clock::now();
+        for (SnipNumber snip = 1; snip <= 20; ++snip) {
+            files.add(snip, picture(static_cast<std::uint8_t>(snip * 10)), names.next(FileKind::Snip, taken.wall), taken,
+                      folderAt(work));
+        }
+        const std::chrono::duration<double, std::milli> waited = std::chrono::steady_clock::now() - start;
+        std::printf("handing over 20 snips: %.2f ms\n", waited.count());
+        CHECK(waited < 50ms);
+        CHECK(files.finish(10s));
+    }
+    const auto names = namesIn(work);
+    CHECK(names.size() == 20 && report.saved.size() == 20 && std::ranges::is_sorted(report.savedInOrder));
+    for (SnipNumber snip = 1; snip <= 20 && snip <= names.size(); ++snip) {
+        const fs::path file = work / names[static_cast<std::size_t>(snip) - 1];  // as File Explorer sorts them
+        CHECK(file.wstring() == report.saved[snip].place);
+        CHECK(isWholePng(file) && stampOf(file.wstring()) == report.saved[snip].stamp);
+    }
+    CHECK(namesIn(test / L"own1").size() == 20);  // our own copies, and no note or half file
+}
+
+void waitsForAFolder(const TestFolder& test) {
+    const fs::path work = test / L"comes and goes";
+    const Folder folder = folderAt(work);
+    Report report;
+    {
+        SnipFiles files((test / L"own2").wstring(), report.events());
+        CHECK(files.leftFromBefore().empty() && files.firstFreeNumber() == 1);
+        files.add(1, picture(1), L"one", Moment::now(), folder);
+        files.add(2, picture(2), L"two", Moment::now(), folder);
+        CHECK(files.finish(10s));
+    }
+    CHECK(report.failed.size() == 2 && report.failed[1] == SaveFailure::FolderGone);
+    CHECK(!fs::exists(work));  // nobody makes it again in silence
+    CHECK(namesIn(test / L"own2").size() == 4);
+
+    fs::create_directories(work);
+    Report later;
+    {
+        SnipFiles files((test / L"own2").wstring(), later.events());  // as after a restart
+        const auto left = files.leftFromBefore();
+        CHECK(left.size() == 2 && files.firstFreeNumber() == 3);
+        for (const auto& each : left) {
+            CHECK(each.folder == folder && each.folder.name == folder.name);
+            files.save({.snip = each.snip, .folder = each.folder});
+        }
+        CHECK(files.finish(10s));
+    }
+    CHECK(later.saved.size() == 2 && later.failed.empty());
+    CHECK((namesIn(work) == std::vector<std::wstring>{L"one.png", L"two.png"}));
+    CHECK(SnipFiles((test / L"own2").wstring(), later.events()).leftFromBefore().empty());
+}
+
+void neverTouchesOtherFiles(const TestFolder& test) {
+    const fs::path work = test / L"names";
+    fs::create_directories(work);
+    CHECK(writeNew((work / L"one.png").wstring(), std::as_bytes(std::span("theirs"))) == ERROR_SUCCESS);
+    Report report;
+    SnipFiles files((test / L"own3").wstring(), report.events());
+    files.add(1, picture(1), L"one", Moment::now(), folderAt(work));
+    files.add(2, picture(2), L"one_2", Moment::now(), folderAt(work));
+    CHECK(files.finish(10s));
+    CHECK((namesIn(work) == std::vector<std::wstring>{L"one.png", L"one_2.png", L"one_3.png"}));
+    CHECK(sizeOf((work / L"one.png").wstring()) == 7);
+    CHECK(report.saved[1].place.ends_with(L"one_2.png") && report.saved[2].place.ends_with(L"one_3.png"));
+}
+
+// Nobody may put a file into this folder until it goes.
+class LockedFolder {
+public:
+    explicit LockedFolder(std::wstring path) : path_(std::move(path)) {
+        EXPLICIT_ACCESSW no{};
+        wchar_t everyone[] = L"CURRENT_USER";
+        BuildExplicitAccessWithNameW(&no, everyone, FILE_ADD_FILE, DENY_ACCESS, NO_INHERITANCE);
+        GetNamedSecurityInfoW(path_.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &before_, nullptr,
+                              &descriptor_);
+        PACL list = nullptr;
+        SetEntriesInAclW(1, &no, before_, &list);
+        SetNamedSecurityInfoW(path_.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, list, nullptr);
+        LocalFree(list);
+    }
+    ~LockedFolder() {
+        SetNamedSecurityInfoW(path_.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, before_, nullptr);
+        LocalFree(descriptor_);
+    }
+    LockedFolder(const LockedFolder&) = delete;
+    LockedFolder& operator=(const LockedFolder&) = delete;
+
+private:
+    std::wstring path_;
+    PACL before_ = nullptr;
+    PSECURITY_DESCRIPTOR descriptor_ = nullptr;
+};
+
+void saysWhatIsWrong(const TestFolder& test) {
+    const fs::path locked = test / L"locked";
+    fs::create_directories(locked);
+    Report report;
+    {
+        const LockedFolder lock(locked.wstring());
+        SnipFiles files((test / L"own4").wstring(), report.events());
+        files.add(1, picture(1), L"one", Moment::now(), folderAt(locked));
+        files.add(2, picture(2), L"two", Moment::now(), Folder{.path = L"B:\\nowhere", .name = L"nowhere"});
+        CHECK(files.finish(10s));
+    }
+    CHECK(report.failed[1] == SaveFailure::NoPermission);
+    CHECK(report.failed[2] == SaveFailure::DriveGone);
+    CHECK(reasonFor(ERROR_BAD_NETPATH, L"\\\\server\\share") == SaveFailure::NetworkGone);
+    CHECK(reasonFor(ERROR_SHARING_VIOLATION, L"C:\\") == SaveFailure::FileInUse);
+}
+
+void survivesAFullDisk(const TestFolder& test) {
+    const fs::path own = test / L"own5";
+    const fs::path work = test / L"full";
+    fs::create_directories(work);
+    std::atomic<bool> ownIsFull = true;
+    std::atomic<bool> workIsFull = true;
+    Report report;
+    SnipFiles files(own.wstring(), report.events(), [&](const std::wstring& path, std::span<const std::byte> bytes) {
+        const bool isOwn = path.starts_with(own.wstring());
+        if (isOwn ? ownIsFull : workIsFull) {
+            (void)writeNew(path, bytes.first(bytes.size() / 2));  // as much as there was room for
+            return static_cast<DWORD>(ERROR_DISK_FULL);
+        }
+        return writeNew(path, bytes);
+    });
+    const auto settle = [&](auto holds) {
+        for (int i = 0; i < 500; ++i) {
+            {
+                const std::scoped_lock lock(report.mutex);
+                if (holds()) {
+                    return true;
+                }
+            }
+            Sleep(10);
+        }
+        return false;
+    };
+    files.add(1, picture(1), L"one", Moment::now(), folderAt(work));
+    CHECK(settle([&] { return report.failed.contains(1); }));
+    CHECK(report.notKept == std::vector<SnipNumber>{1} && report.failed[1] == SaveFailure::DiskFull);
+    CHECK(namesIn(own).empty() && namesIn(work).empty());  // no half files
+
+    ownIsFull = false;  // our own disk has room again, so it is safe there
+    files.save({.snip = 1, .folder = folderAt(work)});
+    CHECK(settle([&] { return report.kept.contains(1); }));
+    workIsFull = false;
+    files.save({.snip = 1, .folder = folderAt(work)});
+    CHECK(settle([&] { return report.saved.contains(1); }));
+    CHECK(isWholePng(work / L"one.png"));
+}
+
+void writesOverOnlyTheSameFile(const TestFolder& test) {
+    const fs::path work = test / L"edited";
+    fs::create_directories(work);
+    const auto finished = [&](const char* words) {
+        const std::wstring path = (test / L"finished.gif").wstring();
+        CHECK(writeNew(path, std::as_bytes(std::span(words, std::strlen(words)))) == ERROR_SUCCESS);
+        return path;
+    };
+    const auto wordsIn = [](const std::wstring& path) {
+        const auto bytes = readWhole(path);
+        return bytes ? std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size()) : std::string("gone");
+    };
+    const auto after = [&](const Saved& before, const char* words) {
+        Report report;
+        SnipFiles files((test / L"own6").wstring(), report.events());
+        files.saveAgain(7, finished(words), before, Moment::now());
+        CHECK(files.finish(10s));
+        CHECK(!fs::exists(test / L"finished.gif"));  // it was taken in
+        CHECK(report.failed.empty() || report.saved.empty());
+        return std::pair(report.saved[7], report.failed);
+    };
+    Report first;
+    {
+        SnipFiles files((test / L"own6").wstring(), first.events());
+        files.addFile(7, finished("first"), L"Recording 1", Moment::now(), folderAt(work));
+        CHECK(files.finish(10s));
+    }
+    const Saved one = first.saved[7];
+    CHECK(one.place == (work / L"Recording 1.gif").wstring() && wordsIn(one.place) == "first");
+
+    Sleep(20);  // so that the time of the file is another one
+    const Saved two = after(one, "second").first;
+    CHECK(two.place == one.place && two.stamp != one.stamp && wordsIn(two.place) == "second");
+
+    const Saved three = after(one, "third").first;  // the stamp is out of date, so it isn't ours
+    CHECK(three.place == (work / L"Recording 1_2.gif").wstring() && wordsIn(three.place) == "third");
+    CHECK(wordsIn(two.place) == "second");
+
+    fs::remove(three.place);
+    CHECK(after(three, "fourth").first.place == three.place);  // the name is free again
+
+    const Saved now{.place = two.place, .stamp = stampOf(two.place)};
+    {
+        const Handle open(CreateFileW(two.place.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+        const auto [saved, failed] = after(now, "fifth");
+        CHECK(failed.contains(7) && failed.at(7) == SaveFailure::FileInUse);
+    }
+    CHECK(wordsIn(two.place) == "second");
+    Report late;
+    CHECK(SnipFiles((test / L"own6").wstring(), late.events()).leftFromBefore().size() == 1);  // it waits
+}
+
+void cleansUp(const TestFolder& test) {
+    const fs::path own = test / L"own7";
+    Report report;
+    Moment old = Moment::now();
+    old.fileTime -= 25ull * 60 * 60 * 10'000'000;
+    SnipFiles files(own.wstring(), report.events());
+    files.add(1, picture(1), L"old", old, std::nullopt);
+    files.add(2, picture(2), L"on the clipboard", old, std::nullopt);
+    files.add(3, picture(3), L"waits", old, folderAt(test / L"not there"));
+    files.add(4, picture(4), L"new", Moment::now(), std::nullopt);
+    files.cleanUp(false, (own / L"on the clipboard.png").wstring());
+    files.add(5, picture(5), L"after", old, std::nullopt);
+    CHECK(files.finish(10s));
+    CHECK((namesIn(own) == std::vector<std::wstring>{L"after.png", L"new.png", L"on the clipboard.png", L"waits.png",
+                                                     L"waits.png.waiting"}));
+}
+
+// The child: snips without end, until it is ended.
+int writeUntilEnded(const fs::path& own, const fs::path& work) {
+    Report report;
+    // Slow in the chosen folder, so that the end comes in the middle of a file.
+    SnipFiles files(own.wstring(), report.events(), [&](const std::wstring& path, std::span<const std::byte> bytes) {
+        if (path.starts_with(work.wstring())) {
+            (void)writeNew(path, bytes.first(bytes.size() / 2));
+            Sleep(15);
+        }
+        return writeNew(path, bytes);
+    });
+    FileNames names;
+    for (SnipNumber snip = 1; snip <= 5000; ++snip) {
+        const Moment now = Moment::now();
+        files.add(snip, picture(static_cast<std::uint8_t>(snip), 400, 300), names.next(FileKind::Snip, now.wall), now,
+                  folderAt(work));
+        Sleep(1);
+    }
+    return 0;
+}
+
+void losesNothingInACrash(const TestFolder& test, const wchar_t* program) {
+    std::size_t waited = 0;
+    for (const DWORD after : {120, 177, 231, 333}) {
+        const fs::path own = test / (L"crash own " + std::to_wstring(after)).c_str();
+        const fs::path work = test / (L"crash work " + std::to_wstring(after)).c_str();
+        fs::create_directories(work);
+        std::wstring command = L"\"" + std::wstring(program) + L"\" child \"" + own.wstring() + L"\" \"" + work.wstring() + L"\"";
+        STARTUPINFOW start{};
+        start.cb = sizeof start;
+        PROCESS_INFORMATION process{};
+        CHECK(CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process));
+        CloseHandle(process.hThread);
+        const Handle child(process.hProcess);
+        Sleep(after);
+        TerminateProcess(child.get(), 1);
+        WaitForSingleObject(child.get(), 5000);
+
+        Report report;
+        {
+            SnipFiles files(own.wstring(), report.events());
+            for (const auto& each : files.leftFromBefore()) {
+                files.save({.snip = each.snip, .folder = each.folder});
+            }
+            CHECK(files.finish(10s));
+        }
+        // Every one that was in our own folder is in theirs now, once and whole.
+        const auto ours = namesIn(own);
+        const auto theirs = namesIn(work);
+        std::printf("ended after %lu ms: %zu snips, %zu of them were still waiting\n", after, ours.size(), report.saved.size());
+        waited += report.saved.size();
+        CHECK(!ours.empty());
+        for (const std::wstring& name : ours) {
+            CHECK(name.ends_with(L".png") && std::ranges::find(theirs, name) != theirs.end());
+        }
+        std::size_t whole = 0;
+        for (const std::wstring& name : theirs) {
+            whole += name.ends_with(L".png") && isWholePng(work / name) ? 1 : 0;
+            CHECK(!name.ends_with(L".png") || std::ranges::find(ours, name) != ours.end());
+        }
+        CHECK(whole == ours.size());
+    }
+    CHECK(waited > 0);  // or the end never came at a bad moment
+}
+
+void saysHowQuickItIs() {
+    // Like a real screen: flat areas, text-like detail and a part with noise, as a photo has.
+    Image screen(1920, 1080);
+    auto* const pixels = reinterpret_cast<std::uint32_t*>(screen.pixels().data());
+    std::uint32_t noise = 1;
+    for (std::uint32_t y = 0; y < 1080; ++y) {
+        for (std::uint32_t x = 0; x < 1920; ++x) {
+            noise = noise * 1664525 + 1013904223;
+            const bool letters = (x / 3 + y / 2 * 7) % 5 == 0 && y % 20 < 12;
+            const bool photo = x > 1300 && y > 600;
+            pixels[y * 1920 + x] = 0xFF000000u | (photo ? (noise >> 8 & 0x3F3F3F) + 0x404040 : letters ? 0x202020 : 0xF3F3F3);
+        }
+    }
+    std::vector<double> times;
+    std::size_t size = 0;
+    for (int i = 0; i < 5; ++i) {
+        const auto start = std::chrono::steady_clock::now();
+        size = toPng(screen).size();
+        times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
+    std::ranges::sort(times);
+    std::printf("packing 1920 x 1080: %.0f ms, %zu KB\n", times[2], size / 1024);
+}
+
+}  // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc == 4 && std::wstring(argv[1]) == L"child") {
+        return writeUntilEnded(argv[2], argv[3]);
+    }
+    if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+        return 1;
+    }
+    const TestFolder test;
+    savesAFastSeries(test);
+    waitsForAFolder(test);
+    neverTouchesOtherFiles(test);
+    saysWhatIsWrong(test);
+    survivesAFullDisk(test);
+    writesOverOnlyTheSameFile(test);
+    cleansUp(test);
+    losesNothingInACrash(test, argv[0]);
+    saysHowQuickItIs();
+    return snip::test::checkResult();
+}

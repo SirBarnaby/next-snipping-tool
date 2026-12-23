@@ -31,12 +31,14 @@ endif()
 
 add_library(snip_core STATIC
   src/core/Card.cpp
+  src/core/FileNames.cpp
   src/core/Image.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp
   src/core/SnipKeys.cpp
   src/core/StartOrder.cpp
   src/core/TrayMenu.cpp
+  src/core/WaitingNote.cpp
   src/link/Message.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
@@ -64,6 +66,10 @@ if(MSVC)
     src/win/Registry.cpp
     src/win/WindowsLook.cpp)
   target_link_libraries(snip_settings PUBLIC snip_core advapi32 user32)
+
+  # Snips and GIFs on disk.
+  add_library(snip_files STATIC src/files/Disk.cpp src/files/Png.cpp src/files/SnipFiles.cpp)
+  target_link_libraries(snip_files PUBLIC snip_core ole32 windowscodecs)
 
   # How the app, the settings window and the GIF editor talk to each other.
   add_library(snip_link STATIC src/link/Link.cpp)

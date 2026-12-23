@@ -1,0 +1,355 @@
+#include "files/SnipFiles.h"
+
+#include "core/WaitingNote.h"
+#include "files/Png.h"
+#include "win/Handle.h"
+
+#include <objbase.h>
+
+#include <algorithm>
+#include <cstring>
+#include <utility>
+
+namespace snip::files {
+
+namespace {
+
+constexpr wchar_t NoteEnding[] = L".waiting";
+constexpr std::uint64_t Day = 24ull * 60 * 60 * 10'000'000;  // in steps of 100 ns
+
+struct FoundCloser {
+    using pointer = HANDLE;
+    void operator()(HANDLE found) const noexcept {
+        if (found != INVALID_HANDLE_VALUE) {
+            FindClose(found);
+        }
+    }
+};
+
+// The names of all files in a folder.
+std::vector<std::wstring> filesIn(const std::wstring& folder) {
+    std::vector<std::wstring> names;
+    WIN32_FIND_DATAW found{};
+    const std::unique_ptr<HANDLE, FoundCloser> search(FindFirstFileW((folder + L"\\*").c_str(), &found));
+    if (search && search.get() != INVALID_HANDLE_VALUE) {
+        do {
+            if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+                names.emplace_back(found.cFileName);
+            }
+        } while (FindNextFileW(search.get(), &found));
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
+void makeFolder(const std::wstring& path) {
+    if (CreateDirectoryW(path.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS) {
+        return;
+    }
+    const std::size_t end = path.rfind(L'\\');
+    if (GetLastError() == ERROR_PATH_NOT_FOUND && end != std::wstring::npos) {
+        makeFolder(path.substr(0, end));
+        CreateDirectoryW(path.c_str(), nullptr);
+    }
+}
+
+std::wstring endingOf(const std::wstring& path) {
+    const std::size_t dot = path.rfind(L'.');
+    return dot == std::wstring::npos ? std::wstring{} : path.substr(dot);
+}
+
+std::wstring stemOf(const std::wstring& path) {
+    const std::size_t start = path.rfind(L'\\') + 1;  // 0 if there is none
+    return path.substr(start, path.rfind(L'.') - start);
+}
+
+std::wstring folderOf(const std::wstring& path) {
+    return path.substr(0, path.rfind(L'\\'));
+}
+
+std::span<const std::byte> bytesOf(const std::wstring& words) {
+    return std::as_bytes(std::span(words));
+}
+
+}  // namespace
+
+SnipFiles::SnipFiles(std::wstring ownFolder, Events events, WriteNew write)
+    : ownFolder_(std::move(ownFolder)), events_(std::move(events)), write_(std::move(write)) {
+    makeFolder(ownFolder_);
+    findLeft();
+    thread_ = std::thread([this] { run(); });
+}
+
+SnipFiles::~SnipFiles() {
+    (void)finish(std::chrono::milliseconds(500));
+    isHurrying_ = true;
+    while (WaitForSingleObject(thread_.native_handle(), 50) == WAIT_TIMEOUT) {
+        // A network folder that doesn't answer can hold a call for a minute.
+        if (isDelivering_) {
+            CancelSynchronousIo(thread_.native_handle());
+        }
+    }
+    thread_.join();
+}
+
+void SnipFiles::findLeft() {
+    for (const std::wstring& name : filesIn(ownFolder_)) {
+        const std::wstring path = ownFolder_ + L"\\" + name;
+        if (name.ends_with(UnfinishedEnding)) {
+            DeleteFileW(path.c_str());  // half a file, from a crash
+            continue;
+        }
+        if (!name.ends_with(NoteEnding)) {
+            continue;
+        }
+        const std::wstring ownFile = path.substr(0, path.size() - std::size(NoteEnding) + 1);
+        std::wstring words;
+        if (const auto bytes = readWhole(path)) {
+            words.resize(bytes->size() / sizeof(wchar_t));
+            std::memcpy(words.data(), bytes->data(), words.size() * sizeof(wchar_t));
+        }
+        const auto note = readNote(words);
+        if (!note || stampOf(ownFile) == 0) {
+            DeleteFileW(path.c_str());  // it says nothing, or about nothing
+            continue;
+        }
+        const SnipNumber snip = static_cast<SnipNumber>(left_.size()) + 1;
+        left_.push_back({.snip = snip, .folder = note->folder, .ownFile = ownFile});
+        items_[snip] = {.picture = {}, .stem = note->stem, .ownFile = ownFile, .fileTime = note->fileTime, .saved = {}};
+    }
+}
+
+void SnipFiles::add(SnipNumber snip, std::shared_ptr<const Image> picture, std::wstring stem, Moment taken,
+                    std::optional<Folder> folder) {
+    hand([this, snip, picture = std::move(picture), stem = std::move(stem), taken, folder = std::move(folder)] {
+        Item& item = items_[snip];
+        item = {.picture = picture, .stem = stem, .ownFile = {}, .fileTime = taken.fileTime, .saved = {}};
+        if (folder) {
+            deliver(snip, item, *folder);
+        } else if (keep(snip, item)) {
+            item.picture.reset();
+        }
+    });
+}
+
+void SnipFiles::addFile(SnipNumber snip, std::wstring file, std::wstring stem, Moment taken,
+                        std::optional<Folder> folder) {
+    hand([this, snip, file = std::move(file), stem = std::move(stem), taken, folder = std::move(folder)] {
+        Item& item = items_[snip];
+        item = {.picture = {}, .stem = stem, .ownFile = {}, .fileTime = taken.fileTime, .saved = {}};
+        if (takeIn(snip, item, file) && folder) {
+            deliver(snip, item, *folder);
+        }
+    });
+}
+
+void SnipFiles::save(const SaveJob& job) {
+    hand([this, job] {
+        const auto found = items_.find(job.snip);
+        if (found != items_.end()) {
+            deliver(job.snip, found->second, job.folder);
+        }
+    });
+}
+
+void SnipFiles::saveAgain(SnipNumber snip, std::wstring file, const Saved& before, Moment changed) {
+    hand([this, snip, file = std::move(file), before, changed] {
+        Item& item = items_[snip];
+        const std::wstring old = item.ownFile;
+        item = {.picture = {}, .stem = stemOf(before.place), .ownFile = {}, .fileTime = changed.fileTime, .saved = before};
+        if (!takeIn(snip, item, file)) {
+            item.ownFile = old;  // the version before is still safe
+            return;
+        }
+        deliverAgain(snip, item);
+        // The new version has taken over, also what was still waiting.
+        if (!old.empty()) {
+            DeleteFileW((old + NoteEnding).c_str());
+        }
+    });
+}
+
+// Writes our own copy if there is none yet.
+bool SnipFiles::keep(SnipNumber snip, Item& item) {
+    if (!item.ownFile.empty()) {
+        return true;
+    }
+    Written own{.error = ERROR_NOT_ENOUGH_MEMORY, .path = {}};
+    try {
+        own = writeInto(ownFolder_, item.stem, L".png", toPng(*item.picture), item.fileTime, write_);
+    } catch (const std::exception&) {
+        // Too little memory to pack it. That is told like a disk without room.
+    }
+    if (own.error != ERROR_SUCCESS) {
+        events_.notKept(snip, own.path.empty() && own.error == ERROR_NOT_ENOUGH_MEMORY ? SaveFailure::DiskFull
+                                                                                       : reasonFor(own.error, ownFolder_));
+        return false;
+    }
+    item.ownFile = own.path;
+    events_.kept(snip, own.path);
+    return true;
+}
+
+// Moves a finished file into our own folder, where its note would be found after a crash.
+bool SnipFiles::takeIn(SnipNumber snip, Item& item, const std::wstring& file) {
+    std::wstring name = item.stem;
+    for (;; name = nextName(name)) {
+        const std::wstring path = ownFolder_ + L"\\" + name + endingOf(file);
+        if (MoveFileExW(file.c_str(), path.c_str(), 0)) {
+            item.ownFile = path;
+            events_.kept(snip, path);
+            return true;
+        }
+        const DWORD error = GetLastError();
+        if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) {
+            events_.failed(snip, reasonFor(error, ownFolder_));
+            return false;
+        }
+    }
+}
+
+DWORD SnipFiles::note(const Item& item, const Folder& folder) {
+    const std::wstring words = write({.folder = folder, .stem = item.stem, .fileTime = item.fileTime});
+    const std::wstring path = item.ownFile + NoteEnding;
+    const std::wstring unfinished = path + UnfinishedEnding;
+    const DWORD error = write_(unfinished, bytesOf(words));
+    if (error != ERROR_SUCCESS) {
+        DeleteFileW(unfinished.c_str());
+        return error;
+    }
+    return MoveFileExW(unfinished.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) ? ERROR_SUCCESS : GetLastError();
+}
+
+void SnipFiles::deliver(SnipNumber snip, Item& item, const Folder& folder) {
+    const bool kept = keep(snip, item);
+    if (!kept && item.picture == nullptr) {
+        return;
+    }
+    // Without room for our own copy the chosen folder may still have some, so it is tried.
+    std::vector<std::byte> bytes;
+    std::wstring ending = L".png";
+    if (kept) {
+        if (note(item, folder) != ERROR_SUCCESS) {
+            events_.notKept(snip, SaveFailure::DiskFull);  // it would be lost in a crash
+        }
+        if (isHurrying_) {
+            return;  // its note takes care of the rest at the next start
+        }
+        auto own = readWhole(item.ownFile);
+        if (!own) {
+            events_.failed(snip, reasonFor(GetLastError(), ownFolder_));
+            return;
+        }
+        bytes = std::move(*own);
+        ending = endingOf(item.ownFile);
+    } else {
+        bytes = toPng(*item.picture);
+    }
+
+    // After a crash it may be there already, and only the note was still to be removed.
+    const std::wstring wanted = folder.path + (folder.path.ends_with(L'\\') ? L"" : L"\\") + item.stem + ending;
+    isDelivering_ = true;
+    Written file{.error = ERROR_SUCCESS, .path = wanted};
+    if (stampOf(wanted) == 0 || sizeOf(wanted) != bytes.size() || readWhole(wanted) != bytes) {
+        file = writeInto(folder.path, item.stem, ending, bytes, item.fileTime, write_);
+    }
+    isDelivering_ = false;
+    if (file.error != ERROR_SUCCESS) {
+        events_.failed(snip, reasonFor(file.error, folder.path));
+        return;
+    }
+    if (kept) {
+        DeleteFileW((item.ownFile + NoteEnding).c_str());
+        item.picture.reset();
+    }
+    item.saved = {.place = file.path, .stamp = stampOf(file.path)};
+    events_.saved(snip, item.saved);
+}
+
+void SnipFiles::deliverAgain(SnipNumber snip, Item& item) {
+    const std::wstring folder = folderOf(item.saved.place);
+    const auto bytes = readWhole(item.ownFile);
+    if (!bytes) {
+        events_.failed(snip, reasonFor(GetLastError(), ownFolder_));
+        return;
+    }
+    const std::uint64_t there = stampOf(item.saved.place);
+    Written file;
+    if (there == item.saved.stamp && there != 0) {
+        file = writeOver(item.saved.place, *bytes, item.fileTime, write_);
+    } else {
+        // Someone has changed it, put another one there or taken it away.
+        file = writeInto(folder, there == 0 ? item.stem : nextName(item.stem), endingOf(item.ownFile), *bytes,
+                         item.fileTime, write_);
+    }
+    if (file.error != ERROR_SUCCESS) {
+        // It waits for that folder like any other. A file that is in use there keeps its name,
+        // and this one gets its own beside it.
+        (void)note(item, {.path = folder, .name = folder.substr(folder.rfind(L'\\') + 1)});
+        events_.failed(snip, reasonFor(file.error, folder));
+        return;
+    }
+    item.saved = {.place = file.path, .stamp = stampOf(file.path)};
+    events_.saved(snip, item.saved);
+}
+
+void SnipFiles::cleanUp(bool all, std::wstring onClipboard) {
+    hand([this, all, onClipboard = std::move(onClipboard)] {
+        const std::uint64_t now = Moment::now().fileTime;
+        const std::vector<std::wstring> names = filesIn(ownFolder_);
+        for (const std::wstring& name : names) {
+            const std::wstring path = ownFolder_ + L"\\" + name;
+            const bool isOurs = name.ends_with(L".png") || name.ends_with(L".gif");
+            const bool isOld = all || stampOf(path) + Day < now;
+            const bool waits = std::ranges::binary_search(names, name + NoteEnding);
+            if (isOurs && isOld && !waits && path != onClipboard) {
+                DeleteFileW(path.c_str());
+                std::erase_if(items_, [&](const auto& item) { return item.second.ownFile == path; });
+            }
+        }
+    });
+}
+
+void SnipFiles::hand(std::function<void()> work) {
+    const std::scoped_lock lock(mutex_);
+    if (!isEnding_) {
+        work_.push_back(std::move(work));
+        changed_.notify_all();
+    }
+}
+
+bool SnipFiles::finish(std::chrono::milliseconds longest) {
+    std::unique_lock lock(mutex_);
+    isEnding_ = true;
+    changed_.notify_all();
+    return changed_.wait_for(lock, longest, [this] { return work_.empty() && !isBusy_; });
+}
+
+void SnipFiles::run() noexcept {
+    const bool hasCom = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    for (;;) {
+        std::function<void()> work;
+        {
+            std::unique_lock lock(mutex_);
+            isBusy_ = false;
+            changed_.notify_all();
+            changed_.wait(lock, [this] { return !work_.empty() || isEnding_; });
+            if (work_.empty()) {
+                break;
+            }
+            work = std::move(work_.front());
+            work_.pop_front();
+            isBusy_ = true;
+        }
+        try {
+            work();
+        } catch (...) {
+            // Out of memory, or a picture that Windows can't pack. The next one may still work.
+        }
+    }
+    if (hasCom) {
+        CoUninitialize();
+    }
+}
+
+}  // namespace snip::files

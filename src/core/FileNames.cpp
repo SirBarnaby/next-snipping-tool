@@ -1,0 +1,33 @@
+#include "core/FileNames.h"
+
+#include <algorithm>
+#include <array>
+#include <cwchar>
+
+namespace snip {
+
+std::wstring FileNames::next(FileKind kind, const WallTime& time) {
+    std::array<wchar_t, 64> words{};
+    std::swprintf(words.data(), words.size(), L"%ls %04d-%02d-%02d %02d%02d%02d",
+                  kind == FileKind::Snip ? L"Screenshot" : L"Recording", time.year, time.month, time.day, time.hour,
+                  time.minute, time.second);
+    const std::wstring stem(words.data());
+    count_ = stem == latest_ ? count_ + 1 : 1;
+    latest_ = stem;
+    return count_ == 1 ? stem : stem + L"_" + std::to_wstring(count_);
+}
+
+std::wstring nextName(const std::wstring& stem) {
+    const std::size_t line = stem.rfind(L'_');
+    if (line != std::wstring::npos) {
+        const std::wstring number = stem.substr(line + 1);
+        const bool isNumber = !number.empty() && number.size() < 7 && number.front() != L'0' &&
+                              std::ranges::all_of(number, [](wchar_t digit) { return digit >= L'0' && digit <= L'9'; });
+        if (isNumber) {
+            return stem.substr(0, line + 1) + std::to_wstring(std::stoi(number) + 1);
+        }
+    }
+    return stem + L"_2";
+}
+
+}  // namespace snip
