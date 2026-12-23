@@ -44,12 +44,10 @@ jobs:
       - name: Build
         run: build-wrapper-win-x86-64 --out-dir build/wrapper cmake --build build --config Release --parallel
 
-      # Whether the tests pass is for tests.yml to say. Here only the lines they run count, and each
-      # test may take five times as long, because counting slows down those that make GIFs.
+      # Whether the tests pass is for tests.yml to say. Here only the lines they run count.
       - name: Measure what the tests run
         timeout-minutes: 15
         run: |
-          (Get-Content build\tests\CTestTestfile.cmake) -replace 'TIMEOUT "60"', 'TIMEOUT "300"' | Set-Content build\tests\CTestTestfile.cmake
           $studio = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $coverage = "$studio\Common7\IDE\Extensions\Microsoft\CodeCoverage.Console\Microsoft.CodeCoverage.Console.exe"
           & $coverage collect "ctest --test-dir build -C Release --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS" --nologo --settings .github\coverage.config --include-files "build\tests\Release\*.exe" --output build\coverage.xml --output-format xml
