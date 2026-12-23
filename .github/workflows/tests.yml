@@ -36,6 +36,12 @@ jobs:
           build\probes\Release\ShortcutTest.exe shortcuts.txt
           exit $LASTEXITCODE
 
+      # Installs the app, updates it and removes it again.
+      - name: Test the setup file
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: .\probes\setup\Test-Setup.ps1 -Build build
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:

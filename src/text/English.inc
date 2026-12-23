@@ -276,6 +276,8 @@ SNIP_TEXT(DetailsCopied, L"Details copied")
 
 // The app's name. It stands here and nowhere else, so it can still change.
 SNIP_TEXT(AppName, L"Snipping")
+SNIP_TEXT(StartDescription, L"Take snips, draw on them and record GIFs")
+SNIP_TEXT(NewerIsInstalled, L"A newer version is already installed.")
 
 // File Explorer
 SNIP_TEXT(SaveSnipsHere, L"Save snips here")

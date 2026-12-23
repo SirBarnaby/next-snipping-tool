@@ -183,6 +183,7 @@ if(MSVC)
     src/app/Pins.cpp
     src/app/Program.cpp
     src/app/RecorderSide.cpp
+    src/app/Removal.cpp
     src/app/Session.cpp
     src/app/Shell.cpp
     src/app/Shortcuts.cpp
@@ -210,4 +211,5 @@ enable_testing()
 add_subdirectory(tests)
 if(MSVC)
   add_subdirectory(probes)
+  add_subdirectory(setup)
 endif()

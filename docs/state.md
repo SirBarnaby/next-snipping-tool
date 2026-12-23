@@ -1,6 +1,6 @@
 # State on 23 December 2026
 
-Everything runs on the test PC. `.\Build.ps1` builds it and runs 74 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+Everything runs on the test PC. `.\Build.ps1` builds it and runs 75 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -22,7 +22,8 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 
 - Starting again when the snip view hangs, once `StuckWindow` has shown that its window can be taken off the screen.
 - Dragging the file out of the preview is written, but needs a real mouse to try.
-- Setup and removal.
+- Signing the program and its setup file, which needs a certificate in the publisher's name.
+- The toolbar's background as in Windows' own: what is behind it shines through, blurred.
 
 ## Open
 
