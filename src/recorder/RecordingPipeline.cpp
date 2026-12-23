@@ -30,6 +30,7 @@ RecordingPipeline::RecordingPipeline(std::shared_ptr<PictureStore> store, bool s
     clip_.view = {.crop = {.right = store->width(), .bottom = store->height()},
                   .showsPointer = showsPointer};
     clip_.store = std::move(store);
+    threads_.leaveRoom(true);
     keeper_ = std::jthread([this](const std::stop_token& stop) { keepFrames(stop); });
     writer_ = std::jthread([this, prepareWriting](const std::stop_token& stop) {
         if (prepareWriting) {
@@ -80,6 +81,7 @@ void RecordingPipeline::stop(Hundredths length) {
         length_ = length;
     }
     changed_.notify_all();
+    threads_.leaveRoom(false);
 }
 
 void RecordingPipeline::fail(const std::exception_ptr& failure) {

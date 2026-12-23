@@ -7,12 +7,14 @@
 namespace snip::recorder::gif {
 
 std::size_t EncodingThreads::countFor(std::size_t cores) noexcept {
-    return std::max<std::size_t>(cores / 2, 2);
+    return std::max<std::size_t>(cores, 3) - 1;
 }
 
-EncodingThreads::EncodingThreads(std::size_t count, const std::function<void()>& prepareThread) {
-    threads_.reserve(count);
-    for (std::size_t i = 0; i < std::max<std::size_t>(count, 1); ++i) {
+EncodingThreads::EncodingThreads(std::size_t count, const std::function<void()>& prepareThread)
+    : mostWorking_(std::max<std::size_t>(count, 1)) {
+    const std::size_t atLeastOne = mostWorking_;
+    threads_.reserve(atLeastOne);
+    for (std::size_t i = 0; i < atLeastOne; ++i) {
         threads_.emplace_back([this, prepareThread](const std::stop_token& stop) {
             if (prepareThread) {
                 prepareThread();
@@ -33,19 +35,30 @@ std::future<Bytes> EncodingThreads::start(FrameTask frame) {
     return result;
 }
 
+void EncodingThreads::leaveRoom(bool leaves) {
+    {
+        const std::scoped_lock lock(mutex_);
+        mostWorking_ = leaves ? std::max<std::size_t>((count() + 1) / 2, 2) : count();
+    }
+    changed_.notify_all();
+}
+
 void EncodingThreads::run(const std::stop_token& stop) {
     const auto encoder = std::make_unique<FrameEncoder>();
     while (true) {
         Task task;
         {
             std::unique_lock lock(mutex_);
-            if (!changed_.wait(lock, stop, [this] { return !tasks_.empty(); })) {
+            if (!changed_.wait(lock, stop, [this] { return !tasks_.empty() && working_ < mostWorking_; })) {
                 return;
             }
             task = std::move(tasks_.front());
             tasks_.pop();
+            ++working_;
         }
         task(*encoder);
+        const std::scoped_lock lock(mutex_);
+        --working_;  // and on to the next one, so nobody else has to be woken
     }
 }
 

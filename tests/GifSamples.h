@@ -160,9 +160,9 @@ struct TimedPicture {
     Hundredths delay{2};
 };
 
-inline std::vector<std::byte> encode(const std::vector<TimedPicture>& clip) {
+inline std::vector<std::byte> encode(const std::vector<TimedPicture>& clip, std::size_t threadCount = 2) {
     MemorySink sink;
-    recorder::gif::EncodingThreads threads(2);
+    recorder::gif::EncodingThreads threads(threadCount);
     recorder::gif::GifEncoder encoder(clip.front().picture.width(), clip.front().picture.height(),
                                       sink, threads);
     Hundredths start{0};

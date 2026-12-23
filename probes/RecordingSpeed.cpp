@@ -4,6 +4,9 @@
 // about the capture itself. Storing has 20 ms for each picture. If it takes longer, pictures
 // have to make place for newer ones.
 //
+// With a number, such as "RecordingSpeed 6", it only records the two photos, with that many
+// threads for the GIF. That tells how many are worth it.
+//
 // Shows nothing and reads nothing from the screen. For a minute it keeps the processor
 // busy and uses more than a gigabyte in the folder for temporary files, which it empties again.
 
@@ -16,8 +19,11 @@
 #include "recorder/gif/EncodingThreads.h"
 #include "win/Handle.h"
 
+#include <psapi.h>
+
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -204,6 +210,9 @@ private:
     std::int64_t start_ = ticks();
 };
 
+// As in the app.
+void workInTheBackground() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
+
 void timeStoring(const Scene& scene, const std::filesystem::path& folder) {
     PictureStore store(Width, Height, std::make_unique<FileBlocks>(folder));
     Image picture(Width, Height);
@@ -241,7 +250,8 @@ void timeRecording(const Scene& scene, const std::filesystem::path& folder, Enco
         {.kept = [&](const Clip& clip, const std::exception_ptr& failure) {
              finish(kept, clip.frames.size(), failure);
          },
-         .written = [&](const std::exception_ptr& failure) { finish(written, 0, failure); }});
+         .written = [&](const std::exception_ptr& failure) { finish(written, 0, failure); }},
+        workInTheBackground);
 
     const std::string givingName = scene.name + ", hand over one picture";
     const std::string lateName = scene.name + ", picture made too late by";
@@ -272,19 +282,35 @@ void timeRecording(const Scene& scene, const std::filesystem::path& folder, Enco
                 static_cast<double>(file.size()) / 1024 / 1024);
 }
 
+double peakMemoryInMb() {
+    PROCESS_MEMORY_COUNTERS memory{};
+    GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof memory);
+    return static_cast<double>(memory.PeakPagefileUsage) / 1024 / 1024;
+}
+
 }  // namespace
 
-int main() {
+int main(int count, char* arguments[]) {
     try {
         const WorkFolder folder;
-        EncodingThreads threads(std::max(std::thread::hardware_concurrency() / 2, 1U));
+        const std::size_t given = count > 1 ? std::strtoul(arguments[1], nullptr, 10) : 0;
+        EncodingThreads threads(given ? given : EncodingThreads::countFor(std::thread::hardware_concurrency()),
+                                workInTheBackground);
         std::printf("%u x %u, %d pictures, 50 a second, %zu threads for the GIF\n", Width, Height, FrameCount,
                     threads.count());
-        for (const Scene& scene :
-             {movingPhoto("smooth photo", 4), movingPhoto("grainy photo", 16), changingPage()}) {
-            timeStoring(scene, folder.path());
+        std::vector<Scene> scenes{movingPhoto("smooth photo", 4), movingPhoto("grainy photo", 16)};
+        if (!given) {
+            scenes.push_back(changingPage());
+        }
+        const double before = peakMemoryInMb();
+        for (const Scene& scene : scenes) {
+            if (!given) {
+                timeStoring(scene, folder.path());
+            }
             timeRecording(scene, folder.path(), threads);
         }
+        std::printf("memory at its highest %.0f MB, %.0f MB of it for the made-up pictures\n", peakMemoryInMb(),
+                    before);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "stopped: %s\n", error.what());
         return 1;

@@ -45,8 +45,10 @@ struct Result {
 
 // Everything a recording needs, and a wait for its end.
 struct Recorder {
-    explicit Recorder(GifSink& sink, std::unique_ptr<BlockSource> blocks = std::make_unique<HeapBlocks>())
-        : pipeline(std::make_shared<PictureStore>(Width, Height, std::move(blocks)), true, sink, threads,
+    explicit Recorder(GifSink& sink, std::unique_ptr<BlockSource> blocks = std::make_unique<HeapBlocks>(),
+                      std::size_t threadCount = 2)
+        : threads(threadCount),
+          pipeline(std::make_shared<PictureStore>(Width, Height, std::move(blocks)), true, sink, threads,
                    {.kept = [this](Clip clip, std::exception_ptr failure) {
                         result.clip = std::move(clip);
                         result.keepingFailed = std::move(failure);
@@ -76,7 +78,7 @@ struct Recorder {
     Result result;
     std::promise<void> kept;
     std::promise<void> written;
-    EncodingThreads threads{2};
+    EncodingThreads threads;
     RecordingPipeline pipeline;
 };
 
@@ -268,6 +270,28 @@ void finishesTheFileWhenMemoryIsFull() {
     checkFile(sink.file, result.clip);
 }
 
+// More threads work after the last frame than before. That must not show.
+void writesTheSameWithAnyNumberOfThreads() {
+    const auto record = [](std::size_t threadCount) {
+        Random random(12);
+        MemorySink sink;
+        Recorder recorder(sink, std::make_unique<HeapBlocks>(), threadCount);
+        for (int i = 0; i < 40; ++i) {
+            recorder.addPicture(paint(Width, Height,
+                                      [&](std::uint32_t x, std::uint32_t y) {
+                                          return Rgb{(x + y) % 256 << 16 | y << 8 | random.below(40)};
+                                      }),
+                                i * 2);
+        }
+        (void)recorder.stop(80);
+        return std::move(sink.file);
+    };
+    const auto file = record(1);
+    for (const std::size_t threadCount : {2U, 5U, 7U, 8U, 15U}) {
+        CHECK(record(threadCount) == file);
+    }
+}
+
 void canBeThrownAway() {
     for (const auto wait : {0ms, 1ms, 5ms, 20ms}) {
         MemorySink sink;
@@ -324,6 +348,7 @@ int main() {
     writesWhileNothingMoves();
     keepsTheClipWhenTheDiskIsFull();
     finishesTheFileWhenMemoryIsFull();
+    writesTheSameWithAnyNumberOfThreads();
     canBeThrownAway();
     writesAnEditedClip();
     return checkResult();

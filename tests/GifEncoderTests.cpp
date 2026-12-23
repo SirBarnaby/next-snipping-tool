@@ -258,13 +258,27 @@ void passesOnAFullDisk() {
     }
 }
 
-// The same recording must give the same file, however the threads happen to run.
-void doesNotDependOnTiming() {
+// The same recording must give the same file, however many threads there are and however they
+// happen to run.
+void doesNotDependOnTheThreads() {
     Random random(11);
-    const auto clip = randomClip(random, 1000);
-    const auto file = encode(clip);
-    for (int round = 0; round < 5; ++round) {
-        CHECK(encode(clip) == file);
+    std::vector<std::vector<TimedPicture>> clips{randomClip(random, 1000), {}};
+    // Many frames that all change everywhere, so that every thread has something to do.
+    for (std::uint32_t frame = 0; frame < 30; ++frame) {
+        clips.back().push_back({paint(160, 90,
+                                      [&](std::uint32_t x, std::uint32_t y) {
+                                          return Rgb{(x + frame * 3) % 256 << 16 | (y * 2 + frame) % 256 << 8 |
+                                                     (x + y + random.below(9)) % 256};
+                                      }),
+                                Hundredths{2}});
+    }
+    for (const auto& clip : clips) {
+        const auto file = encode(clip, 1);
+        for (const std::size_t threads : {2U, 3U, 4U, 6U, 7U, 12U, 16U}) {
+            for (int round = 0; round < 3; ++round) {
+                CHECK(encode(clip, threads) == file);
+            }
+        }
     }
 }
 
@@ -283,6 +297,6 @@ int main() {
     writesTheLongestSide();
     opensWhenCutOff();
     passesOnAFullDisk();
-    doesNotDependOnTiming();
+    doesNotDependOnTheThreads();
     return checkResult();
 }
