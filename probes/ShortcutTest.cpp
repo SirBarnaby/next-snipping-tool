@@ -3,6 +3,14 @@
 // It presses keys, so it runs only where nobody works: in Windows Sandbox, or on a machine of
 // GitHub's that is thrown away afterwards. Anywhere else it refuses to start. See
 // probes/sandbox/README.md. Results go to the console and, if named, to a file.
+//
+//   ShortcutTest <file> --owner-agreed <hours>
+//
+// is for the one thing that neither of them can show: how we get along with Windows 10's own tool.
+// It is for a PC whose owner has said yes to it. It waits for so many hours at most until the PC is
+// unlocked and nobody has touched it for five minutes. Then it presses a few shortcuts for less than
+// a minute, only while a window of its own or Windows' tool is in front, and stops at once when
+// someone touches the keyboard or the mouse.
 
 #include "keys/HotKey.h"
 #include "keys/KeyChooser.h"
@@ -15,6 +23,7 @@
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <future>
 #include <memory>
@@ -70,7 +79,148 @@ bool isThrownAwayAfterwards() {
 // Windows Server has no tool for snips, so there is nothing to compare with.
 bool hasWindowsTool = true;
 
+// On a PC that belongs to somebody
+class Guest {
+public:
+    struct SomeoneCame {};
+
+    // False if it didn't get its chance in time.
+    [[nodiscard]] bool waitForChance(std::chrono::hours longest) {
+        const auto end = std::chrono::steady_clock::now() + longest;
+        while (std::chrono::steady_clock::now() < end) {
+            LASTINPUTINFO last{.cbSize = sizeof last, .dwTime = 0};
+            GetLastInputInfo(&last);
+            constexpr DWORD LongEnoughMs = 5 * 60 * 1000;
+            if (GetTickCount() - last.dwTime >= LongEnoughMs && isUnlocked()) {
+                return true;
+            }
+            std::this_thread::sleep_for(5s);
+        }
+        return false;
+    }
+    // Puts a window of its own in front, which gets every key that nobody else takes.
+    void arrive() {
+        before_ = GetForegroundWindow();
+        std::promise<void> started;
+        auto isThere = started.get_future();
+        thread_ = std::thread([this, &started] {
+            window_ = CreateWindowExW(WS_EX_TOPMOST, L"STATIC", L"Testing shortcuts for a minute",
+                                      WS_OVERLAPPED | WS_CAPTION | WS_VISIBLE, 100, 100, 420, 90, nullptr, nullptr, nullptr, nullptr);
+            // Tells what a person does from what this program sends.
+            const HHOOK keys = SetWindowsHookExW(WH_KEYBOARD_LL, onKey, GetModuleHandleW(nullptr), 0);
+            const HHOOK mouse = SetWindowsHookExW(WH_MOUSE_LL, onMouse, GetModuleHandleW(nullptr), 0);
+            // Windows only lets a program come to the front that has had something to do with the keys.
+            send(0xE8, true);  // means nothing to anyone
+            send(0xE8, false);
+            SetForegroundWindow(window_);
+            started.set_value();
+            MSG message;
+            while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+                DispatchMessageW(&message);
+            }
+            UnhookWindowsHookEx(mouse);
+            UnhookWindowsHookEx(keys);
+            DestroyWindow(window_);
+        });
+        isThere.get();
+        std::this_thread::sleep_for(300ms);
+    }
+    void leave() {
+        if (thread_.joinable()) {
+            // Whatever may still be held. The first one means nothing, but without it Start would open
+            // when Win is let go.
+            send(0xE8, true);
+            send(0xE8, false);
+            for (const WORD code : {WORD{'S'}, WORD{VK_LSHIFT}, WORD{VK_LWIN}}) {
+                if (GetAsyncKeyState(code) < 0) {
+                    send(code, false);
+                }
+            }
+            std::this_thread::sleep_for(300ms);
+            if (isWindowsOwn(GetForegroundWindow())) {  // its tool may still be open
+                send(VK_ESCAPE, true);
+                send(VK_ESCAPE, false);
+                std::this_thread::sleep_for(300ms);
+            }
+            if (GetForegroundWindow() == window_ && before_) {
+                SetForegroundWindow(before_);
+            }
+            PostThreadMessageW(GetThreadId(thread_.native_handle()), WM_QUIT, 0, 0);
+            thread_.join();
+        }
+    }
+    [[nodiscard]] bool isInFront() const { return GetForegroundWindow() == window_; }
+    // Before each key. It never lands in a program of the person's.
+    void check() const {
+        if (someoneCame) {
+            throw SomeoneCame{};
+        }
+        const HWND front = GetForegroundWindow();
+        if (front && front != window_ && !isWindowsOwn(front)) {
+            say("  another program is in front, so nothing more is pressed\n");
+            throw SomeoneCame{};
+        }
+    }
+
+    inline static std::atomic<bool> someoneCame = false;
+
+private:
+    static void send(WORD code, bool down) {
+        INPUT input{};
+        input.type = INPUT_KEYBOARD;
+        input.ki.wVk = code;
+        input.ki.dwFlags = (down ? 0 : KEYEVENTF_KEYUP) | (code == VK_LWIN ? KEYEVENTF_EXTENDEDKEY : 0);
+        SendInput(1, &input, sizeof input);
+    }
+    // Windows' snipping tool, its search and Start, all of which lie in one folder.
+    static bool isWindowsOwn(HWND window) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        const HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+        wchar_t path[MAX_PATH]{};
+        DWORD size = MAX_PATH;
+        const bool isKnown = handle && QueryFullProcessImageNameW(handle, 0, path, &size);
+        if (handle) {
+            CloseHandle(handle);
+        }
+        wchar_t windows[MAX_PATH]{};
+        GetWindowsDirectoryW(windows, MAX_PATH);
+        const std::wstring folder = std::wstring(windows) + L"\\SystemApps\\";
+        return isKnown && _wcsnicmp(path, folder.c_str(), folder.size()) == 0;
+    }
+    static bool isUnlocked() {
+        const HDESK desktop = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+        wchar_t name[32]{};
+        const bool isUsual = desktop && GetUserObjectInformationW(desktop, UOI_NAME, name, sizeof name, nullptr) &&
+                             std::wstring(name) == L"Default";
+        if (desktop) {
+            CloseDesktop(desktop);
+        }
+        return isUsual;
+    }
+    static LRESULT CALLBACK onKey(int code, WPARAM message, LPARAM data) {
+        if (code == HC_ACTION && (reinterpret_cast<const KBDLLHOOKSTRUCT*>(data)->flags & LLKHF_INJECTED) == 0) {
+            someoneCame = true;
+        }
+        return CallNextHookEx(nullptr, code, message, data);
+    }
+    static LRESULT CALLBACK onMouse(int code, WPARAM message, LPARAM data) {
+        if (code == HC_ACTION && (reinterpret_cast<const MSLLHOOKSTRUCT*>(data)->flags & LLMHF_INJECTED) == 0) {
+            someoneCame = true;
+        }
+        return CallNextHookEx(nullptr, code, message, data);
+    }
+
+    HWND before_ = nullptr;
+    HWND window_ = nullptr;
+    std::thread thread_;
+};
+Guest* guest = nullptr;  // null where nobody works
+
 void key(WORD code, bool down) {
+    if (guest && down) {
+        guest->check();
+    }
     INPUT input{};
     input.type = INPUT_KEYBOARD;
     input.ki.wVk = code;
@@ -316,7 +466,15 @@ void testOwnShortcuts() {
             DispatchMessageW(&message);
         }
     });
-    const DWORD thread = id.get();
+    // Also if somebody comes and the rest is left out.
+    struct End {
+        std::thread& holder;
+        DWORD thread;
+        ~End() {
+            PostThreadMessageW(thread, WM_QUIT, 0, 0);
+            holder.join();
+        }
+    } const end{holder, id.get()};
     expect(taken == 0, "Windows gives all three to the app");
     const auto brought = appearsAfter([] {
         for (const WORD code : {WORD{'D'}, WORD{'F'}, WORD{'G'}}) {
@@ -329,8 +487,6 @@ void testOwnShortcuts() {
     });
     expect(pressed == 3, "Win+Shift+D, F and G are each heard once");
     expect(brought.empty(), "and bring up nothing of Windows, nor Start");
-    PostThreadMessageW(thread, WM_QUIT, 0, 0);
-    holder.join();
 }
 
 // A window in front that waits for new keys, as the settings window does.
@@ -408,9 +564,64 @@ void testNewKeys() {
     expect(!appearsAfter(withWin('E', false)).empty(), "Win+E is Windows' own again");
 }
 
+// Only what Sandbox and GitHub can't show. The number keys are left out, because without us they
+// would start whatever is in the person's taskbar.
+int testAsAGuest(std::chrono::hours longest) {
+    Guest visitor;
+    say("waiting until nobody has touched the PC for five minutes\n");
+    if (!visitor.waitForChance(longest)) {
+        say("the PC was in use all the time, so nothing was tried\ndone\n");
+        return 3;
+    }
+    visitor.arrive();
+    guest = &visitor;
+    int result = 0;
+    try {
+        if (!visitor.isInFront()) {
+            say("Windows doesn't let the test come to the front\n");
+            throw Guest::SomeoneCame{};
+        }
+        testShortcut();
+        say("Does Start stay closed?\n");
+        {
+            Heard heard;
+            const auto listener = heard.listen();
+            expect(appearsAfter(winShiftS).empty(), "with Shift let go first");
+            expect(appearsAfter([] {
+                       key(VK_LSHIFT, true);
+                       key(VK_LWIN, true);
+                       tap('S');
+                       key(VK_LWIN, false);
+                       key(VK_LSHIFT, false);
+                   }).empty(),
+                   "with Win let go first");
+        }
+        testOwnShortcuts();
+        testHangingView();
+    } catch (const Guest::SomeoneCame&) {
+        say("stopped, because someone is using the PC\n");
+        result = 3;
+    } catch (const std::exception& error) {
+        say("stopped: %s\n", error.what());
+        ++failures;
+    }
+    visitor.leave();
+    guest = nullptr;
+    say("%d failed\ndone\n", failures);
+    return result != 0 ? result : failures == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string(argv[2]) == "--owner-agreed") {
+        fopen_s(&report, argv[1], "w");
+        const int result = testAsAGuest(std::chrono::hours(std::atoi(argv[3])));
+        if (report) {
+            std::fclose(report);
+        }
+        return result;
+    }
     if (!isThrownAwayAfterwards()) {
         std::fputs("This presses keys, so it runs only in Windows Sandbox or on a machine of GitHub's.\n", stderr);
         return 2;
