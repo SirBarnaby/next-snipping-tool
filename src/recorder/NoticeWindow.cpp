@@ -1,6 +1,6 @@
 #include "recorder/NoticeWindow.h"
 
-#include "win/Handle.h"
+#include "win/HiddenWindow.h"
 
 #include <wtsapi32.h>
 
@@ -48,20 +48,8 @@ bool isPcLocked() noexcept {
 
 NoticeWindow::NoticeWindow(std::function<void(Notice)> hear)
     : hear_(std::make_shared<const std::function<void(Notice)>>(std::move(hear))) {
-    WNDCLASSEXW description{};
-    description.cbSize = sizeof description;
-    description.lpfnWndProc = procedure;
-    description.hInstance = GetModuleHandleW(nullptr);
-    description.lpszClassName = L"SnipRecordingNotices";
-    // Fails if it is there already, which is fine.
-    RegisterClassExW(&description);
-    // Not a message-only window, because those hear nothing about sleep and screens.
-    window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, description.lpszClassName, L"", WS_POPUP, 0, 0, 0,
-                              0, nullptr, nullptr, description.hInstance, nullptr);
-    if (!window_) {
-        throwLastError("a window for notices");
-    }
-    SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    // A message-only window would hear nothing about sleep and screens.
+    window_ = makeHiddenWindow(L"SnipRecordingNotices", procedure, this, Hears::Broadcasts);
     // Without this a lock looks like an admin prompt, and the last picture stays.
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);
     // PCs with Modern Standby only tell windows that ask.
