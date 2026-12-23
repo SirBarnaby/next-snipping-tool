@@ -185,6 +185,11 @@ void SignIn::set(bool on) const {
     RegDeleteKeyValueW(HKEY_CURRENT_USER, approved_.c_str(), ValueName);
 }
 
+void SignIn::forget() const {
+    set(false);
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, approved_.c_str(), ValueName);
+}
+
 void ExplorerMenu::show(bool shown) const {
     // A folder, the empty part of an open one, and a drive
     for (const wchar_t* const kind : {L"Directory", L"Directory\\Background", L"Drive"}) {

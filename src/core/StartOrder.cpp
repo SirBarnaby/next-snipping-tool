@@ -33,6 +33,12 @@ StartOrder readStartOrder(std::span<const std::wstring> words) {
                 }
                 i += stamp ? 4 : 2;
             }
+        } else if (words[i] == NewWord) {
+            order.isNew = true;
+        } else if (words[i] == EndWord) {
+            order.as = StartOrder::As::End;
+        } else if (words[i] == CleanUpWord) {
+            order.as = StartOrder::As::CleanUp;
         } else if (words[i] == ChangedWord) {
             order.snip.isChanged = true;
         } else if (words[i] == FolderWord && i + 1 < words.size() && !words[i + 1].empty()) {

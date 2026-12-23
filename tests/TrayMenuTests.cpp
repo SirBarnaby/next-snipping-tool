@@ -75,6 +75,9 @@ void understandsHowItIsStarted() {
     CHECK(read({}) == StartOrder{});
     CHECK((read({L"--quiet"}) == StartOrder{.isQuiet = true}));
     CHECK((read({L"--settings"}) == StartOrder{.as = As::Settings}));
+    CHECK((read({L"--installed"}) == StartOrder{.isNew = true}));
+    CHECK((read({L"--installed", L"--quiet"}) == StartOrder{.isQuiet = true, .isNew = true}));
+    CHECK((read({L"--end"}) == StartOrder{.as = As::End}) && (read({L"--clean-up"}) == StartOrder{.as = As::CleanUp}));
     CHECK((read({L"--edit", L"42"}) == StartOrder{.as = As::Editor, .recording = 42}));
     for (const auto& wrong : std::vector<std::vector<std::wstring>>{
              {L"--edit"}, {L"--edit", L"0"}, {L"--edit", L"-1"}, {L"--edit", L"4x"}, {L"--edit", L""},

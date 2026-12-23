@@ -7,8 +7,10 @@
 #include "GifSamples.h"
 #include "OnWindows.h"
 #include "app/Program.h"
+#include "app/Removal.h"
 #include "app/Session.h"
 #include "app/Shell.h"
+#include "core/WaitingNote.h"
 #include "files/Png.h"
 #include "recorder/RecordingFiles.h"
 #include "settings/SettingsStore.h"
@@ -30,6 +32,7 @@ using namespace snip::app;
 using link::Link;
 using link::Role;
 namespace fs = std::filesystem;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -239,6 +242,56 @@ void opensADrawingOnce(const Setup& setup) {
     CHECK(endsWell(first));
 }
 
+void endsEverythingForSetup(const Setup& setup) {
+    const std::wstring& name = setup.places.apart;
+    const fs::path file = fs::temp_directory_path() / name / L"b.png";
+    const auto png = files::toPng(Image(300, 200));
+    std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    const Handle app = setup.startSelf(QuietWord);
+    const Handle settings = setup.startSelf(SettingsWord);
+    const Handle drawing = setup.startSelf(wordsFor({.taken = 78, .file = file.wstring(), .saved = {}}));
+    const auto isOurs = [&](DWORD process) {
+        return process == GetProcessId(app.get()) || process == GetProcessId(settings.get()) || process == GetProcessId(drawing.get());
+    };
+    CHECK(waitFor([&] {
+        return Link::find(Role::App, name) && controlsWindowOf(GetProcessId(settings.get())) && controlsWindowOf(GetProcessId(drawing.get()));
+    }));
+    CHECK(endRunning(isOurs, 20s));
+    CHECK(endsWell(app) && endsWell(settings) && endsWell(drawing));
+    CHECK(endRunning(isOurs, 0s));  // there is nothing left to end
+}
+
+void leavesNothingBehindWhenRemoved(const Setup& setup) {
+    const fs::path folder = fs::temp_directory_path() / setup.places.apart;
+    const fs::path own = setup.places.ownFolder;
+    fs::create_directories(folder / L"Receipts");
+    fs::create_directories(own);
+    // One snip waits for a folder that is there again, one for a folder that never comes back, and
+    // one was only copied.
+    const auto put = [](const fs::path& file, const std::wstring& words) {
+        std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(words.data()), static_cast<std::streamsize>(words.size() * sizeof(wchar_t)));
+    };
+    const auto waits = [&](const wchar_t* stem, const fs::path& where) {
+        put(own / (std::wstring(stem) + L".png"), L"a picture");
+        put(own / (std::wstring(stem) + L".png.waiting"),
+            write(WaitingNote{.folder = folderAt(where.wstring()), .stem = stem, .fileTime = files::Moment::now().fileTime}));
+    };
+    waits(L"one", folder / L"Receipts");
+    waits(L"two", folder / L"gone");
+    put(own / L"three.png", L"a picture");
+    SignIn(setup.signIn).set(true);
+    ExplorerMenu(setup.classes).show(true);
+    SettingsStore(setup.places.registry).save({.showPanel = false}, {});
+
+    leaveNothingBehind(setup);
+    CHECK(fs::exists(folder / L"Receipts" / L"one.png") && fs::exists(fs::path(setup.places.usualFolder.path) / L"two.png"));
+    CHECK(!fs::exists(own));
+    CHECK(!SignIn(setup.signIn).isOn() && wordsAt(setup.classes + L"\\Drive\\shell\\SnippingSaveHere", L"MUIVerb").empty());
+    HKEY settings = nullptr;
+    CHECK(RegOpenKeyExW(HKEY_CURRENT_USER, setup.places.registry.c_str(), 0, KEY_READ, &settings) == ERROR_FILE_NOT_FOUND);
+    leaveNothingBehind(setup);  // twice does no harm
+}
+
 void tellsWhenThePersonIsAway(const std::wstring& name) {
     std::vector<bool> heard;
     int endings = 0;
@@ -282,5 +335,7 @@ int wmain(int argc, wchar_t** argv) {
     savesWhereFileExplorerSays(setup);
     findsWhatACrashLeft(setup);
     opensADrawingOnce(setup);
+    endsEverythingForSetup(setup);
+    leavesNothingBehindWhenRemoved(setup);
     return snip::test::checkResult();
 }

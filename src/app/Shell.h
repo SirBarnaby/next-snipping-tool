@@ -42,6 +42,7 @@ public:
 
     [[nodiscard]] bool isOn() const;
     void set(bool on) const;
+    void forget() const;  // before the program is removed
 
 private:
     std::wstring run_;

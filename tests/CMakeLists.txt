@@ -57,6 +57,11 @@ if(MSVC)
   snip_add_test(SnipViewTests snip_view)
   snip_add_test(SnipWindowsTests snip_screen)
   snip_add_test(SeenWatchTests snip_screen)
+
+  add_executable(SetupTests SetupTests.cpp QuietFailures.cpp)
+  target_link_libraries(SetupTests PRIVATE snip_files msi ole32 setupapi shell32)
+  add_test(NAME SetupTests COMMAND SetupTests "$<TARGET_FILE_DIR:Snipping>/${SNIP_APP_NAME} Setup.msi" $<TARGET_FILE:Snipping>)
+  set_tests_properties(SetupTests PROPERTIES TIMEOUT 60)
 endif()
 
 include(Recorder.cmake)

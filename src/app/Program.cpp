@@ -2,6 +2,7 @@
 
 #include "app/Inbox.h"
 #include "app/RecorderSide.h"
+#include "app/Removal.h"
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "app/SnipSide.h"
@@ -265,6 +266,9 @@ int runApp(const StartOrder& order, const Setup& setup) {
     if (!order.folder.empty()) {
         app->chooseFolder(folderAt(order.folder));
     }
+    if (order.isNew) {
+        SignIn(setup.signIn).set(true);
+    }
     if (!order.isQuiet) {
         openSettings(setup);
     }
@@ -376,6 +380,17 @@ int runSettings(const Setup& setup) {
     controls::Controls::endProcess(0);
 }
 
+// Another process of the same program, wherever it was started from.
+bool isThisProgram(DWORD process) {
+    const Handle its(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process));
+    wchar_t path[1024]{};
+    DWORD size = 1024;
+    return its && QueryFullProcessImageNameW(its.get(), 0, path, &size) && _wcsicmp(path, ownPath().c_str()) == 0;
+}
+
+// For someone who is asked whether to save a drawing.
+constexpr std::chrono::minutes LongestQuestion{2};
+
 }  // namespace
 
 Setup usualSetup() {
@@ -390,6 +405,8 @@ int run(const StartOrder& order, const Setup& setup) {
         case StartOrder::As::App: return runApp(order, setup);
         case StartOrder::As::Settings: return runSettings(setup);
         case StartOrder::As::Drawing: return runDrawing(order.snip, setup);
+        case StartOrder::As::End: return endRunning(isThisProgram, LongestQuestion) ? 0 : 1;
+        case StartOrder::As::CleanUp: leaveNothingBehind(setup); return 0;
         default: return setup.edit ? setup.edit(order, setup) : 0;
     }
 }
