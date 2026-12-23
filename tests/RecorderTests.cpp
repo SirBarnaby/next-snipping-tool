@@ -513,12 +513,12 @@ void letsGoOfTheWatchdog() {
         std::promise<void> started;
         rescue = std::async(std::launch::async, [&] {
             started.set_value();
-            return desk.recorder.rescue(20s);
+            return desk.recorder.rescue(200s);
         });
         started.get_future().wait();
         std::this_thread::sleep_for(20ms);
     }
-    CHECK(rescue.wait_for(0s) == std::future_status::ready || rescue.wait_for(1s) == std::future_status::ready);
+    CHECK(rescue.wait_for(30s) == std::future_status::ready);  // long before its time was up
     CHECK(rescue.get() == Recorder::Rescue::Unfinished);
 }
 

@@ -66,11 +66,11 @@ struct Editor {
 
     // Lets the window go on until something holds. False if it doesn't in time, or the window has
     // been closed.
-    bool until(const std::function<bool()>& holds, std::chrono::milliseconds longest = 10s) {
+    bool until(const std::function<bool()>& holds, std::chrono::milliseconds longest = 60s) {
         return test::waitFor(holds, [this] { return window.step(10); }, static_cast<DWORD>(longest.count()));
     }
     bool asNarrator(const std::function<bool(const Reader&)>& act) {
-        return test::asNarrator(window.window().window(), [this](const auto& holds) { until(holds, 20s); }, act);
+        return test::asNarrator(window.window().window(), [this](const auto& holds) { until(holds, 200s); }, act);
     }
     bool shows(Rgb color) {
         return until([&] { return colorAt(*window.picture().shown(), 0) == color; });
@@ -194,20 +194,19 @@ void saysWhatHappens() {
         CHECK(reader.hearsAfter(L"Frame 2 of 5, 0.04 seconds", press(L"Delete frame")));
         CHECK(reader.hearsAfter(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", press(L"Crop")));
         CHECK(reader.press(L"Cancel"));
-        CHECK(reader.hearsAfter(L"Finishing the GIF", press(L"Save")));
-        CHECK(reader.hearsAfter(L"Couldn't save the changes.\nTry again.", [] { return true; }));
+        CHECK(reader.hearsAllAfter({L"Finishing the GIF", L"Couldn't save the changes.\nTry again."}, press(L"Save")));
         return true;
     }));
     editor.app.takes = true;
     CHECK(editor.asNarrator([&](const Reader& reader) {
-        return reader.hearsAfter(L"Copied", [&] {
-            const bool isPressed = reader.press(L"Copy");
-            for (int i = 0; i < 20; ++i) {  // the app's answer only counts once it was asked
+        // The app's answer only counts once it was asked, so it says that again and again.
+        const std::jthread app([&editor](const std::stop_token& stop) {
+            while (!stop.stop_requested()) {
                 std::this_thread::sleep_for(20ms);
                 editor.hear(What::GifCopied);
             }
-            return isPressed;
         });
+        return reader.hearsAfter(L"Copied", [&] { return reader.press(L"Copy"); });
     }));
 }
 

@@ -13,9 +13,11 @@
 namespace snip::test {
 
 // Until something holds. `meanwhile` is done in between, and may say that there is no point in
-// going on. False if it doesn't hold in time.
+// going on. False if it doesn't hold in time, which is long, because the PC may be busy. It costs
+// nothing if all is well.
+inline constexpr DWORD Patience = 60000;
 template <typename Holds, typename Meanwhile>
-bool waitFor(Holds holds, Meanwhile meanwhile, DWORD longestMs = 10000) {
+bool waitFor(Holds holds, Meanwhile meanwhile, DWORD longestMs = Patience) {
     const ULONGLONG end = GetTickCount64() + longestMs;
     while (!holds()) {
         if (GetTickCount64() > end || !meanwhile()) {

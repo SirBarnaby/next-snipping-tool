@@ -162,7 +162,7 @@ struct Program {
         Setup setup = setupFor(name);
         setup.stage = std::move(stage);
         runs = std::async(std::launch::async, [setup = std::move(setup)] { return app::run({.as = StartOrder::As::App, .isQuiet = true}, setup); });
-        CHECK(isReady.get_future().wait_for(20s) == std::future_status::ready);
+        CHECK(isReady.get_future().wait_for(60s) == std::future_status::ready);
     }
     ~Program() {
         if (runs.valid()) {
@@ -186,7 +186,7 @@ struct Program {
         return done->get_future().get();
     }
     template <typename Holds>
-    bool until(Holds holds, DWORD longestMs = 20000) {
+    bool until(Holds holds, DWORD longestMs = Patience) {
         return test::waitFor(holds, sleepBriefly, longestMs);
     }
 
@@ -200,7 +200,7 @@ struct Program {
     void pressInView(Kind kind) {
         auto done = std::make_shared<std::promise<void>>();
         parts->snips.view().hear({.kind = kind}, [done] { done->set_value(); });
-        CHECK(done->get_future().wait_for(10s) == std::future_status::ready);
+        CHECK(done->get_future().wait_for(60s) == std::future_status::ready);
     }
     void mouse(UINT message, Point at) const {
         SendMessageW(parts->snips.view().windows().front(), message, 0, MAKELPARAM(at.x - Screen.left, at.y - Screen.top));
@@ -242,7 +242,7 @@ struct Program {
     bool exits() {
         desk.isRecording = false;
         chooseFromTray(TrayItem::Do::Exit);
-        return runs.wait_for(20s) == std::future_status::ready && runs.get() == 0;
+        return runs.wait_for(60s) == std::future_status::ready && runs.get() == 0;
     }
 
     // ---- what the person sees
@@ -371,7 +371,7 @@ void recordsEditsAndSaves(const graphics::Device& chip) {
     program.click(Button::Draw);
     HWND window = nullptr;
     CHECK(program.until([&] { return (window = editorWindow(GetCurrentProcessId())) != nullptr; }));
-    CHECK(asNarrator(window, [&](const auto& holds) { program.until(holds, 30000); }, [](const Reader& reader) {
+    CHECK(asNarrator(window, [&](const auto& holds) { program.until(holds, 200000); }, [](const Reader& reader) {
         return reader.press(L"Delete frame") && reader.press(L"Save");
     }));
     CHECK(program.until([&] { return (colorsOf(file) == Colors{Red, Green, Blue, Red}); }) && program.saved().size() == 1);

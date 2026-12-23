@@ -1,7 +1,8 @@
 # One executable per subject. A test fails by returning a non-zero exit code.
-set(SNIP_LONGEST_TEST 60)
+# Only for a test that hangs. On a busy PC some need several times as long as usual.
+set(SNIP_LONGEST_TEST 300)
 if(SNIP_CHECK_ADDRESSES)
-  set(SNIP_LONGEST_TEST 300)  # the checker makes everything slower
+  set(SNIP_LONGEST_TEST 900)  # the checker makes everything slower
 endif()
 function(snip_add_test name)
   add_executable(${name} ${name}.cpp)

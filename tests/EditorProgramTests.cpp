@@ -98,7 +98,7 @@ struct Stage {
     }
 
     // The app goes on meanwhile, if it is there.
-    bool until(const std::function<bool()>& holds, DWORD longestMs = 15000) {
+    bool until(const std::function<bool()>& holds, DWORD longestMs = Patience) {
         return test::waitFor(holds, [&] { return app ? app->step(10) : sleepBriefly(); }, longestMs);
     }
     // The editor's window, once it can be used.
@@ -119,7 +119,7 @@ struct Stage {
         return found;
     }
     bool asNarrator(HWND window, const std::function<bool(const Reader&)>& act) {
-        return test::asNarrator(window, [this](const auto& holds) { until(holds, 30000); }, act);
+        return test::asNarrator(window, [this](const auto& holds) { until(holds, 200000); }, act);
     }
     bool hasEnded(const Handle& process) {
         return until([&] { return WaitForSingleObject(process.get(), 0) == WAIT_OBJECT_0; }) && exitCodeOf(process) == 0;

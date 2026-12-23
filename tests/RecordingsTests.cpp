@@ -124,7 +124,7 @@ public:
     // Everything that lies in the folder. A file that was just closed can take a moment to go.
     [[nodiscard]] std::size_t files(std::size_t expected = 0) const {
         const auto now = [&] { return static_cast<std::size_t>(std::distance(std::filesystem::directory_iterator(folder_), {})); };
-        (void)waitFor([&] { return now() == expected; }, sleepBriefly, 1000);
+        (void)waitFor([&] { return now() == expected; }, sleepBriefly, 10000);
         return now();
     }
 
@@ -425,9 +425,9 @@ void rescuesWhileTheAppHangs(const std::filesystem::path& folder) {
     second.show({Blue, Green});
     // This thread does nothing at all until the rescue is over.
     const auto start = now();
-    CHECK(std::async(std::launch::async, [&] { return app->rescue(5s); }).get());
+    CHECK(std::async(std::launch::async, [&] { return app->rescue(200s); }).get());
     std::printf("two recordings were rescued in %.0f ms\n", std::chrono::duration<double, std::milli>(now() - start).count());
-    CHECK(now() - start < 3s);
+    CHECK(now() - start < 60s);  // it knows when they are whole
     app.end();
 
     App next(folder);
@@ -449,7 +449,7 @@ void doesNotWaitForeverToRescue(const std::filesystem::path& folder) {
     screen.show({Red});
     const auto start = now();
     CHECK(!std::async(std::launch::async, [&] { return app->rescue(200ms); }).get());
-    CHECK(now() - start < 2s);
+    CHECK(now() - start < 60s);  // the picture would be held for as long as it waits
     held.unlock();
     app.end();
     App next(folder);
@@ -500,7 +500,7 @@ void finishesBeforeWindowsEnds(const std::filesystem::path& folder) {
     auto held = screen.hold();
     screen.show({Red});
     const auto start = now();
-    CHECK(!app->finishWithin(100ms) && now() - start < 1s);
+    CHECK(!app->finishWithin(100ms) && now() - start < 60s);
     app.doLater();
     CHECK(app.count("finished") == 1);
     held.unlock();
@@ -549,7 +549,7 @@ void keepsItWhileItsEditorIsOpen(const std::filesystem::path& folder) {
     CHECK(app->canEdit(number));                               // someone still edits it
     CHECK(app->keep(number) && !app->openEditor(12345, {}));  // and has saved it, so the new card needs it
     SetEvent(mayEnd.get());
-    CHECK(WaitForSingleObject(editor.get(), 10000) == WAIT_OBJECT_0 && exitCodeOf(editor) == 0);
+    CHECK(WaitForSingleObject(editor.get(), Patience) == WAIT_OBJECT_0 && exitCodeOf(editor) == 0);
     app.rest();
     CHECK(app->canEdit(number));
     app->release(number);

@@ -227,7 +227,7 @@ void writesWhileNothingMoves() {
         recorder.addPicture(squareAt(static_cast<std::uint32_t>(i) * 9), i * 2);
     }
     constexpr int StartOfFile = 1;
-    for (int i = 0; i < 500 && sink.pieces < StartOfFile + Frames - 1; ++i) {
+    for (int i = 0; i < 6000 && sink.pieces < StartOfFile + Frames - 1; ++i) {
         std::this_thread::sleep_for(10ms);
     }
     CHECK(sink.pieces == StartOfFile + Frames - 1);

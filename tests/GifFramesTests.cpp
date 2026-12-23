@@ -212,7 +212,7 @@ void playsOverAndOver(const OwnFolder& folder) {
         PlayingGif playing(folder / L"play.gif", [&](auto picture) { seen.add(std::move(picture)); });
         CHECK(waitFor([&] { return seen.count() >= 10; }, sleepBriefly));
         playing.pause();
-        Sleep(60);  // one may have been on its way
+        Sleep(300);  // one may have been on its way
         const std::size_t paused = seen.count();
         Sleep(200);
         CHECK(seen.count() == paused);
@@ -254,6 +254,10 @@ void playsWhateverHappens(const OwnFolder& folder) {
             const std::lock_guard lock(mutex);
             kept.push_back(std::move(picture));
         });
+        CHECK(waitFor([&] {
+            const std::lock_guard lock(mutex);
+            return !kept.empty();
+        }, sleepBriefly));
         Sleep(300);
     }
     CHECK(!kept.empty() && kept.size() <= 3);
