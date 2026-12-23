@@ -1,10 +1,10 @@
 # State on 23 December 2026
 
-`.\Build.ps1` builds it and runs 32 tests. One of them, for the clipboard, is skipped while the PC is locked.
+`.\Build.ps1` builds it and runs 35 tests. One of them, for the clipboard, is skipped while the PC is locked.
 
 ## There
 
-The whole way of a snip after it is taken, the preview's menu, the settings window, the program with start at sign-in, "Save snips here" in File Explorer, Win+Shift+F, and the behaviour of the snip view. All of it was tested without anything on the screen. `Snipping.exe` starts, but takes no snip yet and leaves Win+Shift+S to Windows.
+The whole way of a snip after it is taken, the preview's menu, the settings window, the program with start at sign-in, "Save snips here" in File Explorer, Win+Shift+F, drawing on a snip, and the behaviour of the snip view. All of it was tested without anything on the screen. `Snipping.exe` starts, but takes no snip yet and leaves Win+Shift+S to Windows.
 
 ## Waits for the real screen
 
@@ -22,7 +22,7 @@ The PC has to be unlocked, and the GIF recorder's 12-second recording comes firs
 
 - The window of the snip view, and tying it to the shortcut.
 - The preview's names for Narrator. Dragging the file out of it is written, but needs a real mouse to try.
-- Pins and the drawing tool.
+- Pins.
 - Setup and removal.
 - The recorder's part: its page in settings, its buttons, its editor in `app::run()`.
 

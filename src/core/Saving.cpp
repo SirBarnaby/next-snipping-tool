@@ -26,13 +26,13 @@ Folder folderAt(const std::wstring& path) {
     return {.path = path, .name = folderName(path)};
 }
 
-Card changesNotSavedCard(std::optional<SaveFailure> why) {
+Card changesNotSavedCard(std::optional<SaveFailure> why, bool isSnip) {
     Card card{.lines = {std::wstring(text(Text::ChangesNotSaved))}, .offers = {}, .staysOpen = true};
     if (why) {
         card.lines.push_back(reasonOf(*why, {}));
         offer(card, Button::EditAgain, std::wstring(text(Text::EditGif)), true);
     } else {
-        card.lines.emplace_back(text(Text::GifAsBefore));
+        card.lines.emplace_back(text(isSnip ? Text::SnipAsBefore : Text::GifAsBefore));
     }
     return card;
 }

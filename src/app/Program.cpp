@@ -1,8 +1,12 @@
 #include "app/Program.h"
 
+#include "app/Inbox.h"
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "clipboard/Clipboard.h"
+#include "draw/DrawWindow.h"
+#include "files/Disk.h"
+#include "files/Png.h"
 #include "keys/HotKey.h"
 #include "settings/SettingsWindow.h"
 
@@ -48,6 +52,11 @@ bool bringForward(Role role, const std::wstring& apart, DWORD longestMs) {
     return tell(role, apart, longestMs, {.what = Message::What::ComeForward});
 }
 
+// Each window for drawing has a name of its own, so that the app reaches the right one.
+std::wstring drawingName(const Setup& setup, std::uint64_t taken) {
+    return setup.places.apart + L"-snip-" + std::to_wstring(taken);
+}
+
 void openSettings(const Setup& setup) {
     if (!bringForward(Role::Settings, setup.places.apart, 0)) {
         (void)setup.startSelf(SettingsWord);
@@ -57,7 +66,7 @@ void openSettings(const Setup& setup) {
 // The editors that are open. Each is a process, and one that ends by a fault can't say so.
 class Editors {
 public:
-    using Ended = std::function<void(std::uint64_t recording, bool crashed)>;
+    using Ended = std::function<void(std::uint64_t recording, bool wasSnip, bool crashed)>;
     // Called on a thread of Windows' own.
     explicit Editors(Ended ended) : ended_(std::move(ended)) {}
     ~Editors() {
@@ -68,7 +77,10 @@ public:
     Editors(const Editors&) = delete;
     Editors& operator=(const Editors&) = delete;
 
-    void add(std::uint64_t recording, Handle process) {
+    void add(std::uint64_t recording, bool isSnip, Handle process) {
+        if (!process) {
+            return;  // Windows couldn't start it
+        }
         std::erase_if(open_, [](const auto& each) {
             const bool isOver = WaitForSingleObject(each->process.get(), 0) == WAIT_OBJECT_0;
             if (isOver) {
@@ -76,7 +88,7 @@ public:
             }
             return isOver;
         });
-        auto editor = std::make_unique<Open>(Open{.recording = recording, .process = std::move(process), .ended = &ended_});
+        auto editor = std::make_unique<Open>(Open{.recording = recording, .isSnip = isSnip, .process = std::move(process), .ended = &ended_});
         if (!RegisterWaitForSingleObject(&editor->wait, editor->process.get(), onEnd, editor.get(), INFINITE,
                                          WT_EXECUTEONLYONCE)) {
             throwLastError("waiting for an editor");
@@ -87,6 +99,7 @@ public:
 private:
     struct Open {
         std::uint64_t recording;
+        bool isSnip;
         Handle process;
         const Ended* ended;
         HANDLE wait = nullptr;
@@ -96,7 +109,7 @@ private:
         const Open& editor = *static_cast<const Open*>(data);
         DWORD code = 0;
         GetExitCodeProcess(editor.process.get(), &code);
-        (*editor.ended)(editor.recording, code != 0);
+        (*editor.ended)(editor.recording, editor.isSnip, code != 0);
     }
     // Also waits for a call that is under way.
     static void stopWaiting(const Open& editor) noexcept { UnregisterWaitEx(editor.wait, INVALID_HANDLE_VALUE); }
@@ -126,8 +139,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
     std::unique_ptr<App> app;
     std::unique_ptr<Session> session;
     const ExplorerMenu explorerMenu(setup.classes);
-    Editors editors([&app](std::uint64_t recording, bool crashed) {
-        app->later([&app, recording, crashed] { app->editorEnded(recording, crashed); });
+    Editors editors([&app](std::uint64_t recording, bool wasSnip, bool crashed) {
+        app->later([&app, recording, wasSnip, crashed] { app->editorEnded(recording, crashed, wasSnip); });
     });
     app = std::make_unique<App>(
         setup.places,
@@ -144,11 +157,14 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .startSnip = [] {},
                    .openEditor =
                        [&setup, &editors](std::uint64_t recording) {
-                           if (Handle process = setup.startSelf(EditorWord + (L" " + std::to_wstring(recording)))) {
-                               editors.add(recording, std::move(process));
+                           editors.add(recording, false, setup.startSelf(EditorWord + (L" " + std::to_wstring(recording))));
+                       },
+                   .draw =
+                       [&setup, &editors](const StartOrder::Snip& snip) {
+                           if (!bringForward(Role::Editor, drawingName(setup, snip.taken), 0)) {
+                               editors.add(snip.taken, true, setup.startSelf(wordsFor(snip)));
                            }
                        },
-                   .draw = [](SnipNumber) {},
                    .pin = [](SnipNumber) {},
                    .end = [&app] { app->close(); }});
     session = std::make_unique<Session>(
@@ -166,6 +182,62 @@ int runApp(const StartOrder& order, const Setup& setup) {
         openSettings(setup);
     }
     app->run();
+    return 0;
+}
+
+int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
+    const std::wstring name = drawingName(setup, snip.taken);
+    const OnlyOne only(L"SnippingDrawing" + name);
+    if (!only.isFirst()) {
+        (void)bringForward(Role::Editor, name, LongestStartMs);
+        return 0;
+    }
+    const controls::Controls controls;
+    const auto bytes = files::readWhole(snip.file);
+    auto picture = bytes ? files::fromPng(*bytes) : std::nullopt;
+    if (!picture) {
+        return 0;  // the file has gone meanwhile, so there is nothing to draw on
+    }
+    Inbox inbox;
+    std::unique_ptr<draw::DrawWindow> window;
+    const Link link(
+        Role::Editor,
+        [&](const Message& message, HWND) {
+            if (message.what == Message::What::ComeForward) {
+                window->window().bringForward();
+                return true;
+            }
+            // The app waits for this to return, so what it says is dealt with afterwards.
+            const bool isOurs = message.isSnip && message.recording == snip.taken;
+            if (isOurs) {
+                inbox.add([&window, message] { (void)window->hear(message); });
+            }
+            return isOurs;
+        },
+        name);
+    const auto app = [&setup] { return Link::find(Role::App, setup.places.apart); };
+    window = std::make_unique<draw::DrawWindow>(draw::DrawWindow::Setup{
+        .picture = std::move(*picture),
+        .snip = snip.taken,
+        .saved = snip.saved,
+        .registry = setup.places.registry + L"\\Drawing",
+        .isUnseen = setup.places.isTest,
+        // Into the app's own folder. It moves the file from there and gives it its name.
+        .write = [&setup](const Image& drawn) -> std::variant<std::wstring, SaveFailure> {
+            const std::wstring& folder = setup.places.ownFolder;
+            const std::wstring stem = L"Drawing " + std::to_wstring(GetCurrentProcessId());
+            const files::Written file =
+                files::writeInto(folder, stem, L".png", files::toPng(drawn), files::Moment::now().fileTime, files::writeNew);
+            if (file.error != ERROR_SUCCESS) {
+                return files::reasonFor(file.error, folder);
+            }
+            return file.path;
+        },
+        .remove = [](const std::wstring& file) { DeleteFileW(file.c_str()); },
+        .isAppThere = [app] { return app() != nullptr; },
+        .send = [app, &link](const Message& message) { return app() && link.send(app(), message); },
+        .startApp = [&setup] { (void)setup.startSelf(QuietWord); }});
+    window->run();
     return 0;
 }
 
@@ -220,6 +292,7 @@ int run(const StartOrder& order, const Setup& setup) {
     switch (order.as) {
         case StartOrder::As::App: return runApp(order, setup);
         case StartOrder::As::Settings: return runSettings(setup);
+        case StartOrder::As::Drawing: return runDrawing(order.snip, setup);
         default: return 0;  // the recorder brings the editor
     }
 }

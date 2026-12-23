@@ -68,6 +68,7 @@ Three checkers tried to refute it. What changes the design:
 - `app/Program`: `Snipping.exe` as real processes that start each other. The app answers 60 ms after its start.
 - `settings/SettingsWindow`: every switch was flipped through Windows' own controls and arrived in the registry. The first page is there after about 75 ms, not counting the start of the process and the controls.
 - `view/SnipScene` and `view/SnipPicture`: how the snip view behaves and which picture it takes, without the window. Cutting a freeform snip out of a full screen takes 5 ms.
+- `draw/DrawWindow`: Windows' own ink controls work in a window of ours, and Windows draws the same strokes into the file. 20 ms for a full screen and 60 ms for a 4K one, twice that with packing. The window is there about 120 ms after its process starts. Strokes were put there by the tests, since drawing by hand needs the screen. The highlighter leaves black text as it is.
 - `clipboard/Clipboard`: written, never run. Windows lets nobody open the clipboard while the PC is locked.
 
 ## Taking a stuck snip view off the screen (`StuckWindow`)

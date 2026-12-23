@@ -36,6 +36,7 @@ SNIP_TEXT(CouldNotSave, L"Couldn't save to {0}.")
 SNIP_TEXT(CouldNotCopy, L"Couldn't copy. Another app is using the clipboard.")
 SNIP_TEXT(ChangesNotSaved, L"Couldn't save the changes.")
 SNIP_TEXT(GifAsBefore, L"The GIF is as it was before.")
+SNIP_TEXT(SnipAsBefore, L"The snip is as it was before.")
 // Snips and GIFs together, on the card and in the tray menu
 SNIP_TEXT(WaitingOne, L"1 not saved yet")
 SNIP_TEXT(WaitingOther, L"{0} not saved yet")
@@ -68,6 +69,20 @@ SNIP_TEXT(Save, L"Save")
 SNIP_TEXT(Cancel, L"Cancel")
 SNIP_TEXT(Close, L"Close")
 SNIP_TEXT(Settings, L"Settings")
+
+// Drawing on a snip. "Snip" is what Narrator calls the picture
+SNIP_TEXT(SnipName, L"Snip")
+SNIP_TEXT(Redo, L"Redo")
+SNIP_TEXT(Crop, L"Crop")
+SNIP_TEXT(CropArea, L"Crop area, {0} by {1} pixels")
+SNIP_TEXT(Done, L"Done")
+SNIP_TEXT(CtrlKey, L"Ctrl+{0}")
+SNIP_TEXT(EnterKey, L"Enter")
+SNIP_TEXT(EscKey, L"Esc")
+SNIP_TEXT(SaveSnipQuestion, L"Do you want to save changes to this snip?")
+SNIP_TEXT(DontSave, L"Don't save")
+SNIP_TEXT(CouldNotCopySnip, L"Couldn't copy the snip.")
+SNIP_TEXT(TryAgain, L"Try again.")
 
 // Settings: pages
 SNIP_TEXT(SettingsTitle, L"{0} settings")

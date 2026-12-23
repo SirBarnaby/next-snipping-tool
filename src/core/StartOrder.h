@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Saving.h"
+
 #include <cstdint>
 #include <span>
 #include <string>
@@ -13,9 +15,18 @@ struct StartOrder {
         App,       // stays, and shows nothing by itself
         Settings,  // the settings window
         Editor,    // the editor for one recording
+        Drawing,   // the window for drawing on one snip
     };
     As as = As::App;
     std::uint64_t recording = 0;  // for the editor
+    // For drawing: the picture, and where the snip was saved, if it was.
+    struct Snip {
+        std::uint64_t taken = 0;
+        std::wstring file;
+        SavedFile saved;
+
+        friend bool operator==(const Snip&, const Snip&) = default;
+    } snip;
     // Signing in and starting again after a fault are nobody's wish to see something. Anyone who
     // starts the app by hand, as from Start, wants its settings.
     bool isQuiet = false;
@@ -29,6 +40,9 @@ inline constexpr wchar_t QuietWord[] = L"--quiet";
 inline constexpr wchar_t SettingsWord[] = L"--settings";
 inline constexpr wchar_t EditorWord[] = L"--edit";
 inline constexpr wchar_t FolderWord[] = L"--save-here";
+inline constexpr wchar_t DrawWord[] = L"--draw";
+// The words that start drawing on this snip.
+[[nodiscard]] std::wstring wordsFor(const StartOrder::Snip& snip);
 
 // `words` are those after the program's name. What isn't understood is left out, since a wrong
 // word must never keep the app from starting.

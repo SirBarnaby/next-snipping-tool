@@ -4,6 +4,7 @@
 #include "Check.h"
 #include "OnWindows.h"
 #include "app/App.h"
+#include "files/Png.h"
 
 #include <objbase.h>
 
@@ -80,7 +81,11 @@ struct Tested {
                                .openSettings = [this] { opened.emplace_back(L"settings"); },
                                .startSnip = [this] { opened.emplace_back(L"snip"); },
                                .openEditor = [this](std::uint64_t recording) { opened.push_back(L"editor " + std::to_wstring(recording)); },
-                               .draw = [this](SnipNumber snip) { opened.push_back(L"draw " + std::to_wstring(snip)); },
+                               .draw =
+                                   [this](const StartOrder::Snip& snip) {
+                                       opened.push_back(L"draw");
+                                       drawing = snip;
+                                   },
                                .pin = [this](SnipNumber snip) { opened.push_back(L"pin " + std::to_wstring(snip)); },
                                .end = [this] { app.close(); }}) {}
 
@@ -121,6 +126,7 @@ struct Tested {
     }
     std::function<void()> whilePicking;
     std::wstring wanted;
+    StartOrder::Snip drawing;
     std::vector<bool> inExplorer;
     App app;
 };
@@ -153,7 +159,7 @@ void aSeriesAndThePrivateSnip() {
         CHECK(later.shown() == L"Copied [Save to Client work] [Pin] [Draw]");
         later.app.pressed(Button::Pin);
         later.app.pressed(Button::Draw);
-        CHECK(later.opened.back().starts_with(L"draw ") && later.opened[1].starts_with(L"pin "));
+        CHECK(later.waitFor([&] { return later.opened.back() == L"draw"; }) && later.opened[1].starts_with(L"pin "));
     }
     CHECK(place.count(L"Client work") == 20);
     CHECK(!Tested(place).app.saving().chosen());
@@ -263,7 +269,7 @@ void savesWhatTheEditorHandsOver() {
         Tested tested(place);
         Editor editor(place.name());
         tested.app.gifTaken(42, place.gif("first"), nullptr, {});
-        CHECK(tested.waitFor([&] { return tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]"; }));
+        CHECK(tested.waitFor([&] { return tested.shown() == L"Copied [Save to Screenshots] [Pin] [Edit]"; }));
         tested.app.pressed(Button::Draw);
         CHECK(tested.opened.back() == L"editor 42");
 
@@ -359,6 +365,100 @@ void worksWhileAFolderIsChosen() {
     CHECK(tested.shown().starts_with(L"Copied "));  // still about the newer one
 }
 
+// A picture in one color, as the window for drawing hands it over.
+std::wstring drawnFile(const Place& place, std::uint8_t shade) {
+    Image image(30, 20);
+    std::ranges::fill(image.pixels(), std::byte{shade});
+    const auto file = files::writeInto(place.at(L"own").path, L"Drawing 1", L".png", files::toPng(image),
+                                       files::Moment::now().fileTime, files::writeNew);
+    CHECK(file.error == ERROR_SUCCESS);
+    return file.path;
+}
+
+std::uint8_t shadeOf(const std::wstring& path) {
+    const auto image = files::fromPng(files::readWhole(path).value_or(std::vector<std::byte>{}));
+    return image ? std::to_integer<std::uint8_t>(image->pixels()[0]) : std::uint8_t{0};
+}
+
+void savesWhatWasDrawnOnASnip() {
+    const Place place(L"drawing");
+    SavedFile saved;
+    std::uint64_t taken = 0;
+    {
+        Tested tested(place);
+        Editor window(place.name());
+        tested.snip();
+        tested.app.pressed(Button::Draw);  // at once, while the file is still being written
+        CHECK(tested.waitFor([&] { return !tested.opened.empty(); }) && tested.opened.back() == L"draw");
+        taken = tested.drawing.taken;
+        CHECK(taken != 0 && fs::exists(tested.drawing.file) && tested.drawing.saved.place.empty());
+
+        // Only copied so far, so Save puts it where Save on the card would, under its own name.
+        const auto send = [&](What what, std::uint8_t shade) {
+            CHECK(window.link.send(window.app, {.what = what, .recording = taken, .isSnip = true,
+                                                .file = drawnFile(place, shade), .saved = saved}));
+            const std::size_t before = window.heard.size();
+            CHECK(tested.waitFor([&] { return window.heard.size() == before + 1; }));
+            CHECK(window.heard.back().isSnip && window.heard.back().recording == taken);
+            return window.heard.back();
+        };
+        const Message first = send(What::SaveGif, 0x80);
+        CHECK(first.what == What::GifSaved && shadeOf(first.saved.place) == 0x80);
+        CHECK(fs::path(first.saved.place).parent_path() == place.at(L"Screenshots").path);
+        CHECK(fs::path(first.saved.place).filename().wstring().starts_with(L"Screenshot "));
+        CHECK(tested.waitForCard(L"Saved to Screenshots [Pin] [Draw] [Move]"));
+        saved = first.saved;
+
+        // Again, over the same file. Copying leaves that one alone.
+        Sleep(20);
+        const Message second = send(What::SaveGif, 0x90);
+        CHECK(second.saved.place == saved.place && shadeOf(saved.place) == 0x90 && place.count(L"Screenshots") == 1);
+        saved = second.saved;
+        CHECK(send(What::CopyGif, 0xA0).what == What::GifCopied && shadeOf(saved.place) == 0x90);
+
+        // Drawing once more starts from what it looks like now.
+        tested.app.pressed(Button::Draw);
+        CHECK(shadeOf(tested.drawing.file) == 0xA0 && tested.drawing.saved == saved && tested.drawing.taken == taken);
+    }
+    // The app was started again, and the window for drawing is still open.
+    Tested later(place);
+    Editor window(place.name());
+    CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = taken, .isSnip = true,
+                                        .file = drawnFile(place, 0xB0), .saved = saved}));
+    CHECK(later.waitFor([&] { return window.heard.size() == 1; }) && window.heard[0].what == What::GifSaved);
+    CHECK(window.heard[0].saved.place == saved.place && shadeOf(saved.place) == 0xB0);
+    later.app.editorEnded(taken, true, true);
+    CHECK(later.shown() == L"Couldn't save the changes. / The snip is as it was before.");
+}
+
+void anOlderVersionDoesntComeBack() {
+    // Saving fails, the snip is drawn on again and saved, and the app is started again. The first
+    // version must not turn up beside the second then.
+    const Place place(L"versions");
+    const fs::path screenshots = place.at(L"Screenshots").path;
+    {
+        Tested tested(place);
+        Editor window(place.name());
+        tested.app.chooseFolder(place.at(L"Client work"));
+        fs::rename(place.at(L"Client work").path, place.at(L"moved").path);
+        tested.snip();
+        CHECK(tested.waitFor([&] { return tested.shown().starts_with(L"Couldn't save to Client work."); }));
+        tested.app.cardClosed();
+        tested.app.pressed(Button::Draw);
+        CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true,
+                                            .file = drawnFile(place, 0x90)}));
+        CHECK(tested.waitFor([&] { return window.heard.size() == 1; }) && window.heard[0].what == What::GifNotSaved);
+    }
+    fs::rename(place.at(L"moved").path, place.at(L"Client work").path);
+    Tested later(place);
+    CHECK(later.waitFor([&] { return place.count(L"Client work") > 0; }));
+    CHECK(later.waitFor([&] { return later.app.saving().waiting() == 0; }));
+    CHECK(place.count(L"Client work") == 1);
+    for (const auto& file : fs::directory_iterator(place.at(L"Client work").path)) {
+        CHECK(shadeOf(file.path().wstring()) == 0x90);
+    }
+}
+
 void looksAfterASavedSnip() {
     const Place place(L"menu");
     Tested tested(place);
@@ -420,6 +520,8 @@ int main() {
     savesWhatTheEditorHandsOver();
     saysWhatWentWrongWithAnEditedGif();
     worksWhileAFolderIsChosen();
+    savesWhatWasDrawnOnASnip();
+    anOlderVersionDoesntComeBack();
     looksAfterASavedSnip();
     followsFileExplorer();
     return test::checkResult();

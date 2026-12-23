@@ -44,6 +44,8 @@ public:
         Folder folder;
         std::wstring ownFile;
         std::uint64_t recording;  // 0 for a snip
+        std::uint64_t taken;
+        std::wstring stem;
     };
 
     // `usualFolder` is made if it isn't there. All others have to be.
