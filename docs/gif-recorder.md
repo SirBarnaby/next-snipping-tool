@@ -39,6 +39,7 @@ Rules:
 
 - Every key goes to the recorded app, also Esc. Only the app's own shortcuts are taken. The tray menu has Stop, Pause and Cancel, so the keyboard reaches them.
 - Only Cancel throws a recording away, and the card that says "Recording canceled" has Undo, which finishes it as Stop would. Anything else that ends a recording (sleep, lock, screen change, full disk, a crash) counts as Stop, and the preview says why. If it ended while the PC was locked or asleep, the card appears once the person is back, and its 10 seconds start then.
+- While Windows asks for an administrator the screen shows something else. Nothing of that gets into the GIF: the frame before it shows for longer, and the recording goes on afterwards.
 - If the PC goes to sleep while the GIF is still being finished, finishing goes on after it wakes, and nothing is lost.
 - A recording keeps the display and the PC awake while it runs, not while it is paused. An admin prompt doesn't end it: the last picture stays until frames come again.
 - The GIF ends at the moment Stop is pressed, not when the click is over.
