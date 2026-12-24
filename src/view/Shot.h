@@ -74,6 +74,7 @@ private:
         std::shared_ptr<void> following;  // goes first, because it calls the picture
     };
     void read(std::size_t screen);
+    [[nodiscard]] static Image pixelsOf(const Part& part, const capture::ScreenPicture& picture);
     // What people see while they choose an area: what will be in the snip, with the pointer if it is wanted
     // and without one that Windows has drawn into the picture.
     [[nodiscard]] bool isShownAsItCame(const capture::ScreenPicture& picture) const noexcept { return !drawPointer_ && !picture.hasPointer; }
