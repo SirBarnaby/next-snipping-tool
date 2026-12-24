@@ -764,9 +764,8 @@ SnipScene::ColorsAround SnipView::colorsHere() const {
         const Rect& screen = sights_[i].area;
         if (screen.contains(open_->scene.pointer())) {
             if (const auto pixels = open_->shot->pixels(i)) {
-                return [pixels, corner = Point{screen.left, screen.top}](Point at, std::span<std::uint32_t> colors) {
-                    const int side = colors.size() == 1 ? 1 : ui::PanelFacts::Side;
-                    colorsAround(*pixels, {at.x - corner.x, at.y - corner.y}, side, colors);
+                return [pixels, corner = Point{screen.left, screen.top}](Point at, SnipScene::Colors& colors) {
+                    colorsAround(*pixels, {at.x - corner.x, at.y - corner.y}, ui::PanelFacts::Side, colors);
                 };
             }
         }

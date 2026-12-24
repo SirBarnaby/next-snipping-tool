@@ -43,8 +43,9 @@ int placeButtons(PreviewLayout& layout, const std::vector<Card::Offer>& offers, 
     return top;
 }
 
-// The whole snip in the middle of the room, made smaller if need be.
-Rect fit(Size snip, const Rect& room) {
+}  // namespace
+
+Rect fit(Size snip, const Rect& room) noexcept {
     if (snip.width <= 0 || snip.height <= 0) {
         return {};
     }
@@ -56,8 +57,6 @@ Rect fit(Size snip, const Rect& room) {
     const int y = room.top + (room.height() - height) / 2;
     return {x, y, x + width, y + height};
 }
-
-}  // namespace
 
 Rect placeOfPlay(const Rect& picture, unsigned dpi) noexcept {
     const int side = look::scaled(look::preview::Play, dpi);

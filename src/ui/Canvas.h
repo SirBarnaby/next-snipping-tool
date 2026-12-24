@@ -14,6 +14,9 @@
 
 namespace snip::ui {
 
+[[nodiscard]] D2D1_RECT_F toF(const Rect& rect) noexcept;
+[[nodiscard]] D2D1_COLOR_F toF(look::Color color) noexcept;
+
 enum class Font { Words, Icons };
 enum class Align { Left, Center };
 enum class Lines { Break, OneWithDots };  // what happens to words that are too long

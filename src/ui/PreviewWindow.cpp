@@ -2,11 +2,11 @@
 
 #include "text/Text.h"
 #include "theme/Look.h"
+#include "win/Dpi.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
 
 #include <dwmapi.h>
-#include <shellscalingapi.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -195,7 +195,7 @@ void PreviewWindow::setSnipping(bool snipping) {
 }
 
 void PreviewWindow::setAside(bool aside) {
-    if (std::exchange(isAside_, aside) == aside) {
+    if (stay_.isAside() == aside) {
         return;
     }
     stay_.setAside(now(), aside);
@@ -235,9 +235,7 @@ void PreviewWindow::layOut() {
     MONITORINFO about{};
     about.cbSize = sizeof about;
     GetMonitorInfoW(screen, &about);
-    UINT dpi = 96;
-    UINT same = 96;
-    GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &dpi, &same);
+    const unsigned dpi = dpiOf(screen);
 
     const Size size = picture_ ? Size{static_cast<int>(picture_->width()), static_cast<int>(picture_->height())} : Size{};
     layout_ = layOutPreview(card_, size, {.dpi = dpi, .textPercent = look_.textPercent, .sizeOfWindowsOwn = sizeOfWindowsOwn_},

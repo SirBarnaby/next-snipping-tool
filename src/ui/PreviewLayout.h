@@ -38,6 +38,9 @@ struct PreviewSettings {
     bool sizeOfWindowsOwn = false;  // as large as Windows' own notification
 };
 
+// The whole snip in the middle of the room, made smaller if need be.
+[[nodiscard]] Rect fit(Size snip, const Rect& room) noexcept;
+
 // The button in the middle of a GIF that stands still. Empty where the picture has no room for it.
 [[nodiscard]] Rect placeOfPlay(const Rect& picture, unsigned dpi) noexcept;
 

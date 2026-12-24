@@ -17,6 +17,16 @@ namespace {
 
 constexpr Rect Picture{0, 0, 400, 300};
 
+std::vector<StrokeNumber> strokesOf(const Sheet& sheet) {
+    std::vector<StrokeNumber> strokes;
+    for (const Mark& mark : sheet.marks) {
+        if (const auto* const stroke = std::get_if<StrokeNumber>(&mark)) {
+            strokes.push_back(*stroke);
+        }
+    }
+    return strokes;
+}
+
 void undoesEverything() {
     Drawing drawing(Picture);
     CHECK(!drawing.canUndo() && !drawing.canRedo() && !drawing.isChanged());
@@ -54,15 +64,16 @@ void blursAndWrites() {
     const Words words{.at = {5, 6}, .text = L"Here", .color = 0xE81123, .size = 20};
     drawing.write(words);
     drawing.add(std::array{1u});
-    drawing.rewrite(1, words);  // nothing has changed
+    drawing.rewrite(words, words);  // nothing has changed
     CHECK((drawing.now().marks == std::vector<Mark>{first, words, 1u}));
     Words moved = words;
     moved.at = {50, 60};
-    drawing.rewrite(1, moved);
+    drawing.rewrite(words, moved);
     CHECK((drawing.now().marks == std::vector<Mark>{first, 1u, moved}));  // on top, as what was done last
-    drawing.rewrite(2, {});
+    drawing.rewrite(moved, {});
+    drawing.remove(moved);  // it is gone already
     CHECK((drawing.now().marks == std::vector<Mark>{first, 1u}));
-    drawing.remove(0);  // whatever came after it stays
+    drawing.remove(first);  // whatever came after it stays
     CHECK(drawing.now().marks == std::vector<Mark>{1u});
     drawing.undo();
     drawing.undo();
@@ -81,7 +92,10 @@ void knowsWhatLiesUnderABlur() {
     const Sheet sheet{.marks = {5u, 100u, Words{.at = {15, 0}, .text = L"a"}, Blur{.area = {0, 0, 20, 20}}, 6u, Blur{.area = {200, 0, 220, 20}}, 205u},
                       .crop = Picture};
     // What is under it, also in part. Not what is beside it, or was drawn later.
-    CHECK((groundOf(sheet, boundsOf) == std::vector<bool>{true, false, true, true, false, true, false}));
+    const Layers layers = layersOf(sheet, boundsOf);
+    CHECK((layers.ground == std::vector<std::size_t>{0, 2, 3, 5}) && (layers.strokes == std::vector<std::size_t>{1, 4, 6}) && layers.words.empty());
+    // Of two that look the same, the upper one goes.
+    CHECK((without({.marks = {5u, 6u, 5u}, .crop = Picture}, 5u).marks == std::vector<Mark>{5u, 6u}));
     CHECK((blurredPlaces(sheet) == std::vector<Rect>{{0, 0, 20, 20}, {200, 0, 220, 20}}) && (strokesOf(sheet) == std::vector<StrokeNumber>{5, 100, 6, 205}));
 }
 

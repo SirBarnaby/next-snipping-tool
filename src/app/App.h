@@ -131,7 +131,7 @@ public:
     void chooseNumber(int number);  // 0 is the clipboard only
     void saveLast();
     void showPanel(bool shown);  // as chosen while an area is, and it is remembered
-    void pinLast();  // the snip or GIF that the last card was about, whether that still shows or not
+    void pinLast();  // the snip or GIF that was taken, saved from its editor or brought back last
     // The newest ones of the last day, for a menu.
     [[nodiscard]] std::vector<RecentLine> recentLines();
     // Copies one of them and shows its card again.
@@ -179,17 +179,21 @@ private:
         std::vector<std::wstring> versions;  // all of our copies there have been
         SavedFile saved;
         Rect place;                // where on the desktop it was snipped
-        bool isOpen = false;       // in a window for drawing or in the GIF editor
+        // Of a GIF one picture. Here as long as a card or a shortcut may want it, see dropPictures().
+        std::shared_ptr<const Image> picture;
+        bool isAside = false;      // its card is, since its window for drawing or the GIF editor is open
         HWND editor = nullptr;     // waits to hear what became of it
         int asked = 0;             // how often it still waits for that
+        // What it has handed over to be saved is here. Whatever becomes of the snip before that is about
+        // the version before, which it must not take for its own.
+        bool isChangeHere = false;
+        bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
+        bool isDeleted = false;    // by the person, from its card
         // Only for a GIF
-        bool mustCopy = false;  // goes on the clipboard as soon as our own copy is there
         files::Moment stopped;
-        std::uint32_t changesAtStop = 0;     // of the clipboard, to tell whether something newer is there
-        std::shared_ptr<const Image> still;  // as long as a card may need it
-        std::function<void()> keepEdited;    // once the GIF that an editor has sent is safe, see Doors
+        std::uint32_t changesAtStop = 0;   // of the clipboard, to tell whether something newer is there
+        std::function<void()> keepEdited;  // once the GIF that an editor has sent is safe, see Doors
         bool isReleased = false;
-        bool isDeleted = false;  // by the person, from its card
         // Only for a snip
         bool isDrawn = false;  // a window for drawing reads our own copy
     };
@@ -199,9 +203,12 @@ private:
         bool isSnip;
         HWND editor;  // null once it is gone
         SaveFailure why;
+        std::shared_ptr<const Image> picture = {};
+        Rect where = {};
     };
 
-    // What there is to say about a recording that has become no GIF, or not yet.
+    // What there is to say that isn't about a snip or a GIF we have, such as a recording that has become
+    // none, or not yet.
     struct Notice {
         Card card;
         std::uint64_t canceled = 0;  // waits for Undo
@@ -228,22 +235,29 @@ private:
     [[nodiscard]] bool isRecent(SnipNumber snip, const Known& known, std::uint64_t now) const;
     void rememberRecent();
     void copyWords(SnipNumber snip);  // those written on it
-    void showPicture(SnipNumber snip, std::shared_ptr<const Image> picture);
-    [[nodiscard]] std::shared_ptr<const Image> cardPictureOf(SnipNumber snip);
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     void saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited);
     void copyFromEditor(const link::Message& message, HWND from);
     void ask(Known& known, HWND from);
     void answer(Known& known, link::Message message);
-    void addTrouble(const EditorTrouble& trouble);
+    void addTrouble(EditorTrouble trouble);
+    [[nodiscard]] static bool isKnownAs(const Known& known, std::uint64_t recording, bool isSnip) noexcept;
+    // The newest, if it was handed over more than once.
+    [[nodiscard]] std::optional<SnipNumber> find(std::uint64_t recording, bool isSnip) const;
     void setOpen(std::uint64_t recording, bool isSnip, bool isOpen);
     [[nodiscard]] SnipNumber numberFor(const link::Message& message);
     [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
     void draw(SnipNumber snip);
     void pin(SnipNumber snip);
+    // Mostly there already. Of an older one there is only the file. Null if that can't be read.
     [[nodiscard]] std::shared_ptr<const Image> pictureOf(SnipNumber snip) const;
 
+    // The snip or GIF that the card is about. Nothing without a card, or if that says something else,
+    // such as that a recording was canceled.
+    [[nodiscard]] std::optional<SnipNumber> onCard() const;
+    // From now on the card and the shortcuts are about this one.
+    void begin(SnipNumber snip);
     void save(const std::vector<SaveJob>& jobs);
     void update();
     void refreshCard();
@@ -252,13 +266,15 @@ private:
     void show(Notice notice);
     void dropNotice();
     void releaseUnneeded();
+    void dropPictures();
     [[nodiscard]] SnipNumber addGif(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where);
-    [[nodiscard]] std::optional<SnipNumber> gifOf(std::uint64_t recording) const;
     void showLook();
     void refreshTray();
     void keepFolders();
     void cleanUpDaily(std::uint64_t now);
     void dropUnneeded();
+    [[nodiscard]] bool needsOwnCopy(SnipNumber snip, const Known& known) const;
+    void forgetOwnCopies(SnipNumber snip, Known& known);
     // For the end: hears what became of everything that is still being written, and deletes what the
     // person has deleted, needed or not, since nobody could do it later.
     void settle(std::chrono::milliseconds longest);
@@ -283,11 +299,9 @@ private:
     FileNames names_;
     std::map<SnipNumber, Known> known_;
     SnipNumber next_ = 1;
-    SnipNumber shown_ = 0;   // the one that the card is about
+    SnipNumber shown_ = 0;   // the one that the card is about, or was before it was closed
     SnipNumber newest_ = 0;  // the last that was taken, changed or brought back, for the shortcut that pins it
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
-    std::shared_ptr<const Image> latestPicture_;  // of shown_. For a GIF one picture of it
-    std::shared_ptr<const Image> newestPicture_;  // of newest_, if that is a snip
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
     std::optional<SnipNumber> toBringBack_;       // the same
     // What the card says for once, instead of where the snip is.
@@ -301,8 +315,6 @@ private:
     std::deque<EditorTrouble> troubles_;  // the first one has the card
     std::optional<Notice> notice_;        // has it next
     std::shared_ptr<const Image> inPreview_;
-    // What a card about a failure shows. It can be open while many more snips are taken.
-    std::pair<SnipNumber, std::shared_ptr<const Image>> failingPicture_;
     std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
     std::optional<ULONGLONG> looksAgainAt_;  // whether recordings that only a recent GIF needs may stay
 

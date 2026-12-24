@@ -1,5 +1,6 @@
 #include "controls/ControlsWindow.h"
 
+#include "controls/WindowClass.h"
 #include "win/EvenIfItFails.h"
 #include "win/Handle.h"
 
@@ -14,7 +15,6 @@ namespace snip::controls {
 
 namespace {
 
-constexpr wchar_t WindowClass[] = L"SnippingControls";
 
 int scaledFor(HWND window, int size) {
     return look::scaled(size, GetDpiForWindow(window));

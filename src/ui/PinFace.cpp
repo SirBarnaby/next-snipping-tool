@@ -2,6 +2,7 @@
 
 #include "theme/AccentLine.h"
 #include "ui/Sample.h"
+#include "win/Bitmap.h"
 #include "win/Handle.h"
 
 #include <d2d1_1.h>
@@ -39,8 +40,7 @@ void PinPainter::makeAgain() noexcept {
 void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* picture, Size size, int edge, look::Color accent) {
     const Rect inside{edge, edge, edge + size.width, edge + size.height};
     canvas.clear({0, 0, 0, 0});
-    const D2D1_RECT_F place{static_cast<float>(inside.left), static_cast<float>(inside.top),
-                            static_cast<float>(inside.right), static_cast<float>(inside.bottom)};
+    const D2D1_RECT_F place = toF(inside);
     // Words in a smaller picture stay readable only this way.
     ComPtr<ID2D1DeviceContext> context;
     if (size.width < static_cast<int>(picture->GetPixelSize().width) &&
@@ -84,15 +84,12 @@ void StillFace::bringPicture() {
 void StillFace::draw(const PinShape& shape, int edge, look::Color accent) {
     const Rect area = shape.area();
     SIZE size{area.width() + 2 * edge, area.height() + 2 * edge};
-    BITMAPINFO about{};
-    about.bmiHeader = {sizeof(BITMAPINFOHEADER), size.cx, -size.cy, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-    void* pixels = nullptr;
-    const Owned<HBITMAP, DeleteObject> bitmap(CreateDIBSection(nullptr, &about, DIB_RGB_COLORS, &pixels, nullptr, 0));
+    const Bitmap bitmap(size.cx, size.cy);
     const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(nullptr));
-    if (!bitmap || !memory) {
+    if (!bitmap.handle || !memory) {
         throwLastError("memory for a pin");
     }
-    const HGDIOBJ before = SelectObject(memory.get(), bitmap.get());
+    const HGDIOBJ before = SelectObject(memory.get(), bitmap.handle.get());
     const auto paint = [&] {
         bringPicture();
         ID2D1DCRenderTarget& target = painter_.target();

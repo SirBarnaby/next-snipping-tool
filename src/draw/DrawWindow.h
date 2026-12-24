@@ -86,17 +86,19 @@ public:
     [[nodiscard]] const DrawLife& life() const noexcept { return life_; }
     [[nodiscard]] controls::ControlsWindow& window() noexcept { return window_; }
     [[nodiscard]] std::uint32_t shownStrokes() const;
+    [[nodiscard]] std::uint32_t shownWords() const;
     [[nodiscard]] bool isOn(Command command) const;
-    [[nodiscard]] Image result() const { return drawnOn(setup_.picture, strokeOf(), drawing_.now()); }
+    [[nodiscard]] Image result() { return painter_.drawn(strokeOf(), drawing_.now()); }
 
 private:
     void bind();
     void bindCropFrame();
-    [[nodiscard]] DrawLife::Written write(const Sheet& sheet) const;
+    [[nodiscard]] DrawLife::Written write(const Sheet& sheet);
     void step(const std::function<void()>& change);  // something was done, so everything is shown anew
     // What was drawn is on the sheet: the ground, the strokes, and the words, in this order.
     void showMarks();
     void showInk(const std::vector<StrokeNumber>& wanted);
+    [[nodiscard]] controls::xaml::Controls::Image pictureOf(const Words& words);
     void showSheet();
     void showCropFrame();
     void showProblem() const;
@@ -108,32 +110,40 @@ private:
     void takeStrokes(const Strokes& strokes);
     [[nodiscard]] std::vector<StrokeNumber> numbersOf(const Strokes& strokes) const;
     [[nodiscard]] StrokeOf strokeOf() const;
-    [[nodiscard]] Rect boundsOf(const Mark& mark) const { return draw::boundsOf(mark, strokeOf(), drawing_.picture(), fonts_); }
+    [[nodiscard]] Rect boundsOf(const Mark& mark) { return painter_.boundsOf(mark, strokeOf()); }
 
     // ---- our own tools
+    // With the button held down.
+    struct Making {
+        Point from;
+        Point to;
+        std::optional<Words> words;  // those that lay there
+        std::optional<Blur> blur;    // or this
+    };
     void addTools();
     void useTool();  // the one that was just chosen
     void bindTools();
     void press(Point at);
     void moveTo(Point at, bool isEven);
     void letGo();
+    void letGoOfWords(const Making& made, bool isClick);
     void showMaking();
     void showPointer() const;  // over the sheet, for the tool that is chosen
     void addLine(Tool tool, std::span<const Spot> points);
-    void beginWriting(const Words& words, std::optional<std::size_t> instead);
+    void beginWriting(const Words& words, std::optional<Words> instead);
     void endWriting();
     void showWriting() const;  // in the color and size that are chosen
     [[nodiscard]] Words written() const;
     // Whether something would be lost or changed.
     [[nodiscard]] bool isWriting() const {
-        return writing_ && (writing_->instead ? drawing_.now().marks[*writing_->instead] != Mark(written()) : !written().text.empty());
+        return writing_ && (writing_->instead ? *writing_->instead != written() : !written().text.empty());
     }
-    void chooseBlur(std::optional<std::size_t> which);
+    void chooseBlur(const std::optional<Blur>& which);
     void removeBlur();
     void eraseAt(Point at, bool isPress);
     // The mark on top there, if it is of this kind.
     template <typename Kind>
-    [[nodiscard]] std::optional<std::size_t> markAt(Point at) const;
+    [[nodiscard]] std::optional<Kind> markAt(Point at);
     [[nodiscard]] const controls::xaml::Controls::InkToolbarToolButton& buttonOf(Tool tool) const { return own_[static_cast<std::size_t>(tool)]; }
     [[nodiscard]] std::pair<std::uint32_t, int> penOf(Tool tool) const;  // its color and size
     // The place in the palette that comes nearest.
@@ -165,31 +175,26 @@ private:
     };
     std::optional<Drag> drag_;
 
-    mutable ui::Fonts fonts_;
+    SheetPainter painter_;
     controls::xaml::Media::Imaging::WriteableBitmap page_{nullptr};    // the snip as it came
     controls::xaml::Media::Imaging::WriteableBitmap ground_{nullptr};  // with everything that belongs to its ground
     std::vector<Mark> groundMarks_;  // what that shows
-    std::vector<Words> wordsShown_;
+    std::vector<std::pair<Words, controls::xaml::Controls::Image>> wordsShown_;
     std::array<controls::xaml::Controls::InkToolbarToolButton, 4> own_{nullptr, nullptr, nullptr, nullptr};
     std::optional<Tool> tool_;  // nothing while one of Windows' own is used
-    struct Making {
-        Point from;
-        Point to;
-        std::optional<std::size_t> held;  // the mark that lay there
-    };
     std::optional<Making> making_;
     controls::xaml::Shapes::Polyline line_;    // the arrow or box so far
     controls::xaml::Shapes::Rectangle frame_;  // around a place that is being chosen, or that was
     controls::xaml::Controls::Button removeBlur_;
     struct Writing {
         Point at;
-        std::optional<std::size_t> instead;  // of these words, which are changed
+        std::optional<Words> instead;  // of these, which are changed
         controls::xaml::Controls::TextBox box{nullptr};
         controls::xaml::Controls::TextBox::TextChanged_revoker changed;  // it comes a little later, and we may be gone by then
     };
     std::optional<Writing> writing_;
     controls::xaml::Media::SolidColorBrush writingColor_;
-    std::optional<std::size_t> chosenBlur_;
+    std::optional<Blur> chosenBlur_;
     bool hasErasedBlur_ = false;  // with this touch of the eraser
     Time windowsErasedAt_{};      // when its own eraser took something
     winrt::Windows::UI::Input::Inking::Core::CoreInkIndependentInputSource eraserInput_{nullptr};

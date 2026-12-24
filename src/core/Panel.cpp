@@ -6,7 +6,7 @@
 namespace snip {
 
 void colorsAround(const Image& picture, Point at, int side, std::span<std::uint32_t> colors) {
-    const Rect whole{0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())};
+    const Rect whole = picture.whole();
     for (int i = 0; i < side * side; ++i) {
         const Point place{at.x + i % side - side / 2, at.y + i / side - side / 2};
         std::uint32_t color = 0;

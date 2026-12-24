@@ -70,6 +70,7 @@ public:
     [[nodiscard]] HWND window() const noexcept { return window_; }
     [[nodiscard]] const PreviewLayout& layout() const noexcept { return layout_; }
     [[nodiscard]] bool isVisible() const noexcept { return stay_.isVisible(); }
+    [[nodiscard]] const std::shared_ptr<const Image>& picture() const noexcept { return picture_; }
 
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
@@ -111,7 +112,6 @@ private:
     Rect keepClearOf_;
 
     PreviewStay stay_;
-    bool isAside_ = false;
     std::optional<PreviewStay::Time> slidesSince_;
     int slidesFrom_ = 0;  // to the right of its place, after a swipe
     Pointed pointed_;

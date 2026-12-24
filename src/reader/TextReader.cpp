@@ -31,14 +31,14 @@ constexpr double Larger = 2.5;
 constexpr UINT Edge = 24;
 
 // Larger, and on paper with some room around it.
-winrt::Windows::Storage::Streams::Buffer prepare(const Image& picture, UINT& width, UINT& height) {
+winrt::Windows::Graphics::Imaging::SoftwareBitmap prepare(const Image& picture) {
     const double most = OcrEngine::MaxImageDimension();
     const double longest = std::max(picture.width(), picture.height());
     const double factor = std::min(Larger, (most - 2 * Edge) / longest);
     const UINT inner = std::max(1u, static_cast<UINT>(std::lround(picture.width() * factor)));
     const UINT tall = std::max(1u, static_cast<UINT>(std::lround(picture.height() * factor)));
-    width = inner + 2 * Edge;
-    height = tall + 2 * Edge;
+    const UINT width = inner + 2 * Edge;
+    const UINT height = tall + 2 * Edge;
 
     ComPtr<IWICImagingFactory> factory;
     require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "WICImagingFactory");
@@ -62,7 +62,9 @@ winrt::Windows::Storage::Streams::Buffer prepare(const Image& picture, UINT& wid
     require(scaler->CopyPixels(nullptr, static_cast<UINT>(stride), static_cast<UINT>(stride * (height - Edge) - Edge * 4),
                                reinterpret_cast<BYTE*>(target + std::size_t{width} * Edge + Edge)),
             "making it larger");
-    return pixels;
+    using namespace winrt::Windows::Graphics::Imaging;
+    return SoftwareBitmap::CreateCopyFromBuffer(pixels, BitmapPixelFormat::Bgra8, static_cast<std::int32_t>(width),
+                                                static_cast<std::int32_t>(height), BitmapAlphaMode::Ignore);
 }
 
 // Letters that stand next to each other without a space.
@@ -100,14 +102,8 @@ std::wstring textIn(const Image& picture) {
     if (!engine || picture.empty()) {
         return {};
     }
-    using namespace winrt::Windows::Graphics::Imaging;
-    UINT width = 0;
-    UINT height = 0;
-    const auto pixels = prepare(picture, width, height);
-    const auto bitmap = SoftwareBitmap::CreateCopyFromBuffer(pixels, BitmapPixelFormat::Bgra8, static_cast<std::int32_t>(width),
-                                                             static_cast<std::int32_t>(height), BitmapAlphaMode::Ignore);
     std::wstring all;
-    for (const auto& line : engine.RecognizeAsync(bitmap).get().Lines()) {
+    for (const auto& line : engine.RecognizeAsync(prepare(picture)).get().Lines()) {
         std::vector<winrt::hstring> kept;
         for (const auto& word : line.Words()) {
             kept.push_back(word.Text());

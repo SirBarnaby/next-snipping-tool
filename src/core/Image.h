@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Rect.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -32,6 +34,7 @@ public:
     [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
     [[nodiscard]] std::size_t stride() const noexcept { return width_ * BytesPerPixel; }
     [[nodiscard]] bool empty() const noexcept { return pixels_.empty(); }
+    [[nodiscard]] Rect whole() const noexcept { return {0, 0, static_cast<int>(width_), static_cast<int>(height_)}; }
 
     [[nodiscard]] std::span<std::byte> pixels() noexcept { return pixels_; }
     [[nodiscard]] std::span<const std::byte> pixels() const noexcept { return pixels_; }
