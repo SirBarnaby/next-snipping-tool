@@ -93,6 +93,19 @@ void savesThroughTheApp() {
     desk.desk.ask(Task::Save, desk.clip);  // everything undone, but the edited one is in its place
     CHECK(desk.untilSent(2) && desk.app.sent[1].saved.place == L"moved.gif" && desk.app.sent[1].saved.stamp == 7);
     CHECK(desk.app.sent[1].file == L"gif 2" && desk.offers.size() == 2 && desk.offers[1] == desk.clip);
+    CHECK(!desk.app.sent[0].hides && !desk.app.sent[1].hides);
+}
+
+// The app has to know it with the GIF. Until that is saved it needs the changes like any others.
+void saysThatSomethingIsHidden() {
+    Desk desk;
+    Clip hidden = withDelay(desk.clip, 9);
+    hidden.hides = true;
+    desk.desk.ask(Task::Copy, hidden);
+    CHECK(desk.untilSent(1) && !desk.app.sent[0].hides);  // what is saved is still the one before
+    desk.answer(What::GifCopied);
+    desk.desk.ask(Task::Save, hidden);
+    CHECK(desk.untilSent(2) && desk.app.sent[1].hides && desk.offers == std::vector{hidden});
 }
 
 void copiesWhatTheAppHas() {
@@ -315,6 +328,7 @@ void canGoWhileAGifIsWritten() {
 
 int main() {
     savesThroughTheApp();
+    saysThatSomethingIsHidden();
     copiesWhatTheAppHas();
     saysWhyItWasNotSaved();
     startsTheAppIfItIsGone();

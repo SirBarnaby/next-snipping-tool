@@ -153,6 +153,7 @@ void SaveDesk::reach(Job& job, Time now) {
     const link::Message message{.what = messageFor(job.task),
                                 .recording = setup_.recording,
                                 .why = job.why.value_or(SaveFailure{}),
+                                .hides = job.task == Task::Save && job.clip.hides,
                                 .file = job.path,
                                 .saved = setup_.saved,
                                 .edited = offer.edited};

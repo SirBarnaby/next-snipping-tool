@@ -108,6 +108,7 @@ struct Recordings::Entry {
     bool isWritten = false;
     std::exception_ptr failure;  // of the GIF
     bool isReleased = false;
+    bool hides = false;  // see setHides()
     // Edit pressed twice at once starts two, and one of them ends by itself.
     std::vector<std::unique_ptr<EditorWatch>> editors;
     std::shared_ptr<const editor::SharedRecording> edited;  // what the last editor has made of it
@@ -457,7 +458,7 @@ void Recordings::inBackground(const std::function<void()>& work) {
 
 bool Recordings::canEdit(std::uint64_t number) const {
     const auto found = entries_.find(number);
-    return found != entries_.end() && found->second.state == State::Finished && found->second.clip;
+    return found != entries_.end() && found->second.state == State::Finished && found->second.clip && !found->second.hides;
 }
 
 Handle Recordings::openEditor(std::uint64_t number, const link::Message::Saved& saved) {
@@ -475,7 +476,7 @@ Handle Recordings::openEditor(std::uint64_t number, const link::Message::Saved& 
                 tell(number, [this, number] {
                     Entry& left = *find(number);
                     std::erase_if(left.editors, [](const auto& each) { return !each->isOpen(); });
-                    if (left.isReleased && left.editors.empty()) {
+                    if ((left.isReleased || left.hides) && left.editors.empty()) {
                         entries_.erase(number);
                     }
                 });
@@ -521,6 +522,17 @@ void Recordings::release(std::uint64_t number) {
     }
     entry->isReleased = true;
     if (!entry->isBeingEdited()) {
+        entries_.erase(number);
+    }
+}
+
+void Recordings::setHides(std::uint64_t number, bool hides) {
+    Entry* const entry = find(number);
+    if (!entry || entry->state != State::Finished) {
+        return;
+    }
+    entry->hides = hides;
+    if (hides && !entry->isBeingEdited()) {
         entries_.erase(number);
     }
 }

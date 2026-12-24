@@ -73,6 +73,7 @@ App::Doors::Recorder recorderDoors(std::function<Recordings*()> recordings,
                 [recordings](std::uint64_t number, HWND from, const link::Message::Edited& edited) {
                     return recordings()->takeEdited(number, from, edited);
                 },
+            .setHides = [recordings](std::uint64_t number, bool hides) { recordings()->setHides(number, hides); },
             .release = [recordings](std::uint64_t number) { recordings()->release(number); },
             .keep = [recordings](std::uint64_t number) { return recordings()->keep(number); },
             .bytesOf = [recordings](std::uint64_t number) { return recordings()->bytesOf(number); },

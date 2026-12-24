@@ -107,7 +107,12 @@ App::App(Places places, Doors doors)
     }
     clipboard_ = doors_.makeClipboard(
         [this](SnipNumber snip, bool worked) { inbox_.add([this, snip, worked] { copied(snip, worked); }); });
-    clipboard_->whenLost([this] { inbox_.add([this] { dropUnneeded(); }); });
+    clipboard_->whenLost([this] {
+        inbox_.add([this] {
+            dropUnneeded();
+            dropWhatWasHidden();
+        });
+    });
     files_ = std::make_unique<files::SnipFiles>(places_.ownFolder, fileEvents(), files::writeNew, places_.usualFolder.path);
     next_ = files_->firstFreeNumber();
     const auto know = [this](SnipNumber snip, const auto& old) -> Known& {
@@ -478,8 +483,14 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     if (version != Version::Copied) {
         known.unchangedFile = ownFile;
         known.isChangeHere = known.editor != nullptr;
-        if (const auto keepEdited = std::exchange(known.keepEdited, nullptr)) {
-            keepEdited();
+        if (const auto change = std::exchange(known.change, std::nullopt)) {
+            if (change->keepEdited) {
+                change->keepEdited();
+            }
+            known.hides = change->hides;
+            if (known.recording != 0 && !known.hides) {
+                doors_.recorder.setHides(known.recording, false);
+            }
         }
     }
     if (toBringBack_ == snip) {
@@ -552,6 +563,9 @@ void App::saved(SnipNumber snip, const SavedFile& where, const std::wstring& own
     update();
     rememberRecent();
     dropOldVersions(known);
+    if (known.hides) {
+        doors_.recorder.setHides(known.recording, true);
+    }
 }
 
 // Something may have been blurred since, so what it was before isn't kept for a day.
@@ -563,6 +577,20 @@ void App::dropOldVersions(Known& known) {
     if (!old.empty()) {
         files_->dropVersions({old.begin(), old.end()});
         known.versions.erase(old.begin(), old.end());
+    }
+}
+
+// The clipboard or an open editor can still have needed something from before a blur when the GIF was
+// saved. This is for when they don't any more.
+void App::dropWhatWasHidden() {
+    for (auto& [snip, known] : known_) {
+        if (!known.hides || known.isAside || saving_.isWaiting(snip) || !copying_.empty()) {
+            continue;
+        }
+        if (known.ownFile != known.unchangedFile && known.ownFile != clipboard_->file()) {
+            showUnchanged(snip, known);  // the other one was only copied, and nobody knows what it shows
+        }
+        dropOldVersions(known);
     }
 }
 
@@ -578,7 +606,7 @@ void App::refused(SnipNumber snip, SaveFailure why, files::SnipFiles::Version ve
     const bool isCopy = version == files::SnipFiles::Version::Copied;
     if (!isCopy) {
         saving_.takenBack(snip);
-        known_[snip].keepEdited = nullptr;
+        known_[snip].change.reset();
     }
     if (toBringBack_ == snip) {
         // It was changed or taken away since the menu opened, or its folder can't be reached.
@@ -616,6 +644,7 @@ void App::copied(SnipNumber snip, bool worked) {
         update();
     }
     dropUnneeded();  // the one before isn't on the clipboard any more
+    dropWhatWasHidden();
 }
 
 void App::copyWords(SnipNumber snip) {
@@ -847,7 +876,7 @@ std::wstring App::stemFor(Known& known, const files::Moment& now) {
 void App::saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited) {
     const SnipNumber snip = numberFor(message);
     Known& known = known_[snip];
-    known.keepEdited = std::move(keepEdited);
+    known.change = {.keepEdited = std::move(keepEdited), .hides = message.hides};
     ask(known, from);
     known.isDeleted = false;
     if (known.isReleased) {
@@ -881,14 +910,8 @@ void App::copyFromEditor(const link::Message& message, HWND from) {
     ask(known, from);
     if (message.file.empty() && files::stampOf(known.unchangedFile) != 0) {
         // It is as it was recorded or saved, and we have that.
-        if (std::exchange(known.ownFile, known.unchangedFile) != known.unchangedFile) {
-            known.picture.reset();
-            known.picture = pictureOf(snip);
-            smallPictures_.make(snip, [picture = known.picture] { return picture; });
-            if (snip == shown_) {
-                refreshCard();
-            }
-            dropPictures();
+        if (known.ownFile != known.unchangedFile) {
+            showUnchanged(snip, known);
         }
         copyAgain(snip, CopyFor::Editor);
         return;
@@ -899,6 +922,18 @@ void App::copyFromEditor(const link::Message& message, HWND from) {
         const files::Moment now = files::Moment::now();
         files_->addCopy(snip, known.recording, message.file, stemFor(known, now), now);
     }
+}
+
+void App::showUnchanged(SnipNumber snip, Known& known) {
+    known.ownFile = known.unchangedFile;
+    known.picture.reset();
+    known.picture = pictureOf(snip);
+    smallPictures_.make(snip, [picture = known.picture] { return picture; });
+    pins_.play(snip, known.ownFile);
+    if (snip == shown_) {
+        refreshCard();
+    }
+    dropPictures();
 }
 
 void App::ask(Known& known, HWND from) {
@@ -1029,6 +1064,7 @@ void App::editorEnded(std::uint64_t recording, bool crashed, bool wasSnip) {
         refreshCard();
     }
     dropUnneeded();
+    dropWhatWasHidden();
 }
 
 void App::editorOpened(std::uint64_t recording, bool isSnip) {

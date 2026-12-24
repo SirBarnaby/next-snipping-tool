@@ -133,6 +133,7 @@ struct Tested {
                                                 [this](std::uint64_t recording, HWND, const link::Message::Edited& edited) {
                                                     return [this, recording, list = edited.list] { edits[recording] = list; };
                                                 },
+                                            .setHides = [this](std::uint64_t recording, bool hides) { hiding[recording] = hides; },
                                             .release = [this](std::uint64_t recording) { released.push_back(recording); },
                                             .keep = [this](std::uint64_t recording) { return std::erase(released, recording) > 0; },
                                             .bytesOf = [this](std::uint64_t recording) { return bytes.contains(recording) ? bytes[recording] : 1; },
@@ -187,6 +188,7 @@ struct Tested {
     clipboard::MemoryBoard* board = nullptr;
     std::set<std::uint64_t> gone;  // recordings that can't be edited
     std::map<std::uint64_t, std::uint64_t> edits;  // what was kept for the next editor of a recording
+    std::map<std::uint64_t, bool> hiding;  // what the recorder was told last
     StartOrder::Gif fromFile;  // the last one that was opened like this
     std::vector<std::uint64_t> released;
     std::map<std::uint64_t, std::uint64_t> bytes;  // of a recording. The others have one
@@ -1605,6 +1607,75 @@ void showsTheGifThatIsMeant() {
     CHECK(tested.app.preview().picture()->width() == 40);
 }
 
+// A GIF was copied and pinned before something in it was hidden. Once that is saved, what it was
+// before must be nowhere of ours.
+void keepsNothingThatWasHidden() {
+    const Place place(L"hidden");
+    Tested tested(place);
+    Editor editor(place.name());
+    fs::create_directories(place.folder() / L"own");
+    const auto ours = [&] {
+        const auto files = fs::directory_iterator(place.folder() / L"own");
+        return std::count_if(begin(files), end(files), [](const auto& file) { return file.path().extension() == L".gif"; });
+    };
+    const auto send = [&](Message message) {
+        message.recording = 42;
+        const std::size_t before = editor.heard.size();
+        CHECK(editor.link.send(editor.app, message));
+        CHECK(tested.waitFor([&] { return editor.heard.size() == before + 1; }));
+        return editor.heard.back();
+    };
+    // Its first picture, wherever we have one.
+    const SnipNumber gif = tested.app.gifTaken(42, gifOf(place, {0x10}, 40, 30), stillOf(0x10), {10, 10, 50, 40});
+    const auto looksLike = [&](std::uint8_t shade) {
+        return tested.waitFor([&] {
+            const auto lines = tested.app.recentLines();
+            const auto* const pin = tested.app.pins().find(gif);
+            return shadeOf(tested.app.preview().picture()) == shade && pin && shadeOf(pin->picture()) == shade &&
+                   lines.size() == 1 && shadeOf(lines[0].picture) == shade;
+        });
+    };
+    CHECK(tested.waitFor([&] { return tested.board->holds() == gif; }));
+    tested.app.pressed(Button::Pin);
+    CHECK(looksLike(0x10));
+    tested.app.editorOpened(42, false);
+    const Message first = send({.what = What::SaveGif, .file = gifOf(place, {0x20}, 40, 30)});
+    CHECK(first.what == What::GifSaved && !tested.hiding[42] && looksLike(0x20) && ours() == 1);
+
+    // As long as it isn't saved everything stays.
+    {
+        const Handle open(CreateFileW(first.saved.place.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+        CHECK(send({.what = What::SaveGif, .hides = true, .file = gifOf(place, {0x80}, 40, 30)}).what == What::GifNotSaved);
+        CHECK(!tested.hiding[42] && ours() == 2);
+    }
+    tested.app.setAway(true);
+    tested.app.setAway(false);
+    CHECK(tested.waitFor([&] { return editor.heard.back().what == What::GifSaved; }) && tested.hiding[42]);
+    CHECK(tested.waitFor([&] { return ours() == 1; }) && looksLike(0x80));
+    CHECK(tested.board->holds() == gif && fs::exists(tested.board->file()));
+
+    // Undo in the same editor, and saved like that: it is a GIF like any other again.
+    CHECK(send({.what = What::SaveGif, .file = gifOf(place, {0x30}, 40, 30)}).what == What::GifSaved && !tested.hiding[42]);
+    // Hidden after all, while another program has the clipboard. What lies there goes as soon as it can.
+    tested.board->isTaken = true;
+    CHECK(send({.what = What::SaveGif, .hides = true, .file = gifOf(place, {0x90}, 40, 30)}).what == What::GifSaved);
+    CHECK(tested.hiding[42] && !tested.waitFor([&] { return ours() < 2; }, 200));
+    tested.board->isTaken = false;
+    tested.app.editorEnded(42, false, false);
+    CHECK(!tested.waitFor([&] { return ours() < 2; }, 200));
+    tested.board->someoneCopies();
+    CHECK(tested.waitFor([&] { return ours() == 1; }) && looksLike(0x90));
+
+    // Once more without, and only copied. It stays on the clipboard as somebody wanted, but no longer.
+    tested.app.editorOpened(42, false);
+    CHECK(send({.what = What::CopyGif, .file = gifOf(place, {0x40}, 40, 30)}).what == What::GifCopied);
+    CHECK(looksLike(0x40) && ours() == 2);
+    tested.app.editorEnded(42, false, false);
+    CHECK(!tested.waitFor([&] { return ours() < 2; }, 200));
+    tested.board->someoneCopies();
+    CHECK(tested.waitFor([&] { return ours() == 1; }) && looksLike(0x90) && tested.hiding[42]);
+}
+
 void saysThatALateSaveFailed() {
     // The GIF was saved, and another snip was taken since. Then its editor saves it again, and
     // someone has the file open.
@@ -1671,6 +1742,7 @@ int main() {
     saysWhatWentWrongWithAnEditedGif();
     copiesTheGifThatIsMeant();
     showsTheGifThatIsMeant();
+    keepsNothingThatWasHidden();
     isntAlwaysAboutTheLastSnip();
     saysThatALateSaveFailed();
     looksAfterTwoEditorsInTrouble();
