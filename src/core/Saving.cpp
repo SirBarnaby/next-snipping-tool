@@ -63,6 +63,7 @@ void Saving::choose(std::optional<Folder> folder) {
 }
 
 std::optional<SaveJob> Saving::snipTaken(SnipNumber number, std::wstring note) {
+    std::erase_if(own_, [](const OwnCard& own) { return own.isBack; });  // it was seen, and is still in the list
     // Only snips that something can still happen to are remembered.
     std::erase_if(snips_, [this](const Snip& snip) {
         return snip.state == State::Saved || (snip.state == State::Kept && !isSinceStopping(snip) && !hasOwnCard(snip.number));
@@ -158,13 +159,41 @@ bool Saving::hasOwnCard(SnipNumber number) const noexcept {
 }
 
 std::optional<SnipNumber> Saving::ownCard() const noexcept {
-    const bool shows = !failureOpen_ && showing_ == Showing::Nothing && !own_.empty();
+    const bool shows = !own_.empty() && (own_.front().isBack || (!failureOpen_ && showing_ == Showing::Nothing));
     return shows ? std::optional(own_.front().gif) : std::nullopt;
 }
 
 void Saving::ownCardCopied() {
     if (ownCard()) {
         own_.front().isCopied = true;
+    }
+}
+
+void Saving::cameBack(SnipNumber snip, bool isSaved) {
+    std::erase_if(own_, [snip](const OwnCard& own) { return own.isBack || own.gif == snip; });
+    own_.push_front({.gif = snip, .wasFound = false, .isCopied = true, .isBack = true, .isSaved = isSaved});
+    if (!failureOpen_) {
+        showing_ = Showing::Nothing;  // it would come up again once this one is closed
+    }
+}
+
+Saving::OwnCard* Saving::back() noexcept {
+    return !own_.empty() && own_.front().isBack ? &own_.front() : nullptr;
+}
+
+std::optional<SnipNumber> Saving::failing() const noexcept {
+    if (!failureOpen_ || ownCard()) {
+        return std::nullopt;
+    }
+    const auto last = std::ranges::find(snips_.rbegin(), snips_.rend(), State::Waiting, &Snip::state);
+    return last == snips_.rend() ? std::nullopt : std::optional(last->number);
+}
+
+void Saving::copied(bool worked) noexcept {
+    if (OwnCard* const own = back()) {
+        own->isCopied = worked;
+    } else {
+        isCopied_ = worked;
     }
 }
 
@@ -208,8 +237,12 @@ std::optional<SaveJob> Saving::saveShown() {
     if (!own) {
         return saveLast();
     }
-    own_.pop_front();
-    startCount(lastUsed_);
+    if (OwnCard* const mine = back()) {
+        mine->goesTo = lastUsed_;
+    } else {
+        own_.pop_front();
+        startCount(lastUsed_);
+    }
     return save(findOrAdd(*own, State::Kept), lastUsed_);
 }
 
@@ -252,6 +285,12 @@ void Saving::goOn(const SaveJob& left) {
 
 void Saving::moved(SnipNumber snip, const Folder& folder) {
     lastUsed_ = folder;
+    if (OwnCard* const own = back(); own && own->gif == snip) {
+        own->goesTo = folder;
+        own->isSaved = true;
+        findOrAdd(snip, State::Saved).folder = folder;  // if that fails, it is told like any other
+        return;
+    }
     // The card speaks of the newest one only.
     if (!snips_.empty() && snips_.back().number == snip && snips_.back().state == State::Saved) {
         snips_.back().folder = folder;
@@ -284,6 +323,11 @@ void Saving::saved(SnipNumber number) {
     if (std::exchange(snip->isAgain, false)) {
         return;
     }
+    if (OwnCard* const own = back(); own && own->gif == number) {
+        own->isSaved = true;
+        failureOpen_ = failureOpen_ && waiting() > 0;
+        return;
+    }
     const auto isCounted = [&] { return showing_ == Showing::Counting && countFolder_ == snip->folder; };
     // A snip that had waited is safe now, which is worth a card of its own.
     if (!isCounted() && (showing_ == Showing::Nothing || (failureOpen_ && showing_ != Showing::Stopped))) {
@@ -297,6 +341,8 @@ void Saving::saved(SnipNumber number) {
 
 void Saving::failed(SnipNumber number, SaveFailure why) {
     if (Snip* const snip = find(number)) {
+        // The card about that says more than its own.
+        std::erase_if(own_, [number](const OwnCard& own) { return own.isBack && own.gif == number; });
         // One that fails again was told about before.
         failureOpen_ = failureOpen_ || snip->state != State::Waiting;
         snip->state = State::Waiting;
@@ -333,12 +379,15 @@ void Saving::cardClosed() {
 }
 
 std::optional<Card> Saving::card() const {
+    if (ownCard()) {
+        return own_.front().isBack ? cardOfOneBack(own_.front()) : cardOf(own_.front());
+    }
     if (failureOpen_) {
         return failureCard();
     }
     Card card;
     switch (showing_) {
-        case Showing::Nothing: return own_.empty() ? std::nullopt : std::optional(cardOf(own_.front()));
+        case Showing::Nothing: return std::nullopt;
         case Showing::Copied:
             write(card, std::wstring(text(isCopied_ ? Text::Copied : Text::CouldNotCopy)));
             offer(card, Button::SaveTo, text(Text::SaveTo, {lastUsed_.name}), true);
@@ -400,6 +449,25 @@ Card Saving::cardOf(const OwnCard& own) const {
     }
     offer(card, Button::SaveTo, text(Text::SaveTo, {lastUsed_.name}), true);
     offerPinAndDraw(card);
+    return card;
+}
+
+Card Saving::cardOfOneBack(const OwnCard& own) const {
+    Card card;
+    const auto found = std::ranges::find(snips_, own.gif, &Snip::number);
+    const State state = found != snips_.end() ? found->state : own.isSaved ? State::Saved : State::Kept;
+    const bool isOnItsWay = own.goesTo && state == State::Writing;
+    if (!isOnItsWay) {
+        card.lines.push_back(own.goesTo ? countedText(1, Text::SavedOne, Text::SavedOther, own.goesTo->name)
+                                        : std::wstring(text(own.isCopied ? Text::Copied : Text::CouldNotCopy)));
+    }
+    if (state == State::Kept && !own.isSaved) {
+        offer(card, Button::SaveTo, text(Text::SaveTo, {lastUsed_.name}), true);
+    }
+    offerPinAndDraw(card);
+    if (state == State::Saved || own.isSaved || isOnItsWay) {
+        offer(card, Button::Move, std::wstring(text(Text::Move)), false);
+    }
     return card;
 }
 

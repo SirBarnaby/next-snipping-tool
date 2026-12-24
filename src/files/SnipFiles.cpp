@@ -15,6 +15,7 @@ namespace snip::files {
 namespace {
 
 constexpr wchar_t NoteEnding[] = L".waiting";
+constexpr wchar_t RecentList[] = L"recent.list";
 constexpr std::uint64_t Minute = Day / 24 / 60;
 
 void makeFolder(const std::wstring& path) {
@@ -52,6 +53,16 @@ std::span<const std::byte> bytesOf(const std::wstring& words) {
     return std::as_bytes(std::span(words));
 }
 
+// Empty if there are none.
+std::wstring wordsIn(const std::wstring& path) {
+    std::wstring words;
+    if (const auto bytes = readWhole(path)) {
+        words.resize(bytes->size() / sizeof(wchar_t));
+        std::memcpy(words.data(), bytes->data(), words.size() * sizeof(wchar_t));
+    }
+    return words;
+}
+
 }  // namespace
 
 SnipFiles::SnipFiles(std::wstring ownFolder, Events events, WriteNew write, std::wstring usualFolder)
@@ -61,6 +72,7 @@ SnipFiles::SnipFiles(std::wstring ownFolder, Events events, WriteNew write, std:
       write_(std::move(write)) {
     makeFolder(ownFolder_);
     findLeft();
+    findRecent();
     thread_ = std::thread([this] { run(); });
 }
 
@@ -87,12 +99,7 @@ void SnipFiles::findLeft() {
             continue;
         }
         const std::wstring ownFile = path.substr(0, path.size() - std::size(NoteEnding) + 1);
-        std::wstring words;
-        if (const auto bytes = readWhole(path)) {
-            words.resize(bytes->size() / sizeof(wchar_t));
-            std::memcpy(words.data(), bytes->data(), words.size() * sizeof(wchar_t));
-        }
-        const auto note = readNote(words);
+        const auto note = readNote(wordsIn(path));
         if (!note || stampOf(ownFile) == 0) {
             DeleteFileW(path.c_str());  // it says nothing, or about nothing
             continue;
@@ -112,6 +119,46 @@ void SnipFiles::findLeft() {
                         .saved = {},
                         .isLeft = true};
     }
+}
+
+void SnipFiles::findRecent() {
+    const std::uint64_t now = Moment::now().fileTime;
+    for (RecentSnip& snip : readRecent(wordsIn(pathIn(ownFolder_, RecentList)))) {
+        snip.ownFile = snip.ownFile.empty() ? std::wstring{} : pathIn(ownFolder_, snip.ownFile);
+        if (stampOf(snip.ownFile) == 0) {
+            snip.ownFile.clear();
+        }
+        const bool isLeft = std::ranges::any_of(left_, [&](const Left& left) { return left.ownFile == snip.ownFile; });
+        if (snip.taken + Day < now || isLeft || (snip.ownFile.empty() && snip.saved.place.empty())) {
+            continue;
+        }
+        snip.number = firstFreeNumber();
+        items_[snip.number] = {.picture = {},
+                               .stem = snip.stem,
+                               .ownFile = snip.ownFile,
+                               .fileTime = snip.taken,
+                               .recording = snip.recording,
+                               .saved = snip.saved};
+        recent_.push_back(std::move(snip));
+    }
+}
+
+void SnipFiles::remember(std::vector<RecentSnip> recent) {
+    {
+        const std::scoped_lock lock(mutex_);
+        if (std::exchange(toRemember_, std::move(recent))) {
+            return;  // it is written with this one instead
+        }
+    }
+    hand([this] {
+        std::vector<RecentSnip> list;
+        {
+            const std::scoped_lock lock(mutex_);
+            list = *std::exchange(toRemember_, std::nullopt);
+        }
+        // Without it nothing is lost but the way back to some of them.
+        (void)writeWords(pathIn(ownFolder_, RecentList), write(list));
+    });
 }
 
 void SnipFiles::add(SnipNumber snip, std::shared_ptr<const Image> picture, std::wstring stem, Moment taken,
@@ -244,6 +291,9 @@ bool SnipFiles::keep(SnipNumber snip, Item& item, const Folder* folder, std::vec
     if (!item.ownFile.empty()) {
         return !folder || note(item.ownFile, item, *folder) == ERROR_SUCCESS;
     }
+    if (!item.picture) {
+        return false;  // our copy is gone, and what was saved is still there
+    }
     const DWORD error = putOwn(snip, item, Version::Taken, L".png", folder, [&](const std::wstring& place) -> DWORD {
         try {
             std::vector<std::byte> bytes = toPng(*item.picture);
@@ -292,7 +342,10 @@ void SnipFiles::dropWaiting(SnipNumber newOne, std::uint64_t recording) {
 DWORD SnipFiles::note(const std::wstring& ownFile, const Item& item, const Folder& folder) {
     const std::wstring words =
         write({.folder = folder, .stem = item.stem, .fileTime = item.fileTime, .recording = item.recording});
-    const std::wstring path = ownFile + NoteEnding;
+    return writeWords(ownFile + NoteEnding, words);
+}
+
+DWORD SnipFiles::writeWords(const std::wstring& path, const std::wstring& words) {
     const std::wstring unfinished = path + UnfinishedEnding;
     const DWORD error = write_(unfinished, bytesOf(words));
     if (error != ERROR_SUCCESS) {
@@ -418,6 +471,8 @@ void SnipFiles::keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& 
                     .fileTime = saved.stamp,
                     .recording = recording,
                     .saved = saved};
+        } else if (item.ownFile.empty() && !item.picture) {
+            item.ownFile = own.path;  // ours was dropped, since it is saved
         }
         events_.kept(snip, own.path, Version::Copied);
     });
@@ -458,7 +513,13 @@ void SnipFiles::cleanUp(bool all, std::vector<std::wstring> needed) {
             const bool waits = std::ranges::binary_search(names, name + NoteEnding);
             if (isOurs && isOld && !waits && std::ranges::find(needed, path) == needed.end()) {
                 DeleteFileW(path.c_str());
-                std::erase_if(items_, [&](const auto& item) { return item.second.ownFile == path; });
+                std::erase_if(items_, [&](auto& item) {
+                    const bool isIt = item.second.ownFile == path;
+                    if (isIt) {
+                        item.second.ownFile.clear();
+                    }
+                    return isIt && item.second.saved.place.empty();
+                });
             }
         }
     });

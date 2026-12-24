@@ -1,5 +1,6 @@
 #include "Check.h"
 #include "core/FileNames.h"
+#include "core/RecentSnips.h"
 #include "core/WaitingNote.h"
 
 #include <algorithm>
@@ -49,11 +50,40 @@ void notesComeBack() {
     CHECK(!readNote(std::wstring(200, L'\0')));
 }
 
+void theRecentOnesComeBack() {
+    const std::vector<RecentSnip> all{{.taken = 134'000'000'000'000'000ull,
+                                       .stem = L"Screenshot 2026-12-22 211529_2",
+                                       .ownFile = L"Screenshot 2026-12-22 211529_2.png",
+                                       .place = {-1920, -40, -1000, 300}},
+                                      {.recording = 7,
+                                       .taken = 5,
+                                       .stem = L"Recording 2026-12-22 211529",
+                                       .saved = {.place = std::wstring(L"D:\\") + wchar_t{0x00D5} + L"ue\\a.gif", .stamp = 9},
+                                       .place = {0, 0, 10, 10}}};
+    CHECK(readRecent(write(all)) == all && readRecent(write(std::vector<RecentSnip>{})).empty());
+    const std::wstring whole = write(all);
+    for (std::size_t length = 0; length < whole.size(); ++length) {
+        CHECK(readRecent(whole.substr(0, length)).empty());  // cut off anywhere
+    }
+    // Only the names of our own copies are kept, and nobody can lead us out of our own folder.
+    auto elsewhere = all;
+    elsewhere[0].ownFile = L"C:\\Users\\me\\a.png";
+    CHECK(readRecent(write(elsewhere))[0].ownFile == L"a.png");
+    std::wstring changed = whole;
+    changed.replace(changed.find(L"211529_2.png"), 12, L"..\\..\\a.png");
+    CHECK(readRecent(changed).size() == 1);
+    CHECK(readRecent(L"").empty() && readRecent(std::wstring(200, L'\0')).empty() && readRecent(L"recent snips, 1\n\n\n\n\n\n\n\n\n\n\nend").empty());
+
+    CHECK(recentWords(false, false, L"9:15 PM") == L"9:15 PM" && recentWords(true, false, L"9:15 PM") == L"GIF, 9:15 PM");
+    CHECK(recentWords(false, true, L"9:15 PM") == L"Yesterday, 9:15 PM" && recentWords(true, true, L"9:15 PM") == L"GIF, yesterday, 9:15 PM");
+}
+
 }  // namespace
 
 int main() {
     namesKeepTheirOrder();
     knowsTheFolderOfAFile();
     notesComeBack();
+    theRecentOnesComeBack();
     return snip::test::checkResult();
 }

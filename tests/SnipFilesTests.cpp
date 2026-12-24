@@ -447,6 +447,64 @@ void cleansUp(const test::OwnFolder& test) {
     CHECK((namesIn(own) == std::vector<std::wstring>{L"new.png", L"waits.png", L"waits.png.waiting"}));
 }
 
+void remembersTheRecentOnes(const test::OwnFolder& test) {
+    const std::wstring own = (test / L"own9").wstring();
+    const fs::path work = test / L"recent";
+    fs::create_directories(work);
+    const Moment now = Moment::now();
+    const auto recent = [&](SnipNumber number, const wchar_t* stem, std::uint64_t taken, const Saved& saved = {}) {
+        return RecentSnip{.number = number, .taken = taken, .stem = stem, .ownFile = own + L"\\" + stem + L".png", .saved = saved, .place = {1, 2, 3, 4}};
+    };
+    Report report;
+    {
+        SnipFiles files(own, report.events());
+        CHECK(files.recentFromBefore().empty());
+        files.add(1, picture(1), L"copied", now, std::nullopt);
+        files.add(2, picture(2), L"saved", now, folderAt(work));
+        files.add(3, picture(3), L"waits", now, folderAt(test / L"not there"));
+        files.add(4, picture(4), L"old", now, std::nullopt);
+        CHECK(test::waitFor([&] { const std::scoped_lock lock(report.mutex); return report.saved.contains(2) && report.kept.contains(4); }, test::sleepBriefly));
+        for (int i = 0; i < 50; ++i) {
+            files.remember({});  // only the last one counts
+        }
+        files.remember({recent(1, L"copied", now.fileTime), recent(2, L"saved", now.fileTime, report.saved[2]), recent(3, L"waits", now.fileTime),
+                        recent(4, L"old", now.fileTime - 2 * Day), recent(5, L"gone", now.fileTime)});
+        CHECK(files.finish(10s));
+    }
+    DeleteFileW((own + L"\\saved.png").c_str());  // ours isn't needed for one that is saved
+    Report later;
+    SnipFiles files(own, later.events());
+    CHECK(files.leftFromBefore().size() == 1 && files.firstFreeNumber() == 4);
+    const auto& found = files.recentFromBefore();
+    CHECK(found.size() == 2 && found[0].number == 2 && found[1].number == 3);
+    CHECK(found[0].stem == L"copied" && found[0].ownFile == own + L"\\copied.png" && (found[0].place == Rect{1, 2, 3, 4}));
+    CHECK(found[1].stem == L"saved" && found[1].ownFile.empty() && found[1].saved == report.saved[2]);
+
+    // Everything can be done with them that can be done with a new one.
+    files.save({.snip = 2, .folder = folderAt(work)});
+    files.keepCopy(3, 0, found[1].saved);
+    const fs::path elsewhere = test / L"recent, moved";
+    fs::create_directories(elsewhere);
+    files.move(3, folderAt(elsewhere));
+    CHECK(files.finish(10s));
+    CHECK((namesIn(work) == std::vector<std::wstring>{L"copied.png"}) && (namesIn(elsewhere) == std::vector<std::wstring>{L"saved.png"}));
+    CHECK(later.kept[3] == own + L"\\saved.png" && later.failed.empty());
+}
+
+void movesNothingWithoutACopy(const test::OwnFolder& test) {
+    const fs::path work = test / L"no copy";
+    const fs::path elsewhere = test / L"no copy, moved";
+    fs::create_directories(work);
+    fs::create_directories(elsewhere);
+    Report report;
+    SnipFiles files((test / L"own10").wstring(), report.events());
+    files.add(1, picture(1), L"a", Moment::now(), folderAt(work));
+    files.dropOwn(1);
+    files.move(1, folderAt(elsewhere));
+    CHECK(files.finish(10s));
+    CHECK(namesIn(work).size() == 1 && namesIn(elsewhere).empty());
+}
+
 // The child: three snips, and the end of the process right before or after one certain write.
 int writeUntil(const fs::path& own, const fs::path& work, int last, bool after) {
     Report report;
@@ -637,6 +695,8 @@ int wmain(int argc, wchar_t** argv) {
     putsAQuickChangeOverTheFirst(test);
     copiesLeaveTheRestAlone(test);
     cleansUp(test);
+    remembersTheRecentOnes(test);
+    movesNothingWithoutACopy(test);
     losesNothingInACrash(test, argv[0]);
     losesNothingAtTheWorstMoment(test, argv[0]);
     waitsForWhoeverHoldsAFile();

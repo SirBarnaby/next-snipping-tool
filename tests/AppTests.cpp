@@ -977,6 +977,95 @@ void looksAfterASavedSnip() {
     CHECK(tested.shown().starts_with(L"Copied "));
 }
 
+void bringsBackWhatWasMissed() {
+    const Place place(L"recent");
+    std::wstring savedAt;
+    {
+        Tested tested(place);
+        CHECK(tested.app.recentLines().empty());
+        const SnipNumber first = tested.snip();
+        CHECK(tested.waitFor([&] { return tested.app.recentLines().size() == 1; }));
+        CHECK(tested.app.recentLines()[0].picture && tested.app.recentLines()[0].words.find(L':') != std::wstring::npos);
+        tested.app.chooseFolder(place.at(L"Client work"));
+        const SnipNumber second = tested.snip();
+        CHECK(tested.waitForCard(L"Saved to Client work [Stop saving] [Pin] [Draw] [Move]"));
+        const SnipNumber gif = tested.app.gifTaken(9, place.gif("a"), std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
+        CHECK(tested.waitForCard(L"2 saved to Client work [Stop saving] [Pin] [Edit] [Move]"));
+        const auto lines = tested.app.recentLines();
+        CHECK(lines.size() == 3 && lines[0].snip == gif && lines[1].snip == second && lines[2].snip == first);
+        CHECK(lines[0].words.starts_with(L"GIF, "));
+
+        // It says what it did, and leaves saving and the count alone.
+        tested.app.trayChosen({.what = TrayItem::Do::Recent, .number = static_cast<int>(first)});
+        CHECK(tested.shown() == L"Copied [Save to Client work] [Pin] [Draw]" && tested.board->holds() == first && tested.board->picture());
+        CHECK(tested.app.saving().chosen() == place.at(L"Client work"));
+        tested.app.pressed(Button::SaveTo);
+        CHECK(tested.waitForCard(L"Saved to Client work [Pin] [Draw] [Move]") && place.count(L"Client work") == 3);
+        tested.app.cardClosed();
+        CHECK(tested.shown() == L"nothing");
+        tested.app.bringBack(gif);
+        CHECK(tested.shown() == L"Copied [Pin] [Edit] [Move]" && tested.board->holds() == gif && !tested.board->file().empty());
+        tested.app.bringBack(77);  // there is none like that
+        CHECK(tested.board->holds() == gif);
+
+        tested.app.bringBack(second);
+        savedAt = place.folder() / L"Client work";
+        tested.wanted = L"Delete";
+        tested.app.openMenu({});
+        CHECK(place.count(L"Client work") == 2 && tested.app.recentLines().size() == 2);  // nobody wants that one back
+        CHECK(tested.waitFor([&] { return fs::exists(place.folder() / L"own" / L"recent.list"); }));
+    }
+    {
+        // The app was started again, and our own copies are gone.
+        Tested later(place);
+        const auto lines = later.app.recentLines();
+        CHECK(lines.size() == 2 && lines[0].words.starts_with(L"GIF, ") && lines[1].picture);
+        later.app.bringBack(lines[1].snip);
+        CHECK(later.shown() == L"Copied [Pin] [Draw] [Move]" && later.board->picture());
+        later.app.cardClosed();
+        later.app.pinLast();
+        CHECK(later.app.pins().count() == 1);
+        for (const auto& file : fs::directory_iterator(place.folder() / L"own")) {
+            if (file.path().extension() == L".png") {
+                fs::remove(file.path());
+            }
+        }
+        CHECK(later.app.recentLines().size() == 2);  // it is still in its folder
+        later.app.bringBack(lines[1].snip);
+        CHECK(later.waitForCard(L"Copied [Pin] [Draw] [Move]") && later.board->holds() == lines[1].snip);
+        later.app.pressed(Button::Draw);
+        CHECK(later.opened.back() == L"draw" && !later.drawing.isChanged && fs::exists(later.drawing.file));
+        later.app.cardClosed();
+
+        // And now that is gone too, right after the menu has opened.
+        for (const auto& folder : {L"own", L"Client work"}) {
+            for (const auto& file : fs::directory_iterator(place.folder() / folder)) {
+                if (file.path().extension() == L".png") {
+                    fs::remove(file.path());
+                }
+            }
+        }
+        later.app.bringBack(lines[1].snip);
+        CHECK(later.waitForCard(L"Couldn't copy the snip."));
+        CHECK(later.app.recentLines().size() == 1);
+    }
+}
+
+void bringsBackUnderAFailure() {
+    const Place place(L"recentfailure");
+    Tested tested(place);
+    const SnipNumber first = tested.snip();
+    tested.app.chooseFolder(Folder{.path = place.at(L"not there").path, .name = L"not there"});
+    const SnipNumber second = tested.snip();
+    CHECK(tested.waitFor([&] { return tested.shown().starts_with(L"Couldn't save to not there."); }));
+    tested.app.bringBack(first);
+    CHECK(tested.shown().starts_with(L"Copied [Save to") && tested.board->holds() == first);
+    tested.app.cardClosed();
+    CHECK(tested.shown().starts_with(L"Couldn't save to not there."));
+    tested.app.pinLast();
+    CHECK(tested.app.pins().find(second) && !tested.app.pins().find(first));  // the card is about that one again
+}
+
 void followsFileExplorer() {
     const Place place(L"explorer");
     Tested tested(place);
@@ -1107,6 +1196,8 @@ int main() {
     pinsSnips();
     pinsTheLastOneByShortcut();
     looksAfterASavedSnip();
+    bringsBackWhatWasMissed();
+    bringsBackUnderAFailure();
     followsFileExplorer();
     return test::checkResult();
 }

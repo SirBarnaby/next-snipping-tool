@@ -5,6 +5,7 @@
 #include "app/Inbox.h"
 #include "app/Menu.h"
 #include "app/Shortcuts.h"
+#include "app/SmallPictures.h"
 #include "app/TrayIcon.h"
 #include "keys/HotKey.h"
 
@@ -129,6 +130,65 @@ void hearsAShortcut() {
     ReleaseMutex(turn.get());
 }
 
+void opensAMenuInAMenu() {
+    const auto white = [](std::uint32_t width, std::uint32_t height) {
+        Image image(width, height);
+        std::ranges::fill(image.pixels(), std::byte{0xFF});
+        return std::make_shared<const Image>(std::move(image));
+    };
+    const std::vector<MenuLine> lines{{.words = L"New snip"},
+                                      {.words = L"Recent snips", .startsGroup = true},
+                                      {.words = L"9:15 PM", .isInside = true, .picture = white(128, 80)},
+                                      {.words = L"9:02 PM", .isInside = true, .picture = white(20, 80)},
+                                      {.words = L"9:01 PM", .isInside = true},
+                                      {.words = L"Settings", .isChosen = true}};
+    for (const UINT dpi : {96u, 144u}) {
+        const Menu made = makeMenu(lines, dpi);
+        HMENU const menu = made.menu.get();
+        CHECK(GetMenuItemCount(menu) == 4);  // with the line between them
+        HMENU const inside = GetSubMenu(menu, 2);
+        CHECK(inside && GetMenuItemCount(inside) == 3 && GetMenuItemID(inside, 0) == 3 && GetMenuItemID(inside, 2) == 5);
+        CHECK(GetMenuItemID(menu, 0) == 1 && GetMenuItemID(menu, 3) == 6 && (GetMenuState(menu, 6, MF_BYCOMMAND) & MF_CHECKED) != 0);
+        CHECK(made.pictures.size() == 2);
+        MENUITEMINFOW item{};
+        item.cbSize = sizeof item;
+        item.fMask = MIIM_BITMAP;
+        CHECK(GetMenuItemInfoW(inside, 4, FALSE, &item) && item.hbmpItem == made.pictures[1].get());
+        DIBSECTION picture{};
+        CHECK(GetObjectW(item.hbmpItem, sizeof picture, &picture) == sizeof picture);
+        const int width = MulDiv(64, static_cast<int>(dpi), 96);
+        const int height = MulDiv(40, static_cast<int>(dpi), 96);
+        CHECK(picture.dsBm.bmWidth == width && picture.dsBm.bmHeight == height);
+        const auto at = [&](int x, int y) { return static_cast<const std::uint32_t*>(picture.dsBm.bmBits)[y * width + x]; };
+        CHECK(at(0, height / 2) == 0 && at(width - 1, height / 2) == 0);  // it is narrow, and stands in the middle
+        CHECK(at(width / 2, height / 2) == 0xFFFFFFFFu);
+        CHECK((at(width / 2, 0) & 0xFF) < 0xE0);  // its edge can be seen on a white menu
+    }
+}
+
+void makesSmallPictures() {
+    Image wide(2560, 1440);
+    std::ranges::fill(wide.pixels(), std::byte{0x80});
+    const Image reduced = smallPicture(wide);
+    CHECK(reduced.width() == 128 && reduced.height() == 72 && reduced.row(30)[40] == std::byte{0x80});
+    CHECK(smallPicture(Image(3000, 2)).height() == 1 && smallPicture(Image(100, 60)).width() == 100);
+
+    SmallPictures all;
+    CHECK(!all.has(1) && !all.find(1));
+    all.wait(std::chrono::milliseconds(0));
+    for (SnipNumber snip = 1; snip <= 60; ++snip) {
+        all.make(snip, [] { return std::make_shared<const Image>(200, 100); });
+    }
+    all.make(60, [] { return std::make_shared<const Image>(100, 200); });  // it was cropped
+    all.make(61, []() -> std::shared_ptr<const Image> { return nullptr; });  // its file is no picture
+    all.make(62, []() -> std::shared_ptr<const Image> { throw std::runtime_error("one that fails"); });
+    all.wait(std::chrono::seconds(20));
+    CHECK(all.find(59) && all.find(59)->width() == 128 && all.find(60) && all.find(60)->height() == 80);
+    CHECK(all.has(61) && !all.find(61) && all.has(62) && !all.find(62));
+    all.make(63, [] { return std::make_shared<const Image>(200, 100); });
+    CHECK(!all.has(1) && all.has(60));  // a long series doesn't fill the memory
+}
+
 }  // namespace
 
 int main() {
@@ -139,5 +199,7 @@ int main() {
     doesWorkInOrder();
     drawsTheIcon();
     keepsTheAmpersand();
+    opensAMenuInAMenu();
+    makesSmallPictures();
     return snip::test::checkResult();
 }

@@ -286,5 +286,9 @@ SNIP_TEXT(SaveSnipsHere, L"Save snips here")
 
 // Notification area
 SNIP_TEXT(NewSnip, L"New snip")
+SNIP_TEXT(RecentSnips, L"Recent snips")
+SNIP_TEXT(RecentGif, L"GIF, {0}")  // a time, such as 9:15 PM
+SNIP_TEXT(RecentYesterday, L"Yesterday, {0}")
+SNIP_TEXT(RecentGifYesterday, L"GIF, yesterday, {0}")
 SNIP_TEXT(SavingTo, L"Saving to {0}")
 SNIP_TEXT(Exit, L"Exit")
