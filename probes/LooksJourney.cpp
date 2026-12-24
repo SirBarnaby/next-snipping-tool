@@ -152,18 +152,6 @@ HWND seenSettings() {
     }
     return nullptr;
 }
-void tellWindows(const Journey& journey) {
-    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingControls", nullptr)) != nullptr;) {
-        std::array<wchar_t, 100> title{};
-        GetWindowTextW(window, title.data(), static_cast<int>(title.size()));
-        say("        a window \"%ls\", visible %d, in front %d, with\n", title.data(), IsWindowVisible(window), GetForegroundWindow() == window);
-        for (const CONTROLTYPEID kind : {UIA_ListItemControlTypeId, UIA_ButtonControlTypeId, UIA_RadioButtonControlTypeId}) {
-            for (const auto& each : journey.reader.all(window, kind)) {
-                say("            %d \"%ls\" at %d, %d\n", static_cast<int>(kind), each.name.c_str(), each.place.left, each.place.top);
-            }
-        }
-    }
-}
 HWND openSettings(const Journey& journey) {
     journey.start(L"");  // it runs already, so this opens them
     if (!waitUntil([] { return seenSettings() != nullptr; }, 20000)) {
@@ -177,30 +165,31 @@ void close(HWND window) {
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "it can be closed");
     sleepFor(500);
 }
-void turnWheel(HWND window, int notches) {
+void scrollDown(HWND window, int times = 1) {
     const Rect place = placeOf(window);
     glideTo({place.right - 60, (place.top + place.bottom) / 2});
-    for (int i = 0; i < std::abs(notches); ++i) {
-        INPUT input{};
-        input.type = INPUT_MOUSE;
-        input.mi.dwFlags = MOUSEEVENTF_WHEEL;
-        input.mi.mouseData = static_cast<DWORD>(notches > 0 ? WHEEL_DELTA : -WHEEL_DELTA);
+    INPUT input{};
+    input.type = INPUT_MOUSE;
+    input.mi.dwFlags = MOUSEEVENTF_WHEEL;
+    input.mi.mouseData = static_cast<DWORD>(-2 * WHEEL_DELTA);
+    for (int i = 0; i < times; ++i) {
         SendInput(1, &input, sizeof input);
-        sleepFor(60);
+        sleepFor(50);
     }
     sleepFor(500);
 }
-// Turns the wheel if it is further down on the page.
+// Scrolls if it is further down on the page.
 void clickOn(const Journey& journey, HWND window, CONTROLTYPEID kind, const wchar_t* name) {
     auto part = journey.reader.find(window, kind, name, false, 3000);
     for (int i = 0; i < 8 && kind != UIA_ListItemControlTypeId && (!part || part->place.bottom > placeOf(window).bottom - 24); ++i) {
-        turnWheel(window, -2);
+        scrollDown(window);
         part = journey.reader.find(window, kind, name, false, 300);
     }
     if (!part) {
-        say("        there is no \"%ls\"\n", name);
-        tellWindows(journey);
-        keep(journey, std::wstring(L"without ") + name + L" " + std::to_wstring(GetTickCount()), {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+        for (const auto& each : journey.reader.all(window, kind)) {
+            say("        there is \"%ls\"\n", each.name.c_str());
+        }
+        say("        but no \"%ls\"\n", name);
         throw Missing("something is missing in the settings");
     }
     clickAt(middleOf(part->place));
@@ -239,6 +228,7 @@ struct Expected {
     std::optional<bool> darkApps;     // nothing in high contrast
     std::optional<bool> darkWindows;
     int scaling = 100;
+    bool hasMore = false;  // also showMore()
 };
 
 void expectShade(const char* what, int brightness, const std::optional<bool>& isDark) {
@@ -252,41 +242,186 @@ void expectShade(const char* what, int brightness, const std::optional<bool>& is
     }
 }
 
-void showAll(const Journey& journey, const std::wstring& name, const Expected& expected) {
-    // The view, with an area being drawn
+void openView(const Journey& journey) {
     glideTo({960, 700});
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
     (void)journey.window(L"SnippingView", "the view doesn't come");
-    const auto button = onTheToolbar(journey, L"Delay");
-    if (!button) {
-        throw Missing("the toolbar isn't there");
-    }
     sleepFor(700);
+}
+void keepView(const Journey& journey, const std::wstring& name) {
     keep(journey, L"view " + name, {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
-    expectShade("the toolbar has the shade of Windows' apps", brightnessAt(pictureOfTheScreen(), {button->place.left + 3, button->place.top + 3}), expected.darkApps);
-    const int height = snip::look::toolbar::Button * expected.scaling / 100;
-    expect(std::abs(button->place.height() - height) <= 1, "and its buttons have the size of this scaling");
+}
+// Draws an area in the open view, and says where the card of that snip is.
+Rect takeAndKeep(const Journey& journey, const std::wstring& name) {
     glideTo({500, 420});
     press();
     glideTo({980, 760});
     sleepFor(500);
     keep(journey, L"area " + name, {400, 320, 1300, 1000});
     letGo();
-
     HWND const card = journey.window(L"SnippingPreview", "the preview doesn't come");
     sleepFor(1000);
     const Rect place = placeOf(card);
     keep(journey, L"card " + name, {place.left - 30, place.top - 30, place.right + 30, place.bottom + 30});
+    return place;
+}
+void clickRight(Point at) {
+    glideTo(at);
+    sendMouse(MOUSEEVENTF_RIGHTDOWN);
+    sendMouse(MOUSEEVENTF_RIGHTUP);
+}
+
+// Something of each kind, and takes it back.
+void drawAndKeep(const Journey& journey, HWND window, const std::wstring& name) {
+    const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
+    if (!sheet) {
+        throw Missing("the snip isn't in the window for drawing");
+    }
+    const auto on = [&](int x, int y) {  // in hundredths of the snip
+        return Point{sheet->place.left + x * sheet->place.width() / 100, sheet->place.top + y * sheet->place.height() / 100};
+    };
+    const auto choose = [&](const wchar_t* tool) {
+        const auto button = journey.reader.find(window, UIA_CustomControlTypeId, tool, false);
+        if (!button) {
+            throw Missing("a tool for drawing is missing");
+        }
+        clickAt(middleOf(button->place));
+        sleepFor(400);
+    };
+    drag(on(6, 90), on(40, 70));  // with the pen, which is chosen from the start
+    choose(L"Arrow");
+    drag(on(6, 12), on(36, 24));
+    choose(L"Box");
+    drag(on(46, 8), on(90, 40));
+    choose(L"Text");
+    clickAt(on(8, 42));
+    sleepFor(500);
+    write(L"Look here");
+    tap(VK_ESCAPE);
+    choose(L"Blur");
+    drag(on(56, 56), on(94, 90));
+    sleepFor(700);
+    keep(journey, L"drawn " + name, placeOf(window));
+    for (int i = 0; i < 6; ++i) {
+        tapWith({VK_LCONTROL}, 'Z');
+        sleepFor(150);
+    }
+}
+
+// The settings as they were, whatever happens in between.
+class Unchanged {
+public:
+    Unchanged() = default;
+    ~Unchanged() {
+        store.saveFolders(folders, store.loadFolders());
+        store.save(settings, store.load());
+        sleepFor(1000);
+    }
+    Unchanged(const Unchanged&) = delete;
+    Unchanged& operator=(const Unchanged&) = delete;
+
+    const snip::SettingsStore store{L"Software\\Snipping"};
+    const Settings settings = store.load();
+    const snip::FolderSettings folders = store.loadFolders();
+};
+
+// Every menu but the pin's, a folder that is chosen, a save that fails, and Like Windows.
+void showMore(const Journey& journey, const std::wstring& name) {
+    const Unchanged before;
+    snip::FolderSettings folders = before.folders;
+    folders.numbered[0] = journey.saved.wstring();
+    folders.numbered[2] = journey.elsewhere.wstring();
+    before.store.saveFolders(folders, before.folders);
+    sleepFor(1000);
+
+    const auto keepMenu = [&](const wchar_t* line, const std::wstring& what, const Rect& around) {
+        (void)lineIn(journey, line);
+        sleepFor(500);
+        keep(journey, L"menu " + what + L" " + name, around);
+    };
+    const Rect top{300, 0, 1620, 420};
+    openView(journey);
+    clickOnTheToolbar(journey, L"Where snips go");
+    keepMenu(L"Client work", L"folders", top);
+    tap(VK_ESCAPE);
+    sleepFor(400);
+    clickOnTheToolbar(journey, L"Delay");
+    keepMenu(L"Snip in 3 seconds", L"delay", top);
+    tap(VK_ESCAPE);
+    sleepFor(400);
+    const auto button = onTheToolbar(journey, L"Full screen snip");
+    if (!button) {
+        throw Missing("the toolbar isn't there");
+    }
+    clickRight(middleOf(button->place));
+    clickAt(middleOf(lineIn(journey, L"Recent snips").place));
+    keepMenu(L"Settings", L"toolbar", top);
+    tap(VK_ESCAPE, 2);
+    sleepFor(400);
+
+    tap('1');
+    sleepFor(500);
+    keepView(journey, L"folder " + name);
+    const Rect card = takeAndKeep(journey, L"folder " + name);
+    clickRight(middleOf(card));
+    keepMenu(L"Copy", L"card", {card.left - 300, card.top - 60, card.right + 30, card.bottom + 30});
+    tap(VK_ESCAPE);
+    // As the icon beside the clock does it, which may be hidden there.
+    HWND const icon = FindWindowW(L"SnippingTray", nullptr);
+    PostMessageW(icon, WM_APP, MAKEWPARAM(1500, 1000), MAKELPARAM(WM_CONTEXTMENU, 1));
+    keepMenu(L"Settings", L"icon", {1200, 600, 1920, 1080});
+    PostMessageW(icon, WM_CANCELMODE, 0, 0);
+    sleepFor(500);
+
+    {
+        const WithoutPaper withoutPaper;
+        HWND const settings = openSettings(journey);
+        clickOn(journey, settings, UIA_ListItemControlTypeId, L"Folders");
+        keep(journey, L"settings Folders in use " + name, placeOf(settings));
+        close(settings);
+    }
+
+    const fs::path away = journey.results / L"Moved away";
+    std::error_code error;
+    const auto move = [&](const fs::path& from, const fs::path& to) {
+        return waitUntil([&] { fs::rename(from, to, error); return !error; });
+    };
+    if (expect(move(journey.saved, away), "the folder can be moved away")) {
+        openView(journey);
+        (void)takeAndKeep(journey, L"not saved " + name);
+        expect(move(away, journey.saved), "and back");
+        sleepFor(2000);
+    }
+    before.store.saveFolders(before.folders, before.store.loadFolders());
+
+    Settings windows = before.settings;
+    applyLook(windows, snip::Look::LikeWindows);
+    before.store.save(windows, before.settings);
+    sleepFor(1000);
+    openView(journey);
+    keepView(journey, L"like Windows " + name);
+    (void)takeAndKeep(journey, L"like Windows " + name);
+}
+
+void showAll(const Journey& journey, const std::wstring& name, const Expected& expected) {
+    // The view, with an area being drawn
+    openView(journey);
+    const auto button = onTheToolbar(journey, L"Delay");
+    if (!button) {
+        throw Missing("the toolbar isn't there");
+    }
+    keepView(journey, name);
+    expectShade("the toolbar has the shade of Windows' apps", brightnessAt(pictureOfTheScreen(), {button->place.left + 3, button->place.top + 3}), expected.darkApps);
+    const int height = snip::look::toolbar::Button * expected.scaling / 100;
+    expect(std::abs(button->place.height() - height) <= 1, "and its buttons have the size of this scaling");
+    const Rect place = takeAndKeep(journey, name);
     expect(isIn(place, workArea()), "the preview is on the screen as a whole");
     expectShade("the preview has the shade of Windows itself", brightnessAt(pictureOfTheScreen(), {place.left + 3, place.top + 3}), expected.darkWindows);
 
     // A pin with its menu
     tapWith({VK_LWIN, VK_LSHIFT}, 'D');
     HWND const pin = journey.window(L"SnippingPin", "the pin doesn't come");
-    const Point middle = middleOf(placeOf(pin));
-    glideTo(middle);
-    sendMouse(MOUSEEVENTF_RIGHTDOWN);
-    sendMouse(MOUSEEVENTF_RIGHTUP);
+    clickRight(middleOf(placeOf(pin)));
     (void)lineIn(journey, L"Copy");
     sleepFor(500);
     keep(journey, L"pin " + name, {400, 320, 1300, 1000});
@@ -310,6 +445,7 @@ void showAll(const Journey& journey, const std::wstring& name, const Expected& e
         keep(journey, L"drawing " + name, placeOf(drawing));
         expect(isIn(placeOf(drawing).intersected(workArea()), workArea()) && placeOf(drawing).height() <= workArea().height() + 16,
                "the window for drawing fits on the screen");
+        drawAndKeep(journey, drawing, name);
         close(drawing);
     }
 
@@ -319,6 +455,10 @@ void showAll(const Journey& journey, const std::wstring& name, const Expected& e
     for (const wchar_t* const page : {L"General", L"Folders", L"Crosshair panel", L"Preview", L"Pins", L"GIF", L"Shortcuts", L"About"}) {
         clickOn(journey, settings, UIA_ListItemControlTypeId, page);
         keep(journey, std::wstring(L"settings ") + page + L" " + name, placeOf(settings));
+        if (const std::wstring_view which = page; which == L"General" || which == L"Crosshair panel" || which == L"Preview") {
+            scrollDown(settings, 15);
+            keep(journey, std::wstring(L"settings ") + page + L", the end " + name, placeOf(settings));
+        }
     }
     close(settings);
 }
@@ -333,6 +473,9 @@ void inLook(const Journey& journey, const std::wstring& name, const Expected& ex
             close(left);
         }
         showAll(journey, name, expected);
+        if (expected.hasMore) {
+            showMore(journey, name);
+        }
     } catch (...) {
         tap(VK_ESCAPE, 2);
         back();
@@ -349,12 +492,15 @@ int wmain(int argc, wchar_t** argv) {
     const auto asNew = [] { setDark(false, true); };  // light apps on a dark Windows, as Windows 10 comes
     return play(argc, argv,
                 {{"The settings with the mouse", changesTheSettings},
-                 {"Light", [=](const Journey& journey) { inLook(journey, L"light", {.darkApps = false, .darkWindows = true}, asNew, asNew); }},
+                 {"Light", [=](const Journey& journey) { inLook(journey, L"light", {.darkApps = false, .darkWindows = true, .hasMore = true}, asNew, asNew); }},
+                 {"All light", [=](const Journey& journey) {
+                      inLook(journey, L"all light", {.darkApps = false, .darkWindows = false}, [] { setDark(false, false); }, asNew);
+                  }},
                  {"Dark", [=](const Journey& journey) {
-                      inLook(journey, L"dark", {.darkApps = true, .darkWindows = true}, [] { setDark(true, true); }, asNew);
+                      inLook(journey, L"dark", {.darkApps = true, .darkWindows = true, .hasMore = true}, [] { setDark(true, true); }, asNew);
                   }},
                  {"High contrast", [](const Journey& journey) {
-                      inLook(journey, L"high contrast", {}, [] { setHighContrast(true); }, [] { setHighContrast(false); });
+                      inLook(journey, L"high contrast", {.hasMore = true}, [] { setHighContrast(true); }, [] { setHighContrast(false); });
                   }},
                  {"Larger text", [](const Journey& journey) {
                       inLook(journey, L"larger text", {.darkApps = false, .darkWindows = true}, [] { setTextPercent(150); }, [] { setTextPercent(100); });
