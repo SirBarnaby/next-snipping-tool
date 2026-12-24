@@ -170,10 +170,6 @@ int main() {
     const Screen& screen = screens.front();
     CHECK(!screen.area.empty());
     CHECK(screen.redraw > 0ms && screen.redraw < 100ms);
-    if (screen.turned) {
-        std::puts("the screen is turned, which is not captured yet");
-        return snip::test::checkResult();
-    }
     const auto device = snip::graphics::createDevice(screen.adapter.Get());
     ScreenCapture capture(device, screen);
     sharesOneScreen(capture, device);

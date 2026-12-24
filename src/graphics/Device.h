@@ -17,5 +17,7 @@ struct Device {
 
 // A texture for pixels of the screen. Readable ones can be brought into memory, the others drawn.
 [[nodiscard]] ComPtr<ID3D11Texture2D> makeTexture(const Device& device, UINT width, UINT height, bool readable);
+// One that is drawn too, but that something is drawn into first.
+[[nodiscard]] ComPtr<ID3D11Texture2D> makeTarget(const Device& device, UINT width, UINT height);
 
 }  // namespace snip::graphics

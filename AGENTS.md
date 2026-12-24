@@ -26,8 +26,7 @@ One product, two lines of work:
 - After `lost(Loss::Screen)` frames come again by themselves, also when the screen has another size or place. Each picture says which. After `lost(Loss::Graphics)` make the device and the capture again.
 - Our own windows use `keepOutOfPictures()` (`src/win/OutOfPictures.h`), on layered windows only. They are missing from snips and recordings alike.
 - Times come from `snip::now()` (`src/win/Clock.h`).
-
-Turned screens are not captured yet.
+- A turned screen comes as people see it: picture, changed areas and pointer. Nobody has tried that on a real one yet, so snips of such a screen still ask GDI.
 
 ### How things look
 
@@ -42,6 +41,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 - Make one `Controls` first, then the window. Give it content with `setContent()`, then `show()` and `run()`. In CMake call `snip_use_controls(target)`, which adds the manifest that Windows insists on.
 - It follows light and dark, scaling, size, Tab going round, Alt+F4 and menus that close when the window moves. `onClosing()` can keep it open to ask a question first. Dialogs need `root().XamlRoot()`.
+- After a click on nothing no control has the keyboard. `onKey()` hears of the keys then, and without it they are lost.
 - `onWindowsEnds()` says what would be lost when Windows shuts down. Windows then waits, and the window asks as if it were closed by hand.
 - With `unseen` it works without ever reaching the screen, which the tests use. Tips come through `setTip()`, because they have windows of their own.
 - `controls/Parts.h` has small helpers: finding a part by its name, the mouse pointer, what Narrator should say by itself, and an `Image` for the window. `CropFrameView` draws the frame for cropping, `SaveQuestion` asks before closing.

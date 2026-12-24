@@ -25,7 +25,7 @@ std::vector<Screens::One> Screens::look() {
     std::vector<One> next;
     for (Screen& screen : findScreens()) {
         const auto same = std::ranges::find_if(all_, [&](const One& each) {
-            return each.screen.name == screen.name && each.screen.area == screen.area && each.screen.turned == screen.turned &&
+            return each.screen.name == screen.name && each.screen.area == screen.area && each.screen.turn == screen.turn &&
                    isSameChip(each.screen, screen) && works(each.device);
         });
         if (same != all_.end()) {
@@ -45,9 +45,7 @@ std::vector<Screens::One> Screens::look() {
         if (!one.device.device) {
             one.device = graphics::createDevice(screen.adapter.Get());
         }
-        if (!screen.turned) {
-            one.capture = std::make_shared<ScreenCapture>(one.device, screen);
-        }
+        one.capture = std::make_shared<ScreenCapture>(one.device, screen);
         next.push_back(std::move(one));
     }
     all_ = std::move(next);

@@ -12,6 +12,7 @@
 
 using namespace snip::test;
 using snip::Image;
+using snip::recorder::Area;
 using snip::recorder::Clip;
 using snip::recorder::EditHistory;
 using snip::recorder::FrameRange;
@@ -206,6 +207,59 @@ void rendersInAnyOrder() {
     }
 }
 
+// Whoever compares pictures needs to look nowhere else.
+void saysWhereAPictureDiffers() {
+    Random random(21);
+    std::size_t looked = 0;
+    std::size_t all = 0;
+    for (int round = 0; round < 24; ++round) {
+        Clip clip;
+        clip.store = std::make_shared<PictureStore>(300, 200);
+        Image screen = paint(300, 200, [&](auto, auto) { return random.color(); });
+        const auto pointer = whiteSquare(1 + random.below(20));
+        for (int i = 0; i < 10; ++i) {
+            const std::uint32_t left = random.below(300);
+            const std::uint32_t top = random.below(200);
+            const std::uint32_t bottom = std::min(top + random.below(40), 200U);
+            for (std::uint32_t y = top; y < bottom; ++y) {
+                for (std::uint32_t x = left; x < std::min(left + 25, 300U); ++x) {
+                    setColor(screen, x, y, random.color());
+                }
+            }
+            snip::recorder::PointerPlace place;
+            if (random.below(4) != 0) {
+                place = {.shape = pointer, .left = static_cast<int>(random.below(320)) - 10, .top = static_cast<int>(random.below(220)) - 10};
+            }
+            clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(clip.store->add(screen)), .pointer = place, .delay = Hundredths{4}});
+        }
+        clip.view = {.crop = {.left = random.below(100), .top = random.below(80), .right = 150 + random.below(151), .bottom = 100 + random.below(101)},
+                     .percent = round % 2 == 0 ? 100U : 25 + random.below(75),
+                     .showsPointer = random.below(4) != 0};
+        FrameRenderer renderer(clip);
+        Image before = renderer.render(clip.frames[0]);
+        CHECK((renderer.changed() == Area{.right = before.width(), .bottom = before.height()}));
+        (void)renderer.render(clip.frames[0]);
+        CHECK(!clip.view.showsPointer || clip.frames[0].pointer.shape || renderer.changed().empty());  // the same once more
+        for (int i = 0; i < 30; ++i) {
+            const Image& now = renderer.render(clip.frames[random.below(10)]);  // in any order
+            const Area changed = renderer.changed();
+            CHECK(changed.empty() || (changed.right <= now.width() && changed.bottom <= now.height()));
+            bool isRight = true;
+            for (std::uint32_t y = 0; y < now.height(); ++y) {
+                for (std::uint32_t x = 0; x < now.width(); ++x) {
+                    const bool isIn = x >= changed.left && x < changed.right && y >= changed.top && y < changed.bottom;
+                    isRight = isRight && (isIn || colorAt(now, x, y) == colorAt(before, x, y));
+                    looked += isIn ? 1 : 0;
+                    ++all;
+                }
+            }
+            CHECK(isRight);
+            before = now;
+        }
+    }
+    CHECK(looked < all * 9 / 10);
+}
+
 void hidesWhatStaysTheSame() {
     const Image before = plain(4, 4, 0x101010);
     Image image = before;
@@ -269,6 +323,7 @@ int main() {
     freezesAPart();
     showsCropPointerAndSize();
     rendersInAnyOrder();
+    saysWhereAPictureDiffers();
     hidesWhatStaysTheSame();
     undoesEverything();
     return checkResult();

@@ -28,12 +28,18 @@ const Image& FrameRenderer::render(const ClipFrame& frame) {
         frame.pointer.shape->draw(recorded_, frame.pointer.left - static_cast<int>(view_.crop.left),
                                   frame.pointer.top - static_cast<int>(view_.crop.top));
     }
+    changed_ = {};
+    if (!changed.empty()) {
+        changed_ = {.left = changed.left - view_.crop.left,
+                    .top = changed.top - view_.crop.top,
+                    .right = changed.right - view_.crop.left,
+                    .bottom = changed.bottom - view_.crop.top};
+    }
     if (!resizer_) {
         return recorded_;
     }
-    if (!changed.empty()) {
-        resizer_->resize(recorded_, resized_, changed.top - view_.crop.top,
-                         changed.bottom - view_.crop.top);
+    if (!changed_.empty()) {
+        changed_ = resizer_->resize(recorded_, resized_, changed_.top, changed_.bottom);
     }
     return resized_;
 }

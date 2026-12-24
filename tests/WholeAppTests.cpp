@@ -65,7 +65,7 @@ public:
     }
     [[nodiscard]] recorder::ScreenSource source() {
         readsAtStart_ = read_.load();
-        return {.screen = {.name = L"made up", .area = Screen, .redraw = 13ms, .turned = false, .adapter = {}, .output = {}},
+        return {.screen = {.name = L"made up", .area = Screen, .redraw = 13ms, .turn = {}, .adapter = {}, .output = {}},
                 .follow = [this](capture::Follower& follower) { return add(follower); },
                 .read = [this, reader = std::make_shared<capture::PictureReader>(device_)](const capture::ScreenPicture& picture,
                                                                                            const Rect& part, recorder::Patch& tiles) {

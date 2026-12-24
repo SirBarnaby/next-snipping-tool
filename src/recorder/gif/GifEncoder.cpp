@@ -44,18 +44,19 @@ GifEncoder::GifEncoder(std::uint32_t width, std::uint32_t height, GifSink& sink,
     latestProgress_ = noFrame;
 }
 
-void GifEncoder::add(const Image& image, Hundredths start) {
-    if (image.width() != width_ || image.height() != height_) {
+void GifEncoder::add(const Image& image, Hundredths start, const Area& changed) {
+    if (image.width() != width_ || image.height() != height_ || around(whole(), changed) != whole()) {
         throw std::invalid_argument("Every frame needs the size of the GIF");
     }
     if (finished_) {
         throw std::logic_error("The GIF is finished");
     }
-    const std::shared_ptr<Picture> picture = sparePicture();
-    picture->copy(image);
-    const Area area = changedArea(*latest_, *picture);
+    const Older used = spareOne();
+    const std::shared_ptr<Picture>& picture = used.picture;
+    picture->copy(image, around(used.missed, changed));
+    const Area area = changedArea(*latest_, *picture, changed);
     if (area.empty()) {
-        spare_.push_back(picture);
+        spare_.push_back({.picture = picture, .missed = {}});
         return;  // the one before shows for longer
     }
     checkTime(start);
@@ -64,8 +65,14 @@ void GifEncoder::add(const Image& image, Hundredths start) {
     }
     const bool sharedHasAll = shareNewColors(*picture, area);
     auto progress = std::make_shared<RowProgress>();
+    for (Pending& each : pending_) {
+        each.before.missed = around(each.before.missed, area);
+    }
+    for (Older& each : spare_) {
+        each.missed = around(each.missed, area);
+    }
     pending_.push_back({.start = start,
-                        .before = latest_,
+                        .before = {.picture = latest_, .missed = area},
                         .frame = threads_.start({.before = latest_,
                                                  .wanted = picture,
                                                  .shown = shown_,
@@ -92,13 +99,13 @@ void GifEncoder::finish(Hundredths end) {
     finished_ = true;
 }
 
-std::shared_ptr<Picture> GifEncoder::sparePicture() {
+GifEncoder::Older GifEncoder::spareOne() {
     if (spare_.empty()) {
-        return std::make_shared<Picture>(width_, height_);
+        return {.picture = std::make_shared<Picture>(width_, height_), .missed = whole()};
     }
-    std::shared_ptr<Picture> picture = std::move(spare_.back());
+    Older older = std::move(spare_.back());
     spare_.pop_back();
-    return picture;
+    return older;
 }
 
 // The first frame decides which colors come first in the table, most used first.

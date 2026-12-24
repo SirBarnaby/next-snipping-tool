@@ -16,7 +16,8 @@ bool writeGif(const Clip& clip, gif::GifSink& sink, gif::EncodingThreads& thread
             return false;
         }
         const ClipFrame& frame = clip.frames[i];
-        encoder.add(renderer.render(frame), start);
+        const Image& picture = renderer.render(frame);
+        encoder.add(picture, start, renderer.changed());
         start += frame.delay;
     }
     encoder.finish(start);

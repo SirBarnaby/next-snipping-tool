@@ -33,8 +33,7 @@ std::vector<Screen> findScreens() {
             screen.name = desc.DeviceName;
             screen.area = toRect(desc.DesktopCoordinates);
             screen.redraw = redrawOf(desc.DeviceName);
-            screen.turned = desc.Rotation != DXGI_MODE_ROTATION_IDENTITY &&
-                            desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED;
+            screen.turn = toTurn(desc.Rotation);
             screens.push_back(std::move(screen));
         }
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Image.h"
+#include "recorder/Area.h"
 #include "recorder/Clip.h"
 #include "recorder/PictureStore.h"
 #include "recorder/Resizer.h"
@@ -22,6 +23,8 @@ public:
 
     // Valid until the next call.
     const Image& render(const ClipFrame& frame);
+    // Where that one can differ from the one before it, in its own pixels. The first is new everywhere.
+    [[nodiscard]] const Area& changed() const noexcept { return changed_; }
 
 private:
     std::shared_ptr<const PictureStore> store_;
@@ -31,6 +34,7 @@ private:
     Image recorded_;
     std::optional<Resizer> resizer_;
     Image resized_;
+    Area changed_;
 };
 
 // Paints over what is the same in both pictures, so what a frame adds stands out. `color` is

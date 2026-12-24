@@ -187,7 +187,8 @@ void RecordingPipeline::writeFile(const std::stop_token& stop) {
     gif::GifEncoder encoder(clip_.view.width(), clip_.view.height(), sink_, threads_);
     std::size_t written = 0;
     while (const auto next = frameToWrite(written, encoder, stop)) {
-        encoder.add(renderer.render(next->frame), next->start);
+        const Image& picture = renderer.render(next->frame);
+        encoder.add(picture, next->start, renderer.changed());
         ++written;
     }
     if (written > 0 && !stop.stop_requested()) {
