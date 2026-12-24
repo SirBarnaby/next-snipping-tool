@@ -8,6 +8,9 @@
 #include "ui/Paint.h"
 #include "ui/Sample.h"
 
+#include <winrt/Windows.UI.Input.h>
+#include <winrt/Windows.UI.h>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -50,7 +53,8 @@ TextBlock write(const winrt::hstring& what, double size, bool quiet = false) {
 // Windows puts the circle where words of the usual size are. This moves larger ones up to it.
 RadioButton makeChoice(Text label, const wchar_t* group) {
     const TextBlock block = write(words(label), look::font::Body);
-    block.SizeChanged([block](const auto&, const auto&) {
+    block.SizeChanged([](const auto& sender, const auto&) {
+        const auto block = sender.template as<TextBlock>();
         constexpr double MiddleOfCircle = 16;
         constexpr double AboveWords = 6;
         constexpr double MiddleOfLine = 0.616;  // of how far down the letters stand, in Segoe UI
@@ -185,13 +189,11 @@ void SettingsWindow::showPage(SettingsPage page) {
     title.FontWeight(winrt::Windows::UI::Text::FontWeights::Light());
     xaml::Automation::AutomationProperties::SetHeadingLevel(title, xaml::Automation::Peers::AutomationHeadingLevel::Level1);
     head.Children().Append(title);
-    bool hasExample = false;
     if (page == SettingsPage::Gif && doors_.gifPage) {
         content.Children().Append(doors_.gifPage());
     } else {
         for (const PageRow& row : rowsOf(page)) {
             const bool isExample = row.kind == PageRow::Kind::LivePanel || row.kind == PageRow::Kind::LivePreview;
-            hasExample = hasExample || isExample;
             add(isExample ? head : content, row);
         }
     }
@@ -201,14 +203,14 @@ void SettingsWindow::showPage(SettingsPage page) {
         });
         reset.Margin({0, sizes::Gap, 0, 0});
     }
-    view_.Content(pageOf(head, content, hasExample));
+    view_.Content(pageOf(head, content));
     view_.SelectedItem(view_.MenuItems().GetAt(static_cast<std::uint32_t>(page)));
     refresh();
 }
 
 // The title and what belongs to it, and the rest below. An example stays in sight while the switches for
 // it scroll, unless the window is too low for both.
-xaml::UIElement SettingsWindow::pageOf(const Panel& head, const Panel& content, bool staysInSight) {
+xaml::UIElement SettingsWindow::pageOf(const Panel& head, const Panel& content) {
     const xaml::Controls::ScrollViewer scroll;
     scroll.Content(content);
     const xaml::Controls::Grid whole;
@@ -219,7 +221,7 @@ xaml::UIElement SettingsWindow::pageOf(const Panel& head, const Panel& content, 
     }
     xaml::Controls::Grid::SetRow(scroll, 1);
     whole.Children().Append(scroll);
-    const auto place = [head, content, whole](bool isInPlace) {
+    const auto place = [](const Panel& head, const Panel& content, const xaml::Controls::Grid& whole, bool isInPlace) {
         const auto wanted = isInPlace ? whole.Children() : content.Children();
         if (std::uint32_t at = 0; wanted.IndexOf(head, at)) {
             return;
@@ -233,13 +235,27 @@ xaml::UIElement SettingsWindow::pageOf(const Panel& head, const Panel& content, 
         content.Margin({sizes::Side, isInPlace ? 0.0 : sizes::Top, sizes::Side, sizes::Side});
         wanted.InsertAt(0, head);
     };
-    place(false);
-    if (staysInSight) {
-        const auto look = [place, head, whole](const auto&, const auto&) {
-            place(whole.ActualHeight() >= sizes::Top + head.ActualHeight() + sizes::Gap + sizes::LeastBelow);
+    place(head, content, whole, false);
+    if (const bool hasExample = head.Children().Size() > 1; hasExample) {
+        // They only know each other from afar, or a page that was left would stay in memory.
+        const auto look = [place, first = winrt::make_weak(head), rest = winrt::make_weak(content), all = winrt::make_weak(whole)](const auto&, const auto&) {
+            const auto head = first.get();
+            const auto content = rest.get();
+            const auto whole = all.get();
+            if (head && content && whole) {
+                place(head, content, whole, whole.ActualHeight() >= sizes::Top + head.ActualHeight() + sizes::Gap + sizes::LeastBelow);
+            }
         };
         whole.SizeChanged(look);
         head.SizeChanged(look);
+        // The wheel is for what scrolls, also over what stays. Without a background it wouldn't be heard there.
+        whole.Background(xaml::Media::SolidColorBrush(winrt::Windows::UI::Colors::Transparent()));
+        whole.PointerWheelChanged([below = winrt::make_weak(scroll)](const auto& sender, const xaml::Input::PointerRoutedEventArgs& wheel) {
+            if (const auto scroll = below.get()) {
+                const int turned = wheel.GetCurrentPoint(sender.template as<xaml::UIElement>()).Properties().MouseWheelDelta();
+                scroll.ChangeView(nullptr, scroll.VerticalOffset() - turned, nullptr);
+            }
+        });
     }
     return whole;
 }

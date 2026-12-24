@@ -478,10 +478,7 @@ void DrawWindow::showSheet() {
 void DrawWindow::bindCropFrame() {
     const auto frame = part<xaml::Controls::Canvas>(content_, L"CropFrame");
     place(frame, 0, 0, setup_.picture.width(), setup_.picture.height());
-    const auto at = [frame](const xaml::Input::PointerRoutedEventArgs& pointer) {
-        const auto position = pointer.GetCurrentPoint(frame).Position();
-        return Point{static_cast<int>(std::lround(position.X)), static_cast<int>(std::lround(position.Y))};
-    };
+    const auto at = [frame](const xaml::Input::PointerRoutedEventArgs& pointer) { return controls::toPoint(pointer.GetCurrentPoint(frame).Position()); };
     const auto grip = [this](Point point) {
         return gripAt(*cropping_, point, std::max(1, static_cast<int>(GripReach / room_.ZoomFactor())));
     };
@@ -625,23 +622,6 @@ constexpr std::pair<DrawWindow::Tool, const wchar_t*> OwnPens[] = {
 constexpr std::uint32_t FirstOwn = 100;  // as it is stored. Windows' own have small numbers
 constexpr wchar_t ColorName[] = L"Ink";    // after the name of the pen: 0xRRGGBB
 
-// What opens with a second click on a pen, for its color and width
-xaml::UIElement menuOf(const InkToolbarPenButton& pen) {
-    if (const auto own = pen.try_as<xaml::Controls::InkToolbarCustomPenButton>()) {
-        return own.ConfigurationContent();
-    }
-    const auto menu = xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(pen);
-    const auto flyout = menu ? menu.try_as<xaml::Controls::Flyout>() : nullptr;
-    return flyout ? flyout.Content() : nullptr;
-}
-// In there, and not on the width
-bool isAmongColors(xaml::DependencyObject each) {
-    while (each && !each.try_as<xaml::Controls::GridView>()) {
-        each = xaml::Media::VisualTreeHelper::GetParent(each);
-    }
-    return each != nullptr;
-}
-
 }  // namespace
 
 int DrawWindow::nearestTo(const winrt::Windows::Foundation::Collections::IVector<xaml::Media::Brush>& palette, winrt::Windows::UI::Color wanted) {
@@ -673,13 +653,13 @@ void DrawWindow::findPens() {
     }
 }
 
-// Once its menu opens in high contrast, Windows shows other colors there, chooses the first of them, and
-// says so as if a person had done it. From then on only what is really pressed in the menu counts.
-void DrawWindow::colorChanged(std::size_t pen, bool isByHand) {
+// As the menu of a pen opens in high contrast, Windows shows other colors there, chooses the first of them,
+// and says so as if a person had done it. From then on only what changes while the menu is open counts.
+void DrawWindow::colorChanged(std::size_t pen) {
     Pen& changed = pens_[pen];
     wasInHighContrast_ = wasInHighContrast_ || window_.look().highContrast;
     const auto brush = changed.button.SelectedBrush() ? changed.button.SelectedBrush().try_as<xaml::Media::SolidColorBrush>() : nullptr;
-    if (brush && (isByHand || !wasInHighContrast_)) {
+    if (brush && (changed.isMenuOpen || !wasInHighContrast_)) {
         const auto color = brush.Color();
         const auto now = static_cast<std::uint32_t>(color.R) << 16 | static_cast<std::uint32_t>(color.G) << 8 | color.B;
         changed.isNew = changed.isNew || now != changed.color;
@@ -728,26 +708,27 @@ void DrawWindow::loadPen() {
         if (width && *width >= pen.MinStrokeWidth() && *width <= pen.MaxStrokeWidth()) {
             pen.SelectedStrokeWidth(*width);
         }
-        colorChanged(i, true);
+        pens_[i].isMenuOpen = true;  // this counts in high contrast too
+        colorChanged(i);
         if (color) {
             pens_[i].color = *color & 0xFFFFFF;  // also one that isn't in the list right now
         }
-        pens_[i].isNew = false;
-        pen.RegisterPropertyChangedCallback(InkToolbarPenButton::SelectedBrushProperty(), [this, i](const auto&, const auto&) { colorChanged(i, false); });
-        if (const auto menu = menuOf(pen)) {
-            // Also when the list of colors has dealt with it already. It is told a moment later.
-            const auto pressed = [this, i, isThere = isThere_, here = content_.Dispatcher()](const auto&, const xaml::RoutedEventArgs& what) {
-                const auto source = what.OriginalSource().try_as<xaml::DependencyObject>();
-                if (source && isAmongColors(source)) {
-                    here.RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::Low, [this, i, isThere] {
-                        if (*isThere) {
-                            colorChanged(i, true);
-                        }
-                    });
+        pens_[i].isNew = pens_[i].isMenuOpen = false;
+        pen.RegisterPropertyChangedCallback(InkToolbarPenButton::SelectedBrushProperty(), [this, i](const auto&, const auto&) { colorChanged(i); });
+        if (const auto menu = xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(pen)) {
+            // A moment later, when Windows is done with it.
+            menu.Opened([this, i, isThere = isThere_, here = content_.Dispatcher()](const auto&, const auto&) {
+                here.RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::Low, [this, i, isThere] {
+                    if (*isThere) {
+                        pens_[i].isMenuOpen = true;
+                    }
+                });
+            });
+            menu.Closed([this, i, isThere = isThere_](const auto&, const auto&) {
+                if (*isThere) {
+                    pens_[i].isMenuOpen = false;
                 }
-            };
-            menu.AddHandler(xaml::UIElement::TappedEvent(), winrt::box_value(xaml::Input::TappedEventHandler(pressed)), true);
-            menu.AddHandler(xaml::UIElement::KeyUpEvent(), winrt::box_value(xaml::Input::KeyEventHandler(pressed)), true);
+            });
         }
     }
     const auto last = read(L"Tool");

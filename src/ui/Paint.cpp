@@ -10,17 +10,10 @@ namespace {
 
 bool isHighContrast(const look::Palette& palette) { return palette.edge.alpha != 0; }
 
-// Inside of the place.
-void paintLine(const Canvas& canvas, const Rect& place, int width, look::Color color) {
-    const Rect inside{place.left + width, place.top + width, place.right - width, place.bottom - width};
-    for (const Rect& side : look::outlineAround(inside, width).line) {
-        canvas.fill(side, color);
-    }
-}
 // Only in high contrast, and as wide as the lines of letters at this size.
 void paintEdge(const Canvas& canvas, const Rect& place, int fontSize, const Colors& colors) {
     if (isHighContrast(colors.palette)) {
-        paintLine(canvas, place, std::max(1, fontSize / look::font::Body), colors.palette.edge);
+        canvas.frame(place, std::max(1, fontSize / look::font::Body), colors.palette.edge);
     }
 }
 // High contrast has only the colors that someone has chosen, and none in between. There the button under
@@ -36,7 +29,7 @@ void paintPointed(const Canvas& canvas, const Rect& place, std::size_t button, i
     } else if (pointed.pressed) {
         canvas.fill(place, palette.chosen);
     } else {
-        paintLine(canvas, place, lineWidth, palette.chosen);
+        canvas.frame(place, lineWidth, palette.chosen);
     }
 }
 look::Color inkOn(bool isChosen, bool isHeldDown, const look::Palette& palette) {
@@ -46,6 +39,14 @@ look::Color inkOn(bool isChosen, bool isHeldDown, const look::Palette& palette) 
 Rect wholeOf(const Size& size) { return {0, 0, size.width, size.height}; }
 
 }  // namespace
+
+void paint(const Canvas& canvas, const look::DoubleOutline& outline, look::Color accent) {
+    for (std::size_t side = 0; side < outline.line.size(); ++side) {
+        canvas.fill(outline.inner[side], look::DoubleOutline::InnerColor);
+        canvas.fill(outline.line[side], accent);
+        canvas.fill(outline.outer[side], look::DoubleOutline::OuterColor);
+    }
+}
 
 void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colors, ID2D1Bitmap* snip,
            const Pointed& pointed) {
@@ -65,7 +66,7 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
         canvas.words(button.place, button.words, layout.fontSize, inkOn(false, pointed.button == i && pointed.pressed, palette), Align::Center);
     }
     // Or it would run into a wallpaper of the same color.
-    paintLine(canvas, wholeOf(layout.size), layout.line, palette.panelEdge);
+    canvas.frame(wholeOf(layout.size), layout.line, palette.panelEdge);
     paintEdge(canvas, wholeOf(layout.size), layout.fontSize, colors);
 }
 
@@ -94,7 +95,7 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
         }
         canvas.fill(button.underline, colors.accent);
         if (pointed.focused == i) {
-            paintLine(canvas, button.place, lineWidth, palette.text);
+            canvas.frame(button.place, lineWidth, palette.text);
         }
     }
     paintEdge(canvas, wholeOf(layout.size), layout.fontSize, colors);
@@ -107,11 +108,7 @@ void paint(const Canvas& canvas, const PanelLayout& layout, const Colors& colors
     for (const PanelLayout::Cell& cell : layout.cells) {
         canvas.fill(cell.place, cell.color);
     }
-    for (std::size_t side = 0; side < layout.middle.line.size(); ++side) {
-        canvas.fill(layout.middle.inner[side], look::DoubleOutline::InnerColor);
-        canvas.fill(layout.middle.line[side], colors.accent);
-        canvas.fill(layout.middle.outer[side], look::DoubleOutline::OuterColor);
-    }
+    paint(canvas, layout.middle, colors.accent);
     for (const PanelLayout::Row& row : layout.rows) {
         canvas.words(row.label, row.labelWords, layout.fontSize, palette.quietText);
         canvas.fill(row.swatch, row.swatchColor);

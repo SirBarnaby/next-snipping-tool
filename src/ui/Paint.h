@@ -1,5 +1,6 @@
 #pragma once
 
+#include "theme/AccentLine.h"
 #include "theme/Look.h"
 #include "ui/Canvas.h"
 #include "ui/PanelLayout.h"
@@ -26,6 +27,7 @@ struct Pointed {
     friend bool operator==(const Pointed&, const Pointed&) = default;
 };
 
+void paint(const Canvas& canvas, const look::DoubleOutline& outline, look::Color accent);
 void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colors, ID2D1Bitmap* snip,
            const Pointed& pointed = {});
 // `behind` is what it lies on, as large as the toolbar. Without it that is one color.

@@ -1,6 +1,5 @@
 #include "app/Menu.h"
 
-#include "theme/AccentLine.h"
 #include "theme/Look.h"
 #include "ui/PreviewLayout.h"
 #include "ui/Sample.h"
@@ -26,11 +25,7 @@ Owned<HBITMAP, DeleteObject> menuPicture(const Image& picture, UINT dpi, Pencil&
         canvas.clear({0, 0, 0, 0});
         canvas.picture(place, ui::toBitmap(target, multipliedByAlpha(picture)).Get());
         // Most snips are as white as the menu.
-        const int line = look::scaled(1, dpi);
-        const Rect inside{place.left + line, place.top + line, place.right - line, place.bottom - line};
-        for (const Rect& side : look::outlineAround(inside, line).line) {
-            canvas.fill(side, look::menu::PictureEdge);
-        }
+        canvas.frame(place, look::scaled(look::LineWidth, dpi), look::menu::PictureEdge);
     });
     Bitmap bitmap(room.width, room.height);
     if (bitmap.handle) {
