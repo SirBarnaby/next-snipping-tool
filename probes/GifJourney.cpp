@@ -134,19 +134,20 @@ private:
 struct FrameFacts {
     Time start{0};
     std::optional<std::uint32_t> clock;  // hundredths on the clip's clock
-    std::optional<Point> pointer;        // on the desktop
+    std::optional<Rect> pointer;         // on the desktop, as large as its shape
 };
 struct GifFacts {
+    std::shared_ptr<GifFrames> gif;  // for its pictures, if something is wrong
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     Time length{0};
     std::vector<FrameFacts> frames;
 };
 
-// The upper left corner of whatever lies on the strip. `strip` is in pixels of the picture.
-std::optional<Point> strangerOn(const Image& image, const Rect& strip) {
+// Where something lies on the strip. `strip` is in pixels of the picture.
+std::optional<Rect> strangerOn(const Image& image, const Rect& strip) {
     constexpr int StillThatColor = 60;
-    Point corner{INT_MAX, INT_MAX};
+    Rect place{INT_MAX, INT_MAX, INT_MIN, INT_MIN};
     int pixels = 0;
     for (int y = strip.top; y < strip.bottom; ++y) {
         const auto row = image.row(static_cast<std::uint32_t>(y));
@@ -154,16 +155,17 @@ std::optional<Point> strangerOn(const Image& image, const Rect& strip) {
             const auto pixel = row.subspan(static_cast<std::size_t>(x) * 4, 3);
             const auto off = [&](int channel, std::uint32_t wanted) { return std::abs(std::to_integer<int>(pixel[static_cast<std::size_t>(channel)]) - static_cast<int>(wanted & 0xFF)); };
             if (off(2, StripColor >> 16) > StillThatColor || off(1, StripColor >> 8) > StillThatColor || off(0, StripColor) > StillThatColor) {
-                corner = {std::min(corner.x, x), std::min(corner.y, y)};
+                place = {std::min(place.left, x), std::min(place.top, y), std::max(place.right, x + 1), std::max(place.bottom, y + 1)};
                 ++pixels;
             }
         }
     }
-    return pixels >= 20 ? std::optional(corner) : std::nullopt;
+    return pixels >= 20 ? std::optional(place) : std::nullopt;
 }
 
-GifFacts factsOf(GifFrames gif, const Rect& area, const Rect& clip) {
-    GifFacts facts;
+GifFacts factsOf(GifFrames frames, const Rect& area, const Rect& clip) {
+    GifFacts facts{.gif = std::make_shared<GifFrames>(std::move(frames))};
+    GifFrames& gif = *facts.gif;
     const Rect strip = Rect{clip.left, clip.top + PhotoHeight, clip.right, clip.bottom}.intersected(area).moved(-area.left, -area.top);
     for (std::size_t i = 0; i < gif.delays().size(); ++i) {
         const Image& picture = gif.picture(i);
@@ -171,8 +173,8 @@ GifFacts factsOf(GifFrames gif, const Rect& area, const Rect& clip) {
         facts.height = picture.height();
         FrameFacts frame{.start = facts.length};
         frame.clock = readClock(picture, clip.left - area.left, clip.top - area.top).hundredths;
-        if (const auto corner = strangerOn(picture, strip)) {
-            frame.pointer = Point{corner->x + area.left, corner->y + area.top};
+        if (const auto place = strangerOn(picture, strip)) {
+            frame.pointer = place->moved(area.left, area.top);
         }
         facts.frames.push_back(frame);
         facts.length += gif.delays()[i];
@@ -186,8 +188,35 @@ double stepMs(const FrameFacts& from, const FrameFacts& to) {
 }
 double ms(Time time) { return std::chrono::duration<double, std::milli>(time).count(); }
 
+// A moment on the clip's clock, which only has its lowest 16 digits.
+std::uint32_t onTheClock(Time time) { return static_cast<std::uint32_t>(time / 10ms) & 0xFFFF; }
+
+// What happened while a GIF was recorded, for a report that has to explain something.
+struct Mark {
+    const char* what;
+    Time at;
+};
+
+fs::path pictureFolder;  // for frames that are wrong
+int wrongOnes = 0;
+
+// The frames around one that goes back in time.
+void explainStepBack(const GifFacts& gif, std::size_t at, const std::vector<Mark>& marks) {
+    ++wrongOnes;
+    for (const Mark& mark : marks) {
+        say("        %u on the clip's clock: %s\n", onTheClock(mark.at), mark.what);
+    }
+    for (std::size_t i = at >= 3 ? at - 3 : 0; i < std::min(at + 3, gif.frames.size()); ++i) {
+        const FrameFacts& frame = gif.frames[i];
+        say("        frame %zu at %.2f s shows %u%s\n", i, ms(frame.start) / 1000, frame.clock.value_or(0), i == at ? ", which is earlier than the one before" : "");
+        const auto bytes = snip::files::toPng(gif.gif->picture(i));
+        std::ofstream(pictureFolder / (L"goes back " + std::to_wstring(wrongOnes) + L" frame " + std::to_wstring(i) + L".png"), std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+}
+
 // Size, clock and speed. `pausedMs` is what the clip's clock jumps over, because nothing was recorded.
-bool checkClip(const GifFacts& gif, const Rect& area, double wantedMs, double pausedMs = 0) {
+bool checkClip(const GifFacts& gif, const Rect& area, double wantedMs, double pausedMs = 0, const std::vector<Mark>& marks = {}) {
     bool isRight = expect(static_cast<int>(gif.width) == area.width() && static_cast<int>(gif.height) == area.height(), "the GIF has the size of the area");
     say("        %zu frames, %u x %u, %.2f s\n", gif.frames.size(), gif.width, gif.height, ms(gif.length) / 1000);
     const auto withClock = std::ranges::count_if(gif.frames, [](const FrameFacts& frame) { return frame.clock.has_value(); });
@@ -201,6 +230,9 @@ bool checkClip(const GifFacts& gif, const Rect& area, double wantedMs, double pa
     double clock = 0;
     for (std::size_t i = 2; i < gif.frames.size(); ++i) {  // the first one shows for as long as it takes
         const double step = stepMs(gif.frames[i - 1], gif.frames[i]);
+        if (step < 0) {
+            explainStepBack(gif, i, marks);
+        }
         longest = std::max(longest, step);
         shortest = std::min(shortest, step);
         clock += step;
@@ -222,7 +254,7 @@ bool checkPointer(const GifFacts& gif, const std::vector<Walk::Seen>& seen) {
     constexpr double LongestLag = 150;
     // From a frame to a moment, on the clip's clock.
     const auto msUntil = [](const FrameFacts& frame, Time moment) {
-        return static_cast<double>(static_cast<std::int16_t>(static_cast<std::uint32_t>(moment / 10ms) - *frame.clock)) * 10;
+        return static_cast<double>(static_cast<std::int16_t>(onTheClock(moment) - *frame.clock)) * 10;
     };
     std::size_t meanwhile = 0;  // frames from while it walked. Before and after it isn't on the strip
     std::size_t with = 0;
@@ -238,22 +270,31 @@ bool checkPointer(const GifFacts& gif, const std::vector<Walk::Seen>& seen) {
             continue;
         }
         ++with;
-        double nearest = 1e9;
-        double lag = 0;
-        for (const Walk::Seen& each : seen) {
-            const double after = msUntil(frame, each.at);
-            if (after < -30 || after > LongestLag) {
-                continue;
+        struct Nearest {
+            double away = 1e9;
+            double lag = 0;
+            Point where;
+        };
+        const auto nearestWithin = [&](double from, double to) {
+            Nearest nearest;
+            for (const Walk::Seen& each : seen) {
+                const double after = msUntil(frame, each.at);
+                const double away = std::hypot(each.where.x - frame.pointer->left, each.where.y - frame.pointer->top);
+                if (after >= from && after <= to && away < nearest.away) {
+                    nearest = {.away = away, .lag = after, .where = each.where};
+                }
             }
-            const double away = std::hypot(each.where.x - frame.pointer->x, each.where.y - frame.pointer->y);
-            if (away < nearest) {
-                nearest = away;
-                lag = after;
-            }
-        }
-        if (nearest <= 4) {
+            return nearest;
+        };
+        const Nearest nearest = nearestWithin(-30, LongestLag);
+        if (nearest.away <= 4) {
             ++inPlace;
-            lags.push_back(lag);
+            lags.push_back(nearest.lag);
+        } else if (with - inPlace <= 15) {
+            const Nearest ever = nearestWithin(-10'000, 10'000);
+            say("        at %.2f s it is at %d, %d and %d x %d large. Around then the mouse was no nearer than %.0f pixels, at %d, %d. It came nearest, %.0f pixels, %.0f ms after the clip\n",
+                ms(frame.start) / 1000, frame.pointer->left, frame.pointer->top, frame.pointer->width(), frame.pointer->height(), nearest.away,
+                nearest.where.x, nearest.where.y, ever.away, ever.lag);
         }
     }
     std::ranges::sort(lags);
@@ -538,11 +579,15 @@ void takesASnipMeanwhile(Journey& journey) {
     const Rect area = journey.clipPlace();
     journey.beginRecording(area);
     sleepFor(1000);
+    std::vector<Mark> marks{{"Win+Shift+S is pressed", snip::now()}};
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
     (void)journey.window(L"SnippingView", "the view for a snip doesn't come");
+    marks.push_back({"the view has been seen", snip::now()});
     journey.picture(L"a snip while it records");
     const Rect part{area.left + 100, area.top + 100, area.left + 400, area.top + 300};
     drag({part.left, part.top}, {part.right, part.bottom});
+    waitUntil([] { return !seenWindow(L"SnippingView"); });
+    marks.push_back({"the view is gone", snip::now()});
     expect(journey.newFile(L".png").has_value(), "the snip is saved");
     expect(seenWindow(L"SnipRecordingBar") != nullptr, "the recording goes on");
     glideTo({10, 10});
@@ -551,7 +596,7 @@ void takesASnipMeanwhile(Journey& journey) {
     const auto file = needed(journey.newFile(L".gif"), "no GIF was saved");
     if (!journey.keepsPictures) {
         const GifFacts gif = factsOf(GifFrames(file), area, journey.clipPlace());
-        checkClip(gif, area, ms(gif.length));  // however long the snip took
+        checkClip(gif, area, ms(gif.length), 0, marks);  // however long the snip took
         // The view dims the strip and its panel can lie on it. The pointer is there while it drags.
         const auto strangers = std::ranges::count_if(gif.frames, [](const FrameFacts& frame) { return frame.pointer.has_value(); });
         say("        something lies on the strip in %td of %zu frames\n", strangers, gif.frames.size());
@@ -996,6 +1041,9 @@ void goAllTheWay(Journey& journey) {
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     std::error_code ignored;
     fs::create_directories(journey.saved, ignored);
+    for (const auto& each : fs::directory_iterator(journey.saved, ignored)) {
+        journey.known.insert(each.path());  // from a run before
+    }
     journey.app = startProgram(journey.program, std::wstring(snip::FolderWord) + L" \"" + journey.saved.wstring() + L"\"");
     if (!expect(waitUntil([] { return snip::link::Link::find(snip::link::Role::App) != nullptr; }, 15000), "the program starts")) {
         return;
@@ -1034,6 +1082,7 @@ struct MadeUp {
     int pointerOff = 0;
     bool hasPointer = true;
     int pausedMs = 0;
+    int swapped = -1;  // this frame and the one after it
 };
 // A recording as the program should make it, or with a fault that the checks have to find.
 std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
@@ -1051,7 +1100,8 @@ std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
     constexpr int Frames = 80;
     for (int i = 0; i < Frames; ++i) {
         const Time paused = i >= Frames / 2 ? std::chrono::milliseconds(how.pausedMs) : 0ms;
-        const Time time = 1000s + i * 50ms + paused;
+        const int shows = i == how.swapped ? i + 1 : i == how.swapped + 1 && how.swapped >= 0 ? i - 1 : i;
+        const Time time = 1000s + shows * 50ms + paused;
         paintClip(picture, 0, 0, photo, i, time - 20ms);
         if (how.hasPointer) {
             const Point at = Walk::placeAt(strip, time);
@@ -1082,7 +1132,15 @@ int tryTheChecks() {
     both("One that plays too slowly", {.speed = 1.1}, false, true);
     both("One whose pointer is 30 pixels off", {.pointerOff = 30}, true, false);
     both("One without a pointer", {.hasPointer = false}, true, false);
-    say("%d of 5 not as they should be\n", wrong);
+    pictureFolder = fs::temp_directory_path() / L"GifJourney try";
+    fs::create_directories(pictureFolder);
+    both("One with two frames in the wrong order", {.swapped = 40}, false, true);
+    const auto kept = std::distance(fs::directory_iterator(pictureFolder), {});
+    say("  %td pictures of the frames around it\n", kept);
+    wrong += kept == 6 ? 0 : 1;
+    std::error_code ignored;
+    fs::remove_all(pictureFolder, ignored);
+    say("%d of 6 not as they should be\n", wrong);
     return wrong;
 }
 
@@ -1110,6 +1168,7 @@ int wmain(int argc, wchar_t** argv) {
     Journey journey{.out = first, .program = argv[2], .keepsPictures = argc > 3 && std::wstring(argv[3]) == L"pictures"};
     std::error_code ignored;
     fs::create_directories(journey.out, ignored);
+    pictureFolder = journey.out;
     _wfopen_s(&report, (journey.out / (journey.keepsPictures ? L"journey-pictures.txt" : L"journey.txt")).c_str(), L"w");
     sleepFor(3000);  // the desktop is still starting
     try {
