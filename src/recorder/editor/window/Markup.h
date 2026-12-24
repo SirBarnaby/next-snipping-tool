@@ -10,6 +10,8 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
   <Grid.Resources>
     <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/>
     <SolidColorBrush x:Key="RepeatButtonBackgroundDisabled" Color="Transparent"/>
+    <!-- In high contrast Windows gives this one the color of usual words, on something highlighted. -->
+    <StaticResource x:Key="AppBarEllipsisButtonForegroundPressed" ResourceKey="SystemControlHighlightAltBaseHighBrush"/>
     <StaticResource x:Key="AppBarToggleButtonBackgroundChecked" ResourceKey="SystemControlHighlightListAccentLowBrush"/>
     <StaticResource x:Key="AppBarToggleButtonBackgroundCheckedPointerOver" ResourceKey="SystemControlHighlightListAccentMediumBrush"/>
     <StaticResource x:Key="AppBarToggleButtonBackgroundCheckedPressed" ResourceKey="SystemControlHighlightListAccentHighBrush"/>
