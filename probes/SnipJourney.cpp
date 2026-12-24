@@ -716,6 +716,12 @@ void drawsOnOne(const Journey& journey) {
         expect(isDrawn && isBack && isAgain, "Ctrl+Z and Ctrl+Y right after it");
     }
     choose(L"Arrow");
+    glideTo(on(40, 60));
+    sleepFor(200);
+    CURSORINFO pointer{};
+    pointer.cbSize = sizeof pointer;
+    GetCursorInfo(&pointer);
+    expect(pointer.hCursor == LoadCursorW(nullptr, IDC_CROSS), "the pointer is a cross over the snip");
     drag(on(40, 60), on(200, 60));
     choose(L"Box");
     drag(on(260, 40), on(420, 120));

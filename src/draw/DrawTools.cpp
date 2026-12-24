@@ -131,13 +131,18 @@ void DrawWindow::bindTools() {
         return Point{static_cast<int>(std::lround(at.X)), static_cast<int>(std::lround(at.Y))};
     };
     input.PointerPressed([this, placeIn](const auto&, const auto& pointer) {
+        showPointer();
         if (!pointer.CurrentPoint().Properties().IsRightButtonPressed()) {
             press(placeIn(pointer));
         }
     });
-    input.PointerMoved([this, placeIn](const auto&, const auto& pointer) { moveTo(placeIn(pointer), isDown(VirtualKey::Shift)); });
+    input.PointerMoved([this, placeIn](const auto&, const auto& pointer) {
+        showPointer();
+        moveTo(placeIn(pointer), isDown(VirtualKey::Shift));
+    });
     input.PointerReleased([this](const auto&, const auto&) {
         letGo();
+        showPointer();
         if (!writing_) {
             room_.Focus(xaml::FocusState::Pointer);
         }
@@ -146,10 +151,7 @@ void DrawWindow::bindTools() {
         making_.reset();
         showMaking();
     });
-    input.PointerHovered([this](const auto&, const auto&) {
-        using winrt::Windows::UI::Core::CoreCursorType;
-        controls::showCursor(tool_ == Tool::Text ? CoreCursorType::IBeam : tool_ ? CoreCursorType::Cross : CoreCursorType::Arrow);
-    });
+    input.PointerHovered([this](const auto&, const auto&) { showPointer(); });
     input.PointerExited([](const auto&, const auto&) { controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow); });
 
     if (const auto button = buttonOf(Tool::Text).try_as<InkToolbarPenButton>()) {
@@ -174,6 +176,11 @@ void DrawWindow::bindTools() {
     };
     eraserInput_.PointerPressing(pass(true));
     eraserInput_.PointerMoving(pass(false));
+}
+
+void DrawWindow::showPointer() const {
+    using winrt::Windows::UI::Core::CoreCursorType;
+    controls::showCursor(tool_ == Tool::Text ? CoreCursorType::IBeam : tool_ ? CoreCursorType::Cross : CoreCursorType::Arrow);
 }
 
 void DrawWindow::useTool() {

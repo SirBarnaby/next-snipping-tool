@@ -117,6 +117,7 @@ private:
     void moveTo(Point at, bool isEven);
     void letGo();
     void showMaking();
+    void showPointer() const;  // over the sheet, for the tool that is chosen
     void addLine(Tool tool, std::span<const Spot> points);
     void beginWriting(const Words& words, std::optional<std::size_t> instead);
     void endWriting();
