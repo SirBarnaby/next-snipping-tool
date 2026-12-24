@@ -140,7 +140,13 @@ void onTheSecond(const Journey& journey) {
     expect(GetDpiForWindow(card) == on.dpi, "and at the scaling of that one");
     // To the last pixel in each corner.
     takes(journey, {other.place.left, other.place.top, other.place.left + 333, other.place.top + 222}, "the upper left corner of the second screen is saved");
-    takes(journey, {other.place.right - 640, other.place.top + 20, other.place.right - 1, other.place.top + 420}, "up to its right edge");
+    // The pointer gets no further than the last pixel, which belongs to the snip then.
+    const Rect area{other.place.right - 640, other.place.top + 20, other.place.right, other.place.top + 420};
+    const auto before = journey.filesIn(journey.saved).size();
+    journey.take({area.left, area.top, area.right - 1, area.bottom}, 600);
+    expect(journey.waitForFiles(before + 1, journey.saved, 8000) == before + 1, "up to its right edge");
+    const auto picture = journey.pictureIn(journey.filesIn(journey.saved).back());
+    expect(picture && isCutFrom(*picture, area), "and the last pixel is in it");
 }
 void acrossBoth(const Journey& journey) {
     const Screen other = theOther();
@@ -156,8 +162,11 @@ void theView(const Journey& journey, bool isOnOther) {
     glideTo(middleOf(at.place));
     sleepFor(300);
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
-    HWND const view = journey.window(L"SnippingView", "the view doesn't come");
+    (void)journey.window(L"SnippingView", "the view doesn't come");
     sleepFor(800);
+    HWND view = nullptr;  // each screen has one of its own
+    while ((view = FindWindowExW(nullptr, view, L"SnippingView", nullptr)) != nullptr && !isInside(placeOf(view), at.place)) {
+    }
     tellWindows(isOnOther ? "the view, with the pointer on the second screen" : "the view, with the pointer on the main screen");
     keepPicture(journey, isOnOther ? L"view with the pointer on the second screen" : L"view with the pointer on the main screen");
     if (const auto button = journey.reader.find(view, UIA_ButtonControlTypeId, L"Full screen snip")) {
@@ -168,6 +177,9 @@ void theView(const Journey& journey, bool isOnOther) {
         if (expect(journey.waitForFiles(before + 1, journey.saved) == before + 1, "the whole screen is saved")) {
             const auto picture = journey.pictureIn(journey.filesIn(journey.saved).back());
             say("        it is %u x %u\n", picture ? picture->width() : 0, picture ? picture->height() : 0);
+            if (isOnOther) {  // the taskbar is only on the main screen
+                expect(picture && isCutFrom(*picture, at.place), "and nothing of ours or the pointer is in it");
+            }
         }
     } else {
         expect(false, "the bar has its button for the whole screen");
@@ -199,7 +211,58 @@ void aPin(const Journey& journey) {
     keepPicture(journey, L"pin on the main screen");
     const Rect then = placeOf(pin);
     expect(isInside(then, theMain().place), "a pin can be dragged to the other screen");
-    expect(then.width() == first.width() && then.height() == first.height(), "and keeps its size in pixels");
+    // Only its frame goes with the scaling.
+    const auto isAsLarge = [&](const Rect& place) {
+        const int frame = place.width() - area.width();
+        return frame > 0 && frame < 20 && place.height() - area.height() == frame;
+    };
+    expect(isAsLarge(first) && isAsLarge(then), "and its picture is as large as the snip on both");
+}
+
+// What others do with the pointer on a screen for which Windows draws it into the picture itself.
+void howOthersDoIt(const Journey& journey) {
+    journey.start(snip::EndWord);
+    (void)waitUntil([] { return Link::find(Role::App) == nullptr; }, 20000);
+    sleepFor(1000);
+    for (const Screen& each : {theOther(), theMain()}) {
+        const Point at = middleOf(each.place);
+        const Rect area{at.x - 100, at.y - 100, at.x + 101, at.y + 101};
+        glideTo(at);
+        sleepFor(500);
+        Image plain(static_cast<std::uint32_t>(area.width()), static_cast<std::uint32_t>(area.height()));
+        HDC const screen = GetDC(nullptr);
+        HDC const memory = CreateCompatibleDC(screen);
+        HBITMAP const bitmap = CreateCompatibleBitmap(screen, area.width(), area.height());
+        HGDIOBJ const before = SelectObject(memory, bitmap);
+        BitBlt(memory, 0, 0, area.width(), area.height(), screen, area.left, area.top, SRCCOPY);
+        SelectObject(memory, before);
+        BITMAPINFO format{};
+        format.bmiHeader = {sizeof(BITMAPINFOHEADER), area.width(), -area.height(), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+        GetDIBits(memory, bitmap, 0, static_cast<UINT>(area.height()), plain.pixels().data(), &format, DIB_RGB_COLORS);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+        ReleaseDC(nullptr, screen);
+        say("      %s screen\n", each.isMain ? "main" : "second");
+        say("        BitBlt: %s\n", isCutFrom(plain, area) ? "no pointer" : "the pointer is in it");
+        // Windows' own tool, which has the keys now.
+        const DWORD copies = GetClipboardSequenceNumber();
+        tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+        sleepFor(3000);
+        drag({area.left, area.top}, {area.right, area.bottom}, 800);
+        (void)waitUntil([&] { return GetClipboardSequenceNumber() != copies; }, 5000);
+        sleepFor(1000);
+        const auto theirs = pictureOnTheClipboard();
+        say("        Windows' own tool: %u x %u\n", theirs ? theirs->width() : 0, theirs ? theirs->height() : 0);
+        if (theirs) {
+            say("        %s\n", isCutFrom(*theirs, area) ? "no pointer" : "it isn't like the paper");
+            (void)snip::files::writeNew((journey.results / (each.isMain ? L"Windows' own, main.png" : L"Windows' own, second.png")).wstring(), snip::files::toPng(*theirs));
+        }
+        tap(VK_ESCAPE);
+        sleepFor(1000);
+    }
+    journey.start();
+    (void)waitUntil([] { return Link::find(Role::App) != nullptr; }, 20000);
+    sleepFor(1000);
 }
 
 }  // namespace
@@ -213,6 +276,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"Across both", acrossBoth},
                  {"With the pointer on the second screen", [](const Journey& journey) { theView(journey, true); }},
                  {"With the pointer on the main screen", [](const Journey& journey) { theView(journey, false); }},
-                 {"A pin", aPin}},
+                 {"A pin", aPin},
+                 {"The pointer, for others", howOthersDoIt}},
                 5);
 }
