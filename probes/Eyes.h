@@ -52,6 +52,13 @@ inline snip::Rect placeOf(HWND window) {
     return snip::capture::toRect(place);
 }
 
+// What the taskbar leaves of the main screen.
+inline snip::Rect workArea() {
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    return snip::capture::toRect(work);
+}
+
 // What Narrator would find in a window.
 class Reader {
 public:
