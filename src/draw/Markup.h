@@ -8,7 +8,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Grid.RowDefinitions>
-    <RowDefinition Height="48"/>
+    <RowDefinition Height="Auto" MinHeight="48"/>
     <RowDefinition Height="Auto"/>
     <RowDefinition Height="*"/>
   </Grid.RowDefinitions>
@@ -26,7 +26,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <AppBarButton x:Name="Crop" LabelPosition="Collapsed" Width="48"><AppBarButton.Icon><FontIcon Glyph="&#xE7A8;"/></AppBarButton.Icon></AppBarButton>
     </CommandBar>
     <InkToolbar x:Name="Tools" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-    <CommandBar Grid.Column="2" DefaultLabelPosition="Right" Background="Transparent" VerticalAlignment="Center"
+    <CommandBar x:Name="Results" Grid.Column="2" DefaultLabelPosition="Right" Background="Transparent" VerticalAlignment="Center"
                 OverflowButtonVisibility="Collapsed" IsDynamicOverflowEnabled="False">
       <AppBarButton x:Name="Copy"><AppBarButton.Icon><FontIcon Glyph="&#xE8C8;"/></AppBarButton.Icon></AppBarButton>
       <AppBarButton x:Name="Save"><AppBarButton.Icon><FontIcon Glyph="&#xE74E;"/></AppBarButton.Icon></AppBarButton>
@@ -39,7 +39,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <ColumnDefinition Width="Auto"/>
     </Grid.ColumnDefinitions>
     <TextBlock x:Name="CropWords" Margin="16,0" VerticalAlignment="Center"/>
-    <CommandBar Grid.Column="1" DefaultLabelPosition="Right" Background="Transparent" VerticalAlignment="Center"
+    <CommandBar x:Name="CropChoices" Grid.Column="1" DefaultLabelPosition="Right" Background="Transparent" VerticalAlignment="Center"
                 OverflowButtonVisibility="Collapsed" IsDynamicOverflowEnabled="False">
       <AppBarButton x:Name="Done"><AppBarButton.Icon><FontIcon Glyph="&#xE73E;"/></AppBarButton.Icon></AppBarButton>
       <AppBarButton x:Name="Cancel"><AppBarButton.Icon><FontIcon Glyph="&#xE711;"/></AppBarButton.Icon></AppBarButton>
@@ -69,7 +69,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
           <Image x:Name="Picture" Stretch="Fill"/>
           <InkCanvas x:Name="Ink"/>
           <Canvas x:Name="Written" IsHitTestVisible="False"/>
-          <Canvas x:Name="Making"/>
+          <Canvas x:Name="Making" ManipulationMode="None"/>
           <Canvas x:Name="CropFrame" Visibility="Collapsed" Background="Transparent" ManipulationMode="None"/>
         </Canvas>
       </Grid>

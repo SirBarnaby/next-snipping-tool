@@ -2,6 +2,8 @@
 
 #include "controls/Xaml.h"
 #include "core/Image.h"
+#include "win/CrossPointer.h"
+#include "win/Dpi.h"
 
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.System.h>
@@ -10,6 +12,7 @@
 #include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -64,6 +67,30 @@ inline void showCursor(winrt::Windows::UI::Core::CoreCursorType type) {
     using namespace winrt::Windows::UI::Core;
     if (const CoreWindow window = CoreWindow::GetForCurrentThread()) {
         window.PointerCursor(CoreCursor(type, 0));
+    }
+}
+
+// The cross for choosing an area, in the color of the line that it draws. Windows' controls only know
+// Windows' own pointers, so this is needed with each move over the place it is for. showCursor() ends it.
+inline void showCross(look::Color line) {
+    static thread_local CrossPointer cross;
+    POINT at{};
+    GetCursorPos(&at);
+    SetCursor(cross.get(line, dpiOf(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST))));
+}
+
+// A bar whose words stand beside its icons. Windows makes it as high as words of the usual size need, and
+// cuts larger ones off. Also for later, when the size has changed.
+inline void fitToWords(const xaml::Controls::CommandBar& bar, int textPercent) {
+    constexpr double Usual = 40;
+    constexpr double Words = 16;   // a line at the usual size
+    constexpr double Around = 24;  // above and below them
+    bar.Resources().Insert(winrt::box_value(L"AppBarThemeCompactHeight"),
+                           winrt::box_value(std::max(Usual, std::ceil(Words * textPercent / 100 + Around))));
+    // It only looks there while it is put together.
+    if (const auto how = bar.Template()) {
+        bar.Template(nullptr);
+        bar.Template(how);
     }
 }
 
