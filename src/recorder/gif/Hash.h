@@ -15,7 +15,8 @@ template <typename Slots, typename ColorAt>
 constexpr std::size_t findSlot(const Slots& slots, Rgb color, const ColorAt& colorAt) noexcept {
     assert(slots.size() > 1 && std::has_single_bit(slots.size()));
     constexpr std::uint32_t Multiplier = 2654435761;  // Knuth's multiplicative hash
-    std::size_t slot = (color * Multiplier) >> (32 - std::countr_zero(slots.size()));
+    // The upper bits of the product, as many as there are slots for.
+    auto slot = static_cast<std::size_t>((std::uint64_t{color * Multiplier} * slots.size()) >> 32);
     while (slots[slot] != 0 && colorAt(slots[slot] - 1U) != color) {
         slot = (slot + 1) % slots.size();
     }
