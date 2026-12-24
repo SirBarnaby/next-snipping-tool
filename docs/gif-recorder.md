@@ -221,6 +221,7 @@ Portable, no Windows headers, tested anywhere:
 | `Recorder` | Reads the pictures on a thread of its own and hands them to the pipeline |
 | `PointerTracker` | Where the pointer is in the recorded area, and what it looks like |
 | `RecordingPipeline` | Takes captured frames, keeps them and writes the GIF, on two threads of its own |
+| `Tiles` | How a picture is cut into tiles, and what has changed of it |
 | `PictureStore`, `TileLists`, `PixelPacker` | Keeps pictures without loss, as tiles that frames share |
 | `Area`, `Color`, `Hundredths` | A part of a picture, a color and GIF's unit of time, shared by all of these |
 | `Clip`, `EditHistory` | The frames as edited so far: which picture, how long, where the pointer is, crop and size. Undo and redo |
@@ -265,6 +266,8 @@ GIF stores delays in hundredths of a second. Browsers play a delay of 2 or more 
 `FrameClock` works on a fixed grid of whole steps and takes what was on screen at each of them. If nothing changed between two grid times there is no new frame and the last one shows for longer. The screen's own rate is never used, so 60 Hz and 1000 Hz screens give the same GIF. Below 100 Hz the moment the picture appeared is used as its time instead of the grid, because the grid and the screen would beat against each other and movement would stutter.
 
 ## The recording in memory
+
+The capture says where the screen differs from the picture before. Only the tiles that this touches are read from the graphics chip, compared and stored. If a frame is left out, what it had changed goes to the next one.
 
 A frame is a grid of 64 by 64 pixel tiles. A tile that did not change is shared with the frame before, so a still screen costs nothing and deleting a frame never damages its neighbors, which it does in tools that store only differences. Tiles never change once stored, so undo keeps a list of frames, not pictures.
 
@@ -379,6 +382,23 @@ Open: a second thread for storing should end the replacing at 50 a second. In th
 
 Resizing uses a sinc filter in a Hamming window. Against sharper filters it saves 5 to 20% of the file, and text looks the same.
 
+### What it costs while it records
+
+Measured with the probe `RecordingCost` on the test PC while nothing else kept it busy: 6 seconds at 50 frames a second. The screen is made up, but its pictures lie on the graphics chip and come as the capture hands them over. "Before" is when the whole recorded area was read and compared for each frame.
+
+| Clip | Processor for each frame, before | Now | Frames left out, before | Now |
+|---|---|---|---|---|
+| Someone types, 1920 by 1080 | 6.3 ms | 2.0 ms | 0 | 0 |
+| A page scrolls in half of the screen, 1920 by 1080 | 53.5 ms | 42.2 ms | 0 | 0 |
+| A photo moves over the whole screen, 1920 by 1080 | 94.2 ms | 73.0 ms | 63 of 303 | 32 of 302 |
+| Someone types, 3840 by 2160 | 40.4 ms | 20.5 ms | 106 of 303 | 7 of 304 |
+| A page scrolls in half of the screen, 3840 by 2160 | 88.0 ms | 74.9 ms | 166 of 301 | 17 of 301 |
+| A photo moves over the whole screen, 3840 by 2160 | 103.5 ms | 72.2 ms | 241 of 301 | 242 of 306 |
+
+So a video over a whole 4K screen can't be recorded well: four of five frames are missing. As a GIF it would hardly be of use either, since a second of it takes about 40 MB.
+
+While other programs keep every core busy, most frames are lost at 50 a second, also of a smaller recording. That was measured before the change and not again since.
+
 ### The real screen
 
 One run of the probe `RecordScreen` on the test PC: 12 seconds of the whole screen, 1920 by 1080 at 75 Hz, 50 frames a second, while other programs kept all cores 87% busy.
@@ -424,6 +444,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - Clip editing: every operation and its undo, on small made-up clips.
 - `RecordingPipeline` with a slow disk, a full disk, no memory left, and thrown away halfway. In each case the frames that were kept must be in the file or in the clip.
 - `FrameRenderer`: frames in any order must look the same as each on its own.
+- `ChangedAreasRecordingTests` records random screens, with windows that move, pages that scroll, a pointer and areas across every edge, while nobody keeps up. Each stored picture must be one that was shown, to the last pixel, and the GIF the same as from whole pictures.
 - The editor's window: real, but unseen, and used the way Narrator does it, with what it would read out. Each test has a process of its own.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
