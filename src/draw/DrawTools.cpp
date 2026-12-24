@@ -5,6 +5,7 @@
 #include "controls/Parts.h"
 #include "draw/Markup.h"
 #include "text/Text.h"
+#include "theme/AccentLine.h"
 #include "theme/Look.h"
 
 #include <winrt/Windows.Devices.Input.h>
@@ -123,8 +124,9 @@ void DrawWindow::bindTools() {
     const auto making = part<xaml::Controls::Canvas>(content_, L"Making");
     line_.IsHitTestVisible(false);
     const auto accent = xaml::Application::Current().Resources().Lookup(winrt::box_value(L"SystemControlHighlightAccentBrush"));
-    const std::array<xaml::Media::Brush, 3> strokes{xaml::Media::SolidColorBrush(toColor(0x000000)), accent.as<xaml::Media::Brush>(),
-                                                    xaml::Media::SolidColorBrush(toColor(0xFFFFFF))};
+    const auto solid = [](look::Color color) { return xaml::Media::SolidColorBrush({255, color.red, color.green, color.blue}); };
+    const std::array<xaml::Media::Brush, 3> strokes{solid(look::DoubleOutline::OuterColor), accent.as<xaml::Media::Brush>(),
+                                                    solid(look::DoubleOutline::InnerColor)};
     for (std::size_t i = 0; i < frame_.size(); ++i) {
         frame_[i].Stroke(strokes[i]);
         frame_[i].IsHitTestVisible(false);
@@ -153,36 +155,47 @@ void DrawWindow::bindTools() {
     if (hasPen) {
         making.ManipulationMode(xaml::Input::ManipulationModes::System);  // a finger moves the sheet
     }
-    const auto at = [making](const xaml::Input::PointerRoutedEventArgs& pointer) {
-        const auto position = pointer.GetCurrentPoint(making).Position();
-        return Point{static_cast<int>(std::lround(position.X)), static_cast<int>(std::lround(position.Y))};
-    };
+    const auto at = [making](const xaml::Input::PointerRoutedEventArgs& pointer) { return controls::toPoint(pointer.GetCurrentPoint(making).Position()); };
+    const auto draws = [this](const xaml::Input::PointerRoutedEventArgs& pointer) { return drawsWith_ == pointer.Pointer().PointerId(); };
     making.PointerPressed([this, making, at, hasPen](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
         const bool isFinger = pointer.Pointer().PointerDeviceType() == winrt::Windows::Devices::Input::PointerDeviceType::Touch;
-        if (!tool_ || pointer.GetCurrentPoint(making).Properties().IsRightButtonPressed() || (isFinger && hasPen)) {
+        if (!tool_ || drawsWith_ || pointer.GetCurrentPoint(making).Properties().IsRightButtonPressed() || (isFinger && hasPen)) {
             return;
         }
         (void)making.CancelDirectManipulations();  // a pen would move the sheet too
-        making.CapturePointer(pointer.Pointer());
+        if (!making.CapturePointer(pointer.Pointer())) {
+            return;  // nobody would hear where it is let go
+        }
+        drawsWith_ = pointer.Pointer().PointerId();
         room_.Focus(xaml::FocusState::Programmatic);  // the keys are for the sheet now
         press(at(pointer));
+        showPointer();
         pointer.Handled(true);
     });
-    making.PointerMoved([this, making, at](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+    making.PointerMoved([this, making, at, draws](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
         if (pointer.OriginalSource() == making) {
             showPointer();
         } else if (!writing_) {
             controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow);  // over the button of a blur
         }
-        moveTo(at(pointer), isDown(VirtualKey::Shift));
+        if (draws(pointer)) {
+            moveTo(at(pointer), isDown(VirtualKey::Shift));
+        }
     });
-    making.PointerReleased([this, making](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
-        letGo();  // before the capture goes, which would be the end of it
-        making.ReleasePointerCapture(pointer.Pointer());
+    making.PointerReleased([this, making, draws](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+        if (draws(pointer)) {
+            drawsWith_.reset();
+            letGo();
+            showPointer();
+            making.ReleasePointerCapture(pointer.Pointer());
+        }
     });
-    making.PointerCaptureLost([this](const auto&, const auto&) {
-        making_.reset();
-        showMaking();
+    making.PointerCaptureLost([this, draws](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+        if (draws(pointer)) {
+            drawsWith_.reset();
+            making_.reset();
+            showMaking();
+        }
     });
     making.PointerExited([](const auto&, const auto&) { controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow); });
 
@@ -192,15 +205,11 @@ void DrawWindow::bindTools() {
 
     // Windows' eraser knows only its own strokes. This says where it is, on a thread of Windows' own.
     using winrt::Windows::UI::Input::Inking::Core::CoreInkIndependentInputSource;
-    const auto placeIn = [](const winrt::Windows::UI::Core::PointerEventArgs& pointer) {
-        const auto place = pointer.CurrentPoint().Position();
-        return Point{static_cast<int>(std::lround(place.X)), static_cast<int>(std::lround(place.Y))};
-    };
     eraserInput_ = CoreInkIndependentInputSource::Create(ink_.InkPresenter());
-    const auto pass = [this, placeIn, isErasing = isErasing_, here = content_.Dispatcher()](bool isPress) {
-        return [this, placeIn, isErasing, here, isPress](const auto&, const winrt::Windows::UI::Core::PointerEventArgs& pointer) {
+    const auto pass = [this, isErasing = isErasing_, here = content_.Dispatcher()](bool isPress) {
+        return [this, isErasing, here, isPress](const auto&, const winrt::Windows::UI::Core::PointerEventArgs& pointer) {
             if (*isErasing && pointer.CurrentPoint().IsInContact()) {
-                here.RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::Normal, [this, isErasing, at = placeIn(pointer), isPress] {
+                here.RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::Normal, [this, isErasing, at = controls::toPoint(pointer.CurrentPoint().Position()), isPress] {
                     if (*isErasing) {  // or the window may be gone
                         eraseAt(at, isPress);
                     }

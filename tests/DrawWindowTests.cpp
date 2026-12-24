@@ -619,6 +619,9 @@ void remembersThePen(const std::wstring& place) {
     };
     using xaml::Controls::InkToolbarTool;
     openAndClose(false, [&](const auto& tools) {
+        // The menus are there from the start. In high contrast only what is chosen in them counts.
+        CHECK(xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(pen(tools, InkToolbarTool::BallpointPen)) != nullptr);
+        CHECK(xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(tools.Children().GetAt(0).template as<xaml::FrameworkElement>()) != nullptr);
         CHECK(pen(tools, InkToolbarTool::Highlighter).SelectedBrushIndex() == 3 && pen(tools, InkToolbarTool::BallpointPen).SelectedStrokeWidth() == 9);
         pen(tools, InkToolbarTool::BallpointPen).SelectedBrushIndex(5);
     });

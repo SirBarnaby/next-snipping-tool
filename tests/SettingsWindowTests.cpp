@@ -223,6 +223,10 @@ void keepsTheExampleInSight(Tested& tested) {
         CHECK(tested.waitFor([&] { return isInside(tested.window.example(), scroll()); }));
         resize(usual.bottom - usual.top);
         CHECK(tested.waitFor([&] { return !isInside(tested.window.example(), scroll()); }));
+        // Nothing of a page stays behind.
+        const auto left = winrt::make_weak(scroll());
+        tested.window.showPage(SettingsPage::General);
+        CHECK(tested.waitFor([&] { return !left.get(); }));
     }
 }
 

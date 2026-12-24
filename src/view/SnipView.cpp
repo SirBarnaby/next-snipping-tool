@@ -619,7 +619,15 @@ void SnipView::mouse(UINT message, Point at) {
             ReleaseCapture();
             break;
         case WM_RBUTTONUP: wish = scene.pressRight(); break;
-        default: break;
+        default:
+            // While the button is held Windows doesn't ask which pointer to show, and another screen may need
+            // another size.
+            for (const auto& pane : panes_) {
+                if (scene.state() == Choosing::State::Open && !scene.showsToolbar() && pane->area().contains(at)) {
+                    pane->showPointer();
+                }
+            }
+            break;
     }
     handleWish(wish);
     goOnAfter();

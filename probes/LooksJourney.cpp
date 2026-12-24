@@ -18,12 +18,11 @@
 #include "theme/Look.h"
 #include "win/Registry.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <functional>
-#include <future>
 #include <optional>
-#include <thread>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -162,18 +161,21 @@ void close(HWND window) {
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "it can be closed");
     sleepFor(500);
 }
-void scrollDown(HWND window, int times = 1) {
-    const Rect place = placeOf(window);
-    glideTo({place.right - 60, (place.top + place.bottom) / 2});
+void turnTheWheel(Point at, int clicks) {
+    glideTo(at);
     INPUT input{};
     input.type = INPUT_MOUSE;
     input.mi.dwFlags = MOUSEEVENTF_WHEEL;
-    input.mi.mouseData = static_cast<DWORD>(-2 * WHEEL_DELTA);
-    for (int i = 0; i < times; ++i) {
+    input.mi.mouseData = static_cast<DWORD>((clicks < 0 ? -1 : 1) * WHEEL_DELTA);
+    for (int i = 0; i < std::abs(clicks); ++i) {
         SendInput(1, &input, sizeof input);
-        sleepFor(50);
+        sleepFor(25);
     }
     sleepFor(500);
+}
+void scrollDown(HWND window, int times = 1) {
+    const Rect place = placeOf(window);
+    turnTheWheel({place.right - 60, (place.top + place.bottom) / 2}, -2 * times);
 }
 // Scrolls if it is further down on the page.
 void clickOn(const Journey& journey, HWND window, CONTROLTYPEID kind, const wchar_t* name) {
@@ -368,6 +370,45 @@ void moveFolder(const fs::path& from, const fs::path& to) {
     if (!waitUntil([&] { fs::rename(from, to, error); return !error; })) {
         throw Missing("the folder can't be moved");
     }
+}
+
+// The example on a page stays in place, and the switches below it scroll, wherever on the page the wheel is.
+void scrollsOverTheExample(const Journey& journey) {
+    const WithoutPaper withoutPaper;
+    HWND const window = openSettings(journey);
+    for (const wchar_t* const page : {L"Crosshair panel", L"Preview"}) {
+        clickOn(journey, window, UIA_ListItemControlTypeId, page);
+        // The list at the left has the same words, and smaller.
+        const auto texts = journey.reader.all(window, UIA_TextControlTypeId, page);
+        const auto title = std::max_element(texts.begin(), texts.end(), [](const auto& one, const auto& other) { return one.place.height() < other.place.height(); });
+        auto switches = journey.reader.all(window, UIA_ButtonControlTypeId);
+        std::erase_if(switches, [&](const auto& each) {
+            return title == texts.end() || each.place.left < title->place.left - 20 || each.place.top < title->place.bottom || each.place.bottom > placeOf(window).bottom - 20;
+        });
+        if (switches.empty()) {
+            throw Missing("something is missing on that page");
+        }
+        const auto isHigher = [](const auto& one, const auto& other) { return one.place.top < other.place.top; };
+        const auto first = std::min_element(switches.begin(), switches.end(), isHigher);
+        const auto part = std::max_element(switches.begin(), switches.end(), isHigher);  // is still in sight after it
+        const auto topNow = [&] {
+            const auto now = journey.reader.find(window, UIA_ButtonControlTypeId, part->name, true, 1000);
+            return now ? now->place.top : -10000;
+        };
+        const Point onTitle = middleOf(title->place);
+        const Point onExample{title->place.left + 60, (title->place.bottom + first->place.top) / 2};
+        const Point beside{placeOf(window).right - 60, onExample.y};
+        for (const auto& [where, at] : {std::pair{"over the title", onTitle}, std::pair{"over the example", onExample}, std::pair{"beside the example", beside}}) {
+            const int before = topNow();
+            turnTheWheel(at, -1);
+            const int after = topNow();
+            turnTheWheel(at, 1);
+            const int again = topNow();
+            say("        %ls, %s: \"%ls\" goes from %d to %d and back to %d\n", page, where, part->name.c_str(), before, after, again);
+            expect(after < before && again == before, "the wheel scrolls the page there too");
+        }
+    }
+    close(window);
 }
 
 // The settings as they were, whatever happens in between.
@@ -671,7 +712,7 @@ void keepsTheColor(const Journey& journey) {
                 tapWith({VK_LSHIFT}, VK_TAB);
                 sleepFor(300);
             } else if (what == Does::ChoosesGreen) {
-                const Point at{button.x - 78, button.y + 142};  // in the second row
+                const Point at{button.x - 80, button.y + 192};  // in the third row
                 green = pixelOf(pictureOfTheScreen(), at.x, at.y);
                 clickAt(at);
                 sleepFor(500);
@@ -713,235 +754,16 @@ void keepsTheColor(const Journey& journey) {
     expect(arrowAfter(Does::OpensTheMenu, L"after green, with the menu").first == green, "also after the usual menu was open");
 }
 
-// ---- What Windows' own tool draws around an area, beside ours
-
-constexpr std::array<std::uint32_t, 5> Tiles{0xFFFFFF, 0x000000, 0x808080, 0x0078D7, 0xE81123};
-constexpr int TileWidth = 160;
-constexpr int TileHeight = 100;
-std::uint32_t tileAt(int x, int y) { return Tiles[static_cast<std::size_t>(x / TileWidth + 2 * (y / TileHeight)) % Tiles.size()]; }
-
-class Floor {
-public:
-    Floor() {
-        std::promise<void> ready;
-        thread_ = std::thread([this, &ready] {
-            WNDCLASSW description{};
-            description.lpfnWndProc = [](HWND window, UINT message, WPARAM wide, LPARAM data) -> LRESULT {
-                if (message == WM_PAINT) {
-                    PAINTSTRUCT about{};
-                    HDC const device = BeginPaint(window, &about);
-                    for (int y = 0; y < 1080; y += TileHeight) {
-                        for (int x = 0; x < 1920; x += TileWidth) {
-                            const RECT tile{x, y, x + TileWidth, y + TileHeight};
-                            const std::uint32_t color = tileAt(x, y);
-                            SetDCBrushColor(device, RGB(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF));
-                            FillRect(device, &tile, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-                        }
-                    }
-                    EndPaint(window, &about);
-                    return 0;
-                }
-                return DefWindowProcW(window, message, wide, data);
-            };
-            description.hInstance = GetModuleHandleW(nullptr);
-            description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-            description.lpszClassName = L"ProbeFloor";
-            RegisterClassW(&description);
-            HWND const window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, description.lpszClassName, L"Floor", WS_POPUP, 0, 0, 1920, 1080, nullptr, nullptr,
-                                                description.hInstance, nullptr);
-            ShowWindow(window, SW_SHOW);
-            SetForegroundWindow(window);
-            UpdateWindow(window);
-            ready.set_value();
-            MSG message;
-            while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-                DispatchMessageW(&message);
-            }
-            DestroyWindow(window);
-        });
-        ready.get_future().wait();
-        sleepFor(500);
-    }
-    ~Floor() {
-        PostThreadMessageW(GetThreadId(thread_.native_handle()), WM_QUIT, 0, 0);
-        thread_.join();
-    }
-    Floor(const Floor&) = delete;
-    Floor& operator=(const Floor&) = delete;
-
-private:
-    std::thread thread_;
-};
-
-// Without the pointer
-Image rawScreen() {
-    glideTo(pointerNow(), 10);
-    const int width = GetSystemMetrics(SM_CXSCREEN);
-    const int height = GetSystemMetrics(SM_CYSCREEN);
-    Image image(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
-    HDC const screen = GetDC(nullptr);
-    HDC const memory = CreateCompatibleDC(screen);
-    HBITMAP const bitmap = CreateCompatibleBitmap(screen, width, height);
-    HGDIOBJ const before = SelectObject(memory, bitmap);
-    BitBlt(memory, 0, 0, width, height, screen, 0, 0, SRCCOPY | CAPTUREBLT);
-    SelectObject(memory, before);
-    BITMAPINFO format{};
-    format.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-    GetDIBits(memory, bitmap, 0, static_cast<UINT>(height), image.pixels().data(), &format, DIB_RGB_COLORS);
-    for (std::size_t i = 3; i < image.pixels().size(); i += 4) {
-        image.pixels()[i] = std::byte{0xFF};
-    }
-    DeleteObject(bitmap);
-    DeleteDC(memory);
-    ReleaseDC(nullptr, screen);
-    return image;
-}
-
-void keepLarge(const Journey& journey, const std::wstring& name, const Image& from, const Rect& part, int times) {
-    Image large(static_cast<std::uint32_t>(part.width() * times), static_cast<std::uint32_t>(part.height() * times));
-    for (std::uint32_t y = 0; y < large.height(); ++y) {
-        for (std::uint32_t x = 0; x < large.width(); ++x) {
-            const std::uint32_t color = 0xFF000000 | pixelOf(from, part.left + static_cast<int>(x) / times, part.top + static_cast<int>(y) / times);
-            std::memcpy(large.row(y).data() + static_cast<std::size_t>(x) * 4, &color, sizeof color);
-        }
-    }
-    (void)snip::files::writeNew((journey.results / (name + L".png")).wstring(), snip::files::toPng(large));
-}
-
-bool isWindowsToolThere() {
-    HWND const window = FindWindowW(L"Windows.UI.Core.CoreWindow", L"Screen Snipping");
-    DWORD cloaked = 1;
-    return window && SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked == 0;
-}
-
-void measureEdge(const Journey& journey, const std::wstring& name, bool isOurs) {
-    const Rect area{560, 350, 1360, 850};
-    glideTo({area.left, area.top});
-    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
-    if (!waitUntil([&] { return isOurs ? seenWindow(L"SnippingView") != nullptr : isWindowsToolThere(); })) {
-        throw Missing("the tool doesn't come");
-    }
-    sleepFor(2000);
-    const Image dimmed = rawScreen();
-    press();
-    glideTo({area.right, area.bottom}, 600);
-    sleepFor(1000);
-    const Image screen = rawScreen();
-    ICONINFO about{};
-    if (GetIconInfo(shownPointer(), &about)) {
-        BITMAP size{};
-        GetObjectW(about.hbmMask, sizeof size, &size);
-        say("      %ls: the pointer is %s, %ld x %ld, points at %lu, %lu%s\n", name.c_str(), shownPointer() == LoadCursorW(nullptr, IDC_CROSS) ? "Windows' cross" : "another one", size.bmWidth,
-            size.bmHeight, about.xHotspot, about.yHotspot, about.hbmColor ? ", with colors" : "");
-        DeleteObject(about.hbmMask);
-        DeleteObject(about.hbmColor);
-    }
-    keepLarge(journey, L"edge left " + name, screen, {area.left - 12, area.top + 30, area.left + 12, area.top + 270}, 4);
-    keepLarge(journey, L"edge corner " + name, screen, {area.left - 12, area.top - 12, area.left + 28, area.top + 28}, 12);
-    keepLarge(journey, L"edge lower corner " + name, screen, {area.right - 28, area.bottom - 28, area.right + 12, area.bottom + 12}, 12);
-    keep(journey, L"edge all " + name, {area.left - 60, area.top - 60, area.right + 60, area.bottom + 60});
-    constexpr int Reach = 7;
-    const auto tell = [&](const char* side, Point at, Point step) {  // from the outside in
-        say("        %-6s on %06X: ", side, tileAt(at.x, at.y));
-        for (int i = -Reach; i <= Reach; ++i) {
-            say("%s%06X", i == 0 ? " | " : " ", pixelOf(screen, at.x + i * step.x, at.y + i * step.y));
-        }
-        say("   dimmed %06X\n", pixelOf(dimmed, at.x, at.y));
-    };
-    for (int y = area.top + 25; y < area.bottom; y += TileHeight) {
-        tell("left", {area.left, y}, {1, 0});
-    }
-    for (int x = area.left + 40; x < area.right - 40; x += TileWidth) {
-        tell("top", {x, area.top}, {0, 1});
-    }
-    for (int y = area.top + 25; y < area.bottom - 60; y += TileHeight) {
-        tell("right", {area.right - 1, y}, {-1, 0});
-    }
-    for (int x = area.left + 40; x < area.right - 60; x += TileWidth) {
-        tell("bottom", {x, area.bottom - 1}, {0, -1});
-    }
-    tap(VK_ESCAPE);
-    letGo();
-    sleepFor(1000);
-    if (isOurs ? seenWindow(L"SnippingView") != nullptr : isWindowsToolThere()) {
-        tap(VK_ESCAPE);
-        sleepFor(1500);
-    }
-}
-
-void setAccent(std::uint32_t color) {
-    const std::uint32_t blueFirst = 0xFF000000 | (color & 0xFF) << 16 | (color & 0xFF00) | (color >> 16 & 0xFF);
-    std::array<std::uint32_t, 8> palette{};
-    palette.fill(blueFirst);
-    constexpr wchar_t Accent[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent";
-    RegSetKeyValueW(HKEY_CURRENT_USER, Accent, L"AccentPalette", REG_BINARY, palette.data(), sizeof palette);
-    snip::writeNumber(HKEY_CURRENT_USER, Accent, L"AccentColorMenu", blueFirst);
-    snip::writeNumber(HKEY_CURRENT_USER, Accent, L"StartColorMenu", blueFirst);
-    snip::writeNumber(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", blueFirst);
-    snip::writeNumber(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"ColorizationColor", 0xC4000000 | color);
-    snip::writeNumber(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"ColorizationAfterglow", 0xC4000000 | color);
-    tellEveryone(L"ImmersiveColorSet");
-}
-
-void measureEdges(const Journey& journey) {
-    const WithoutPaper withoutPaper;
-    const Floor floor;
-    const snip::SettingsStore store(L"Software\\Snipping");
-    Settings ours = store.load();
-    const Settings first = ours;
-    applyLook(ours, snip::Look::LikeWindows);
-    Settings windows = ours;
-    windows.takeKeys.isOn = false;
-    store.save(ours, first);
-    const auto both = [&](const std::wstring& name) {
-        for (const bool isOurs : {false, true}) {
-            isOurs ? store.save(ours, windows) : store.save(windows, ours);
-            sleepFor(1000);
-            try {
-                measureEdge(journey, (isOurs ? L"ours " : L"windows ") + name, isOurs);
-            } catch (const std::exception& error) {
-                expect(false, error.what());
-                tap(VK_ESCAPE, 2);
-                letGo();
-                sleepFor(1000);
-            }
-        }
-        store.save(ours, windows);
-    };
-    const auto step = [&](const std::wstring& name, const std::function<void()>& change, const std::function<void()>& back) {
-        try {
-            change();
-            sleepFor(4000);
-            both(name);
-        } catch (const std::exception& error) {
-            expect(false, error.what());
-        }
-        back();
-        sleepFor(4000);
-    };
-    const auto asNew = [] { setDark(false, true); };
-    step(L"light 100", asNew, asNew);
-    step(L"dark 100", [] { setDark(true, true); }, asNew);
-    step(L"light 150", [] { setScaling(150); }, [] { setScaling(100); });
-    step(L"dark 150", [] { setDark(true, true); setScaling(150); }, [&] { asNew(); setScaling(100); });
-    step(L"light 125", [] { setScaling(125); }, [] { setScaling(100); });
-    step(L"light 200", [] { setScaling(200); }, [] { setScaling(100); });
-    step(L"high contrast 100", [] { setHighContrast(true); }, [] { setHighContrast(false); });
-    step(L"other accent 100", [] { setAccent(0xCA5010); }, [] { setAccent(0x0078D7); });
-}
-
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
     const auto asNew = [] { setDark(false, true); };  // light apps on a dark Windows, as Windows 10 comes
-    if (environment(L"SNIP_STEPS") == L"edges") {
-        return play(argc, argv, {{"Windows' own edge", measureEdges}}, 0);
-    }
     if (environment(L"SNIP_STEPS") == L"colors") {
-        return play(argc, argv, {{"The color of a tool", keepsTheColor}}, 0);
+        return play(argc, argv, {{"The color of a tool", keepsTheColor}, {"The wheel over the example in the settings", scrollsOverTheExample}}, 0);
     }
     return play(argc, argv,
                 {{"The settings with the mouse", changesTheSettings},
+                 {"The wheel over the example in the settings", scrollsOverTheExample},
                  {"The lines below the toolbar", [=](const Journey& journey) {
                       showLines(journey, L"light");
                       inLook([] { setDark(true, true); }, asNew, [&] { showLines(journey, L"dark"); });

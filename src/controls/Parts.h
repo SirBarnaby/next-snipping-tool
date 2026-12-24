@@ -2,6 +2,7 @@
 
 #include "controls/Xaml.h"
 #include "core/Image.h"
+#include "core/Rect.h"
 #include "win/CrossPointer.h"
 #include "win/Dpi.h"
 
@@ -51,6 +52,11 @@ inline void place(const xaml::FrameworkElement& element, double left, double top
     xaml::Controls::Canvas::SetTop(element, top);
     element.Width(width);
     element.Height(height);
+}
+
+// Where a pointer is, in whole units of the element
+[[nodiscard]] inline Point toPoint(const winrt::Windows::Foundation::Point& at) noexcept {
+    return {static_cast<int>(std::lround(at.X)), static_cast<int>(std::lround(at.Y))};
 }
 
 // 0xRRGGBB

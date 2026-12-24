@@ -66,7 +66,7 @@ private:
     void readAgain();
     void refresh();
 
-    [[nodiscard]] static controls::xaml::UIElement pageOf(const Panel& head, const Panel& content, bool staysInSight);
+    [[nodiscard]] static controls::xaml::UIElement pageOf(const Panel& head, const Panel& content);
     void add(const Panel& page, const PageRow& row);
     void addSwitch(const Panel& page, const PageRow& row);
     void addTwoChoices(const Panel& page, const PageRow& row);

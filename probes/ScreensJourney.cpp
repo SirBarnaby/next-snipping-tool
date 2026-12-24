@@ -224,6 +224,49 @@ void leavesOutThePointer(const Journey& journey) {
     sleepFor(800);
 }
 
+// Our cross has the size of Windows' own on each screen, also while an area is dragged from one to the other.
+void hasTheCross(const Journey& journey) {
+    const auto screens = bothScreens();
+    const auto widthOfTheCross = [] {
+        ICONINFO about{};
+        if (!isOwnCross() || !GetIconInfo(shownPointer(), &about)) {
+            return 0L;
+        }
+        BITMAP size{};
+        GetObjectW(about.hbmMask, sizeof size, &size);
+        DeleteObject(about.hbmMask);
+        DeleteObject(about.hbmColor);
+        return size.bmWidth;
+    };
+    const auto spotOn = [](const Screen& screen) { return Point{screen.middle().x + 90, screen.middle().y + 130}; };
+    std::vector<long> hovering;
+    startOn(journey, screens[0]);
+    for (const Screen& screen : screens) {
+        glideTo(spotOn(screen));
+        sleepFor(400);
+        hovering.push_back(widthOfTheCross());
+        say("        %ls, %u%%: the cross is %ld pixels wide\n", screen.name.c_str(), screen.dpi * 100 / 96, hovering.back());
+    }
+    expect(hovering[0] > 0 && hovering[1] > 0, "the pointer is our own cross on both screens");
+    expect(screens[0].dpi == screens[1].dpi ? hovering[0] == hovering[1] : (hovering[0] < hovering[1]) == (screens[0].dpi < screens[1].dpi),
+           "and larger where everything is larger");
+    glideTo(spotOn(screens[0]));
+    press();
+    for (const std::size_t i : {std::size_t{0}, std::size_t{1}, std::size_t{0}}) {
+        glideTo({spotOn(screens[i]).x + 40, spotOn(screens[i]).y + 30}, 500);
+        sleepFor(400);
+        const long width = widthOfTheCross();
+        say("        dragged to %ls: %ld pixels\n", screens[i].name.c_str(), width);
+        expect(width == hovering[i], "with the button held it has the size for that screen too");
+    }
+    tap(VK_ESCAPE);
+    letGo();
+    if (!waitUntil([] { return seenWindow(L"SnippingView") == nullptr; }, 3000)) {
+        tap(VK_ESCAPE);
+    }
+    sleepFor(500);
+}
+
 // Where the picture of a pin lies, without the line around it.
 Rect pictureOfPin(HWND pin, const Rect& snipped) {
     const Rect place = placeOf(pin);
@@ -343,6 +386,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"Across both screens, and all of the second", snipsAcross},
                  {"A window on the second screen", snipsAWindow},
                  {"The mouse pointer", leavesOutThePointer},
+                 {"The cross on each screen", hasTheCross},
                  {"A pin from one screen to the other, and a screen that goes and comes back", movesAPin}},
                 5);
 }

@@ -152,7 +152,7 @@ private:
     [[nodiscard]] static int nearestTo(const winrt::Windows::Foundation::Collections::IVector<controls::xaml::Media::Brush>& palette,
                                          winrt::Windows::UI::Color wanted);
     void findPens();
-    void colorChanged(std::size_t pen, bool isByHand);
+    void colorChanged(std::size_t pen);
 
     void loadPen();
     void savePen() const;
@@ -186,6 +186,7 @@ private:
     std::array<controls::xaml::Controls::InkToolbarToolButton, 4> own_{nullptr, nullptr, nullptr, nullptr};
     std::optional<Tool> tool_;  // nothing while one of Windows' own is used
     std::optional<Making> making_;
+    std::optional<std::uint32_t> drawsWith_;  // the finger, pen or mouse. Any other is left out meanwhile
     controls::xaml::Shapes::Polyline line_;    // the arrow or box so far
     // Each with a menu for its color and width. The color is the one that the person has chosen, since
     // Windows chooses others by itself in high contrast.
@@ -194,6 +195,7 @@ private:
         std::wstring name;  // as it is stored
         std::uint32_t color = 0;
         bool isNew = false;  // chosen since the window is open
+        bool isMenuOpen = false;
     };
     std::vector<Pen> pens_;  // once its tools are there
     bool wasInHighContrast_ = false;
