@@ -95,6 +95,8 @@ public:
     // that is to be copied after the app was started again. Tells kept() or refused().
     void keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& saved);
 
+    // Nobody needs our own copy any more. It stays all the same if it still waits for its folder.
+    void dropOwn(SnipNumber snip);
     // The person has deleted the file that it was saved as.
     void forgetSaved(SnipNumber snip);
 

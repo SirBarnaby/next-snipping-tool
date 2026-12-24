@@ -51,6 +51,8 @@ SNIP_TEXT(NoPermission, L"You don't have permission to save there.")
 SNIP_TEXT(DriveGone, L"Drive {0} isn't connected.")
 SNIP_TEXT(NetworkGone, L"The network folder isn't available.")
 SNIP_TEXT(FileInUse, L"Another app is using this file.")
+// Preview, second line when a part of the snip is black
+SNIP_TEXT(ForbiddenWindow, L"This window doesn't allow snips.")
 
 // Preview, buttons
 SNIP_TEXT(SaveTo, L"Save to {0}")

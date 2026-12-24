@@ -1,5 +1,6 @@
 #include "app/Program.h"
 
+#include "app/HandOver.h"
 #include "app/Inbox.h"
 #include "app/RecorderSide.h"
 #include "app/Removal.h"
@@ -33,6 +34,7 @@ namespace {
 using link::Link;
 using link::Message;
 using link::Role;
+using view::SnipView;
 
 constexpr wchar_t RecordingsFolder[] = L"Recordings";  // the editor puts its GIFs there too
 constexpr DWORD LongestStartMs = 5000;  // for another process of ours that is only just starting
@@ -58,6 +60,13 @@ bool tell(Role role, const std::wstring& apart, DWORD longestMs, const Message& 
             return false;
         }
     }
+}
+
+// Not one that hangs and is about to end.
+bool isAnswering(HWND window) {
+    constexpr UINT LongestMs = 500;
+    DWORD_PTR unused = 0;
+    return window && SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, LongestMs, &unused);
 }
 
 bool bringForward(Role role, const std::wstring& apart, DWORD longestMs) {
@@ -96,13 +105,16 @@ private:
 // The editors that are open. Each is a process, and one that ends by a fault can't say so.
 class Editors {
 public:
+    using Opened = std::function<void(std::uint64_t recording, bool isSnip)>;
     using Ended = std::function<void(std::uint64_t recording, bool wasSnip, bool crashed)>;
-    // Called on a thread of Windows' own.
-    explicit Editors(Ended ended) : ended_(std::move(ended)) {}
+    // `opened` is called on the thread that makes this, once the window can be seen, and `ended` on a
+    // thread of Windows' own.
+    Editors(Opened opened, Ended ended) : opened_(std::move(opened)), ended_(std::move(ended)) { all_ = this; }
     ~Editors() {
         for (const auto& each : open_) {
             stopWaiting(*each);
         }
+        all_ = nullptr;
     }
     Editors(const Editors&) = delete;
     Editors& operator=(const Editors&) = delete;
@@ -119,6 +131,8 @@ public:
             return isOver;
         });
         auto editor = std::make_unique<Open>(Open{.recording = recording, .isSnip = isSnip, .process = std::move(process), .ended = &ended_});
+        const DWORD number = GetProcessId(editor->process.get());
+        editor->shown.reset(SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, onShown, number, 0, WINEVENT_OUTOFCONTEXT));
         if (!RegisterWaitForSingleObject(&editor->wait, editor->process.get(), onEnd, editor.get(), INFINITE,
                                          WT_EXECUTEONLYONCE)) {
             throwLastError("waiting for an editor");
@@ -133,7 +147,25 @@ private:
         Handle process;
         const Ended* ended;
         HANDLE wait = nullptr;
+        Owned<HWINEVENTHOOK, UnhookWinEvent> shown = nullptr;  // until its window is there
     };
+
+    // Windows gives this nothing to tell the editors apart by but the window.
+    static void CALLBACK onShown(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
+        wchar_t kind[32]{};
+        if (!all_ || object != OBJID_WINDOW || GetClassNameW(window, kind, 32) == 0 || std::wstring_view(kind) != L"SnippingControls") {
+            return;
+        }
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        for (const auto& each : all_->open_) {
+            if (each->shown && GetProcessId(each->process.get()) == process) {
+                each->shown.reset();
+                all_->opened_(each->recording, each->isSnip);
+                return;
+            }
+        }
+    }
 
     static void CALLBACK onEnd(void* data, BOOLEAN) {
         const Open& editor = *static_cast<const Open*>(data);
@@ -144,6 +176,8 @@ private:
     // Also waits for a call that is under way.
     static void stopWaiting(const Open& editor) noexcept { UnregisterWaitEx(editor.wait, INVALID_HANDLE_VALUE); }
 
+    static inline Editors* all_ = nullptr;  // there is one
+    Opened opened_;
     Ended ended_;
     std::vector<std::unique_ptr<Open>> open_;
 };
@@ -178,11 +212,11 @@ int runApp(const StartOrder& order, const Setup& setup) {
             return 0;
         }
     }
-    const OnlyOne only(L"SnippingApp" + setup.places.apart, [&] {
+    OnlyOne only(L"SnippingApp" + setup.places.apart, [&] {
         // It runs already. Someone who starts it by hand wants to see its settings.
         const std::wstring& apart = setup.places.apart;
         return !order.folder.empty() ? tell(Role::App, apart, 0, {.what = Message::What::UseFolder, .file = order.folder})
-               : order.isQuiet       ? Link::find(Role::App, apart) != nullptr
+               : order.isQuiet       ? isAnswering(Link::find(Role::App, apart))
                                      : bringForward(Role::App, apart, 0);
     });
     if (!only.isFirst()) {
@@ -192,6 +226,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
         // After a fault Windows starts it again, unless that happens in its first minute. After
         // a restart of the PC the switch for signing in decides.
         RegisterApplicationRestart(QuietWord, RESTART_NO_REBOOT);
+        // Windows would show a picture of a window that hangs, in place of the one that is taken away.
+        DisableProcessWindowsGhosting();
     }
 
     const Ole ole;
@@ -202,9 +238,10 @@ int runApp(const StartOrder& order, const Setup& setup) {
     std::unique_ptr<SnipSide> snips;  // the first to go, since it talks to all the others
     const ExplorerMenu explorerMenu(setup.classes);
     SettingsDoor settings(setup);
-    Editors editors([&app](std::uint64_t recording, bool wasSnip, bool crashed) {
-        app->later([&app, recording, wasSnip, crashed] { app->editorEnded(recording, crashed, wasSnip); });
-    });
+    Editors editors([&app](std::uint64_t recording, bool isSnip) { app->editorOpened(recording, isSnip); },
+                    [&app](std::uint64_t recording, bool wasSnip, bool crashed) {
+                        app->later([&app, recording, wasSnip, crashed] { app->editorEnded(recording, crashed, wasSnip); });
+                    });
     // The same keys start a recording and stop it.
     const auto pressGifKeys = [&recordings, &snips] {
         if (!recordings->stop(now()) && snips) {
@@ -275,6 +312,21 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                     .isTest = setup.places.isTest},
         recorderEvents([&app]() -> App& { return *app; }));
     recordings->findLeftBehind();
+    // One that hung may still be saving its recording.
+    const AfterHandOver later([&app, &recordings] { app->later([&recordings] { recordings->findLeftBehind(); }); }, setup.places.apart);
+    HandOver handOver({.takeAway = SnipView::takeAway,
+                       .onAppsThread = [&app](std::function<void()> work) { app->later(std::move(work)); },
+                       .letGo =
+                           [&app, &shortcuts, &only] {
+                               app->finish();
+                               app->letGo();
+                               shortcuts.letGo();
+                               only.letGo();
+                           },
+                       .startNext = [&setup] { (void)setup.startSelf(QuietWord); },
+                       .rescue = [&recordings](std::chrono::milliseconds longest) { (void)recordings->rescue(longest); },
+                       .end = [] { TerminateProcess(GetCurrentProcess(), 1); }},
+                      setup.places.apart);
     session = std::make_unique<Session>(
         Session::Events{.away =
                             [&app, &snips](bool away) {
@@ -301,7 +353,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
         };
         snips = std::make_unique<SnipSide>(
             *app, stage ? stage->findSights : [&screens] { return view::sightsOf(screens.look()); },
-            SnipSide::Doors{.record = record, .openSettings = [&settings] { settings.open(); }}, setup.places.isTest);
+            SnipSide::Doors{.record = record, .openSettings = [&settings] { settings.open(); }, .hangs = [&handOver] { handOver.begin(); }},
+            setup.places.isTest);
     }
     if (stage) {
         stage->ready({.app = *app, .snips = *snips, .recordings = *recordings, .board = *board, .pressGifKeys = pressGifKeys});

@@ -127,8 +127,8 @@ struct Tested {
                                             .trayChosen = [this](int line) { chosenLine = line; }}}) {}
 
     template <typename Holds>
-    bool waitFor(Holds holds) {
-        return test::waitFor(holds, [&] { return app.step(10); });
+    bool waitFor(Holds holds, DWORD longestMs = 10000) {
+        return test::waitFor(holds, [&] { return app.step(10); }, longestMs);
     }
     [[nodiscard]] std::wstring shown() const {
         const auto card = app.card();
@@ -725,6 +725,31 @@ void playsAGifOnItsCard() {
     }
 }
 
+void stepsAsideForItsEditor() {
+    const Place place(L"aside");
+    Tested tested(place);
+    Editor window(place.name());
+    tested.app.chooseFolder(place.at(L"Client work"));
+    tested.snip();
+    CHECK(tested.waitForCard(L"Saved to Client work [Stop saving] [Pin] [Draw] [Move]"));
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }) && tested.app.preview().isVisible());  // until its window is there
+    const std::uint64_t first = tested.drawing.taken;
+    tested.app.editorOpened(first, true);
+    CHECK(!tested.app.preview().isVisible() && tested.app.card().has_value());
+    CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = first, .isSnip = true, .file = drawnFile(place, 0x90)}));
+    CHECK(tested.waitFor([&] { return window.heard.size() == 1; }) && !tested.app.preview().isVisible());
+    tested.app.editorEnded(first, false, true);
+    CHECK(tested.app.preview().isVisible() && tested.shown().starts_with(L"Saved to Client work"));
+
+    // The next snip has its card, whatever is still open.
+    tested.app.editorOpened(first, true);
+    tested.snip();
+    CHECK(tested.app.preview().isVisible());
+    tested.app.editorEnded(first, true, true);
+    CHECK(tested.shown().starts_with(L"Couldn't save the changes.") && tested.app.preview().isVisible());
+}
+
 void makesRoomForARecording() {
     const Place place(L"makesroom");
     Tested tested(place);
@@ -810,6 +835,49 @@ void aRecordingThatComesToNothing() {
     CHECK(tested.app.trayState().recorder == tested.trayLines);
     tested.app.trayChosen(tested.trayLines[0]);
     CHECK(tested.chosenLine == 2);
+}
+
+void keepsNoCopyIfNotAsked() {
+    const Place place(L"nocopy");
+    Settings settings;
+    settings.keepSnipsForADay = false;
+    SettingsStore(place.places().registry).save(settings, {});
+    Tested tested(place);
+    const auto copies = [&] {
+        const auto files = fs::directory_iterator(place.folder() / L"own");
+        return std::count_if(begin(files), end(files), [](const auto& file) { return file.path().extension() == L".png"; });
+    };
+    tested.snip();
+    CHECK(tested.waitFor([&] { return copies() == 1; }));
+    tested.app.cardClosed();
+    CHECK(!tested.waitFor([&] { return copies() == 0; }, 300));  // it is on the clipboard
+    const SnipNumber second = tested.snip();
+    CHECK(tested.waitFor([&] { return copies() == 2; }));  // the card may still save it
+    tested.app.pressed(Button::Pin);
+    tested.app.cardClosed();
+    CHECK(tested.waitFor([&] { return copies() == 1; }));
+    tested.board->someoneCopies();
+    tested.app.cardClosed();
+    CHECK(!tested.waitFor([&] { return copies() == 0; }, 300));  // it is pinned
+    SendMessageW(tested.app.pins().find(second)->window(), WM_LBUTTONDBLCLK, 0, 0);
+    CHECK(tested.waitFor([&] { return copies() == 0; }));
+    // One that waits for its folder is never dropped.
+    tested.app.chooseFolder(place.at(L"Client work"));
+    moveFolder(place.at(L"Client work").path, place.at(L"moved").path);
+    tested.snip();
+    CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 1; }));
+    tested.board->someoneCopies();
+    tested.app.cardClosed();
+    CHECK(!tested.waitFor([&] { return copies() == 0; }, 300));
+}
+
+void saysWhenAWindowForbidsIt() {
+    const Place place(L"forbidden");
+    Tested tested(place);
+    tested.app.snipTaken(stillOf(0), {0, 0, 40, 30}, true);
+    CHECK(tested.shown() == L"Copied / This window doesn't allow snips. [Save to Screenshots] [Pin] [Draw]");
+    tested.snip();
+    CHECK(tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");
 }
 
 void pinsSnips() {
@@ -1043,8 +1111,11 @@ int main() {
     finishesAGif();
     playsAGifOnItsCard();
     keepsAPictureOfEachGif();
+    stepsAsideForItsEditor();
     makesRoomForARecording();
     aRecordingThatComesToNothing();
+    keepsNoCopyIfNotAsked();
+    saysWhenAWindowForbidsIt();
     pinsSnips();
     pinsTheLastOneByShortcut();
     looksAfterASavedSnip();

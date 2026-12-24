@@ -3,6 +3,7 @@
 #include "core/Rect.h"
 
 #include <chrono>
+#include <cstdint>
 #include <optional>
 
 namespace snip {
@@ -20,16 +21,18 @@ public:
     void setPointedAt(Time now, bool pointedAt) noexcept { set(now, isPointedAt_, pointedAt); }
     void setSnipping(Time now, bool snipping) noexcept { set(now, isSnipping_, snipping); }
     void setAway(Time now, bool away) noexcept { set(now, isAway_, away); }
+    // A window for the same snip is open, and the preview is in its way.
+    void setAside(Time now, bool aside) noexcept { set(now, isAside_, aside); }
 
     [[nodiscard]] bool isOpen() const noexcept { return isOpen_; }
     // It hides while a snip is chosen, so that it never covers what is to be snipped.
-    [[nodiscard]] bool isVisible() const noexcept { return isOpen_ && !isSnipping_; }
+    [[nodiscard]] bool isVisible() const noexcept { return isOpen_ && !isSnipping_ && !isAside_; }
     // How long it still has, or nothing while its time stands still.
     [[nodiscard]] std::optional<Time> left(Time now) const noexcept;
 
 private:
     [[nodiscard]] bool runs() const noexcept {
-        return isOpen_ && !staysOpen_ && !isPointedAt_ && !isSnipping_ && !isAway_;
+        return isOpen_ && !staysOpen_ && !isPointedAt_ && !isSnipping_ && !isAway_ && !isAside_;
     }
     void set(Time now, bool& what, bool value) noexcept;
 
@@ -38,6 +41,7 @@ private:
     bool isPointedAt_ = false;
     bool isSnipping_ = false;
     bool isAway_ = false;
+    bool isAside_ = false;
     Time left_{};   // when it last began to run
     Time since_{};  // when that was
 };
@@ -64,6 +68,15 @@ private:
     int slack_;  // a hand is never quite still
     Kind kind_ = Kind::Click;
 };
+
+// How a preview goes: to the right, faster and faster, and fading, as Windows' own notifications do.
+struct PreviewLeaving {
+    static constexpr PreviewStay::Time Lasts{167};
+    int offset = 0;             // from where it stood
+    std::uint8_t opacity = 255;
+};
+// `since` is when it began. Nothing once it is over.
+[[nodiscard]] std::optional<PreviewLeaving> previewLeaving(PreviewStay::Time since, PreviewStay::Time now, int width) noexcept;
 
 // Lower right in the part of the screen that the taskbar leaves free. If `other` is in the way, it
 // goes above that, or beside it where there is no room above.

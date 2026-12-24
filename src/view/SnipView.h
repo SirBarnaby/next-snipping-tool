@@ -77,6 +77,10 @@ public:
     void close();                                    // as when the PC is locked
     void know(Known known);
 
+    // Takes the windows of all views in this process off the screen, on any thread but theirs, which may
+    // hang. Windows does that itself (tried with probes/StuckWindow). There is no way back.
+    static void takeAway() noexcept;
+
     // For tests: its windows, in the order of the screens, and what they show.
     [[nodiscard]] const std::vector<HWND>& windows() const noexcept { return handles_; }
 

@@ -160,7 +160,7 @@ void tellsClicksSwipesAndDrags() {
     GetWindowRect(tested.window.window(), &place);
     CHECK(place.left == home);
     tested.click(Tested::middle(tested.window.layout().close));
-    CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !IsWindowVisible(tested.window.window()));
+    CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !tested.window.isVisible());
 }
 
 void goesWhenItsTimeIsUp() {
@@ -251,6 +251,48 @@ void isDrawnAtOnce() {
     }
 }
 
+void slidesAway() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    WindowsLook look = readWindowsLook();
+    look.animations = true;
+    window.setLook(look, false);
+    window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
+    const auto left = [&] {
+        RECT place{};
+        GetWindowRect(window.window(), &place);
+        return place.left;
+    };
+    const LONG usual = left();
+    const Rect close = window.layout().close;
+    tested.click(Tested::middle(close));
+    CHECK(tested.heard == std::vector<std::wstring>{L"closed"} && !window.isVisible());
+    window.hide();  // as the app says too, once it has heard of it
+    handleMessages(60ms);
+    CHECK(IsWindowVisible(window.window()) && left() > usual);
+    handleMessages(300ms);
+    CHECK(!IsWindowVisible(window.window()));
+    // The next one is solid and in its place, also if it comes in the middle of that.
+    for (int i = 0; i < 2; ++i) {
+        window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
+        BYTE alpha = 0;
+        GetLayeredWindowAttributes(window.window(), nullptr, &alpha, nullptr);
+        CHECK(IsWindowVisible(window.window()) && left() == usual && alpha == 255);
+        CHECK((GetWindowLongPtrW(window.window(), GWL_EXSTYLE) & WS_EX_TRANSPARENT) == 0);
+        window.hide();
+        handleMessages(50ms);
+    }
+    // Gone at once when the next snip is chosen, and where nothing is to move.
+    window.setSnipping(true);
+    CHECK(!IsWindowVisible(window.window()));
+    window.setSnipping(false);
+    look.animations = false;
+    window.setLook(look, false);
+    window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
+    window.hide();
+    CHECK(!IsWindowVisible(window.window()));
+}
+
 void keepsClearOfTheRecordingBar() {
     Tested tested;
     tested.window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
@@ -334,6 +376,7 @@ int main() {
     saysHowQuickTheFirstIs();
     tellsNarratorWhatThereIs();
     isDrawnAtOnce();
+    slidesAway();
     keepsClearOfTheRecordingBar();
     showsAGif();
     isNoOrdinaryWindow();

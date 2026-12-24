@@ -423,6 +423,21 @@ void SnipFiles::keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& 
     });
 }
 
+void SnipFiles::dropOwn(SnipNumber snip) {
+    hand([this, snip] {
+        const auto found = items_.find(snip);
+        if (found == items_.end() || found->second.ownFile.empty() ||
+            GetFileAttributesW((found->second.ownFile + NoteEnding).c_str()) != INVALID_FILE_ATTRIBUTES) {
+            return;
+        }
+        DeleteFileW(found->second.ownFile.c_str());
+        found->second.ownFile.clear();
+        if (found->second.saved.place.empty()) {
+            items_.erase(found);
+        }
+    });
+}
+
 void SnipFiles::forgetSaved(SnipNumber snip) {
     hand([this, snip] {
         if (const auto found = items_.find(snip); found != items_.end()) {

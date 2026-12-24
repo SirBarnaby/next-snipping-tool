@@ -18,6 +18,7 @@ public:
     struct Doors {
         std::function<void(const Rect& area)> record;  // on the app's thread
         std::function<void()> openSettings;
+        std::function<void()> hangs;  // the view does. On a thread that may not wait
     };
     // For the app's thread. The app has to be there for as long as this is. `isTest` keeps it off the
     // screen, and it hears no keys then.

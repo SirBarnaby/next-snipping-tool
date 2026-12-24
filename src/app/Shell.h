@@ -75,6 +75,7 @@ public:
     // just starting can't be told anything yet. Without `hasTold` it tries once.
     explicit OnlyOne(const std::wstring& name, const std::function<bool()>& hasTold = {});
     [[nodiscard]] bool isFirst() const noexcept { return isFirst_; }
+    void letGo() noexcept { mutex_.reset(); }  // for the next one, while this process still runs
 
 private:
     Handle mutex_;

@@ -82,13 +82,16 @@ public:
     void close() noexcept { isClosed_ = true; }
     // As close(), for when the process may be over at any moment.
     void finish();
+    // After finish(), if another process goes on in its place. Nothing else can be done with it then.
+    void letGo();
     // From any thread: does this on the thread of the app.
     void later(std::function<void()> work) { inbox_.add(std::move(work)); }
     // What came that way, without going back to step() for it. For when there is no time left.
     void doWaiting() { inbox_.empty(); }
 
     // The mouse was let go. `where` is the area on the desktop.
-    SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where);
+    // `isForbidden` if a window there doesn't allow it, so that it came out black.
+    SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden = false);
 
     // Both of the next two at once, for a GIF that is there already.
     SnipNumber gifTaken(std::uint64_t recording, const std::wstring& file, std::shared_ptr<const Image> still, const Rect& where) {
@@ -125,6 +128,8 @@ public:
     void setAway(bool away);
     void setScreenOff(bool isOff) { rest(Pins::Rest::ScreenIsOff, isOff); }
     // The process of an editor is gone. One that ended by a fault has lost what was changed.
+    // Its window is there now. The card about the same snip or GIF steps aside until it is closed.
+    void editorOpened(std::uint64_t recording, bool isSnip);
     void editorEnded(std::uint64_t recording, bool crashed, bool wasSnip = false);
 
     [[nodiscard]] const Saving& saving() const noexcept { return saving_; }
@@ -152,6 +157,7 @@ private:
         std::wstring unchangedFile;
         SavedFile saved;
         Rect place;                // where on the desktop it was snipped
+        bool isOpen = false;       // in a window for drawing or in the GIF editor
         HWND editor = nullptr;     // waits to hear what became of it
         int asked = 0;             // how often it still waits for that
         // Only for a GIF
@@ -161,6 +167,8 @@ private:
         std::shared_ptr<const Image> still;  // as long as a card may need it
         std::function<void()> keepEdited;    // once the GIF that an editor has sent is safe, see Doors
         bool isReleased = false;
+        // Only for a snip
+        bool isDrawn = false;  // a window for drawing reads our own copy
     };
     // An editor whose window is closed couldn't write the GIF.
     struct EditorTrouble {
@@ -198,6 +206,7 @@ private:
     void ask(Known& known, HWND from);
     void answer(Known& known, link::Message message);
     void addTrouble(const EditorTrouble& trouble);
+    void setOpen(std::uint64_t recording, bool isSnip, bool isOpen);
     [[nodiscard]] SnipNumber numberFor(const link::Message& message);
     [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
     void draw(SnipNumber snip);
@@ -218,6 +227,7 @@ private:
     void refreshTray();
     void keepFolders();
     void cleanUpDaily(std::uint64_t now);
+    void dropUnneeded();
     void readSettingsAgain();
     void readLookAgain();
     [[nodiscard]] std::optional<Folder> pickFolder();
