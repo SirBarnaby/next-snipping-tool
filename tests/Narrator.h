@@ -28,10 +28,20 @@ class Reader {
 public:
     explicit Reader(HWND window) {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        // Asked from the outer window it doesn't get to the controls while that is cloaked.
-        const HWND inside = FindWindowExW(window, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
-        CHECK(SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation8, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation_))));
-        CHECK(automation_ && SUCCEEDED(automation_->ElementFromHandle(inside, &root_)));
+        HRESULT result = CoCreateInstance(CLSID_CUIAutomation8, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation_));
+        // It can fail for a moment while a PC has much to do.
+        const auto reaches = [&] {
+            // Asked from the outer window it doesn't get to the controls while that is cloaked.
+            const HWND inside = FindWindowExW(window, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
+            result = automation_->ElementFromHandle(inside, &root_);
+            return SUCCEEDED(result) && root_;
+        };
+        if (!automation_ || !waitFor(reaches, sleepBriefly, PatienceMs)) {
+            std::fprintf(stderr, "Narrator doesn't get to the window: 0x%08lX, and it is %s\n", static_cast<unsigned long>(result),
+                         IsWindow(window) ? "there" : "gone");
+            root_.Reset();
+        }
+        CHECK(root_ != nullptr);
     }
     ~Reader() {
         root_.Reset();
@@ -45,12 +55,14 @@ public:
     // a little later.
     [[nodiscard]] Microsoft::WRL::ComPtr<IUIAutomationElement> find(const std::wstring& name, CONTROLTYPEID type) const {
         Microsoft::WRL::ComPtr<IUIAutomationElement> found;
-        waitFor([&] { return (found = findNow(name, type)) != nullptr; }, sleepBriefly, PatienceMs);
+        if (root_) {  // or the constructor has said so, and waiting wouldn't help
+            waitFor([&] { return (found = findNow(name, type)) != nullptr; }, sleepBriefly, PatienceMs);
+        }
         return found;
     }
     [[nodiscard]] Microsoft::WRL::ComPtr<IUIAutomationElement> findNow(const std::wstring& name, CONTROLTYPEID type) const {
         if (!root_) {
-            return nullptr;  // there is no such window, and the constructor has said so
+            return nullptr;
         }
         VARIANT words{};
         words.vt = VT_BSTR;
@@ -71,7 +83,7 @@ public:
     }
     [[nodiscard]] bool has(const std::wstring& name, CONTROLTYPEID type) const { return find(name, type) != nullptr; }
     [[nodiscard]] bool hasNo(const std::wstring& name, CONTROLTYPEID type) const {
-        return waitFor([&] { return !findNow(name, type); }, sleepBriefly, PatienceMs);
+        return root_ && waitFor([&] { return !findNow(name, type); }, sleepBriefly, PatienceMs);
     }
     [[nodiscard]] bool isOn(const std::wstring& name) const {
         BOOL on = FALSE;

@@ -289,6 +289,32 @@ void fitsWhateverTheSize() {
     CHECK(editor.until([&] { return isInView(9); }));
 }
 
+// There not all commands fit beside each other, and the last ones go into "...".
+void reachesEverythingOnASmallScreen() {
+    using namespace xaml::Automation;
+    Editor editor(recordedFrames(4));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto changes = part<xaml::Controls::AppBarToggleButton>(content, L"ShowChanges");
+    CHECK(!changes.IsInOverflow());
+    const HWND window = editor.window.window().window();
+    const int dpi = static_cast<int>(GetDpiForWindow(window));
+    SetWindowPos(window, nullptr, 0, 0, MulDiv(1024, dpi, 96), MulDiv(728, dpi, 96), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    CHECK(editor.until([&] { return changes.IsInOverflow(); }));
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.isOn(L"Copy") && reader.has(L"Save", UIA_ButtonControlTypeId); }));
+
+    part<xaml::Controls::CommandBar>(content, L"EditBar").IsOpen(true);
+    for (const wchar_t* const name : {L"Undo", L"Redo", L"Delete", L"Crop", L"Resize", L"Freeze", L"Blur", L"ShowPointer", L"ShowChanges",
+                                      L"DeleteEveryOther", L"Speed", L"PlayBackAndForth"}) {
+        const auto command = part<xaml::FrameworkElement>(content, name);
+        if (!editor.until([&] { return command.ActualWidth() > 0 && command.ActualHeight() > 0; }, 5s)) {
+            std::fprintf(stderr, "%ls can't be reached\n", name);
+            CHECK(false);
+        }
+    }
+    Peers::FrameworkElementAutomationPeer::CreatePeerForElement(changes).as<Provider::IToggleProvider>().Toggle();
+    CHECK(editor.until([&] { return editor.model().look(Command::ShowChanges).isChecked; }));
+}
+
 void opensItsListInItsOwnTheme() {
     Editor editor(recordedFrames(4));
     const auto root = editor.window.window().root();
@@ -657,6 +683,7 @@ const std::map<std::string, void (*)()> Tests{
     {"saysWhatHappens", saysWhatHappens},
     {"savesWhatWasBegun", savesWhatWasBegun},
     {"fitsWhateverTheSize", fitsWhateverTheSize},
+    {"reachesEverythingOnASmallScreen", reachesEverythingOnASmallScreen},
     {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
     {"showsTheFocusOnlyToTheKeyboard", showsTheFocusOnlyToTheKeyboard},
     {"takesKeysAsSoonAsItIsOpen", takesKeysAsSoonAsItIsOpen},
