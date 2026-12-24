@@ -453,6 +453,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - `RecordingPipeline` with a slow disk, a full disk, no memory left, and thrown away halfway. In each case the frames that were kept must be in the file or in the clip.
 - `FrameRenderer`: frames in any order must look the same as each on its own.
 - `ChangedAreasRecordingTests` records random screens, with windows that move, pages that scroll, a pointer and areas across every edge, while nobody keeps up. Each stored picture must be one that was shown, to the last pixel, and the GIF the same as from whole pictures.
+- `TurnedScreenTests` plays Windows with a screen turned in each of the four directions, from the picture it hands out to the finished clip. Every frame must be what people would have seen.
 - The editor's window: real, but unseen, and used the way Narrator does it, with what it would read out. Each test has a process of its own.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.

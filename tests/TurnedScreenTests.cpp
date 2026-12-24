@@ -36,7 +36,8 @@ using capture::ScreenPicture;
 namespace {
 
 constexpr Turn AllTurns[] = {Turn::None, Turn::Quarter, Turn::Half, Turn::ThreeQuarters};
-constexpr DXGI_MODE_ROTATION Rotations[] = {DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_ROTATE90, DXGI_MODE_ROTATION_ROTATE180, DXGI_MODE_ROTATION_ROTATE270};
+constexpr DXGI_MODE_ROTATION Rotations[] = {DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_ROTATE90,
+                                            DXGI_MODE_ROTATION_ROTATE180, DXGI_MODE_ROTATION_ROTATE270};
 
 // Far away from every real screen.
 constexpr Rect Place{-20000, -9000, -19700, -8800};  // 300 by 200 as people see it
@@ -69,7 +70,8 @@ void turnsOnTheChip() {
             const Image given = asWindowsHasIt(seen, turn);
             const auto from = graphics::makeTexture(device, given.width(), given.height(), false);
             device.context->UpdateSubresource(from.Get(), 0, nullptr, given.pixels().data(), static_cast<UINT>(given.stride()), 0);
-            const ScreenPicture picture{.texture = graphics::makeTarget(device, width, height), .screen = {0, 0, static_cast<std::int32_t>(width), static_cast<std::int32_t>(height)}};
+            const ScreenPicture picture{.texture = graphics::makeTarget(device, width, height),
+                                        .screen = {0, 0, static_cast<std::int32_t>(width), static_cast<std::int32_t>(height)}};
             turner.turn(from.Get(), turn, picture.texture.Get());
             CHECK(sameColors(reader.read(picture, picture.whole()), seen));
         }
@@ -80,7 +82,8 @@ void turnsOnTheChip() {
 struct Desk {
     explicit Desk(Turn how) : turn(how) {
         const bool isOnItsSide = liesOnItsSide(turn);
-        duplication = Microsoft::WRL::Make<MadeUpDuplication>(device, isOnItsSide ? 200U : 300U, isOnItsSide ? 300U : 200U, Rotations[static_cast<std::size_t>(turn)]);
+        duplication = Microsoft::WRL::Make<MadeUpDuplication>(device, isOnItsSide ? 200U : 300U, isOnItsSide ? 300U : 200U,
+                                                              Rotations[static_cast<std::size_t>(turn)]);
         screen = {.name = L"made up", .area = Place, .redraw = std::chrono::milliseconds(1), .turn = turn, .adapter = {},
                   .output = Microsoft::WRL::Make<MadeUpOutput>(duplication)};
     }
@@ -195,7 +198,8 @@ void recordsIt() {
         std::optional<Clip> clip;
         bool isWritten = false;
         {
-            RecordingSession session(std::move(source), {.area = part.moved(Place.left, Place.top), .step = Hundredths{2}, .showsPointer = false, .folder = folder},
+            RecordingSession session(std::move(source),
+                                     {.area = part.moved(Place.left, Place.top), .step = Hundredths{2}, .showsPointer = false, .folder = folder},
                                      {.ended = [](RecordingEnd) { CHECK(false); },
                                       .kept = [&](Clip kept, const std::exception_ptr& failure) {
                                           CHECK(!failure);

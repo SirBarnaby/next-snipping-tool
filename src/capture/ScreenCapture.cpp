@@ -7,7 +7,7 @@
 #include <timeapi.h>
 
 #include <algorithm>
-#include <stdexcept>
+#include <exception>
 #include <system_error>
 #include <utility>
 

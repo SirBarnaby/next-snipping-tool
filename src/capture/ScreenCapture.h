@@ -24,7 +24,8 @@ namespace snip::capture {
 
 class Duplication;
 
-// What a follower gets. All of it is as people see the screen, also if that is turned. Keep the picture as long as you like; the rest is only lent.
+// What a follower gets, all of it as people see the screen, also if that is turned. Keep the picture
+// as long as you like; the rest is only lent.
 struct Frame {
     std::shared_ptr<const ScreenPicture> picture;
     bool pictureChanged = false;    // if not, only the pointer did
