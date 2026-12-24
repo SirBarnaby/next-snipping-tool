@@ -1099,11 +1099,12 @@ void deletingLeavesNothingBehind() {
     CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
     const std::uint64_t taken = tested.drawing.taken;
     CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = taken, .isSnip = true, .file = drawnFile(place, 0x90)}));
-    CHECK(tested.waitFor([&] { return window.heard.size() == 1; }) && copies() == 2);
+    CHECK(tested.waitFor([&] { return window.heard.size() == 1; }));
+    CHECK(tested.waitFor([&] { return copies() == 1; }));  // of the one before it was drawn on nothing is left
     tested.app.pressed(Button::Pin);
     deleteShown();
     tested.snip();
-    CHECK(tested.waitForCard(L"Saved to Client work [Stop saving] [Pin] [Draw] [Move]") && copies() == 3);
+    CHECK(tested.waitForCard(L"Saved to Client work [Stop saving] [Pin] [Draw] [Move]") && copies() == 2);
     SendMessageW(tested.app.pins().find(second)->window(), WM_LBUTTONDBLCLK, 0, 0);
     CHECK(!tested.waitFor([&] { return copies() == 1; }, 300));  // the window for drawing still has it
     tested.app.editorEnded(taken, false, true);

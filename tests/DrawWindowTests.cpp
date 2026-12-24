@@ -64,6 +64,11 @@ Image plain(std::uint32_t width, std::uint32_t height, std::uint32_t color) {
     return image;
 }
 
+Image withLine(const Image& picture, const Strokes& strokes, const Rect& crop) {
+    const InkStroke stroke = *begin(strokes);
+    return drawnOn(picture, [&](StrokeNumber) { return stroke; }, {.marks = {0u}, .crop = crop});
+}
+
 struct Tested {
     explicit Tested(Image picture = plain(200, 100, 0xFFFFFFFF), link::Message::Saved saved = {L"D:\\Work\\a.png", 5})
         : window({.picture = std::move(picture),
@@ -113,25 +118,25 @@ struct Tested {
 
 void drawsIntoThePicture() {
     const Image white = plain(200, 100, 0xFFFFFFFF);
-    const Image drawn = withInk(white, line(50), {0, 0, 200, 100});
+    const Image drawn = withLine(white, line(50), {0, 0, 200, 100});
     CHECK(pixel(drawn, 100, 50) == 0xFFFF0000 && pixel(drawn, 100, 20) == 0xFFFFFFFF && pixel(drawn, 5, 50) == 0xFFFFFFFF);
     // Only the part that stays, and everything on it still in its place
-    const Image part = withInk(white, line(50), {90, 40, 150, 95});
+    const Image part = withLine(white, line(50), {90, 40, 150, 95});
     CHECK(part.width() == 60 && part.height() == 55);
     CHECK(pixel(part, 10, 10) == 0xFFFF0000 && pixel(part, 10, 40) == 0xFFFFFFFF);
 
     // What is written under the highlighter can still be read.
-    const Image black = withInk(plain(200, 100, 0xFF000000), line(50, Yellow, true), {0, 0, 200, 100});
+    const Image black = withLine(plain(200, 100, 0xFF000000), line(50, Yellow, true), {0, 0, 200, 100});
     const std::uint32_t under = pixel(black, 100, 50);
     std::printf("yellow highlighter over black: #%06X, over white: #%06X\n", under & 0xFFFFFF,
-                pixel(withInk(white, line(50, Yellow, true), {0, 0, 200, 100}), 100, 50) & 0xFFFFFF);
+                pixel(withLine(white, line(50, Yellow, true), {0, 0, 200, 100}), 100, 50) & 0xFFFFFF);
     CHECK((under >> 16 & 0xFF) < 0x80);
 
     // Outside a freeform snip it stays see-through, and half see-through at the edge.
     Image shape = plain(200, 100, 0x00000000);
     std::uint32_t edge = 0x80204060;
     std::memcpy(shape.pixels().data() + 3 * Image::BytesPerPixel, &edge, sizeof edge);
-    const Image freeform = withInk(shape, line(50), {0, 0, 200, 100});
+    const Image freeform = withLine(shape, line(50), {0, 0, 200, 100});
     CHECK(pixel(freeform, 100, 50) == 0xFFFF0000 && pixel(freeform, 100, 10) == 0);
     CHECK(pixel(freeform, 3, 0) >> 24 == 0x80 && (pixel(freeform, 3, 0) >> 8 & 0xFF) - 0x3F <= 2);
 }
@@ -167,6 +172,148 @@ void undoesStrokes() {
     window.run(Command::Undo);
     window.run(Command::Undo);
     CHECK(window.shownStrokes() == 0 && !window.isOn(Command::Undo) && !window.isOn(Command::Save));
+}
+
+// Until its tools have come, which takes Windows a moment.
+void waitForTools(Tested& tested) {
+    const auto tools = controls::findInside<xaml::Controls::InkToolbar>(tested.window.window().root());
+    CHECK(test::waitFor([&] { return tools.GetToolButton(xaml::Controls::InkToolbarTool::BallpointPen) != nullptr; },
+                        [&] {
+                            tested.handle();
+                            return true;
+                        }));
+    tested.handle();
+}
+
+int redIn(const Image& image, const Rect& area) {
+    int red = 0;
+    for (int y = area.top; y < area.bottom; ++y) {
+        for (int x = area.left; x < area.right; ++x) {
+            const std::uint32_t color = pixel(image, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+            red += (color >> 16 & 0xFF) > 0xB0 && (color >> 8 & 0xFF) < 0x80 ? 1 : 0;
+        }
+    }
+    return red;
+}
+
+void drawsArrowsAndBoxes() {
+    Tested tested;
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Arrow);
+    window.drag({20, 50}, {150, 50});
+    Image result = window.result();
+    CHECK(redIn(result, {20, 48, 150, 52}) > 450 && redIn(result, {0, 0, 15, 100}) == 0 && redIn(result, {155, 0, 200, 100}) == 0);
+    CHECK(redIn(result, {130, 40, 145, 47}) > 10 && redIn(result, {130, 53, 145, 60}) > 10 && redIn(result, {20, 40, 120, 47}) == 0);  // its head
+    window.drag({20, 50}, {21, 51});  // only a click
+    CHECK(window.shownStrokes() == 1);
+    window.run(Command::Undo);
+    window.choose(DrawWindow::Tool::Box);
+    window.drag({180, 80}, {100, 20});
+    result = window.result();
+    CHECK(redIn(result, {98, 18, 182, 22}) > 300 && redIn(result, {98, 78, 182, 82}) > 300 && redIn(result, {105, 25, 175, 75}) == 0);
+    CHECK(redIn(result, {98, 18, 100, 20}) == 4);  // with a sharp corner
+    window.run(Command::Undo);
+    window.drag({20, 20}, {50, 30}, true);
+    CHECK(redIn(window.result(), {18, 48, 52, 52}) > 100);  // as high as it is wide
+    window.rubOut(std::array{static_cast<StrokeNumber>(std::get<StrokeNumber>(window.drawing().now().marks[0]))});
+    CHECK(window.shownStrokes() == 0);
+}
+
+void writesWords() {
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Text);
+    window.drag({50, 60}, {50, 60});
+    CHECK(window.drawing().now().marks.empty() && !window.isOn(Command::Undo));
+    window.type(L"Look here");
+    CHECK(window.isOn(Command::Save));
+    window.drag({300, 150}, {300, 150});  // a click elsewhere says that it is done
+    CHECK(window.drawing().now().marks.size() == 1);
+    const Words first = std::get<Words>(window.drawing().now().marks[0]);
+    CHECK(first.text == L"Look here" && first.at.x == 50 && (first.color >> 16) > 0xE0 && (first.color & 0xFFFF) < 0x3000);  // red
+    const int written = redIn(window.result(), {50, 40, 200, 90});
+    CHECK(written > 100 && redIn(window.result(), {0, 0, 45, 200}) == 0);
+
+    // The next click begins new ones, and what is left empty is nothing.
+    window.drag({300, 150}, {300, 150});
+    window.type(L" \r ");
+    window.run(Command::Undo);
+    CHECK(window.drawing().now().marks.empty() && window.isOn(Command::Redo));
+    window.run(Command::Redo);
+
+    // Moved, and changed.
+    window.drag({60, 60}, {160, 110});
+    const Words moved = std::get<Words>(window.drawing().now().marks[0]);
+    CHECK(moved.at.x == 150 && moved.at.y == first.at.y + 50 && moved.text == first.text);
+    CHECK(redIn(window.result(), {50, 40, 145, 90}) == 0);
+    window.drag({170, 110}, {170, 110});
+    window.type(L"Two\rlines");
+    window.run(Command::Save);  // also takes what is still being written
+    CHECK(tested.written.size() == 1 && redIn(tested.written[0], {150, moved.at.y + 32, 250, moved.at.y + 64}) > 30);
+    CHECK(std::get<Words>(window.drawing().now().marks[0]).text == L"Two\nlines");
+    window.rubOutAt({160, 110}, false);
+    CHECK(window.drawing().now().marks.empty());
+
+    window.drag({50, 60}, {50, 60});
+    window.type(L"Not saved");
+    CHECK(SendMessageW(window.window().window(), WM_QUERYENDSESSION, 0, 0) == FALSE);  // Windows waits for these too
+}
+
+void blursForGood() {
+    Tested tested(ui::samplePage(400, 200));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.draw(line(50, Red, false, 20, 380));
+    window.draw(line(150));
+    window.choose(DrawWindow::Tool::Text);
+    window.drag({120, 60}, {120, 60});
+    window.type(L"Hidden");
+    window.choose(DrawWindow::Tool::Blur);
+    window.drag({100, 20}, {300, 100});
+    Image result = window.result();
+    CHECK(redIn(result, {100, 20, 300, 100}) == 0);  // the line and the words under it are hidden
+    CHECK(redIn(result, {20, 45, 100, 55}) > 700 && redIn(result, {300, 45, 380, 55}) > 700);  // and go on beside it
+    CHECK(window.shownStrokes() == 1);  // the other one is part of the ground now
+    window.draw(line(80, Red, false, 20, 380));
+    CHECK(redIn(window.result(), {100, 75, 300, 85}) > 1700);  // what is drawn later lies on it
+
+    // It can be taken away by itself.
+    window.drag({200, 60}, {200, 60});
+    CHECK((window.chosenBlurPlace() == Rect{100, 20, 300, 100}));
+    PostMessageW(window.window().window(), WM_NULL, 0, 0);
+    window.drag({10, 190}, {10, 190});
+    CHECK(window.chosenBlurPlace().empty());
+    window.rubOutAt({200, 40}, false);  // rubbing over it isn't enough
+    window.rubOutAt({200, 78}, true);   // Windows' own eraser takes that line
+    CHECK(window.drawing().now().marks.size() == 5);
+    window.rubOutAt({200, 40}, true);
+    CHECK(window.drawing().now().marks.size() == 4 && redIn(window.result(), {100, 45, 300, 55}) > 1500 && window.shownStrokes() == 3);
+    window.run(Command::Undo);
+    window.rubOutAt({40, 50}, false);  // the line that goes on beside it
+    CHECK(window.drawing().now().marks.size() == 4 && redIn(window.result(), {20, 45, 100, 55}) == 0);
+}
+
+void leavesTheToolsOutIfAsked() {
+    test::OwnKey key{L"Plain"};
+    DrawWindow window({.picture = plain(50, 50, 0xFFFFFFFF),
+                       .snip = 1,
+                       .saved = {},
+                       .registry = key.name(),
+                       .hasTools = false,
+                       .isUnseen = true,
+                       .write = {},
+                       .remove = {},
+                       .isAppThere = [] { return true; },
+                       .send = [](const Message&) { return true; },
+                       .startApp = {}});
+    window.window().show();
+    for (int i = 0; i < 30; ++i) {
+        window.window().step(10);
+    }
+    const auto tools = controls::findInside<xaml::Controls::InkToolbar>(window.window().root());
+    CHECK(tools && tools.Children().Size() == 0);
 }
 
 void crops() {
@@ -272,7 +419,7 @@ void saysHowQuickItIs() {
     for (const auto& [width, height] : {std::pair{1920u, 1080u}, std::pair{3840u, 2160u}}) {
         const Image page = ui::samplePage(width, height);
         const auto start = Clock::now();
-        const Image drawn = withInk(page, line(50), {0, 0, static_cast<int>(width), static_cast<int>(height)});
+        const Image drawn = withLine(page, line(50), {0, 0, static_cast<int>(width), static_cast<int>(height)});
         const double inked = ms(start);
         const auto size = files::toPng(drawn).size();
         std::printf("%u x %u: drawn after %.0f ms, packed after %.0f ms, %zu KB\n", width, height, inked, ms(start), size / 1024);
@@ -293,6 +440,10 @@ int main() {
         drawsIntoThePicture();
         takesTheKeysAtOnce();
         undoesStrokes();
+        drawsArrowsAndBoxes();
+        writesWords();
+        blursForGood();
+        leavesTheToolsOutIfAsked();
         crops();
         savesAndCloses();
         remembersThePen(test::OwnKey(L"Pen").name());

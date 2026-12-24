@@ -499,6 +499,16 @@ void SnipFiles::dropOwn(SnipNumber snip, std::vector<std::wstring> versions) {
     });
 }
 
+void SnipFiles::dropVersions(std::vector<std::wstring> versions) {
+    hand([versions = std::move(versions)] {
+        for (const std::wstring& each : versions) {
+            if (GetFileAttributesW((each + NoteEnding).c_str()) == INVALID_FILE_ATTRIBUTES) {
+                DeleteFileW(each.c_str());
+            }
+        }
+    });
+}
+
 void SnipFiles::forgetSaved(SnipNumber snip) {
     hand([this, snip] {
         if (const auto found = items_.find(snip); found != items_.end()) {

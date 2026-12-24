@@ -458,6 +458,19 @@ void App::saved(SnipNumber snip, const SavedFile& where, const std::wstring& own
     answer(known, {.what = What::GifSaved});
     update();
     rememberRecent();
+    dropOldVersions(known);
+}
+
+// Something may have been blurred since, so what it was before isn't kept for a day.
+void App::dropOldVersions(Known& known) {
+    const auto isInUse = [&](const std::wstring& file) {
+        return file == known.ownFile || file == known.unchangedFile || file == clipboard_->file();
+    };
+    const auto old = std::ranges::stable_partition(known.versions, isInUse);
+    if (!old.empty()) {
+        files_->dropVersions({old.begin(), old.end()});
+        known.versions.erase(old.begin(), old.end());
+    }
 }
 
 void App::failed(SnipNumber snip, SaveFailure why) {

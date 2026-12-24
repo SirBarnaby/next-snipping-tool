@@ -242,6 +242,7 @@ private:
     void keepFolders();
     void cleanUpDaily(std::uint64_t now);
     void dropUnneeded();
+    void dropOldVersions(Known& known);
     void readSettingsAgain();
     void readLookAgain();
     [[nodiscard]] std::optional<Folder> pickFolder();

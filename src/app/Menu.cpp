@@ -79,8 +79,9 @@ Menu makeMenu(const std::vector<MenuLine>& lines, UINT dpi) {
         if (!line.isInside && i + 1 < lines.size() && lines[i + 1].isInside) {
             inside = CreatePopupMenu();
             AppendMenuW(into, MF_POPUP | MF_STRING, reinterpret_cast<UINT_PTR>(inside), words.c_str());
-            // Nothing in there is ever checked, so no room is kept for that.
-            MENUINFO info{.cbSize = sizeof info, .fMask = MIM_STYLE, .dwStyle = MNS_NOCHECK};
+            // Nothing in there is ever checked, so the pictures take the room for that. With none kept
+            // at all, Windows leaves them out too.
+            MENUINFO info{.cbSize = sizeof info, .fMask = MIM_STYLE, .dwStyle = MNS_CHECKORBMP};
             SetMenuInfo(inside, &info);
             continue;
         }

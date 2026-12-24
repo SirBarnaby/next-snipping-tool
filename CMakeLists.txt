@@ -55,6 +55,7 @@ add_library(snip_core STATIC
   src/core/WaitingNote.cpp
   src/draw/DrawLife.cpp
   src/draw/Drawing.cpp
+  src/draw/Marks.cpp
   src/link/Message.cpp
   src/settings/PageRows.cpp
   src/text/Text.cpp

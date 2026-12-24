@@ -34,6 +34,7 @@
 #include <future>
 #include <optional>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -491,11 +492,13 @@ void bringsOneBack(const Journey& journey) {
     glideTo(middleOf(lineIn(journey, L"Recent snips").place));
     // The newest one. Every time has a colon or a point in it, so any line of that menu is one of them.
     Rect list;
+    Rect firstLine;
     const bool hasOpened = waitUntil([&] {
         for (HWND menu = nullptr; (menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr;) {
             const auto all = journey.reader.all(menu, UIA_MenuItemControlTypeId);
             if (IsWindowVisible(menu) && !all.empty() && all.front().name != L"Recent snips") {
                 list = placeOf(menu);
+                firstLine = all.front().place;
                 say("        %zu lines, the first \"%ls\"\n", all.size(), all.front().name.c_str());
                 expect(all.size() == 10, "the list has the newest ten");
                 return true;
@@ -508,8 +511,17 @@ void bringsOneBack(const Journey& journey) {
         return;
     }
     sleepFor(500);
-    const auto picture = snip::files::toPng(pictureOfTheScreen());
-    (void)snip::files::writeNew((journey.results / L"recent snips.png").wstring(), picture);
+    const Image screen = pictureOfTheScreen();
+    (void)snip::files::writeNew((journey.results / L"recent snips.png").wstring(), snip::files::toPng(screen));
+    // The paper has another color at nearly every place, and a menu only a few.
+    std::set<std::uint32_t> colors;
+    for (int y = firstLine.top; y < firstLine.bottom; ++y) {
+        for (int x = list.left; x < (list.left + list.right) / 2; ++x) {
+            colors.insert(pixelOf(screen, x, y));
+        }
+    }
+    say("        a line is %d high, with %zu colors in its first half\n", firstLine.height(), colors.size());
+    expect(firstLine.height() >= 40 && colors.size() > 200, "each has its small picture");
     glideTo({(list.left + list.right) / 2, list.top + 20});
     clickAt({(list.left + list.right) / 2, list.top + 20});
     expect(waitUntil([] { return seenWindow(L"SnippingView") == nullptr; }), "choosing one closes the view");
@@ -555,6 +567,102 @@ void pressesItsKeys(const Journey& journey) {
     say("        the clipboard has \"%ls\", and there is %ls\n", words.c_str(), wanted);
     expect(words == wanted, "and has copied the color under the pointer");
     expect(journey.filesIn(journey.saved).size() == before + 1, "without taking a snip");
+}
+
+// How many pixels of an area are red, as our tools draw at first.
+int redIn(const Image& picture, const Rect& area) {
+    int red = 0;
+    for (int y = area.top; y < area.bottom; ++y) {
+        for (int x = area.left; x < area.right; ++x) {
+            const std::uint32_t color = pixelOf(picture, x, y);
+            red += (color >> 16 & 0xFF) > 0xC0 && (color >> 8 & 0xFF) < 0x50 && (color & 0xFF) < 0x50 ? 1 : 0;
+        }
+    }
+    return red;
+}
+
+// An arrow, a box, words and a blur, with the mouse and the keyboard, and then the eraser.
+void drawsOnOne(const Journey& journey) {
+    const auto before = journey.filesIn(journey.saved).size();
+    journey.take({300, 300, 900, 700});
+    if (journey.waitForFiles(before + 1, journey.saved) != before + 1) {
+        throw Missing("the snip to draw on isn't saved");
+    }
+    const fs::path file = journey.filesIn(journey.saved).back();
+    journey.click(journey.window(L"SnippingPreview", "the preview doesn't come"), L"Draw");
+    HWND const window = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
+    SetWindowPos(window, HWND_TOPMOST, 60, 60, 1100, 760, SWP_SHOWWINDOW);  // above the paper
+    sleepFor(2500);
+    const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
+    if (!sheet) {
+        throw Missing("the snip isn't in the window");
+    }
+    const auto on = [&](int x, int y) { return Point{sheet->place.left + x * sheet->place.width() / 600, sheet->place.top + y * sheet->place.height() / 400}; };
+    const auto choose = [&](const wchar_t* tool) {
+        const auto button = journey.reader.find(window, UIA_RadioButtonControlTypeId, tool);
+        if (!button) {
+            for (const auto& each : journey.reader.all(window, UIA_RadioButtonControlTypeId)) {
+                say("        there is \"%ls\"\n", each.name.c_str());
+            }
+            throw Missing("a tool is missing");
+        }
+        clickAt(middleOf(button->place));
+        sleepFor(400);
+    };
+    choose(L"Arrow");
+    drag(on(40, 60), on(200, 60));
+    choose(L"Box");
+    drag(on(260, 40), on(420, 120));
+    choose(L"Text");
+    clickAt(on(60, 200));
+    sleepFor(500);
+    write(L"Look here");
+    sleepFor(300);
+    tap(VK_ESCAPE);
+    choose(L"Blur");
+    drag(on(320, 200), on(560, 330));
+    sleepFor(700);
+    (void)snip::files::writeNew((journey.results / L"drawing.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
+    const auto save = [&] {
+        const std::uint64_t old = snip::files::stampOf(file.wstring());
+        tapWith({VK_LCONTROL}, 'S');
+        const bool isNew = waitUntil([&] { return snip::files::stampOf(file.wstring()) != old; }, 10000);
+        sleepFor(500);
+        return isNew ? journey.pictureIn(file) : std::nullopt;
+    };
+    const auto drawn = save();
+    if (!expect(drawn.has_value(), "Ctrl+S saves the drawing into the same file")) {
+        return;
+    }
+    (void)snip::files::writeNew((journey.results / L"drawn.png").wstring(), snip::files::toPng(*drawn));
+    const int arrow = redIn(*drawn, {30, 40, 210, 80});
+    const int box = redIn(*drawn, {250, 30, 430, 130});
+    const int words = redIn(*drawn, {50, 170, 230, 230});
+    say("        red pixels: %d in the arrow, %d in the box, %d in the words\n", arrow, box, words);
+    expect(arrow > 500 && box > 1500 && words > 150, "with the arrow, the box and the words");
+    int kept = 0;
+    for (int y = 205; y < 325; ++y) {
+        for (int x = 325; x < 555; ++x) {
+            kept += pixelOf(*drawn, x, y) == (colorAt(300 + x, 300 + y) & 0xFFFFFF) ? 1 : 0;
+        }
+    }
+    expect(kept < 200 && pixelOf(*drawn, 590, 390) == (colorAt(890, 690) & 0xFFFFFF), "the blurred place is another, and the rest is as it was");
+
+    choose(L"Eraser");
+    clickAt(on(90, 200));  // the words, which Windows' own eraser doesn't know
+    clickAt(on(120, 60));  // and the arrow, which it does
+    sleepFor(500);
+    const auto erased = save();
+    expect(erased && redIn(*erased, {50, 170, 230, 230}) == 0, "the eraser takes the words");
+    expect(erased && redIn(*erased, {30, 40, 210, 80}) == 0 && redIn(*erased, {250, 30, 430, 130}) > 1500, "and the arrow, and leaves the box");
+    for (int i = 0; i < 8; ++i) {
+        tapWith({VK_LCONTROL}, 'Z');
+        sleepFor(120);
+    }
+    const auto undone = save();
+    expect(undone && isLike(*undone, {300, 300, 900, 700}, "the paper", colorAt), "Ctrl+Z brings back the snip as it was, pixel by pixel");
+    tapWith({VK_LMENU}, VK_F4);
+    expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "and it closes without a question");
 }
 
 void timesBoth() {
@@ -638,6 +746,7 @@ int wmain(int argc, wchar_t** argv) {
             {"From the preview into File Explorer", [&] { dragsOutOfThePreview(journey); }},
             {"One of the recent snips", [&] { bringsOneBack(journey); }},
             {"The same area, and a color", [&] { pressesItsKeys(journey); }},
+            {"Drawing", [&] { drawsOnOne(journey); }},
             {"Beside Windows' own tool, in turns", [] { timesBoth(); }},
         };
         for (const auto& [name, step] : steps) {

@@ -491,6 +491,29 @@ void remembersTheRecentOnes(const test::OwnFolder& test) {
     CHECK(later.kept[3] == own + L"\\saved.png" && later.failed.empty());
 }
 
+// Windows' own tool once wrote a smaller picture over a larger one and left the rest of that behind it.
+void leavesNothingOfALargerFile(const test::OwnFolder& test) {
+    const fs::path work = test / L"smaller";
+    fs::create_directories(work);
+    Report report;
+    SnipFiles files((test / L"own11").wstring(), report.events());
+    Image noise(600, 400);
+    std::uint32_t next = 1;
+    for (std::byte& each : noise.pixels()) {
+        next = next * 1664525 + 1013904223;
+        each = static_cast<std::byte>(next >> 24);
+    }
+    files.add(1, std::make_shared<const Image>(noise), L"a", Moment::now(), folderAt(work));
+    CHECK(test::waitFor([&] { const std::scoped_lock lock(report.mutex); return report.saved.contains(1); }, test::sleepBriefly));
+    const auto large = readWhole(report.saved[1].place);
+    const auto little = toPng(*picture(7, 20, 10));
+    const std::wstring drawn = (test / L"own11" / L"drawn.png").wstring();
+    CHECK(writeNew(drawn, little) == ERROR_SUCCESS);
+    files.saveAgain(1, 0, drawn, report.saved[1], Moment::now());
+    CHECK(files.finish(10s));
+    CHECK(large && large->size() > 100 * little.size() && readWhole(report.saved[1].place) == little && sizeOf(report.saved[1].place) == little.size());
+}
+
 void movesNothingWithoutACopy(const test::OwnFolder& test) {
     const fs::path work = test / L"no copy";
     const fs::path elsewhere = test / L"no copy, moved";
@@ -589,7 +612,9 @@ void losesNothingInACrash(const test::OwnFolder& test, const wchar_t* program) {
         fs::create_directories(work);
         const Handle child = test::startAgain(program, L"child \"" + own.wstring() + L"\" \"" + work.wstring() + L"\"");
         // Counted from its first snip. On a busy PC a process can take longer than this to start.
-        CHECK(test::waitFor([&] { return !namesIn(own).empty(); }, test::sleepBriefly));
+        // The note for a snip comes before the snip itself.
+        CHECK(test::waitFor([&] { return std::ranges::any_of(namesIn(own), [](const std::wstring& name) { return name.ends_with(L".png"); }); },
+                            test::sleepBriefly));
         Sleep(after);
         TerminateProcess(child.get(), 1);
         WaitForSingleObject(child.get(), 5000);
@@ -697,6 +722,7 @@ int wmain(int argc, wchar_t** argv) {
     cleansUp(test);
     remembersTheRecentOnes(test);
     movesNothingWithoutACopy(test);
+    leavesNothingOfALargerFile(test);
     losesNothingInACrash(test, argv[0]);
     losesNothingAtTheWorstMoment(test, argv[0]);
     waitsForWhoeverHoldsAFile();
