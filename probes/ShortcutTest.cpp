@@ -575,7 +575,21 @@ void testNewKeys() {
         tap(VK_ESCAPE);
         expect(choosing.take() == std::vector<std::wstring>{L"nothing"}, "Esc ends it");
     }
+    // The window of File Explorer that this opens would lie in the way of whatever comes next.
+    const auto explorers = [] {
+        std::vector<HWND> windows;
+        for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"CabinetWClass", nullptr)) != nullptr;) {
+            windows.push_back(window);
+        }
+        return windows;
+    };
+    const std::vector<HWND> before = explorers();
     expect(!appearsAfter(withWin('E', false)).empty(), "Win+E is Windows' own again");
+    for (HWND const window : explorers()) {
+        if (std::ranges::find(before, window) == before.end()) {
+            PostMessageW(window, WM_CLOSE, 0, 0);
+        }
+    }
 }
 
 // Only what Sandbox and GitHub can't show. The number keys are left out, because without us they

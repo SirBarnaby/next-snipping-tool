@@ -2,6 +2,7 @@
 
 #include "core/TrayMenu.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@ struct ViewItem {
         ExplorerFolder,  // the one that is open in File Explorer
         ChooseFolder,
         SnipLater,  // in `number` seconds
+        Recent,     // `number` is that of the snip. The line that opens the list has none
         Settings,
     };
     Do what{};
@@ -22,12 +24,14 @@ struct ViewItem {
     int number = 0;
     bool isChosen = false;
     bool startsGroup = false;
+    bool isInside = false;  // in a menu that the last line without this opens
+    std::shared_ptr<const Image> picture;
 
     friend bool operator==(const ViewItem&, const ViewItem&) = default;
 };
 
 [[nodiscard]] std::vector<ViewItem> folderMenu(const TrayState& state);
 [[nodiscard]] std::vector<ViewItem> delayMenu();
-[[nodiscard]] std::vector<ViewItem> toolbarMenu();
+[[nodiscard]] std::vector<ViewItem> toolbarMenu(const std::vector<RecentLine>& recent);
 
 }  // namespace snip

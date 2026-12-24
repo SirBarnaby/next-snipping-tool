@@ -51,6 +51,17 @@ void looksAfterWhatGoesOn() {
     CHECK(shown(state).starts_with(L"Stop, Cancel | 1 not saved yet | New snip"));
 }
 
+void opensTheRecentOnes() {
+    const auto small = std::make_shared<const Image>(4, 3);
+    TrayState state;
+    state.recent = {{.snip = 12, .words = L"9:15 PM", .picture = small}, {.snip = 3, .words = L"GIF, 9:02 PM", .picture = {}}};
+    CHECK(shown(state) == L"New snip | *Clipboard only, Choose a folder... | Recent snips, 9:15 PM, GIF, 9:02 PM, Settings, Exit");
+    const auto items = trayMenu(state);
+    CHECK(items[3].what == Do::Recent && items[3].number == 0 && !items[3].isInside);
+    CHECK(items[4].what == Do::Recent && items[4].number == 12 && items[4].isInside && items[4].picture == small);
+    CHECK(items[5].number == 3 && items[5].isInside && !items[6].isInside);
+}
+
 void showsItselfWhenNeeded() {
     Settings settings;
     CHECK(showsTrayIcon(settings, {}));
@@ -131,7 +142,10 @@ void saysTheSameWhileAnAreaIsChosen() {
     CHECK(elsewhere.size() == 4 && elsewhere[1].words == L"Holiday" && elsewhere[1].isChosen && elsewhere[1].number == 0);
     CHECK(folderMenu({})[0].isChosen);
     CHECK(delayMenu()[0].words == L"Snip in 3 seconds" && delayMenu().back().number == 10);
-    CHECK(toolbarMenu()[0].what == ViewDo::Settings);
+    CHECK(toolbarMenu({}).size() == 1 && toolbarMenu({})[0].what == ViewDo::Settings);
+    const auto withRecent = toolbarMenu({{.snip = 7, .words = L"9:15 PM", .picture = {}}});
+    CHECK(withRecent.size() == 3 && withRecent[0].words == L"Recent snips" && !withRecent[0].isInside);
+    CHECK(withRecent[1].what == ViewDo::Recent && withRecent[1].number == 7 && withRecent[1].isInside && !withRecent[2].isInside);
 }
 
 }  // namespace
@@ -140,6 +154,7 @@ int main() {
     offersWhatCanBeDone();
     saysWhereSnipsGo();
     looksAfterWhatGoesOn();
+    opensTheRecentOnes();
     showsItselfWhenNeeded();
     understandsHowItIsStarted();
     saysTheSameWhileAnAreaIsChosen();

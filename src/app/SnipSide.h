@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 namespace snip::app {
 
@@ -41,6 +42,7 @@ private:
     [[nodiscard]] view::SnipView::Doors viewDoors();
     [[nodiscard]] view::SnipView::Known known() const;
     void ask(const view::SnipScene::Wish& wish, HWND owner);
+    [[nodiscard]] std::vector<RecentLine> recent();
     void doWish(const view::SnipScene::Wish& wish);
 
     App& app_;

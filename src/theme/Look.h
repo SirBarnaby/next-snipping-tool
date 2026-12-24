@@ -108,6 +108,13 @@ inline constexpr int FromPointer = 20;
 inline constexpr int FromScreenEdge = 16;
 }  // namespace panel
 
+// The list of recent snips, in a menu of Windows' own
+namespace menu {
+inline constexpr int PictureWidth = 64;
+inline constexpr int PictureHeight = 40;
+inline constexpr Color PictureEdge = rgb(0x000000, 0.2);
+}  // namespace menu
+
 namespace preview {
 inline constexpr int Play = 40;  // the button in the middle of a GIF that stands still
 inline constexpr int PlayIcon = 16;

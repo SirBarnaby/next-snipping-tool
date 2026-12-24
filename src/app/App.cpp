@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
+#include <iterator>
 #include <utility>
 
 namespace snip::app {
@@ -38,6 +40,26 @@ std::shared_ptr<const Image> firstPictureIn(const std::wstring& gif) {
 std::wstring gifWords(recorder::Hundredths length) {
     const auto seconds = std::max<long long>(1, std::chrono::round<std::chrono::seconds>(length).count());
     return seconds == 1 ? std::wstring(text(Text::GifPictureOne)) : text(Text::GifPictureOther, {std::to_wstring(seconds)});
+}
+
+// Asking a server or a stick could take long, or wake a disk that sleeps.
+bool isOnThisPc(const std::wstring& path) {
+    return path.size() > 2 && path[1] == L':' && GetDriveTypeW(path.substr(0, 2).append(L"\\").c_str()) == DRIVE_FIXED;
+}
+
+SYSTEMTIME onTheWall(std::uint64_t moment) {
+    const FILETIME time{.dwLowDateTime = static_cast<DWORD>(moment), .dwHighDateTime = static_cast<DWORD>(moment >> 32)};
+    SYSTEMTIME universal{};
+    SYSTEMTIME local{};
+    FileTimeToSystemTime(&time, &universal);
+    SystemTimeToTzSpecificLocalTime(nullptr, &universal, &local);
+    return local;
+}
+
+std::wstring timeWords(const SYSTEMTIME& local) {
+    wchar_t words[64]{};
+    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &local, nullptr, words, static_cast<int>(std::size(words)));
+    return words;
 }
 
 }  // namespace
@@ -72,19 +94,38 @@ App::App(Places places, Doors doors)
                  }},
             places_.isTest) {
     if (!places_.isTest) {
-        tray_ = std::make_unique<TrayIcon>([this] { return trayMenu(trayState()); },
-                                           [this](const TrayItem& item) { trayChosen(item); });
+        tray_ = std::make_unique<TrayIcon>(
+            [this] {
+                TrayState state = trayState();
+                state.recent = recentLines();
+                return trayMenu(state);
+            },
+            [this](const TrayItem& item) { trayChosen(item); });
     }
     clipboard_ = doors_.makeClipboard(
         [this](SnipNumber snip, bool worked) { inbox_.add([this, snip, worked] { copied(snip, worked); }); });
     files_ = std::make_unique<files::SnipFiles>(places_.ownFolder, fileEvents(), files::writeNew, places_.usualFolder.path);
     next_ = files_->firstFreeNumber();
-    shown_ = next_ - 1;
+    for (const RecentSnip& old : files_->recentFromBefore()) {
+        const bool isGif = old.recording != 0;
+        known_[old.number] = {.recording = old.recording,
+                              .taken = isGif ? 0 : old.taken,
+                              .stem = old.stem,
+                              .ownFile = old.ownFile,
+                              .unchangedFile = old.ownFile,
+                              .saved = old.saved,
+                              .place = old.place,
+                              .stopped = {.fileTime = old.taken, .wall = {}},
+                              .isReleased = isGif};
+    }
     // What was still waiting when the app ended, or crashed, is tried again at once.
     for (const auto& left : files_->leftFromBefore()) {
         known_[left.snip] = {.recording = left.recording, .taken = left.taken, .stem = left.stem, .ownFile = left.ownFile};
         saving_.goOn({.snip = left.snip, .folder = left.folder});
         files_->save({.snip = left.snip, .folder = left.folder});
+    }
+    if (const auto newest = recent(); !newest.empty()) {
+        shown_ = newest.front();  // so that it can still be pinned
     }
     if (!folders_.chosen.empty()) {
         saving_.choose(folderAt(folders_.chosen));
@@ -168,6 +209,7 @@ SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& wher
     // The person sees it first. Everything else happens elsewhere meanwhile, or right after.
     refreshCard();
     copy(snip, picture);
+    smallPictures_.make(snip, [picture] { return picture; });
     files_->add(snip, std::move(picture), stem, taken,
                 job ? std::optional(job->folder) : std::nullopt);
     update();
@@ -205,6 +247,7 @@ void App::dropUnneeded() {
             known.unchangedFile.clear();
         }
     }
+    rememberRecent();
 }
 
 SnipNumber App::addGif(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where) {
@@ -345,6 +388,12 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
             keepEdited();
         }
     }
+    if (toBringBack_ == snip) {
+        toBringBack_.reset();
+        known.unchangedFile = ownFile;
+        bringBack(snip);
+        return;
+    }
     const bool isSnip = known.recording == 0;
     const auto picture = isSnip && version != Version::Taken ? pictureIn(ownFile) : nullptr;
     if (picture) {
@@ -357,6 +406,7 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
         if (!known.isReleased) {
             known.still = still;
         }
+        smallPictures_.make(snip, [still] { return still; });
         if (snip == shown_ && still && latestPicture_ != still) {
             latestPicture_ = still;
             refreshCard();
@@ -379,10 +429,12 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     if (toDraw_ == snip) {
         draw(snip);
     }
+    rememberRecent();
 }
 
 // The snip was drawn on, and it looks like that wherever it shows.
 void App::showChanged(SnipNumber snip, const std::shared_ptr<const Image>& picture) {
+    smallPictures_.make(snip, [picture] { return picture; });
     if (snip == shown_) {
         latestPicture_ = picture;
         refreshCard();
@@ -399,6 +451,7 @@ void App::saved(SnipNumber snip, const SavedFile& where, const std::wstring& own
     saving_.saved(snip);
     answer(known, {.what = What::GifSaved});
     update();
+    rememberRecent();
 }
 
 void App::failed(SnipNumber snip, SaveFailure why) {
@@ -412,6 +465,14 @@ void App::refused(SnipNumber snip, SaveFailure why, files::SnipFiles::Version ve
     if (!isCopy) {
         saving_.takenBack(snip);
         known_[snip].keepEdited = nullptr;
+    }
+    if (toBringBack_ == snip) {
+        // It was changed or taken away since the menu opened, or its folder can't be reached.
+        toBringBack_.reset();
+        show({.card = noGifCard(known_[snip].recording != 0 ? Text::CouldNotCopyGif : Text::CouldNotCopySnip, std::nullopt),
+              .picture = {},
+              .where = {}});
+        return;
     }
     answer(known_[snip], {.what = What::GifNotSaved, .why = why, .isCopy = isCopy, .isLost = true});
     update();
@@ -454,6 +515,114 @@ void App::copyAgain(SnipNumber snip, CopyFor whom) {
         copyFile(snip, known.ownFile, whom);
     } else {
         known.mustCopy = true;  // its file comes in a moment
+    }
+}
+
+// ---- the recent ones
+
+std::uint64_t App::momentOf(const Known& known) noexcept { return known.recording != 0 ? known.stopped.fileTime : known.taken; }
+
+std::vector<SnipNumber> App::recent() const {
+    const std::uint64_t now = files::Moment::now().fileTime;
+    std::vector<std::pair<std::uint64_t, SnipNumber>> all;
+    for (const auto& [snip, known] : known_) {
+        const bool hasFile = !known.ownFile.empty() || !known.saved.place.empty();
+        if (hasFile && !known.isDeleted && momentOf(known) + files::Day > now && !saving_.isFinishing(snip)) {
+            all.emplace_back(momentOf(known), snip);
+        }
+    }
+    std::ranges::sort(all, std::greater{});
+    std::vector<SnipNumber> newest;
+    for (const auto& [moment, snip] : all) {
+        newest.push_back(snip);
+    }
+    return newest;
+}
+
+std::vector<RecentLine> App::recentLines() {
+    std::vector<SnipNumber> there;
+    for (const SnipNumber snip : recent()) {
+        const Known& known = known_[snip];
+        const bool hasOwn = files::stampOf(known.ownFile) != 0;
+        const bool isHere = isOnThisPc(known.saved.place);
+        // What lies elsewhere is only looked for if it is chosen.
+        if (!hasOwn && (known.saved.place.empty() || (isHere && files::stampOf(known.saved.place) != known.saved.stamp))) {
+            continue;
+        }
+        there.push_back(snip);
+        if (!smallPictures_.has(snip) && (hasOwn || isHere)) {
+            smallPictures_.make(snip, [file = hasOwn ? known.ownFile : known.saved.place, isGif = known.recording != 0] {
+                return isGif ? firstPictureIn(file) : pictureIn(file);
+            });
+        }
+        if (there.size() == RecentInMenu) {
+            break;
+        }
+    }
+    // Only right after the app was started are any of them still to be read.
+    constexpr std::chrono::milliseconds Longest{200};
+    smallPictures_.wait(Longest);
+    const WORD today = onTheWall(files::Moment::now().fileTime).wDay;
+    std::vector<RecentLine> lines;
+    for (const SnipNumber snip : there) {
+        const SYSTEMTIME taken = onTheWall(momentOf(known_[snip]));
+        lines.push_back({.snip = snip,
+                         .words = recentWords(known_[snip].recording != 0, taken.wDay != today, timeWords(taken)),
+                         .picture = smallPictures_.find(snip)});
+    }
+    return lines;
+}
+
+void App::rememberRecent() {
+    std::vector<RecentSnip> all;
+    for (const SnipNumber snip : recent()) {
+        const Known& known = known_[snip];
+        all.push_back({.recording = known.recording,
+                       .taken = momentOf(known),
+                       .stem = known.stem,
+                       // If only the clipboard got the newest version, the saved one is what counts later.
+                       .ownFile = known.saved.place.empty() ? known.ownFile : known.unchangedFile,
+                       .saved = known.saved,
+                       .place = known.place});
+        if (all.size() == RecentRemembered) {
+            break;
+        }
+    }
+    files_->remember(std::move(all));
+}
+
+void App::bringBack(SnipNumber snip) {
+    const auto found = known_.find(snip);
+    if (found == known_.end()) {
+        return;
+    }
+    Known& known = found->second;
+    if (files::stampOf(known.ownFile) == 0) {
+        known.ownFile.clear();
+        known.unchangedFile.clear();
+        toBringBack_ = snip;
+        files_->keepCopy(snip, known.recording, known.saved);  // it goes on as soon as that is there
+        return;
+    }
+    dropNotice();
+    if (known.isReleased) {
+        known.isReleased = !doors_.recorder.keep(known.recording);
+    }
+    known.isOpen = false;  // its card doesn't step aside, since it was asked for
+    showPicture(snip, known.recording != 0 ? firstPictureIn(known.ownFile) : pictureOf(snip));
+    broughtBack_ = snip;
+    notCopied_.reset();
+    saving_.cameBack(snip, !known.saved.place.empty());
+    copyAgain(snip);
+    update();
+}
+
+// The card is about this one now.
+void App::showPicture(SnipNumber snip, std::shared_ptr<const Image> picture) {
+    shown_ = snip;
+    latestPicture_ = std::move(picture);
+    if (Known& known = known_[snip]; known.recording != 0) {
+        known.still = latestPicture_;
     }
 }
 
@@ -756,6 +925,14 @@ void App::refreshCard() {
         shown_ = *own;
         latestPicture_ = known_[shown_].still;
     }
+    // The card of one that was brought back may have been over one that says what couldn't be saved.
+    if (broughtBack_ && saving_.ownCard() != broughtBack_) {
+        const bool wasShown = shown_ == *broughtBack_;
+        broughtBack_.reset();
+        if (const auto failing = saving_.failing(); failing && wasShown && shown_ != *failing) {
+            showPicture(*failing, known_[*failing].recording != 0 ? firstPictureIn(known_[*failing].ownFile) : pictureOf(*failing));
+        }
+    }
     auto card = this->card();
     if (!card) {
         preview_.hide();
@@ -931,7 +1108,9 @@ void App::remove(SnipNumber snip) {
     const std::wstring place = known_[snip].saved.place;
     if (doors_.recycle(place) && known_[snip].saved.place == place) {
         known_[snip].saved = {};
+        known_[snip].isDeleted = true;
         files_->forgetSaved(snip);
+        rememberRecent();
         if (snip == shown_) {
             saving_.cardClosed();  // there is nothing left that the card could say or do
             update();
@@ -1108,6 +1287,7 @@ void App::trayChosen(const TrayItem& item) {
                 chooseFolder(*folder);
             }
             return;
+        case Do::Recent: bringBack(static_cast<SnipNumber>(item.number)); return;
         case Do::Settings: doors_.openSettings(); return;
         case Do::Exit: doors_.end(); return;
         default: return;

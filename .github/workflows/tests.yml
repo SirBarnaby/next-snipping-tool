@@ -60,6 +60,14 @@ jobs:
           build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
           exit $LASTEXITCODE
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: snips
+          path: |
+            snips/journey.txt
+            snips/*.png
+
       # Installs the app, updates it and removes it again.
       - name: Test the setup file
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

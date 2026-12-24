@@ -91,8 +91,15 @@ public:
     [[nodiscard]] std::optional<SnipNumber> ownCard() const noexcept;
     void ownCardCopied();
 
+    // The person has brought an older one back from the list, and it is on the clipboard again. Its
+    // card lies over all others, and nothing about it counts as part of a series. `isSaved` if it
+    // is in a folder already.
+    void cameBack(SnipNumber snip, bool isSaved);
+    // The one that the card about a failure speaks of, while that shows.
+    [[nodiscard]] std::optional<SnipNumber> failing() const noexcept;
+
     // Whether the newest snip got onto the clipboard. Without word of it, it did.
-    void copied(bool worked) noexcept { isCopied_ = worked; }
+    void copied(bool worked) noexcept;
 
     // The buttons.
     void undoStop();
@@ -147,11 +154,14 @@ private:
         std::wstring note;           // the second line of its card, such as why a recording ended by itself
         bool isOnlyReady = false;    // a GIF that isn't on the clipboard, because something newer is
     };
-    // A GIF that came too late for the card it had.
+    // A GIF that came too late for the card it had, or one that was brought back.
     struct OwnCard {
         SnipNumber gif;
         bool wasFound;
         bool isCopied = false;
+        bool isBack = false;
+        bool isSaved = false;          // only for one that is back
+        std::optional<Folder> goesTo;  // the same, once its card has saved or moved it
     };
 
     [[nodiscard]] Snip* find(SnipNumber number) noexcept;
@@ -162,6 +172,9 @@ private:
     [[nodiscard]] bool isSinceStopping(const Snip& snip) const noexcept;
     [[nodiscard]] Card failureCard() const;
     [[nodiscard]] Card cardOf(const OwnCard& own) const;
+    [[nodiscard]] Card cardOfOneBack(const OwnCard& own) const;
+    // Its card, while that is about one that was brought back.
+    [[nodiscard]] OwnCard* back() noexcept;
     // The first line, or none as long as there is nothing to say, and then why a recording ended.
     void write(Card& card, std::wstring words) const;
     void open(std::optional<Folder> folder);

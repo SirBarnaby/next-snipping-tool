@@ -38,8 +38,17 @@ std::vector<ViewItem> delayMenu() {
     return items;
 }
 
-std::vector<ViewItem> toolbarMenu() {
-    return {{.what = ViewItem::Do::Settings, .words = std::wstring(text(Text::Settings))}};
+std::vector<ViewItem> toolbarMenu(const std::vector<RecentLine>& recent) {
+    using Do = ViewItem::Do;
+    std::vector<ViewItem> items;
+    if (!recent.empty()) {
+        items.push_back({.what = Do::Recent, .words = std::wstring(text(Text::RecentSnips))});
+    }
+    for (const RecentLine& line : recent) {
+        items.push_back({.what = Do::Recent, .words = line.words, .number = static_cast<int>(line.snip), .isInside = true, .picture = line.picture});
+    }
+    items.push_back({.what = Do::Settings, .words = std::wstring(text(Text::Settings))});
+    return items;
 }
 
 }  // namespace snip

@@ -1,6 +1,9 @@
 #pragma once
 
+#include "core/RecentSnips.h"
+
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -18,6 +21,7 @@ struct TrayItem {
         ClipboardOnly,
         Folder,  // `number` is 1 to 9
         ChooseFolder,
+        Recent,  // `number` is that of the snip. The line that opens the list has none
         Settings,
         Exit,
     };
@@ -26,6 +30,8 @@ struct TrayItem {
     int number = 0;
     bool isChosen = false;
     bool startsGroup = false;  // has a line above it
+    bool isInside = false;     // in a menu that the last line without this opens
+    std::shared_ptr<const Image> picture;
 
     friend bool operator==(const TrayItem&, const TrayItem&) = default;
 };
@@ -41,6 +47,7 @@ struct TrayState {
     std::optional<int> chosenNumber;
     std::size_t waiting = 0;         // snips and GIFs that are not saved yet
     std::vector<TrayItem> recorder;  // what the recorder offers while it records. It comes first
+    std::vector<RecentLine> recent;  // only for a menu that is about to open
 };
 
 [[nodiscard]] std::vector<TrayItem> trayMenu(const TrayState& state);
