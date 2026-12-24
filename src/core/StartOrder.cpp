@@ -19,6 +19,13 @@ StartOrder readStartOrder(std::span<const std::wstring> words) {
                 for (std::optional<std::uint64_t> handle; i + 1 < words.size() && (handle = readNumber(words[i + 1])); ++i) {
                     order.handles.push_back(*handle);
                 }
+                if (order.handles.empty() && i + 1 < words.size() && !words[i + 1].empty() && !words[i + 1].starts_with(L"--")) {
+                    order.gif.file = words[++i];
+                    if (const auto stamp = i + 2 < words.size() ? readNumber(words[i + 1]) : std::nullopt) {
+                        order.gif.saved = {.place = words[i + 2], .stamp = *stamp};
+                        i += 2;
+                    }
+                }
             }
         } else if (words[i] == DrawWord && i + 2 < words.size()) {
             // Number, picture, and then the saved file with its stamp if there is one
@@ -57,12 +64,25 @@ StartOrder readStartOrder(std::span<const std::wstring> words) {
     return order;
 }
 
-std::wstring wordsFor(const StartOrder::Snip& snip) {
-    // Names of files can't have quotation marks in them, and never end in a backslash.
-    std::wstring words = std::wstring(DrawWord) + L" " + std::to_wstring(snip.taken) + L" \"" + snip.file + L"\"";
-    if (!snip.saved.place.empty()) {
-        words += L" " + std::to_wstring(snip.saved.stamp) + L" \"" + snip.saved.place + L"\"";
+namespace {
+
+// Names of files can't have quotation marks in them, and never end in a backslash.
+std::wstring wordsWith(const wchar_t* word, std::uint64_t number, const std::wstring& file, const SavedFile& saved) {
+    std::wstring words = std::wstring(word) + L" " + std::to_wstring(number) + L" \"" + file + L"\"";
+    if (!saved.place.empty()) {
+        words += L" " + std::to_wstring(saved.stamp) + L" \"" + saved.place + L"\"";
     }
+    return words;
+}
+
+}  // namespace
+
+std::wstring wordsFor(std::uint64_t recording, const StartOrder::Gif& gif) {
+    return wordsWith(EditorWord, recording, gif.file, gif.saved);
+}
+
+std::wstring wordsFor(const StartOrder::Snip& snip) {
+    std::wstring words = wordsWith(DrawWord, snip.taken, snip.file, snip.saved);
     if (snip.isChanged) {
         words += L" " + std::wstring(ChangedWord);
     }

@@ -39,6 +39,55 @@ Owned<HBITMAP, DeleteObject> menuPicture(const Image& picture, UINT dpi, Pencil&
     return std::move(bitmap.handle);
 }
 
+// As long as this lives, menus are dark. Windows draws its own like that but says nowhere how. File Explorer
+// uses these two functions of uxtheme.dll, which have had the same numbers since version 1903. Without them
+// a menu is light, as in most programs.
+class DarkMenus {
+public:
+    explicit DarkMenus(bool isDark) : isOn_(isDark && all().choose && all().flush) {
+        if (isOn_) {
+            constexpr int Dark = 2;
+            all().choose(Dark);
+            all().flush();
+        }
+    }
+    ~DarkMenus() {
+        if (isOn_) {
+            constexpr int AsUsual = 0;  // or windows such as the one for choosing a folder would be half dark
+            all().choose(AsUsual);
+            all().flush();
+        }
+    }
+    DarkMenus(const DarkMenus&) = delete;
+    DarkMenus& operator=(const DarkMenus&) = delete;
+
+private:
+    struct Functions {
+        int(WINAPI* choose)(int shade) = nullptr;
+        void(WINAPI* flush)() = nullptr;
+    };
+    static const Functions& all() {
+        static const Functions found = [] {
+            Functions functions;
+            // In earlier versions the same number is another function.
+            constexpr DWORD Version1903 = 18362;
+            using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+            OSVERSIONINFOW version{};
+            version.dwOSVersionInfoSize = sizeof version;
+            const auto getVersion = reinterpret_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+            HMODULE const themes = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (themes && getVersion && getVersion(&version) == 0 && version.dwBuildNumber >= Version1903) {
+                functions.choose = reinterpret_cast<int(WINAPI*)(int)>(GetProcAddress(themes, MAKEINTRESOURCEA(135)));
+                functions.flush = reinterpret_cast<void(WINAPI*)()>(GetProcAddress(themes, MAKEINTRESOURCEA(136)));
+            }
+            return functions;
+        }();
+        return found;
+    }
+
+    bool isOn_;
+};
+
 }  // namespace
 
 std::wstring menuWords(const std::wstring& words) {
@@ -89,14 +138,18 @@ Menu makeMenu(const std::vector<MenuLine>& lines, UINT dpi) {
     return made;
 }
 
-std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines, Opens opens) {
+std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines, const MenuOptions& options) {
     const Menu made = makeMenu(lines, dpiOf(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST)));
-    // Windows closes the menu on a click elsewhere only if we are in front. The empty message
-    // afterwards is part of the same old rule.
-    SetForegroundWindow(owner);
+    const DarkMenus dark(options.isDark);
+    if (options.comesForward) {
+        // Windows closes the menu on a click elsewhere only if we are in front. The empty message
+        // afterwards is part of the same old rule.
+        SetForegroundWindow(owner);
+    }
     const UINT side = GetSystemMetrics(SM_MENUDROPALIGNMENT) != 0 ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
-    const auto chosen = static_cast<std::size_t>(TrackPopupMenuEx(
-        made.menu.get(), side | (opens == Opens::Above ? TPM_BOTTOMALIGN : TPM_TOPALIGN) | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, owner, nullptr));
+    const auto chosen = static_cast<std::size_t>(
+        TrackPopupMenuEx(made.menu.get(), side | (options.opensBelow ? TPM_TOPALIGN : TPM_BOTTOMALIGN) | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+                         at.x, at.y, owner, nullptr));
     PostMessageW(owner, WM_NULL, 0, 0);
     return chosen > 0 && chosen <= lines.size() ? std::optional(chosen - 1) : std::nullopt;
 }

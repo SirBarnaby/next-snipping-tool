@@ -251,7 +251,10 @@ void SnipFiles::replaceSaved(SnipNumber snip, std::uint64_t recording, const std
                              Moment changed) {
     // It may have been saved or moved once more while this one was on its way.
     const Saved known = items_[snip].saved;
-    const Saved& before = known.place.empty() ? given : known;
+    Saved before = known.place.empty() ? given : known;
+    if (given.stamp == 0) {
+        before.stamp = 0;  // whoever made this one had only a part of that file
+    }
     Item next{.picture = {},
               .stem = stemOf(before.place),
               .ownFile = {},

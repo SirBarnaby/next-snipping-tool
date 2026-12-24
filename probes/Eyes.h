@@ -118,7 +118,8 @@ public:
     [[nodiscard]] std::optional<Part> lineOfMenu(const std::wstring& begins, int longestMs = 4000) const {
         std::optional<Part> line;
         waitUntil([&] {
-            for (HWND menu = nullptr; !line && (menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr;) {
+            const auto next = [](HWND after) { return FindWindowExW(nullptr, after, L"#32768", nullptr); };
+            for (HWND menu = next(nullptr); menu && !line; menu = next(menu)) {
                 if (const auto lines = all(menu, UIA_MenuItemControlTypeId, begins); IsWindowVisible(menu) && !lines.empty()) {
                     line = lines.front();
                 }

@@ -124,6 +124,11 @@ struct Tested {
                                                 [this](std::uint64_t recording, const SavedFile&) {
                                                     opened.push_back(L"editor " + std::to_wstring(recording));
                                                 },
+                                            .openFile =
+                                                [this](std::uint64_t recording, const StartOrder::Gif& gif) {
+                                                    opened.push_back(L"file " + std::to_wstring(recording));
+                                                    fromFile = gif;
+                                                },
                                             .takeEdited =
                                                 [this](std::uint64_t recording, HWND, const link::Message::Edited& edited) {
                                                     return [this, recording, list = edited.list] { edits[recording] = list; };
@@ -182,6 +187,7 @@ struct Tested {
     clipboard::MemoryBoard* board = nullptr;
     std::set<std::uint64_t> gone;  // recordings that can't be edited
     std::map<std::uint64_t, std::uint64_t> edits;  // what was kept for the next editor of a recording
+    StartOrder::Gif fromFile;  // the last one that was opened like this
     std::vector<std::uint64_t> released;
     std::map<std::uint64_t, std::uint64_t> bytes;  // of a recording. The others have one
     std::uint64_t freeBytes = std::uint64_t{100} << 30;
@@ -931,10 +937,30 @@ void keepsRecordingsForTheRecentOnes() {
     CHECK(tested.released.empty());
     tested.app.cardClosed();
     CHECK(tested.released == std::vector<std::uint64_t>{1});
-    // It comes back all the same, but there is nothing to edit any more.
+    // It comes back all the same. Nobody can read this one, so there is nothing to edit any more.
     tested.gone.insert(1);
     tested.app.bringBack(first);
     CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin]"));
+    const SnipNumber readable = tested.app.gifTaken(11, gifOf(place, {0x10, 0x90}, 40, 30), stillOf(1), {10, 10, 50, 40});
+    CHECK(tested.waitFor([&] { return tested.board->holds() == readable; }));
+    tested.app.cardClosed();
+    tested.gone.insert(11);
+    tested.app.bringBack(readable);
+    CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin] [Edit]"));
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.opened.back() == L"file 11" && fs::exists(tested.fromFile.file));
+    // From its pin too, long after its card.
+    tested.app.pressed(Button::Pin);
+    tested.app.cardClosed();
+    tested.snip();
+    tested.app.cardClosed();
+    tested.opened.clear();
+    tested.wanted = L"Edit";
+    tested.app.openPinMenu(readable, {});
+    CHECK(tested.opened == std::vector<std::wstring>{L"file 11"});
+    tested.wanted = L"Close";
+    tested.app.openPinMenu(readable, {});
+    CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }));
 
     // A deleted one goes at once, whether its card shows or not.
     tested.app.chooseFolder(place.at(L"Client work"));
@@ -1003,11 +1029,16 @@ void aRecordingThatComesToNothing() {
     tested.app.cardClosed();
     CHECK(tested.shown() == L"nothing" && !tested.app.saving().isFinishing(5));
 
-    // Left by a crash, so it can't be edited
+    // Left by a crash, so there is only the GIF itself to edit
     tested.gone.insert(6);
     const auto before = tested.board->changes();
     tested.app.gifFound(6, place.gif("found"), stillOf(2), L"Stopped when the app closed unexpectedly.");
     CHECK(tested.shown() == L"Recording found / Stopped when the app closed unexpectedly. [Copy] [Save to Screenshots] [Pin]");
+    // Edit comes with our own copy.
+    CHECK(tested.waitForCard(L"Recording found / Stopped when the app closed unexpectedly. [Copy] [Save to Screenshots] [Pin] [Edit]"));
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.opened == std::vector<std::wstring>{L"file 6"});
+    CHECK(wordsIn(tested.fromFile.file) == "found" && tested.fromFile.saved.place.empty());
     tested.app.pressed(Button::SaveTo);
     CHECK(tested.waitFor([&] { return place.count(L"Screenshots") == 1; }) && tested.board->changes() == before);
 

@@ -2,6 +2,7 @@
 
 #include "core/Image.h"
 #include "win/Handle.h"
+#include "win/WindowsLook.h"
 
 #include <windows.h>
 
@@ -34,11 +35,20 @@ template <typename Item>
     return lines;
 }
 
-// Windows' own menu. Returns which line was chosen, once it is closed. `owner` is a real window
-// of ours, which comes to the front for it.
-enum class Opens { Above, Below };
-[[nodiscard]] std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines,
-                                                  Opens opens = Opens::Above);
+// Windows' own menu. Returns which line was chosen, once it is closed. `owner` is a real window of ours.
+struct MenuOptions {
+    bool isDark = false;
+    bool opensBelow = false;
+    // Only then the menu gets the keys, and closes with a click somewhere else. Otherwise `owner` covers the
+    // whole screen, and gets each key as a WM_KEYDOWN from whoever hears it. After a key Windows doesn't let
+    // us come to the front, and a menu of the program that is there would close.
+    bool comesForward = true;
+};
+[[nodiscard]] std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines, const MenuOptions& options = {});
+
+// Whether they are dark, if that is how it is for the windows they belong to. High contrast has colors of
+// its own for them.
+[[nodiscard]] inline bool hasDarkMenus(const WindowsLook& look, bool isDark) noexcept { return isDark && !look.highContrast; }
 
 // The menu before it opens. The pictures have to stay for as long as it does.
 struct Menu {

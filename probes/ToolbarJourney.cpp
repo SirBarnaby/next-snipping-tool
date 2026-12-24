@@ -28,17 +28,6 @@ void openView(const Journey& journey, Point pointer = {960, 700}) {
     (void)journey.window(L"SnippingView", "the view doesn't come");
     sleepFor(300);
 }
-bool isViewThere();
-void tellState(const char* when) {
-    wchar_t kind[80]{};
-    wchar_t title[80]{};
-    HWND const front = GetForegroundWindow();
-    GetClassNameW(front, kind, 80);
-    GetWindowTextW(front, title, 80);
-    const snip::SettingsStore store(L"Software\\Snipping");
-    say("          %-28s in front %ls \"%ls\", the view is %s, menu %s, folder \"%ls\"\n", when, kind, title, isViewThere() ? "there" : "gone",
-        FindWindowW(L"#32768", nullptr) && IsWindowVisible(FindWindowW(L"#32768", nullptr)) ? "open" : "closed", store.loadFolders().chosen.c_str());
-}
 bool isViewThere() { return seenWindow(L"SnippingView") != nullptr; }
 
 // The next snip into this folder, or nothing if none comes.
@@ -232,12 +221,7 @@ void usesOnlyKeys(const Journey& journey) {
     }
     // Keys that the view doesn't use
     {
-        tellState("before");
-        clickAt({300, 900});  // onto the paper
-        sleepFor(500);
-        tellState("after a click on the paper");
         openView(journey);
-        tellState("with the view");
         const int before = journey.paper.keys();
         for (const WORD code : {WORD{'Q'}, WORD{'B'}, WORD{VK_F5}, WORD{VK_DELETE}, WORD{'7'}}) {
             tap(code);
@@ -246,56 +230,34 @@ void usesOnlyKeys(const Journey& journey) {
         expect(isViewThere() && journey.paper.keys() == before, "keys that the view doesn't use do nothing, and the program underneath gets none");
         tap(VK_ESCAPE);
         sleepFor(700);
-        tellState("after Esc");
         expect(journey.paper.keys() == before, "nor the Esc that closes the view");
+        clickAt({300, 900});  // another program can have come to the front since the last click
         tap('Q');
         sleepFor(300);
         say("        %d keys before, %d after\n", before, journey.paper.keys());
         expect(journey.paper.keys() == before + 1, "after that the keys are for the program again");
     }
     // The menu for the delay
-    for (const int pause : {0, 500}) {
-        openView(journey);
-        tapInTheToolbar(7);
-        (void)lineIn(journey, L"Snip in 3 seconds");
-        tellState("the menu");
-        sleepFor(pause);
-        tap(VK_DOWN);
-        sleepFor(pause);
-        tap(VK_RETURN);
-        const Time began = snip::now();
-        bool isThere = true;
-        while (snip::now() - began < std::chrono::seconds(6)) {
-            if (isViewThere() != isThere) {
-                isThere = !isThere;
-                say("        after %.0f ms the view is %s\n", std::chrono::duration<double, std::milli>(snip::now() - began).count(), isThere ? "there" : "gone");
-            }
-            sleepFor(5);
-        }
-        tellState("6 s later");
-        tap(VK_ESCAPE);
-        sleepFor(700);
-        tellState("after Esc");
-    }
+    openView(journey);
+    tapInTheToolbar(7);
+    (void)lineIn(journey, L"Snip in 3 seconds");
+    tap(VK_DOWN);
+    tap(VK_RETURN);
+    expect(waitUntil([] { return !isViewThere(); }, 1500) && waitUntil(isViewThere, 6000), "a delay can be chosen with the keyboard");
+    tap(VK_ESCAPE);
+    sleepFor(700);
 }
 
 void savesTheLast(const Journey& journey) {
     numberTheFolders(journey);
     const Rect area{360, 330, 700, 520};
-    tellState("before");
     openView(journey);
-    tellState("with the view");
     tap('1');
-    sleepFor(300);
-    tellState("after 1");
     tap('0');
-    sleepFor(300);
-    tellState("after 0");
     {
         const NextIn next(journey, journey.saved);
         drag({area.left, area.top}, {area.right, area.bottom});
         expect(next.hasNone(), "0 leaves the folder, and the snip is only copied");
-        tellState("after the snip");
         tapWith({VK_LWIN, VK_LSHIFT}, 'F');
         const auto picture = next.picture();
         expect(picture && isCutFrom(*picture, area), "Win+Shift+F saves the last snip after all");

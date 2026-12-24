@@ -171,8 +171,10 @@ void closesInUse() {
     ControlsWindow window(unseen());
     window.setContent(xaml::Controls::NavigationView());
     window.show();
-    CHECK(window.step(50));
+    CHECK(window.step(50) && window.bringForward());
     window.close();
+    // Somebody asks for it once more while the process is just ending. That one has to start another.
+    CHECK(!window.bringForward());
     CHECK(!window.step(0));
 }
 

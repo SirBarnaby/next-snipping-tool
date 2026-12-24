@@ -89,8 +89,9 @@ public:
             return;
         }
         // Asked for twice in a row, as with an impatient second double click, the first one is only just
-        // starting. A second one would wait for that and open again after it was closed.
-        const bool isStarting = started_ && now() - startedAt_ < std::chrono::milliseconds(LongestStartMs) &&
+        // starting. A second one would wait for that and open again after it was closed. One that answers
+        // but doesn't come has just been closed, and then a new one is wanted.
+        const bool isStarting = started_ && !Link::find(Role::Settings, setup_.places.apart) && now() - startedAt_ < std::chrono::milliseconds(LongestStartMs) &&
                                 WaitForSingleObject(started_.get(), 0) == WAIT_TIMEOUT;
         if (!isStarting) {
             started_ = setup_.startSelf(SettingsWord);
@@ -279,7 +280,10 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .openFolder = openFolder,
                    .recycle = recycle,
                    .dragOut = dragOut,
-                   .showMenu = [&session](POINT at, const auto& lines) { return showMenu(session->window(), at, lines); },
+                   .showMenu =
+                       [&session, &app](POINT at, const auto& lines) {
+                           return showMenu(session->window(), at, lines, {.isDark = hasDarkMenus(app->look(), app->look().darkWindows)});
+                       },
                    .showInExplorer = [&explorerMenu](bool shown) { explorerMenu.show(shown); },
                    .useShortcuts = [&shortcuts](const Settings& settings) { shortcuts.use(settings); },
                    .changed =
@@ -322,7 +326,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .recorder = recorderDoors([&recordings] { return recordings.get(); },
                                              [&editors](std::uint64_t recording, Handle editor) {
                                                  editors.add(recording, false, std::move(editor));
-                                             })});
+                                             },
+                                             setup.startSelf, setup.places.apart)});
     std::vector<std::wstring> editorWords = setup.firstWords;
     editorWords.emplace_back(EditorWord);
     recordings = std::make_unique<recorder::Recordings>(
@@ -420,8 +425,7 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
                 return false;  // still being made. Whoever wants something asks again
             }
             if (message.what == Message::What::ComeForward) {
-                window->window().bringForward();
-                return true;
+                return window->bringForward();
             }
             // The app waits for this to return, so what it says is dealt with afterwards.
             const bool isOurs = message.isSnip && message.recording == snip.taken;
@@ -491,8 +495,7 @@ int runSettings(const Setup& setup) {
             if (!window || message.what != Message::What::ComeForward) {
                 return false;
             }
-            window->window().bringForward();
-            return true;
+            return window->window().bringForward();
         },
         setup.places.apart);
     window->window().show();

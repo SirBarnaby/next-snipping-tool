@@ -5,6 +5,7 @@
 #include "recorder/editor/AppLink.h"
 #include "recorder/editor/SharedRecording.h"
 #include "recorder/editor/window/EditorWindow.h"
+#include "recorder/editor/window/OpeningWindow.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -49,22 +50,45 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
     const std::filesystem::path folder = std::filesystem::path(setup.places.ownFolder) / L"Recordings";
     std::filesystem::create_directories(folder);
     const controls::Controls controls;
+    std::optional<OpeningWindow> opening;  // only for a GIF whose recorded pictures are gone
     std::optional<EditorWindow> window;
     AppLink link(
         order.recording,
-        [&window](const link::Message& message) {
+        [&window, &opening](const link::Message& message) {
             if (window) {
                 window->hear(message);
+            } else if (opening && message.what == link::Message::What::ShowEditor) {
+                opening->bringForward();
             }
-            return window.has_value();
+            return window || opening;
         },
         [&setup] { (void)setup.startSelf(QuietWord); }, apart);
-    const Recording recording = openRecording(order.handles, folder);
-    window.emplace(EditorWindow::Setup{.recording = recording,
-                                       .newFile = [folder] { return std::make_shared<EditedGif>(folder); },
-                                       .offer = std::bind_front(offer, recording.clip),
-                                       .unseen = setup.places.isTest},
-                   link);
+    EditorWindow::Setup editor{.recording = {},
+                               .newFile = [folder] { return std::make_shared<EditedGif>(folder); },
+                               .file = order.gif.file,
+                               .unseen = setup.places.isTest};
+    std::unique_ptr<controls::ControlsWindow> shown;
+    if (order.gif.file.empty()) {
+        editor.recording = openRecording(order.handles, folder);
+        editor.offer = std::bind_front(offer, editor.recording.clip);
+    } else {
+        const auto& saved = order.gif.saved;
+        opening.emplace(EditorWindow::options(saved.place, setup.places.isTest), order.gif.file, folder);
+        auto gif = opening->run();
+        if (!gif) {
+            controls::Controls::endProcess(0);  // it was closed, and nothing had been changed
+        }
+        // Of one that breaks off only a part is here, and that must never go over the file. Without
+        // its stamp it counts as another file, and the new one gets a name beside it.
+        editor.recording = {.clip = std::move(gif->clip),
+                            .edited = std::nullopt,
+                            .gifBytes = gif->bytes,
+                            .number = order.recording,
+                            .saved = {.place = saved.place, .stamp = gif->isWhole ? saved.stamp : 0}};
+        shown = opening->handOver();
+    }
+    window.emplace(editor, link, std::move(shown));
+    opening.reset();
     const app::Session session({.away = [](bool) {}, .ending = [&window] { window->windowsEnds(); }}, name);
     window->run();
     // The app has the GIF. What the editor still has open are files that go with it.

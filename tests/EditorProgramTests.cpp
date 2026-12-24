@@ -86,9 +86,12 @@ App::Doors closedDoors() {
             },
             .recorder = {.canEdit = [](std::uint64_t) { return true; },
                          .openEditor = [](std::uint64_t, const SavedFile&) {},
+                         .openFile = [](std::uint64_t, const StartOrder::Gif&) {},
                          .takeEdited = [](std::uint64_t, HWND, const link::Message::Edited&) { return nullptr; },
                          .release = [](std::uint64_t) {},
                          .keep = [](std::uint64_t) { return true; },
+                         .bytesOf = [](std::uint64_t) { return std::uint64_t{0}; },
+                         .freeBytes = [] { return ~std::uint64_t{0}; },
                          .undoCancel = [](std::uint64_t) {},
                          .forgetCanceled = [](std::uint64_t) {},
                          .trayLines = [] { return std::vector<TrayItem>{}; },
@@ -194,7 +197,7 @@ struct WholeJourney : Stage {
     explicit WholeJourney(const wchar_t* what) : Stage(what) {
         App::Doors doors = closedDoors();
         doors.recorder = app::recorderDoors([this] { return all ? &*all : nullptr; },
-                                            [this](std::uint64_t, Handle process) { editor = std::move(process); });
+                                            [this](std::uint64_t, Handle process) { editor = std::move(process); }, setup.startSelf, name);
         app.emplace(setup.places, std::move(doors));
         all.emplace(Recordings::Setup{.folder = recordings,
                                       .editor = thisProgram(),
@@ -388,6 +391,78 @@ void recordsEditsAndSaves() {
     CHECK(journey.hasEnded(fourth));
 }
 
+// The app was started again since, so there is nothing but the file.
+struct OldGif : WholeJourney {
+    // Five frames, 10 hundredths long. As much of the file as `part` says. No space in the name, since it
+    // goes on a command line.
+    explicit OldGif(const wchar_t* what, double part = 1, bool saves = true) : WholeJourney(what) {
+        if (!saves) {
+            app->chooseFolder(std::nullopt);
+            app->cardClosed();  // which says so
+        }
+        const fs::path file = unfinishedGifIn(recordings);
+        {
+            GifFile gif(file);
+            gif::EncodingThreads threads(2);
+            gif::GifEncoder encoder(64, 48, gif, threads);
+            Random random(3);
+            for (int i = 0; i < 5; ++i) {
+                encoder.add(paint(64, 48, [&](auto, auto) { return random.below(200) * 0x10203; }), Hundredths{10 * i});
+            }
+            encoder.finish(Hundredths{50});
+        }
+        fs::resize_file(file, static_cast<std::uintmax_t>(static_cast<double>(fs::file_size(file)) * part));
+        first = contentsOf(file);
+        app->gifFound(newRecordingNumber(), file.wstring(), std::make_shared<const Image>(plain(64, 48, 1)), {});
+    }
+    std::vector<std::byte> first;
+};
+
+void editsAGifWithoutItsRecording() {
+    OldGif journey(L"fromfile");
+    CHECK(journey.until([&] { return journey.framesSaved() == 5; }));
+    const auto [first, window] = journey.edit();
+    CHECK(journey.asNarrator(window, [](const Reader& reader) {
+        // Nothing was changed, and the pointer is a part of the pictures.
+        return reader.has(L"Frame 1 of 5", UIA_TextControlTypeId) && !reader.isOn(L"Undo") && !reader.isOn(L"Show pointer") &&
+               !reader.isOn(L"Save") && deleteOneFrame(reader) && reader.press(L"Save");
+    }));
+    CHECK(journey.until([&] { return journey.framesSaved() == 4; }) && journey.gifs() == 1);  // the same file
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(first));
+    // Once more, from what is there now.
+    const auto [second, again] = journey.edit();
+    CHECK(journey.asNarrator(again, [](const Reader& reader) { return reader.has(L"Frame 1 of 4", UIA_TextControlTypeId) && !reader.isOn(L"Undo"); }));
+    PostMessageW(again, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(second));
+}
+
+void neverSavesAPartOverTheWhole() {
+    OldGif journey(L"brokenoff", 0.7);
+    CHECK(journey.until([&] { return journey.gifs() == 1; }));
+    const fs::path file = fs::directory_iterator(journey.work)->path();
+    CHECK(journey.until([&] { return contentsOf(file) == journey.first; }));
+    const auto [editor, window] = journey.edit();
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+    CHECK(journey.until([&] { return journey.gifs() == 2; }));
+    CHECK(contentsOf(file) == journey.first);
+    // From now on the new one is the one that is edited.
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(editor) && journey.gifs() == 2 && contentsOf(file) == journey.first);
+}
+
+// It was never saved, and nothing was changed. So the file is just what it was.
+void savesTheSameGifAsItIs() {
+    OldGif journey(L"unchanged", 1, false);
+    const auto [editor, window] = journey.edit();
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return reader.isOn(L"Save") && reader.press(L"Save"); }));
+    CHECK(journey.until([&] { return journey.framesSaved() == 5; }));
+    CHECK(contentsOf(fs::directory_iterator(journey.work)->path()) == journey.first);
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(editor));
+}
+
 // The one before is gone, but Windows still has things of it to clear away.
 void opensRightAfterTheOneBefore() {
     Journey journey(L"in a row");
@@ -497,6 +572,9 @@ int wmain(int argc, wchar_t** argv) {
     doesNotHoldUpWindows();
     hasWindowsWaitForChanges();
     recordsEditsAndSaves();
+    editsAGifWithoutItsRecording();
+    neverSavesAPartOverTheWhole();
+    savesTheSameGifAsItIs();
     opensRightAfterTheOneBefore();
     goesOnAfterTheEditorIsKilled();
     goesOnAfterEditWasPressedTwice();

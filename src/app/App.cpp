@@ -379,14 +379,37 @@ void App::releaseUnneeded() {
         }
     }
     looksAgain_.stop();
-    if (onlyRecent.empty()) {
-        return;
-    }
-    for (const SnipNumber snip : toLetGo(std::move(onlyRecent), doors_.recorder.freeBytes())) {
+    const std::size_t all = onlyRecent.size();
+    const auto gone = all == 0 ? std::vector<SnipNumber>{} : toLetGo(std::move(onlyRecent), doors_.recorder.freeBytes());
+    for (const SnipNumber snip : gone) {
         letGo(known_[snip]);
     }
-    // The day passes, and others fill the disk, also while nobody does anything here.
-    looksAgain_.set(std::chrono::minutes(10));
+    if (gone.size() < all) {
+        // The day passes, and others fill the disk, also while nobody does anything here. Without any
+        // that are kept nothing wakes the app.
+        looksAgain_.set(std::chrono::minutes(10));
+    }
+}
+
+// With the recorded pictures if they are there, or else as it is. Whether that can be read is known
+// from the picture that its card or its pin has of it.
+bool App::canEdit(SnipNumber snip) const {
+    const auto found = known_.find(snip);
+    if (found == known_.end() || found->second.recording == 0) {
+        return false;
+    }
+    const Known& known = found->second;
+    const bool canBeRead = (known.picture || pins_.find(snip)) && !known.unchangedFile.empty() && !saving_.isFinishing(snip);
+    return doors_.recorder.canEdit(known.recording) || canBeRead;
+}
+
+void App::edit(SnipNumber snip) {
+    const Known& known = known_[snip];
+    if (doors_.recorder.canEdit(known.recording)) {
+        doors_.recorder.openEditor(known.recording, known.saved);
+    } else if (canEdit(snip)) {
+        doors_.recorder.openFile(known.recording, {.file = known.unchangedFile, .saved = known.saved});
+    }
 }
 
 // Whatever else wants one reads it from the file.
@@ -809,7 +832,10 @@ void App::saveFromEditor(const link::Message& message, HWND from, std::function<
         known.isReleased = !doors_.recorder.keep(known.recording);  // its card comes again, with Edit
     }
     // What we know counts more than what the editor was told, since it may have been moved.
-    const SavedFile before = known.saved.place.empty() ? message.saved : known.saved;
+    SavedFile before = known.saved.place.empty() ? message.saved : known.saved;
+    if (!message.saved.place.empty() && message.saved.stamp == 0) {
+        before.stamp = 0;  // it had only a part of that file, so this one must not go over it
+    }
     const files::Moment now = files::Moment::now();
     if (!before.place.empty()) {
         saving_.saveAgain(snip, folderAt(folderOf(before.place)));
@@ -921,7 +947,7 @@ void App::openPinMenu(SnipNumber snip, POINT at) {
         return;
     }
     const auto items = pinMenu({.isPlaying = pins_.isPlaying(snip),
-                                .canEdit = known_[snip].recording != 0 && doors_.recorder.canEdit(known_[snip].recording),
+                                .canEdit = canEdit(snip),
                                 .isActualSize = window->shape().isRealSize(),
                                 .pins = pins_.count()});
     const bool hadFocus = GetForegroundWindow() == window->window();
@@ -935,7 +961,7 @@ void App::openPinMenu(SnipNumber snip, POINT at) {
     switch (items[*chosen].what) {
         case Do::Copy: copyAgain(snip); return;
         case Do::Draw: draw(snip); return;
-        case Do::Edit: doors_.recorder.openEditor(known_[snip].recording, known_[snip].saved); return;
+        case Do::Edit: edit(snip); return;
         case Do::Pause:
         case Do::Play: pins_.playOrPause(snip); return;
         case Do::ActualSize: pins_.toRealSize(snip); return;
@@ -1039,7 +1065,7 @@ std::optional<Card> App::card() const {
         keepWantedButtons(*card, settings_);
         if (const auto known = known_.find(shown_); known != known_.end() && known->second.recording != 0) {
             // A GIF is edited, not drawn on, and only once it is whole.
-            if (!doors_.recorder.canEdit(known->second.recording)) {
+            if (!canEdit(shown_)) {
                 std::erase_if(card->offers, [](const Card::Offer& offer) { return offer.button == Button::Draw; });
             }
             for (Card::Offer& offer : card->offers) {
@@ -1211,8 +1237,7 @@ void App::pressed(Button button) {
         case Button::Pin: pin(shown_); return;
         case Button::Draw:
             if (const auto known = known_.find(shown_); known != known_.end()) {
-                const std::uint64_t recording = known->second.recording;
-                recording != 0 ? doors_.recorder.openEditor(recording, known->second.saved) : draw(shown_);
+                known->second.recording != 0 ? edit(shown_) : draw(shown_);
             }
             return;
         case Button::Move: {

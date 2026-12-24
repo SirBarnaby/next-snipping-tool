@@ -1,5 +1,6 @@
 #include "app/RecorderSide.h"
 
+#include "recorder/editor/AppLink.h"
 #include "text/Text.h"
 
 #include <utility>
@@ -57,11 +58,16 @@ Recordings::Events recorderEvents(std::function<App&()> app) {
 }
 
 App::Doors::Recorder recorderDoors(std::function<Recordings*()> recordings,
-                                   std::function<void(std::uint64_t recording, Handle editor)> opened) {
+                                   std::function<void(std::uint64_t recording, Handle editor)> opened,
+                                   std::function<Handle(const std::wstring& words)> startSelf, std::wstring apart) {
     return {.canEdit = [recordings](std::uint64_t number) { return recordings()->canEdit(number); },
             .openEditor =
-                [recordings, opened = std::move(opened)](std::uint64_t number, const SavedFile& saved) {
+                [recordings, opened](std::uint64_t number, const SavedFile& saved) {
                     opened(number, recordings()->openEditor(number, saved));
+                },
+            .openFile =
+                [opened, startSelf = std::move(startSelf), apart = std::move(apart)](std::uint64_t number, const StartOrder::Gif& gif) {
+                    opened(number, recorder::editor::showEditor(number, apart) ? Handle{} : startSelf(wordsFor(number, gif)));
                 },
             .takeEdited =
                 [recordings](std::uint64_t number, HWND from, const link::Message::Edited& edited) {

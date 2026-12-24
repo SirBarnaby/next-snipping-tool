@@ -271,6 +271,22 @@ void clickRight(Point at) {
     sendMouse(MOUSEEVENTF_RIGHTUP);
 }
 
+// A menu that is open, by one of its lines. Our own windows stay above all others, but not above that.
+void expectInFront(const Journey& journey, const wchar_t* line) {
+    const Rect place = lineIn(journey, line).place;
+    sleepFor(500);
+    for (const int x : {place.left + 4, (place.left + place.right) / 2, place.right - 4}) {
+        wchar_t kind[64]{};
+        GetClassNameW(WindowFromPoint({x, (place.top + place.bottom) / 2}), kind, 64);
+        if (std::wstring_view(kind) != L"#32768") {
+            say("        %ls lies over \"%ls\"\n", kind, line);
+            expect(false, "nothing lies over the menu");
+            return;
+        }
+    }
+    expect(true, "nothing lies over the menu");
+}
+
 // Something of each kind, and takes it back.
 void drawAndKeep(const Journey& journey, HWND window, const std::wstring& name) {
     const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
@@ -325,9 +341,18 @@ public:
     const snip::FolderSettings folders = store.loadFolders();
 };
 
-// Every menu but the pin's, a folder that is chosen, a save that fails, and Like Windows.
+// Like Windows, every menu but the pin's, a folder that is chosen, and a save that fails.
 void showMore(const Journey& journey, const std::wstring& name) {
     const Unchanged before;
+    Settings windows = before.settings;
+    applyLook(windows, snip::Look::LikeWindows);
+    before.store.save(windows, before.settings);
+    sleepFor(1000);
+    openView(journey);
+    keepView(journey, L"like Windows " + name);
+    (void)takeAndKeep(journey, L"like Windows " + name);
+    before.store.save(before.settings, windows);
+
     snip::FolderSettings folders = before.folders;
     folders.numbered[0] = journey.saved.wstring();
     folders.numbered[2] = journey.elsewhere.wstring();
@@ -335,8 +360,7 @@ void showMore(const Journey& journey, const std::wstring& name) {
     sleepFor(1000);
 
     const auto keepMenu = [&](const wchar_t* line, const std::wstring& what, const Rect& around) {
-        (void)lineIn(journey, line);
-        sleepFor(500);
+        expectInFront(journey, line);
         keep(journey, L"menu " + what + L" " + name, around);
     };
     const Rect top{300, 0, 1620, 420};
@@ -366,7 +390,9 @@ void showMore(const Journey& journey, const std::wstring& name) {
     clickRight(middleOf(card));
     keepMenu(L"Copy", L"card", {card.left - 300, card.top - 60, card.right + 30, card.bottom + 30});
     tap(VK_ESCAPE);
+    sleepFor(300);
     // As the icon beside the clock does it, which may be hidden there.
+    glideTo({1500, 1060});
     HWND const icon = FindWindowW(L"SnippingTray", nullptr);
     PostMessageW(icon, WM_APP, MAKEWPARAM(1500, 1000), MAKELPARAM(WM_CONTEXTMENU, 1));
     keepMenu(L"Settings", L"icon", {1200, 600, 1920, 1080});
@@ -392,15 +418,6 @@ void showMore(const Journey& journey, const std::wstring& name) {
         expect(move(away, journey.saved), "and back");
         sleepFor(2000);
     }
-    before.store.saveFolders(before.folders, before.store.loadFolders());
-
-    Settings windows = before.settings;
-    applyLook(windows, snip::Look::LikeWindows);
-    before.store.save(windows, before.settings);
-    sleepFor(1000);
-    openView(journey);
-    keepView(journey, L"like Windows " + name);
-    (void)takeAndKeep(journey, L"like Windows " + name);
 }
 
 void showAll(const Journey& journey, const std::wstring& name, const Expected& expected) {
@@ -422,8 +439,7 @@ void showAll(const Journey& journey, const std::wstring& name, const Expected& e
     tapWith({VK_LWIN, VK_LSHIFT}, 'D');
     HWND const pin = journey.window(L"SnippingPin", "the pin doesn't come");
     clickRight(middleOf(placeOf(pin)));
-    (void)lineIn(journey, L"Copy");
-    sleepFor(500);
+    expectInFront(journey, L"Copy");
     keep(journey, L"pin " + name, {400, 320, 1300, 1000});
     tap(VK_ESCAPE);
     sleepFor(300);

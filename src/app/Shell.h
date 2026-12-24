@@ -16,6 +16,8 @@ namespace snip::app {
 
 // Windows' own window for choosing a folder. Nothing if it was closed. COM must be initialized.
 [[nodiscard]] std::optional<std::wstring> pickFolder(HWND owner);
+// Brings a window of ours to the front, also after a key, when Windows alone wouldn't let it.
+void takeForeground(HWND window) noexcept;
 // Closes those that this process has open, on whatever thread, as Cancel does. Until then nothing that
 // comes after them goes on, such as the end of the program.
 void cancelDialogs() noexcept;

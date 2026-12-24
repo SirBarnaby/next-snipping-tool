@@ -30,12 +30,17 @@ public:
         Recording recording;
         FinishedGif::NewFile newFile;
         std::function<SaveDesk::Offer(const Clip& clip, std::uint64_t gifBytes)> offer = {};  // see SaveDesk
+        std::filesystem::path file = {};  // that the recording was read from, see FinishedGif
         bool unseen = false;  // for tests, see ControlsWindow
     };
 
-    // Needs controls::Controls on this thread, and the app until it is destroyed.
-    EditorWindow(const Setup& setup, SaveDesk::App& app);
+    // Needs controls::Controls on this thread, and the app until it is destroyed. `window` is one with
+    // these options() that shows already, if there is one.
+    EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_ptr<controls::ControlsWindow> window = nullptr);
     ~EditorWindow() override;
+
+    // `place` is where the GIF is, or empty.
+    [[nodiscard]] static controls::ControlsWindow::Options options(const std::wstring& place, bool unseen);
 
     // Until the person has closed it and the app has the GIF.
     void run();
@@ -116,7 +121,8 @@ private:
     void nudgeDelay(int hundredths);
     [[nodiscard]] bool isTyping() const;
 
-    controls::ControlsWindow window_;
+    std::unique_ptr<controls::ControlsWindow> ownWindow_;
+    controls::ControlsWindow& window_;
     xaml::Controls::Grid content_;
     app::Inbox inbox_;
     EditorModel model_;

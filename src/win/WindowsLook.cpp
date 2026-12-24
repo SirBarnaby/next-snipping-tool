@@ -19,8 +19,8 @@ look::Color systemColor(int index, double opacity = 1) noexcept {
     return color;
 }
 
-// The colors of the high contrast theme in use. Nothing is quiet there, and what is chosen shows
-// by its line in the highlight color.
+// The colors of the high contrast theme in use. Nothing is quiet there, and what is chosen has the color
+// that the theme has for that.
 look::Palette highContrastPalette() noexcept {
     const look::Color back = systemColor(COLOR_WINDOW);
     const look::Color front = systemColor(COLOR_WINDOWTEXT);
@@ -31,10 +31,12 @@ look::Palette highContrastPalette() noexcept {
             .quietText = front,
             .separator = front,
             .button = back,
-            .chosen = back,
+            .chosen = systemColor(COLOR_HIGHLIGHT),
             .panelEdge = front,
             .hover = systemColor(COLOR_HIGHLIGHT, 0.4),
-            .pressed = systemColor(COLOR_HIGHLIGHT, 0.6)};
+            .pressed = systemColor(COLOR_HIGHLIGHT, 0.6),
+            .chosenText = systemColor(COLOR_HIGHLIGHTTEXT),
+            .edge = front};
 }
 
 bool isHighContrast() noexcept {
