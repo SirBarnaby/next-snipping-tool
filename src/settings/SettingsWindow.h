@@ -65,6 +65,7 @@ private:
     void chooseLook(Look look);
     void readAgain();
     void refresh();
+    void colorIcons() const;
 
     [[nodiscard]] static controls::xaml::UIElement pageOf(const Panel& head, const Panel& content);
     void add(const Panel& page, const PageRow& row);

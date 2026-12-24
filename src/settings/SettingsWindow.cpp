@@ -45,7 +45,10 @@ TextBlock write(const winrt::hstring& what, double size, bool quiet = false) {
     block.FontSize(size);
     block.TextWrapping(xaml::TextWrapping::Wrap);
     if (quiet) {
-        block.Opacity(sizes::Quiet);
+        // As Windows writes its second lines, which aren't quiet in high contrast.
+        block.Style(xaml::Markup::XamlReader::Load(LR"(<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource SystemControlPageTextBaseMediumBrush}"/></Style>)")
+                        .as<xaml::Style>());
     }
     return block;
 }
@@ -206,6 +209,21 @@ void SettingsWindow::showPage(SettingsPage page) {
     view_.Content(pageOf(head, content));
     view_.SelectedItem(view_.MenuItems().GetAt(static_cast<std::uint32_t>(page)));
     refresh();
+}
+
+// In high contrast Windows gives the chosen page the color for that, and its words the one that goes with
+// it, but leaves out its icon.
+void SettingsWindow::colorIcons() const {
+    const auto& look = window_.look();
+    for (std::uint32_t i = 0; i < view_.MenuItems().Size(); ++i) {
+        const auto icon = view_.MenuItems().GetAt(i).as<NavigationViewItem>().Icon();
+        const auto color = look.apps.chosenText;
+        if (look.highContrast && color && i == static_cast<std::uint32_t>(page_)) {
+            icon.Foreground(xaml::Media::SolidColorBrush({255, color->red, color->green, color->blue}));
+        } else {
+            icon.ClearValue(xaml::Controls::IconElement::ForegroundProperty());
+        }
+    }
 }
 
 // The title and what belongs to it, and the rest below. An example stays in sight while the switches for
@@ -733,6 +751,7 @@ void SettingsWindow::readAgain() {
 }
 
 void SettingsWindow::refresh() {
+    colorIcons();
     for (const auto& each : refreshers_) {
         each();
     }
