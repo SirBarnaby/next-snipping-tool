@@ -114,6 +114,19 @@ public:
         }, longestMs);
         return result;
     }
+    // A line of any menu that is open, whose name begins like this.
+    [[nodiscard]] std::optional<Part> lineOfMenu(const std::wstring& begins, int longestMs = 4000) const {
+        std::optional<Part> line;
+        waitUntil([&] {
+            for (HWND menu = nullptr; !line && (menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr;) {
+                if (const auto lines = all(menu, UIA_MenuItemControlTypeId, begins); IsWindowVisible(menu) && !lines.empty()) {
+                    line = lines.front();
+                }
+            }
+            return line.has_value();
+        }, longestMs);
+        return line;
+    }
     // Where the keyboard is.
     [[nodiscard]] std::wstring focused() const {
         snip::ComPtr<IUIAutomationElement> element;

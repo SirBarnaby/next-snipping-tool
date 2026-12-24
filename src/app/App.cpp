@@ -2,6 +2,7 @@
 
 #include "clipboard/MemoryBoard.h"
 #include "core/FileNames.h"
+#include "core/KeptRecordings.h"
 #include "core/PreviewMenu.h"
 #include "files/Png.h"
 #include "recorder/gif/GifFrames.h"
@@ -170,6 +171,14 @@ bool App::step(DWORD longestWaitMs) {
             refreshCard();
         } else {
             longestWaitMs = std::min(longestWaitMs, static_cast<DWORD>(*takesLongAt_ - time));
+        }
+    }
+    if (looksAgainAt_) {
+        const ULONGLONG time = GetTickCount64();
+        if (time >= *looksAgainAt_) {
+            releaseUnneeded();
+        } else {
+            longestWaitMs = std::min(longestWaitMs, static_cast<DWORD>(*looksAgainAt_ - time));
         }
     }
     const HANDLE changes[] = {store_.watch().changed(), look_.changed()};
@@ -376,18 +385,40 @@ void App::dropNotice() {
     }
 }
 
-// An editor's pictures lie on the disk for as long as somebody could still open it.
+// An editor's pictures lie on the disk for as long as somebody could still open it. That is so with a
+// card and a pin, and as long as the GIF can be brought back from the recent ones, if there is room.
 void App::releaseUnneeded() {
     const bool hasCard = troubles_.empty() && !notice_ && saving_.card();
+    const std::uint64_t now = files::Moment::now().fileTime;
+    const auto letGo = [this](Known& known) {
+        known.isReleased = true;
+        doors_.recorder.release(known.recording);
+    };
+    std::vector<KeptRecording> onlyRecent;
     for (auto& [snip, known] : known_) {
         const bool isNeeded = known.recording == 0 || known.isReleased || saving_.isFinishing(snip) || saving_.hasOwnCard(snip) ||
                               (hasCard && snip == shown_) || pins_.find(snip);
-        if (!isNeeded) {
-            known.isReleased = true;
-            known.still.reset();
-            doors_.recorder.release(known.recording);
+        if (isNeeded) {
+            continue;
+        }
+        known.still.reset();
+        // Without our own copies only what the person has saved is kept.
+        if (isRecent(snip, known, now) && (settings_.keepSnipsForADay || !known.saved.place.empty())) {
+            onlyRecent.push_back({.snip = snip, .moment = momentOf(known), .bytes = doors_.recorder.bytesOf(known.recording)});
+        } else {
+            letGo(known);
         }
     }
+    looksAgainAt_.reset();
+    if (onlyRecent.empty()) {
+        return;
+    }
+    for (const SnipNumber snip : toLetGo(std::move(onlyRecent), doors_.recorder.freeBytes())) {
+        letGo(known_[snip]);
+    }
+    // The day passes, and others fill the disk, also while nobody does anything here.
+    constexpr ULONGLONG TenMinutes = 10 * 60 * 1000;
+    looksAgainAt_ = GetTickCount64() + TenMinutes;
 }
 
 // ---- what became of it. All of these come from other threads, through the inbox
@@ -626,12 +657,16 @@ void App::copyAgain(SnipNumber snip, CopyFor whom) {
 
 std::uint64_t App::momentOf(const Known& known) noexcept { return known.recording != 0 ? known.stopped.fileTime : known.taken; }
 
+bool App::isRecent(SnipNumber snip, const Known& known, std::uint64_t now) const {
+    const bool hasFile = !known.ownFile.empty() || !known.saved.place.empty();
+    return hasFile && !known.isDeleted && momentOf(known) + files::Day > now && !saving_.isFinishing(snip);
+}
+
 std::vector<SnipNumber> App::recent() const {
     const std::uint64_t now = files::Moment::now().fileTime;
     std::vector<std::pair<std::uint64_t, SnipNumber>> all;
     for (const auto& [snip, known] : known_) {
-        const bool hasFile = !known.ownFile.empty() || !known.saved.place.empty();
-        if (hasFile && !known.isDeleted && momentOf(known) + files::Day > now && !saving_.isFinishing(snip)) {
+        if (isRecent(snip, known, now)) {
             all.emplace_back(momentOf(known), snip);
         }
     }
@@ -1247,6 +1282,7 @@ void App::remove(SnipNumber snip) {
             saving_.cardClosed();  // there is nothing left that the card could say or do
             update();
         }
+        releaseUnneeded();
         dropUnneeded();
     }
 }
@@ -1344,6 +1380,7 @@ void App::readSettingsAgain() {
     showLook();
     refreshCard();
     refreshTray();
+    releaseUnneeded();
     dropUnneeded();
 }
 

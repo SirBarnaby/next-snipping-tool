@@ -77,7 +77,8 @@ The app has one `Recordings`, on its main thread. It keeps the recordings by num
 | `undoCancel`, `forgetCanceled` | Undo on the card, and when that card goes |
 | `openEditor`, `canEdit` | Edit on the card or a pin |
 | `takeEdited` | When the editor hands over a new GIF, and what comes back once that is safe |
-| `release`, `keep` | When no card, pin or anything else needs the recording, and when the editor has saved a new GIF of one that was released |
+| `release`, `keep` | When nothing needs the recording any more, not even the recent snips, and when a card does again |
+| `bytesOf`, `freeBytes` | To decide which recordings stay for the recent snips |
 | `findLeftBehind` | Once at the start |
 | `finishAll`, `finishWithin` | Exit, and when Windows ends |
 | `rescue` | The watchdog, on a thread of its own |
@@ -129,7 +130,7 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - An editor whose window is closed holds nothing up. A new GIF that is finished but not taken yet is found at the next start.
 - The process ends only once the app has said what became of the new GIF, or has had three seconds to say that it had no room for it. Then the changes are still there, and the app's card leads back to them.
 
-The unedited frames are kept as long as the preview card, a pin or the editor needs them, and no longer.
+The unedited frames are kept as long as the preview card, a pin or the editor needs them. After that they stay for as long as the GIF can come back from the recent snips, which is a day, so that Edit is there again. All of these together take 1 GB at most, and the oldest go first (`core/KeptRecordings`). With less than 5 GB free on the drive none are kept, and with "Keep copied snips for a day" off only those whose GIF is saved. One that is deleted goes at once, and with the app all of them go.
 
 | Key | What it does |
 |---|---|
@@ -462,6 +463,6 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
 - `WholeAppTests` goes through the real program, with its app, view, recorder and editor. Only the screen is made up: from the shortcut over the area and the card to the editor and the file in the folder, with a snip in the middle, Cancel and Undo, no folder, a window as the area, and Exit while it records.
-- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, and edited with the mouse and with the keyboard alone. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, with `SnippingInPictures`, whose windows don't stay out of pictures.
+- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar dragged over the area, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, with `SnippingInPictures`, whose windows don't stay out of pictures.
 - `GifFrames` against `GifReader`, on our own GIFs and on hand-made ones with everything the format allows, and on about 1,000 damaged files.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.

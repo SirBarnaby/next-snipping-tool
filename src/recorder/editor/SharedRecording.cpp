@@ -182,6 +182,15 @@ SharedRecording share(const Recording& recording) {
     return {.pictures = files.shareForReading(), .list = makeList(list)};
 }
 
+std::uint64_t bytesOnDisk(const Clip& recorded, const SharedRecording* edited) noexcept {
+    const auto* const file = dynamic_cast<const FileBlocks*>(&recorded.store->blocks());
+    LARGE_INTEGER more{};
+    if (!edited || !GetFileSizeEx(edited->pictures.get(), &more)) {
+        more.QuadPart = 0;
+    }
+    return (file ? file->size() : 0) + static_cast<std::uint64_t>(more.QuadPart);
+}
+
 Recording openShared(HANDLE pictures, HANDLE list, const std::filesystem::path& folder) {
     MappedFile file(pictures);
     const std::span<const std::byte> bytes = file.bytes();

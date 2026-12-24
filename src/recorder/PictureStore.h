@@ -64,6 +64,10 @@ public:
     // Copies a packed tile from somewhere else, unless there is an equal one.
     [[nodiscard]] Tile storeTile(std::span<const std::byte> bytes);
 
+    // Lets go of the memory that only add() needs, about a whole picture. The next one has to be whole
+    // again, and nothing that was added changes.
+    void rest() noexcept;
+
     // Each of these pictures, but with what `source` has where the mask is painted. Tiles that
     // several of them share are worked out once, and all cores help with the rest.
     [[nodiscard]] std::vector<StoredPicture> combine(std::span<const StoredPicture* const> pictures,

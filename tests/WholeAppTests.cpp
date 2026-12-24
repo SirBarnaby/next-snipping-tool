@@ -390,6 +390,41 @@ void recordsEditsAndSaves(const graphics::Device& chip) {
     CHECK(program.until([&] { return program.saved().size() == 2; }) && program.says(L"Saved to Client work"));
 }
 
+// Long after the card has gone, with everything that was done to it.
+void editsWhatComesBack(const graphics::Device& chip) {
+    Program program(L"back", chip);
+    chooseFolder(program);
+    program.desk.show({White});
+    program.record(Area);
+    program.desk.show({Red, Green, Blue});
+    program.stop();
+    CHECK(program.until([&] { return program.saved().size() == 1; }) && program.says(L"Saved to Client work"));
+    const fs::path file = program.saved().at(0);
+    const auto editor = [&](auto act) {
+        program.click(Button::Draw);
+        HWND window = nullptr;
+        CHECK(program.until([&] { return (window = editorWindow(GetCurrentProcessId())) != nullptr; }));
+        CHECK(asNarrator(window, [&](const auto& holds) { program.until(holds, 200000); }, act));
+        return window;
+    };
+    const auto close = [&](HWND window) {
+        PostMessageW(window, WM_CLOSE, 0, 0);
+        CHECK(program.until([&] { return !IsWindow(window); }));
+    };
+    const HWND first = editor([](const Reader& reader) { return reader.press(L"Delete frame") && reader.press(L"Save"); });
+    CHECK(program.until([&] { return (colorsOf(file) == Colors{Red, Green, Blue}); }));
+    close(first);
+
+    program.on([](const auto& all) { all.app.cardClosed(); });
+    CHECK(!program.card().has_value());
+    program.on([](const auto& all) { all.app.bringBack(all.app.recentLines().at(0).snip); });
+    CHECK(program.until([&] { return program.offers(Button::Draw); }));
+    const HWND second = editor([](const Reader& reader) { return reader.press(L"Undo") && reader.press(L"Save"); });
+    CHECK(program.until([&] { return (colorsOf(file) == Colors{White, Red, Green, Blue}); }));
+    CHECK(program.saved().size() == 1);
+    close(second);
+}
+
 void takesASnipMeanwhile(const graphics::Device& chip) {
     Program program(L"snip", chip);
     chooseFolder(program);
@@ -428,10 +463,12 @@ void cancels(const graphics::Device& chip) {
 
     recordAndCancel();
     program.on([](const auto& all) { all.app.cardClosed(); });
-    // Only the pictures of the first one, which its card may still need.
-    CHECK(program.until([&] { return program.leftInRecordings() <= 1; }) && program.saved().size() == 1);
+    // Nothing is left of it. The pictures of the first one stay, since that can come back.
+    CHECK(program.until([&] { return program.leftInRecordings() == 1; }) && program.saved().size() == 1);
     program.on([](const auto& all) { all.app.cardClosed(); });
-    CHECK(program.until([&] { return program.leftInRecordings() == 0; }) && program.saved().size() == 1);
+    CHECK(program.on([](const auto& all) { return all.app.recentLines().size(); }) == 1);
+    CHECK(program.leftInRecordings() == 1);
+    CHECK(program.exits() && program.leftInRecordings() == 0);
 }
 
 void copiesWithoutAFolder(const graphics::Device& chip) {
@@ -498,6 +535,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     const auto chip = graphics::createDevice(screens.front().adapter.Get());
     recordsEditsAndSaves(chip);
+    editsWhatComesBack(chip);
     takesASnipMeanwhile(chip);
     cancels(chip);
     copiesWithoutAFolder(chip);

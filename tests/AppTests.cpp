@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -129,6 +130,8 @@ struct Tested {
                                                 },
                                             .release = [this](std::uint64_t recording) { released.push_back(recording); },
                                             .keep = [this](std::uint64_t recording) { return std::erase(released, recording) > 0; },
+                                            .bytesOf = [this](std::uint64_t recording) { return bytes.contains(recording) ? bytes[recording] : 1; },
+                                            .freeBytes = [this] { return freeBytes; },
                                             .undoCancel = [this](std::uint64_t recording) { undone.push_back(recording); },
                                             .forgetCanceled = [this](std::uint64_t recording) { forgotten.push_back(recording); },
                                             .trayLines = [this] { return trayLines; },
@@ -180,6 +183,8 @@ struct Tested {
     std::set<std::uint64_t> gone;  // recordings that can't be edited
     std::map<std::uint64_t, std::uint64_t> edits;  // what was kept for the next editor of a recording
     std::vector<std::uint64_t> released;
+    std::map<std::uint64_t, std::uint64_t> bytes;  // of a recording. The others have one
+    std::uint64_t freeBytes = std::uint64_t{100} << 30;
     std::vector<std::uint64_t> undone;
     std::vector<std::uint64_t> forgotten;
     std::vector<TrayItem> trayLines;
@@ -646,7 +651,7 @@ void finishesAGif() {
     tested.app.pressed(Button::Draw);
     CHECK(tested.opened.back() == L"editor 7" && tested.released.empty());
     tested.app.cardClosed();
-    CHECK(tested.released == std::vector<std::uint64_t>{7});  // nobody can ask for it any more
+    CHECK(tested.released.empty());  // it can still come back from the recent ones
 
     // It is still being finished when a snip comes. The snip keeps the clipboard and the card.
     (void)tested.app.gifStopped(8, stillOf(2), where);
@@ -667,7 +672,7 @@ void finishesAGif() {
     CHECK(std::ranges::find(tested.released, 8u) == tested.released.end());  // it is pinned
     tested.wanted = L"Close";
     tested.app.openPinMenu(tested.app.pins().find(gif + 1) ? gif + 1 : gif + 2, {});
-    CHECK(tested.waitFor([&] { return tested.released.back() == 8; }));
+    CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }) && tested.released.empty());
 
     // Something was copied in another program since.
     (void)tested.app.gifStopped(9, stillOf(3), where);
@@ -808,7 +813,6 @@ void keepsAPictureOfEachGif() {
     CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin] [Edit]"));
     // A snip takes its card, and nobody keeps a picture of the GIF any more. Then its editor saves.
     tested.snip();
-    CHECK(tested.waitFor([&] { return tested.released.size() == 1; }));
     CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = 7, .file = gifOf(place, {0x30, 0x60}, 20, 10)}));
     CHECK(tested.waitForCard(L"Saved to Screenshots [Pin] [Edit] [Move]"));
     tested.app.pressed(Button::Pin);
@@ -816,11 +820,83 @@ void keepsAPictureOfEachGif() {
     CHECK(pin && pin->shape().area().width() == 20);
     // Its card goes, and then the pin, by a double click. Nobody needs the recording after that.
     tested.app.cardClosed();
-    CHECK(std::ranges::find(tested.released, 7u) == tested.released.end());
+    tested.freeBytes = 0;
+    tested.app.recorderChanged();
+    CHECK(tested.released.empty());
     if (pin) {
         SendMessageW(pin->window(), WM_LBUTTONDBLCLK, 0, 0);
     }
     CHECK(tested.waitFor([&] { return std::ranges::find(tested.released, 7u) != tested.released.end(); }));
+}
+
+// Edit is there again when a GIF comes back from the recent ones.
+void keepsRecordingsForTheRecentOnes() {
+    const Place place(L"kept");
+    Tested tested(place);
+    constexpr std::uint64_t Megabyte = std::uint64_t{1} << 20;
+    const auto isLetGo = [&](std::uint64_t recording) { return std::ranges::find(tested.released, recording) != tested.released.end(); };
+    const auto record = [&](std::uint64_t recording, std::uint64_t bytes) {
+        tested.bytes[recording] = bytes;
+        const SnipNumber gif = tested.app.gifTaken(recording, place.gif("a"), stillOf(1), {10, 10, 50, 40});
+        CHECK(tested.waitFor([&] { return tested.shown().find(L"[Edit]") != std::wstring::npos && tested.board->holds() == gif; }));
+        return gif;
+    };
+    const SnipNumber first = record(1, 400 * Megabyte);
+    tested.app.cardClosed();
+    CHECK(tested.shown() == L"nothing" && tested.released.empty());
+    tested.app.bringBack(first);
+    CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin] [Edit]"));
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.opened.back() == L"editor 1");
+    tested.app.cardClosed();
+
+    // Together they get too large, and the oldest one goes. The one on the card doesn't count.
+    (void)record(2, 500 * Megabyte);
+    (void)record(3, 300 * Megabyte);
+    CHECK(tested.released.empty());
+    tested.app.cardClosed();
+    CHECK(tested.released == std::vector<std::uint64_t>{1});
+    // It comes back all the same, but there is nothing to edit any more.
+    tested.gone.insert(1);
+    tested.app.bringBack(first);
+    CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin]"));
+
+    // A deleted one goes at once, whether its card shows or not.
+    tested.app.chooseFolder(place.at(L"Client work"));
+    (void)record(4, Megabyte);
+    CHECK(tested.waitForCard(L"Saved to Client work [Stop saving] [Pin] [Edit] [Move]") && !isLetGo(4));
+    tested.wanted = L"Delete";
+    tested.app.openMenu({});
+    CHECK(isLetGo(4) && !isLetGo(3));
+
+    // The disk gets full. What somebody is just looking at stays.
+    (void)record(5, Megabyte);
+    tested.freeBytes = 4096 * Megabyte;
+    tested.app.recorderChanged();
+    tested.app.recordingComes();
+    const SnipNumber last = record(6, Megabyte);
+    CHECK(isLetGo(2) && isLetGo(3) && isLetGo(5) && !isLetGo(6));
+    tested.app.pressed(Button::Pin);
+    tested.app.cardClosed();
+    CHECK(!isLetGo(6) && tested.app.pins().find(last));
+}
+
+// Without our own copies only what lies in a folder of the person's can come back.
+void keepsOnlySavedRecordingsWithoutCopies() {
+    const Place place(L"keptsaved");
+    Settings settings;
+    settings.keepSnipsForADay = false;
+    SettingsStore(place.places().registry).save(settings, {});
+    Tested tested(place);
+    (void)tested.app.gifTaken(1, place.gif("a"), stillOf(1), {10, 10, 50, 40});
+    CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin] [Edit]"));
+    tested.app.cardClosed();
+    CHECK(tested.released == std::vector<std::uint64_t>{1});
+    tested.app.chooseFolder(place.at(L"Client work"));
+    (void)tested.app.gifTaken(2, place.gif("b"), stillOf(1), {10, 10, 50, 40});
+    CHECK(tested.waitForCard(L"Saved to Client work [Stop saving] [Pin] [Edit] [Move]"));
+    tested.app.cardClosed();
+    CHECK(tested.released == std::vector<std::uint64_t>{1});
 }
 
 void aRecordingThatComesToNothing() {
@@ -1501,6 +1577,8 @@ int main() {
     keepsAPictureOfEachGif();
     stepsAsideForItsEditor();
     makesRoomForARecording();
+    keepsRecordingsForTheRecentOnes();
+    keepsOnlySavedRecordingsWithoutCopies();
     aRecordingThatComesToNothing();
     keepsNoCopyIfNotAsked();
     saysWhenAWindowForbidsIt();

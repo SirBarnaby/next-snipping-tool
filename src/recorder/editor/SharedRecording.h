@@ -22,6 +22,9 @@ struct SharedRecording {
 // Throws std::system_error, or std::invalid_argument if the pictures aren't in a file.
 [[nodiscard]] SharedRecording share(const Recording& recording);
 
+// How much of the disk the pictures of a recording take, and those that an editor has made of it, if any.
+[[nodiscard]] std::uint64_t bytesOnDisk(const Clip& recorded, const SharedRecording* edited) noexcept;
+
 // In the other process. New pictures go into a file of its own in `folder`. Throws ListError or
 // std::system_error. The handles aren't needed any more after this.
 [[nodiscard]] Recording openShared(HANDLE pictures, HANDLE list, const std::filesystem::path& folder);

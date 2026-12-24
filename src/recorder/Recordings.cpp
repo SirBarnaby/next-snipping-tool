@@ -13,6 +13,7 @@
 #include <shellscalingapi.h>
 
 #include <algorithm>
+#include <limits>
 #include <ranges>
 #include <system_error>
 #include <utility>
@@ -377,6 +378,7 @@ void Recordings::finishIfDone(std::uint64_t number, Entry& entry) {
     const std::filesystem::path file = entry.session->file();
     entry.gifBytes = entry.session->bytes();
     endSession(entry);  // which closes the file
+    entry.clip->store->rest();
     if (entry.failure) {
         repair(number, file);
         return;
@@ -529,6 +531,20 @@ bool Recordings::keep(std::uint64_t number) {
         entry->isReleased = false;
     }
     return entry != nullptr;
+}
+
+std::uint64_t Recordings::bytesOf(std::uint64_t number) const {
+    const auto found = entries_.find(number);
+    if (found == entries_.end() || !found->second.clip) {
+        return 0;
+    }
+    return editor::bytesOnDisk(*found->second.clip, found->second.edited.get());
+}
+
+std::uint64_t Recordings::freeBytes() const {
+    std::error_code unknown;
+    const auto room = std::filesystem::space(setup_.folder, unknown);
+    return unknown ? std::numeric_limits<std::uint64_t>::max() : std::uint64_t{room.available};
 }
 
 // ---- The start and the end of the app ----

@@ -69,6 +69,7 @@ add_library(snip_core STATIC
   src/core/FileNames.cpp
   src/core/Freeform.cpp
   src/core/Image.cpp
+  src/core/KeptRecordings.cpp
   src/core/Panel.cpp
   src/core/PinShape.cpp
   src/core/PreviewMenu.cpp

@@ -64,9 +64,12 @@ public:
             // Takes what the editor has made of it. To be called once the GIF of it is safe, or never.
             std::function<std::function<void()>(std::uint64_t recording, HWND editor, const link::Message::Edited& edited)>
                 takeEdited;
-            // Neither a card nor a pin needs it any more, and then one does again. False if it is gone.
+            // Nothing needs it any more, and then a card does again. False if it is gone.
             std::function<void(std::uint64_t recording)> release;
             std::function<bool(std::uint64_t recording)> keep;
+            // How much of the disk its unedited pictures take, and how much is free there.
+            std::function<std::uint64_t(std::uint64_t recording)> bytesOf;
+            std::function<std::uint64_t()> freeBytes;
             std::function<void(std::uint64_t recording)> undoCancel;
             std::function<void(std::uint64_t recording)> forgetCanceled;
             std::function<std::vector<TrayItem>()> trayLines;
@@ -222,6 +225,7 @@ private:
     [[nodiscard]] static std::uint64_t momentOf(const Known& known) noexcept;
     // Those of the last day that have a file, the newest first.
     [[nodiscard]] std::vector<SnipNumber> recent() const;
+    [[nodiscard]] bool isRecent(SnipNumber snip, const Known& known, std::uint64_t now) const;
     void rememberRecent();
     void copyWords(SnipNumber snip);  // those written on it
     void showPicture(SnipNumber snip, std::shared_ptr<const Image> picture);
@@ -300,6 +304,7 @@ private:
     // What a card about a failure shows. It can be open while many more snips are taken.
     std::pair<SnipNumber, std::shared_ptr<const Image>> failingPicture_;
     std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
+    std::optional<ULONGLONG> looksAgainAt_;  // whether recordings that only a recent GIF needs may stay
 
     SmallPictures smallPictures_;
     Worker reading_;  // what is written on a snip
