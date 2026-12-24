@@ -16,6 +16,9 @@ namespace snip::app {
 
 // Windows' own window for choosing a folder. Nothing if it was closed. COM must be initialized.
 [[nodiscard]] std::optional<std::wstring> pickFolder(HWND owner);
+// Closes those that this process has open, on whatever thread, as Cancel does. Until then nothing that
+// comes after them goes on, such as the end of the program.
+void cancelDialogs() noexcept;
 void openFolder(const std::wstring& path);
 // The folder in the topmost window of File Explorer. Nothing if there is none, or if it shows
 // something that isn't a folder on a disk. COM must be initialized.

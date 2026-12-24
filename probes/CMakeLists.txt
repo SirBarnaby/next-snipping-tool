@@ -72,7 +72,11 @@ snip_add_probe(SnipJourney snip_files snip_link snip_settings dwmapi gdi32 ole32
 # A series into a folder, with everything that can come between.
 snip_add_probe(SeriesJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
 
+# The toolbar and its menus, and everything with the keyboard alone.
+snip_add_probe(ToolbarJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
+
 # Two screens at different scalings. The second one has to be there.
-snip_add_probe(ScreensJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 shcore shell32 uiautomationcore windowscodecs)
+snip_add_probe(ScreensJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shcore shell32 uiautomationcore windowscodecs)
 
 snip_add_probe(OpenJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
+snip_add_probe(FirstFrames d3d11 dxgi)

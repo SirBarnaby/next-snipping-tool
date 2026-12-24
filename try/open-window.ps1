@@ -16,7 +16,11 @@ function Tell {
     "  waits for a restart: $($left -join ' | ')"
     "  own files: $((Get-ChildItem "$env:LOCALAPPDATA\Snipping" -Recurse -ErrorAction SilentlyContinue).FullName -join ', ')"
 }
-function Install([string]$File) { "installing $(Split-Path $File -Leaf): $((Start-Process msiexec.exe -ArgumentList '/i', "`"$File`"", '/qn' -PassThru -Wait).ExitCode)"; Start-Sleep 5 }
+function Install([string]$File) {
+    $setsUp = Start-Process msiexec.exe -ArgumentList "/i `"$File`" /qn" -PassThru -Wait
+    "installing $(Split-Path $File -Leaf): $($setsUp.ExitCode)"
+    Start-Sleep 5
+}
 function Try-It([string]$What, [string]$Command, [int]$ClosesAfter) {
     ''
     "==== $What"

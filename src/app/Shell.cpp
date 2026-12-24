@@ -13,6 +13,8 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
+#include <iterator>
+#include <string_view>
 #include <utility>
 
 namespace snip::app {
@@ -71,6 +73,21 @@ std::optional<std::wstring> pickFolder(HWND owner) {
     const TaskString owned(path);
     require(result, "the path of the chosen folder");
     return path;
+}
+
+void cancelDialogs() noexcept {
+    EnumWindows(
+        [](HWND window, LPARAM) -> BOOL {
+            wchar_t kind[16]{};
+            DWORD process = 0;
+            GetWindowThreadProcessId(window, &process);
+            GetClassNameW(window, kind, static_cast<int>(std::size(kind)));
+            if (process == GetCurrentProcessId() && std::wstring_view(kind) == L"#32770") {
+                PostMessageW(window, WM_CLOSE, 0, 0);
+            }
+            return TRUE;
+        },
+        0);
 }
 
 void openFolder(const std::wstring& path) {

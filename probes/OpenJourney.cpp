@@ -149,12 +149,50 @@ void drawsThePointer(const Journey& journey) {
     // The largest pointer of Windows' settings
     say("      large: %d\n", SystemParametersInfoW(0x2029, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(256)), SPIF_SENDCHANGE));
     snipOver("with the largest pointer");
+    SystemParametersInfoW(SPI_SETMOUSETRAILS, 7, nullptr, SPIF_SENDCHANGE);
+    snipOver("with both");
+    SystemParametersInfoW(SPI_SETMOUSETRAILS, 0, nullptr, SPIF_SENDCHANGE);
     SystemParametersInfoW(0x2029, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(32)), SPIF_SENDCHANGE);
+}
+
+// From S to the view, with a mouse that lies still.
+void isQuick(const Journey& journey) {
+    std::vector<double> all;
+    glideTo({900, 600});
+    for (int i = 0; i < 30; ++i) {
+        sleepFor(1500);
+        key(VK_LWIN, true);
+        key(VK_LSHIFT, true);
+        sleepFor(100);
+        INPUT input{};
+        input.type = INPUT_KEYBOARD;
+        input.ki.wVk = 'S';
+        input.ki.wScan = static_cast<WORD>(MapVirtualKeyW('S', MAPVK_VK_TO_VSC));
+        const snip::Time began = snip::now();
+        SendInput(1, &input, sizeof input);
+        double ms = 0;
+        while (seenWindow(L"SnippingView") == nullptr && ms < 5000) {
+            ms = std::chrono::duration<double, std::milli>(snip::now() - began).count();
+        }
+        all.push_back(std::chrono::duration<double, std::milli>(snip::now() - began).count());
+        key('S', false);
+        key(VK_LSHIFT, false);
+        key(VK_LWIN, false);
+        sleepFor(400);
+        tap(VK_ESCAPE);
+    }
+    std::ranges::sort(all);
+    say("        the view is there: fastest %.1f ms, first quarter %.1f, middle %.1f, third quarter %.1f, slowest %.1f\n", all.front(), all[all.size() / 4],
+        all[all.size() / 2], all[all.size() * 3 / 4], all.back());
+    (void)journey;
 }
 
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (!longWord(L"SPEED").empty()) {
+        return play(argc, argv, {{"How quick it is", isQuick}}, 0);
+    }
     if (longWord(L"SETUP_COMMAND").empty()) {
         return play(argc, argv, {{"A pointer that Windows draws itself", drawsThePointer}}, 5);
     }
