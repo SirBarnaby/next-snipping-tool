@@ -82,7 +82,9 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
         return;
     }
     const bool isAboutTheSame = stay_.isOpen() && !picture && hasSameButtons(card, card_);
-    if (!hasSameButtons(card, card_)) {
+    // Not if it comes back after it has stepped aside. Whoever closes the editor with the keyboard still has
+    // the pointer on Edit, and means it.
+    if (!stay_.isOpen() || !hasSameButtons(card, card_)) {
         noteWhereThePointerIs();
     }
     card_ = std::move(card);
@@ -288,7 +290,6 @@ void PreviewWindow::refresh() {
                      SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
         RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_NOERASE);
         if (comesUp) {
-            noteWhereThePointerIs();
             ShowWindow(window_, SW_SHOWNOACTIVATE);
         }
         UpdateWindow(window_);
