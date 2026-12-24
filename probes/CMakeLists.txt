@@ -50,3 +50,7 @@ snip_add_probe(RecordScreen snip_recorder gdi32 shell32)
 
 # Shows nothing. Reads and plays a long GIF, which it makes in the folder for temporary files.
 snip_add_probe(PlayGif snip_recorder)
+
+# Takes snips as a person does, with real keys and a real mouse, and times them beside Windows' own
+# tool. Refuses to start where somebody works.
+snip_add_probe(SnipJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)

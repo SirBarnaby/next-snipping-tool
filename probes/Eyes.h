@@ -1,0 +1,164 @@
+#pragma once
+
+#include "Picture.h"
+
+#include "capture/Screen.h"
+#include "core/Image.h"
+#include "core/Rect.h"
+#include "win/Com.h"
+
+#include <windows.h>
+
+#include <dwmapi.h>
+#include <uiautomation.h>
+
+#include <chrono>
+#include <cwchar>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+// What a person sees of other programs' windows: which are there, what is in them and where, and
+// pictures of the whole screen. For the probes that play a person.
+namespace probe {
+
+template <typename Holds>
+bool waitUntil(Holds holds, int longestMs = 8000) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(longestMs);
+    while (!holds()) {
+        if (std::chrono::steady_clock::now() > end) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    return true;
+}
+
+// A window of that kind that can be seen now. Null if there is none.
+inline HWND seenWindow(const wchar_t* kind) {
+    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, kind, nullptr)) != nullptr;) {
+        DWORD cloaked = 0;
+        DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+        if (IsWindowVisible(window) && cloaked == 0) {
+            return window;
+        }
+    }
+    return nullptr;
+}
+inline snip::Rect placeOf(HWND window) {
+    RECT place{};
+    GetWindowRect(window, &place);
+    return snip::capture::toRect(place);
+}
+
+// What Narrator would find in a window.
+class Reader {
+public:
+    struct Part {
+        std::wstring name;
+        snip::Rect place;
+        bool isOn = false;
+    };
+
+    Reader() { snip::require(CoCreateInstance(CLSID_CUIAutomation8, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation_)), "UI Automation"); }
+
+    // All of that kind, such as UIA_ButtonControlTypeId, whose name begins like this.
+    [[nodiscard]] std::vector<Part> all(HWND window, CONTROLTYPEID kind, const std::wstring& begins = {}) const {
+        std::vector<Part> parts;
+        snip::ComPtr<IUIAutomationElement> root;
+        snip::ComPtr<IUIAutomationCondition> isKind;
+        snip::ComPtr<IUIAutomationElementArray> found;
+        VARIANT value{};
+        value.vt = VT_I4;
+        value.lVal = kind;
+        if (!window || FAILED(automation_->ElementFromHandle(window, &root)) || !root ||
+            FAILED(automation_->CreatePropertyCondition(UIA_ControlTypePropertyId, value, &isKind)) ||
+            FAILED(root->FindAll(TreeScope_Descendants, isKind.Get(), &found)) || !found) {
+            return parts;
+        }
+        int count = 0;
+        found->get_Length(&count);
+        for (int i = 0; i < count; ++i) {
+            snip::ComPtr<IUIAutomationElement> element;
+            BSTR name = nullptr;
+            RECT place{};
+            BOOL isOn = FALSE;
+            BOOL isAway = TRUE;
+            if (FAILED(found->GetElement(i, &element)) || FAILED(element->get_CurrentName(&name))) {
+                continue;
+            }
+            const std::wstring words = name ? name : L"";
+            SysFreeString(name);
+            element->get_CurrentBoundingRectangle(&place);
+            element->get_CurrentIsEnabled(&isOn);
+            element->get_CurrentIsOffscreen(&isAway);
+            if (words.starts_with(begins) && !isAway && place.right > place.left) {
+                parts.push_back({.name = words, .place = snip::capture::toRect(place), .isOn = isOn != FALSE});
+            }
+        }
+        return parts;
+    }
+    // Waits for the one that has this name, or whose name begins like this.
+    [[nodiscard]] std::optional<Part> find(HWND window, CONTROLTYPEID kind, const std::wstring& name, bool isWhole = true,
+                                           int longestMs = 8000) const {
+        std::optional<Part> result;
+        waitUntil([&] {
+            for (const Part& part : all(window, kind, name)) {
+                if (!isWhole || part.name == name) {
+                    result = part;
+                    return true;
+                }
+            }
+            return false;
+        }, longestMs);
+        return result;
+    }
+    // Where the keyboard is.
+    [[nodiscard]] std::wstring focused() const {
+        snip::ComPtr<IUIAutomationElement> element;
+        BSTR name = nullptr;
+        if (FAILED(automation_->GetFocusedElement(&element)) || !element || FAILED(element->get_CurrentName(&name))) {
+            return {};
+        }
+        std::wstring words = name ? name : L"";
+        SysFreeString(name);
+        return words;
+    }
+
+private:
+    snip::ComPtr<IUIAutomation> automation_;
+};
+
+// All of the main screen, as Windows puts it together. Windows that stay out of pictures aren't in it.
+inline snip::Image pictureOfTheScreen() {
+    const int width = GetSystemMetrics(SM_CXSCREEN);
+    const int height = GetSystemMetrics(SM_CYSCREEN);
+    snip::Image image(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+    HDC const screen = GetDC(nullptr);
+    HDC const memory = CreateCompatibleDC(screen);
+    HBITMAP const bitmap = CreateCompatibleBitmap(screen, width, height);
+    HGDIOBJ const before = SelectObject(memory, bitmap);
+    BitBlt(memory, 0, 0, width, height, screen, 0, 0, SRCCOPY | CAPTUREBLT);
+    CURSORINFO cursor{.cbSize = sizeof cursor};
+    ICONINFO about{};
+    if (GetCursorInfo(&cursor) && cursor.flags == CURSOR_SHOWING && GetIconInfo(cursor.hCursor, &about)) {
+        DrawIconEx(memory, cursor.ptScreenPos.x - static_cast<int>(about.xHotspot), cursor.ptScreenPos.y - static_cast<int>(about.yHotspot),
+                   cursor.hCursor, 0, 0, 0, nullptr, DI_NORMAL);
+        DeleteObject(about.hbmMask);
+        DeleteObject(about.hbmColor);
+    }
+    SelectObject(memory, before);
+    BITMAPINFO format{};
+    format.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    GetDIBits(memory, bitmap, 0, static_cast<UINT>(height), image.pixels().data(), &format, DIB_RGB_COLORS);
+    for (std::size_t i = snip::Image::BytesPerPixel - 1; i < image.pixels().size(); i += snip::Image::BytesPerPixel) {
+        image.pixels()[i] = std::byte{0xFF};
+    }
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(nullptr, screen);
+    return image;
+}
+
+}  // namespace probe
