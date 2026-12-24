@@ -36,12 +36,6 @@ std::vector<Rect> takeSome(const Journey& journey, int count) {
     return areas;
 }
 
-// As from the menu of File Explorer.
-void saveInto(const Journey& journey, const fs::path& folder) {
-    journey.start(std::wstring(snip::FolderWord) + L" \"" + folder.wstring() + L"\"");
-    sleepFor(1000);
-}
-
 std::wstring wordsOnTheCard(const Journey& journey) {
     std::wstring words;
     for (const Reader::Part& line : journey.reader.all(seenWindow(L"SnippingPreview"), UIA_TextControlTypeId)) {
@@ -115,7 +109,7 @@ void moveFolder(const fs::path& from, const fs::path& to) {
 }
 
 void leavesWithAClick(const Journey& journey) {
-    saveInto(journey, journey.saved);
+    journey.saveInto(journey.saved);
     (void)takeSome(journey, 3);
     expectCard(journey, L"3 saved to Client work", "three snips are saved, and the card says so");
     clickOnTheCard(journey, L"Stop saving");
@@ -152,7 +146,7 @@ void leavesWithAClick(const Journey& journey) {
 void losesItsFolder(const Journey& journey) {
     const fs::path away = journey.results / L"Moved away";
     const auto before = journey.filesIn(journey.saved).size();
-    saveInto(journey, journey.saved);
+    journey.saveInto(journey.saved);
     (void)takeSome(journey, 2);
     expect(journey.waitForFiles(before + 2, journey.saved) == before + 2, "two are saved");
     moveFolder(journey.saved, away);
@@ -173,7 +167,7 @@ void goesElsewhere(const Journey& journey) {
     const fs::path away = journey.results / L"Moved away";
     const auto before = journey.filesIn(journey.saved).size();
     const auto there = journey.filesIn(journey.elsewhere).size();
-    saveInto(journey, journey.saved);
+    journey.saveInto(journey.saved);
     moveFolder(journey.saved, away);
     auto areas = takeSome(journey, 2);
     expectCard(journey, L"Couldn't save to Client work. / The folder was moved or deleted. / 2 not saved yet", "the folder is gone again");
@@ -192,7 +186,7 @@ void goesElsewhere(const Journey& journey) {
 void crashesMeanwhile(const Journey& journey) {
     const fs::path away = journey.results / L"Moved away";
     const auto before = journey.filesIn(journey.saved).size();
-    saveInto(journey, journey.saved);
+    journey.saveInto(journey.saved);
     moveFolder(journey.saved, away);
     const auto waiting = takeSome(journey, 2);
     expectCard(journey, L"Couldn't save to Client work. / The folder was moved or deleted. / 2 not saved yet", "two have nowhere to go");
@@ -214,7 +208,7 @@ void crashesMeanwhile(const Journey& journey) {
 // Somebody updates or removes the program while its window for choosing a folder is open.
 void endsUnderAWindow(const Journey& journey) {
     const auto before = journey.filesIn(journey.saved).size();
-    saveInto(journey, journey.saved);
+    journey.saveInto(journey.saved);
     (void)takeSome(journey, 1);
     expect(journey.waitForFiles(before + 1, journey.saved) == before + 1, "one more is saved");
     clickOnTheCard(journey, L"Move");
