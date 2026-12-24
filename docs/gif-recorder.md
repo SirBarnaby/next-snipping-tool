@@ -412,6 +412,8 @@ One run each. The last row is what we do. The memory is without the made-up pict
 
 Open: a second thread for storing should end the replacing at 50 a second. In the cloud storing a photo took 22 to 27 ms, here 22, and there are 20. It would do nothing for the wait after Stop.
 
+A snip comes as quickly while a recording runs. On a machine of GitHub's, with real keys, the screen was dimmed 49 ms after Win+Shift+S with a recording running and 78 ms after it without one. That is the middle one of twelve each, and `GifJourney` checks that a recording never costs more than one picture of the screen.
+
 Resizing uses a sinc filter in a Hamming window. Against sharper filters it saves 5 to 20% of the file, and text looks the same.
 
 ### What it costs while it records
