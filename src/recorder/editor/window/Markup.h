@@ -83,6 +83,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <AppBarToggleButton x:Name="ShowChanges"><AppBarToggleButton.Icon><FontIcon Glyph="&#xE890;"/></AppBarToggleButton.Icon></AppBarToggleButton>
       <CommandBar.SecondaryCommands>
         <AppBarButton x:Name="DeleteEveryOther"/>
+        <AppBarButton x:Name="Speed"><AppBarButton.Flyout><MenuFlyout x:Name="Speeds"/></AppBarButton.Flyout></AppBarButton>
         <AppBarToggleButton x:Name="PlayBackAndForth"/>
       </CommandBar.SecondaryCommands>
     </CommandBar>

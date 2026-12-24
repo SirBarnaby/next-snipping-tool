@@ -81,6 +81,7 @@ private:
     void bindDelay();
     void bindModes();
     void bindSizes();
+    void bindSpeeds();
     void bindWords();
     void bindWindow();
     [[nodiscard]] Later later();
@@ -95,6 +96,7 @@ private:
     void refresh();
     void showButtons();
     void showSizes();
+    void showSpeeds();
     void showMode();
     void showTimes();
     void showFinished();
@@ -135,6 +137,7 @@ private:
 
     PictureView picture_;
     FrameStrip strip_;
+    std::optional<Clip> speedsFor_;  // which clip the list of speeds is about
 };
 
 }  // namespace snip::recorder::editor

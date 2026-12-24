@@ -64,6 +64,9 @@ struct Clip {
     // clip plays at the same speed.
     void removeEveryOther();
     void setDelay(FrameRange range, Hundredths delay);
+    // Plays all of it faster or slower. A frame that would come too soon after the one before goes, and
+    // the GIF is as long as it should be. Returns which frames have stayed, as they were counted before.
+    std::vector<std::size_t> changeSpeed(std::uint32_t percent);
 
     // The painted part of those frames stays as it was in the frame before them. If the range
     // starts at the first frame, that one stays in the others.

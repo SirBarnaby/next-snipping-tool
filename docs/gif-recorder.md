@@ -113,6 +113,7 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - A large picture at its real size, or fitted when larger, with a strip of frames below it. The strip shows each frame's time.
 - Play, step, trim both ends by dragging.
 - Delete frames, delete every other frame, change how long a frame shows, crop, resize, play back and forth.
+- Speed: all of the GIF at 50, 75, 150 or 200% of what it is now. Times are rounded from the start of the GIF, so nothing drifts. No frame may show for less than 2 hundredths, because browsers then show it for 10, so at a high speed some go. Each choice says how long the GIF will be and how many frames fewer it will have.
 - Pointer on or off.
 - Show changes: unchanged parts are painted green, as in GifCam. Turned on at the first frame it goes on to the second, because everything in the first one is new. Back there, the words over the picture say so.
 - Frames are chosen as files are in File Explorer: a click, Shift for all up to there, Ctrl for single ones. Every edit counts for all that are chosen, but see Freeze.

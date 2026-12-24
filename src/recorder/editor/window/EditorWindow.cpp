@@ -46,6 +46,7 @@ constexpr NamedCommand Commands[] = {
     {L"ShowPointer", Command::ShowPointer},
     {L"ShowChanges", Command::ShowChanges},
     {L"DeleteEveryOther", Command::DeleteEveryOther},
+    {L"Speed", Command::Speed},
     {L"PlayBackAndForth", Command::PlayBackAndForth},
     {L"Copy", Command::Copy, std::nullopt, L"C"},
     {L"Save", Command::Save, std::nullopt, L"S"},
@@ -116,6 +117,7 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
     bindDelay();
     bindModes();
     bindSizes();
+    bindSpeeds();
     bindWords();
     bindWindow();
     window_.setContent(content_);
@@ -155,7 +157,7 @@ void EditorWindow::bindCommands() {
     for (const NamedCommand& each : Commands) {
         const auto control = part<xaml::Controls::Control>(content_, each.name);
         buttons_.push_back({.command = each.command, .control = control, .key = keyOf(each)});
-        if (each.command != Command::Resize) {  // that one opens the list of sizes
+        if (each.command != Command::Resize && each.command != Command::Speed) {  // those open a list
             control.as<xaml::Controls::Primitives::ButtonBase>().Click(
                 [this, command = each.command](const auto&, const auto&) { run(command); });
         }
@@ -227,6 +229,19 @@ void EditorWindow::bindSizes() {
             change([&] { model_.resize(percent); });
         });
         sizes.Items().Append(item);
+    }
+}
+
+void EditorWindow::bindSpeeds() {
+    const auto speeds = part<xaml::Controls::MenuFlyout>(content_, L"Speeds");
+    speeds.ShouldConstrainToRootBounds(window_.isUnseen());
+    for (const std::uint32_t percent : EditorModel::Speeds) {
+        xaml::Controls::MenuFlyoutItem item;
+        item.Click([this, percent](const auto&, const auto&) {
+            settle();
+            change([&] { model_.changeSpeed(percent); });
+        });
+        speeds.Items().Append(item);
     }
 }
 
@@ -418,6 +433,7 @@ void EditorWindow::refresh() {
     gif_.follow(model_.clip());
     showButtons();
     showSizes();
+    showSpeeds();
     showMode();
     showTimes();
     showFinished();
@@ -461,6 +477,23 @@ void EditorWindow::showSizes() {
         item.Text(text(Text::ResizeOption, {percent, width, height}));
         AutomationProperties::SetName(item, text(Text::ResizeOptionName, {percent, width, height}));
         item.IsChecked(isNow);
+    }
+}
+
+void EditorWindow::showSpeeds() {
+    const Clip& now = model_.clip();
+    if (speedsFor_ == now) {
+        return;  // a step to another frame, for example
+    }
+    speedsFor_ = now;
+    const auto items = part<xaml::Controls::MenuFlyout>(content_, L"Speeds").Items();
+    for (std::uint32_t i = 0; i < items.Size(); ++i) {
+        Clip then = now;
+        const std::size_t stays = then.changeSpeed(EditorModel::Speeds[i]).size();
+        const SpeedWords words = speedWords(EditorModel::Speeds[i], then.length(), now.frames.size() - stays, decimalPoint());
+        const auto item = items.GetAt(i).as<xaml::Controls::MenuFlyoutItem>();
+        item.Text(words.shown);
+        AutomationProperties::SetName(item, words.name);
     }
 }
 
