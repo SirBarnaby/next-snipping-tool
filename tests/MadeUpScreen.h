@@ -29,7 +29,7 @@ public:
     static constexpr DWORD OneFrame = 60;
 
     [[nodiscard]] recorder::ScreenSource source() {
-        return {.screen = {.name = L"made up", .area = Whole, .redraw = 1ms, .turned = false, .adapter = {}, .output = {}},
+        return {.screen = {.name = L"made up", .area = Whole, .redraw = 1ms, .turn = {}, .adapter = {}, .output = {}},
                 .follow = [this](capture::Follower& follower) -> std::shared_ptr<void> {
                     const std::lock_guard lock(mutex_);
                     follower_ = &follower;

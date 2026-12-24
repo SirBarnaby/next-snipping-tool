@@ -627,7 +627,7 @@ public:
     MadeUpDesktop(bool isWrong, bool pointerMoves) : isWrong_(isWrong), pointerMoves_(pointerMoves) {}
 
     Desk desk() {
-        return {.screen = {.name = L"made up", .area = Screen, .redraw = 13ms, .turned = false, .adapter = {}, .output = {}},
+        return {.screen = {.name = L"made up", .area = Screen, .redraw = 13ms, .turn = {}, .adapter = {}, .output = {}},
                 .moving = Moving,
                 .follow = [this](snip::capture::Follower& follower) -> std::shared_ptr<void> {
                     return std::make_shared<std::jthread>([this, &follower](const std::stop_token& stop) { run(follower, stop); });

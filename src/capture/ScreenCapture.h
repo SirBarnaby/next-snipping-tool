@@ -6,6 +6,7 @@
 #include "capture/ScreenPicture.h"
 #include "core/ChangedAreas.h"
 #include "graphics/Device.h"
+#include "graphics/Turner.h"
 #include "win/Clock.h"
 
 #include <condition_variable>
@@ -23,7 +24,7 @@ namespace snip::capture {
 
 class Duplication;
 
-// What a follower gets. Keep the picture as long as you like; the rest is only lent.
+// What a follower gets. All of it is as people see the screen, also if that is turned. Keep the picture as long as you like; the rest is only lent.
 struct Frame {
     std::shared_ptr<const ScreenPicture> picture;
     bool pictureChanged = false;    // if not, only the pointer did
@@ -111,6 +112,7 @@ private:
     graphics::Device device_;
     Screen screen_;
     std::vector<std::shared_ptr<ScreenPicture>> pictures_;  // used again once nobody keeps them
+    std::optional<graphics::Turner> turner_;                // only for a turned screen
 
     mutable std::mutex mutex_;  // for everything below, and for changing the screen
     std::condition_variable_any changed_;

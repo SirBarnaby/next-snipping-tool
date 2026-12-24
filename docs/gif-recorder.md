@@ -46,7 +46,7 @@ Rules:
 - Windows has each frame of the file as soon as it is packed, so a crash of the app loses nothing before it. At the next start the recording is saved if a folder is chosen; otherwise the preview offers Save. It isn't copied, because the clipboard may hold something newer, and it can't be edited.
 - If the GIF isn't ready one second after Stop, the preview says so until it is.
 - While paused nothing is recorded, so the bar comes back in a full-screen recording and stays until Resume.
-- A screen that is turned, such as an upright one, can't be recorded yet. The card says that the recording couldn't start. Snips of it work.
+- A screen that is turned, such as an upright one, is recorded as people see it. That is tested with pictures handed over the way Windows does it, in all four directions, but nobody has tried it on a real turned screen yet.
 - A window that doesn't allow recording comes out black. The bar says so when it happens, and comes back for it in a full-screen recording.
 - The name is `Recording 2026-12-22 211529.gif`, with the time of Stop. A second recording in the same second ends in _2, as in `Recording 2026-12-22 211529_2.gif`, because " (2)" sorts before the first one in Explorer.
 
@@ -267,7 +267,9 @@ GIF stores delays in hundredths of a second. Browsers play a delay of 2 or more 
 
 ## The recording in memory
 
-The capture says where the screen differs from the picture before. Only the tiles that this touches are read from the graphics chip, compared and stored. If a frame is left out, what it had changed goes to the next one.
+Windows hands out the picture of a turned screen as if it weren't turned, and names the changed areas like that too. Only the pointer's place is as people see it. The capture turns both once, on the graphics chip, so nobody after it has to know. Snips of a turned screen still ask GDI, until this has worked on a real one.
+
+The capture says where the screen differs from the picture before. If Windows names no place, that is everywhere. Only the tiles that this touches are read from the graphics chip, compared and stored. If a frame is left out, what it had changed goes to the next one.
 
 A frame is a grid of 64 by 64 pixel tiles. A tile that did not change is shared with the frame before, so a still screen costs nothing and deleting a frame never damages its neighbors, which it does in tools that store only differences. Tiles never change once stored, so undo keeps a list of frames, not pictures.
 

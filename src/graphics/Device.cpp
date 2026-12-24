@@ -15,7 +15,9 @@ Device createDevice(IDXGIAdapter* adapter) {
     return result;
 }
 
-ComPtr<ID3D11Texture2D> makeTexture(const Device& device, UINT width, UINT height, bool readable) {
+namespace {
+
+D3D11_TEXTURE2D_DESC pixelsOfTheScreen(UINT width, UINT height) {
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width;
     desc.Height = height;
@@ -23,12 +25,29 @@ ComPtr<ID3D11Texture2D> makeTexture(const Device& device, UINT width, UINT heigh
     desc.ArraySize = 1;
     desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     desc.SampleDesc = {1, 0};
-    desc.Usage = readable ? D3D11_USAGE_STAGING : D3D11_USAGE_DEFAULT;
-    desc.BindFlags = readable ? 0 : D3D11_BIND_SHADER_RESOURCE;
-    desc.CPUAccessFlags = readable ? D3D11_CPU_ACCESS_READ : 0;
+    return desc;
+}
+
+ComPtr<ID3D11Texture2D> make(const Device& device, const D3D11_TEXTURE2D_DESC& desc) {
     ComPtr<ID3D11Texture2D> texture;
     require(device.device->CreateTexture2D(&desc, nullptr, &texture), "CreateTexture2D");
     return texture;
+}
+
+}  // namespace
+
+ComPtr<ID3D11Texture2D> makeTexture(const Device& device, UINT width, UINT height, bool readable) {
+    D3D11_TEXTURE2D_DESC desc = pixelsOfTheScreen(width, height);
+    desc.Usage = readable ? D3D11_USAGE_STAGING : D3D11_USAGE_DEFAULT;
+    desc.BindFlags = readable ? 0 : D3D11_BIND_SHADER_RESOURCE;
+    desc.CPUAccessFlags = readable ? D3D11_CPU_ACCESS_READ : 0;
+    return make(device, desc);
+}
+
+ComPtr<ID3D11Texture2D> makeTarget(const Device& device, UINT width, UINT height) {
+    D3D11_TEXTURE2D_DESC desc = pixelsOfTheScreen(width, height);
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    return make(device, desc);
 }
 
 }  // namespace snip::graphics

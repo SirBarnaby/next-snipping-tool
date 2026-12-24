@@ -42,9 +42,6 @@ Loss lossOf(HRESULT code, const graphics::Device& device) {
 
 ScreenCapture::ScreenCapture(graphics::Device device, Screen screen)
     : device_(std::move(device)), screen_(std::move(screen)) {
-    if (screen_.turned) {
-        throw std::invalid_argument("turned screens are not captured yet");
-    }
     thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
@@ -104,7 +101,7 @@ void ScreenCapture::run(const std::stop_token& stop) {
 
 void ScreenCapture::lookAtScreenAgain() {
     for (Screen& found : findScreens()) {
-        if (found.name == screen_.name && !found.turned) {
+        if (found.name == screen_.name) {
             const std::scoped_lock lock(mutex_);
             screen_ = std::move(found);
             return;
@@ -114,6 +111,9 @@ void ScreenCapture::lookAtScreenAgain() {
 
 void ScreenCapture::capture(Duplication& duplication, const std::stop_token& stop) {
     // The first picture takes a redraw or two, which is time to make a place for it.
+    if (screen_.turn != Turn::None && !turner_) {
+        turner_.emplace(device_);
+    }
     (void)freePicture();
     // If none comes at all, GDI is asked, so that a snip never waits for something to move. Not
     // too early, because GDI takes longer than the slowest pictures do.
@@ -130,7 +130,11 @@ void ScreenCapture::capture(Duplication& duplication, const std::stop_token& sto
             }
             if (loan->picture) {
                 auto picture = freePicture();
-                device_.context->CopyResource(picture->texture.Get(), loan->picture.Get());
+                if (screen_.turn == Turn::None) {
+                    device_.context->CopyResource(picture->texture.Get(), loan->picture.Get());
+                } else {
+                    turner_->turn(loan->picture.Get(), screen_.turn, picture->texture.Get());
+                }
                 picture->appeared = loan->appeared;
                 const bool saysWhere = changesKnown && !loan->changed.empty();
                 keep(std::move(picture), saysWhere ? std::span<const Rect>(loan->changed) : std::span(&whole, 1));
@@ -233,8 +237,10 @@ std::shared_ptr<ScreenPicture> ScreenCapture::freePicture() {
     });
     if (!free) {
         free = std::make_shared<ScreenPicture>();
-        free->texture = graphics::makeTexture(device_, static_cast<UINT>(screen_.area.width()),
-                                              static_cast<UINT>(screen_.area.height()), false);
+        const auto width = static_cast<UINT>(screen_.area.width());
+        const auto height = static_cast<UINT>(screen_.area.height());
+        free->texture = screen_.turn == Turn::None ? graphics::makeTexture(device_, width, height, false)
+                                                   : graphics::makeTarget(device_, width, height);
         free->screen = screen_.area;
         pictures_.push_back(free);
     }

@@ -16,7 +16,7 @@ namespace {
 bool isStillThere(const capture::Screen& screen) {
     try {
         return std::ranges::any_of(capture::findScreens(), [&screen](const capture::Screen& each) {
-            return each.name == screen.name && each.area == screen.area && each.turned == screen.turned;
+            return each.name == screen.name && each.area == screen.area && each.turn == screen.turn;
         });
     } catch (const std::exception&) {
         return false;
@@ -50,9 +50,6 @@ void readTiles(capture::PictureReader& reader, const capture::ScreenPicture& pic
 ScreenSource sourceFrom(const capture::Screens::One& screen) {
     return {.screen = screen.screen,
             .follow = [capture = screen.capture](capture::Follower& follower) -> std::shared_ptr<void> {
-                if (!capture) {
-                    throw std::runtime_error("a turned screen can't be recorded yet");
-                }
                 return std::make_shared<capture::ScreenCapture::Following>(capture->follow(follower));
             },
             // Only one thread reads.

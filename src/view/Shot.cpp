@@ -26,8 +26,8 @@ unsigned dpiOf(const Rect& screen) {
     return dpi;
 }
 
-// Windows gives pictures of a turned screen as if it weren't turned. GDI gives them as people see
-// them. It is slow, but it only runs from Win+Shift to S.
+// For a turned screen. GDI is slow, but it only runs from Win+Shift to S. The capture turns such a
+// picture too, but nobody has seen that on a real turned screen yet, so snips don't rely on it.
 class SlowPictures {
 public:
     SlowPictures(graphics::Device device, const Rect& area, capture::Follower& follower)
@@ -73,7 +73,7 @@ std::vector<Sight> sightsOf(const std::vector<capture::Screens::One>& screens) {
     std::vector<Sight> sights;
     for (const capture::Screens::One& each : screens) {
         Sight sight{.area = each.screen.area, .dpi = dpiOf(each.screen.area), .device = each.device, .follow = {}};
-        if (each.capture) {
+        if (each.screen.turn == Turn::None) {
             sight.follow = [capture = each.capture](capture::Follower& follower) -> std::shared_ptr<void> {
                 // The capture has to be there for as long as it is followed.
                 struct Following {
