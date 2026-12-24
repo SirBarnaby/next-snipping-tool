@@ -490,7 +490,7 @@ void takeQuickly(const Journey& journey, const Rect& area) {
 
 Rect cornerOfTheCard() {
     const Rect work = workArea();
-    return {work.right - 700, work.bottom - 600, work.right - 1, work.bottom};
+    return {work.right - 700, work.bottom - 600, work.right - 4, work.bottom};
 }
 bool isCardThere() {
     HWND const card = seenWindow(L"SnippingPreview");

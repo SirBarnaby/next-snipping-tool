@@ -342,10 +342,11 @@ void drawAndKeep(const Journey& journey, HWND window, const std::wstring& name) 
         choose(tool);
         choose(tool);
         sleepFor(400);
-        keep(journey, std::wstring(L"menu ") + tool + L" " + name, {place.left - 10, place.top - 10, place.right + 10, place.bottom + 100});
+        keep(journey, std::wstring(L"menu ") + tool + L" " + name, {place.left - 10, place.top - 10, place.right + 10, place.bottom + 230});
         clickAt({place.left + 60, place.bottom - 50});  // beside the snip
         sleepFor(400);
     }
+    choose(L"Ballpoint pen");  // the next window begins with the last one
 }
 
 // Windows says no as long as anyone has a file in there open.
@@ -389,7 +390,7 @@ void showSeries(const Journey& journey, const std::wstring& name) {
     };
     journey.saveInto(journey.saved);
     takeSome(7);
-    (void)keepCard(journey, L"7 saved " + name);
+    (void)keepCard(journey, L"many saved " + name);
     stopSaving();
     (void)keepCard(journey, L"stopped " + name);
     takeSome(3);
@@ -417,6 +418,7 @@ void showSeries(const Journey& journey, const std::wstring& name) {
 // The icon beside the clock, or behind the arrow there, without and with the mark for saving.
 void showIcon(const Journey& journey, const std::wstring& name) {
     const Unchanged before;
+    const WithoutPaper withoutPaper;  // it lies over the taskbar
     HWND const taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
     const auto keepIcon = [&](const std::wstring& what) {
         const auto arrow = journey.reader.find(taskbar, UIA_ButtonControlTypeId, L"Notification Chevron", true, 1500);
