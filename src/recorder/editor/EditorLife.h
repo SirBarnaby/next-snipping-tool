@@ -50,6 +50,10 @@ public:
 
     // ---- The app ----
 
+    // Edit was pressed again: shows the window, wherever it was. False if there is none any more, and
+    // then it takes a new editor.
+    bool comeBack();
+    // Everything else.
     void hear(const link::Message& message);
     // Windows wants to shut down. True if changes would be lost that the person can see, or are
     // still being saved. Windows waits then, but only for a window in view, so it stays there
@@ -83,7 +87,6 @@ private:
     // Whether the GIF will be what the window shows, if nothing more is done.
     [[nodiscard]] bool isSafe() const;
     void leave();
-    void comeBack();
     void endIfDone();
 
     EditorModel& model_;

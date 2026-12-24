@@ -102,6 +102,9 @@ public:
     [[nodiscard]] std::function<void()> takeEdited(std::uint64_t number, HWND from, const link::Message::Edited& edited);
     // The app doesn't need it any more. While its editor is open it stays all the same.
     void release(std::uint64_t number);
+    // Whether something is hidden in the GIF that is saved now. If so, everything recorded goes as
+    // soon as no editor needs it for its Undo, and canEdit() is false from now on.
+    void setHides(std::uint64_t number, bool hides);
     // Takes release() back, for a GIF that the editor has saved since. False if it is gone.
     bool keep(std::uint64_t number);
     // How much of the disk the unedited pictures of a finished one take, with those that an editor has

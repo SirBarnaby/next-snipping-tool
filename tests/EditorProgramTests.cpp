@@ -23,6 +23,7 @@
 #include "recorder/Recordings.h"
 #include "recorder/editor/AppLink.h"
 #include "recorder/editor/window/RunEditor.h"
+#include "recorder/gif/GifEncoder.h"
 
 #include <windows.h>
 
@@ -88,6 +89,7 @@ App::Doors closedDoors() {
                          .openEditor = [](std::uint64_t, const SavedFile&) {},
                          .openFile = [](std::uint64_t, const StartOrder::Gif&) {},
                          .takeEdited = [](std::uint64_t, HWND, const link::Message::Edited&) { return nullptr; },
+                         .setHides = [](std::uint64_t, bool) {},
                          .release = [](std::uint64_t) {},
                          .keep = [](std::uint64_t) { return true; },
                          .bytesOf = [](std::uint64_t) { return std::uint64_t{0}; },
@@ -128,6 +130,11 @@ struct Stage {
     }
     bool asNarrator(HWND window, const std::function<bool(const Reader&)>& act) {
         return test::asNarrator(window, [this](const auto& holds) { until(holds, 200000); }, act);
+    }
+    // As a person does it. In the same tick of Windows' clock nobody could tell which came first, Edit or this.
+    void closeAfterEdit(HWND window) {
+        until([] { return false; }, 40);
+        PostMessageW(window, WM_CLOSE, 0, 0);
     }
     bool hasEnded(const Handle& process) {
         return until([&] { return WaitForSingleObject(process.get(), 0) == WAIT_OBJECT_0; }) && exitCodeOf(process) == 0;
@@ -197,7 +204,10 @@ struct WholeJourney : Stage {
     explicit WholeJourney(const wchar_t* what) : Stage(what) {
         App::Doors doors = closedDoors();
         doors.recorder = app::recorderDoors([this] { return all ? &*all : nullptr; },
-                                            [this](std::uint64_t, Handle process) { editor = std::move(process); }, setup.startSelf, name);
+                                            [this](std::uint64_t recording, Handle process) {
+                                                number = recording;
+                                                editor = std::move(process);
+                                            }, setup.startSelf, name);
         app.emplace(setup.places, std::move(doors));
         all.emplace(Recordings::Setup{.folder = recordings,
                                       .editor = thisProgram(),
@@ -241,6 +251,7 @@ struct WholeJourney : Stage {
     MadeUpScreen screen;
     std::optional<Recordings> all;
     Handle editor;
+    std::uint64_t number = 0;  // of the recording that Edit was pressed for
 };
 
 bool deleteOneFrame(const Reader& reader) { return reader.press(L"Delete frame"); }
@@ -303,7 +314,7 @@ void opensOnce() {
     CHECK(exitCodeOf(isOver(first) ? first : second) == 0);
     const HWND window = journey.windowOf(stays);
     CHECK(!journey.open());  // it is there now
-    PostMessageW(window, WM_CLOSE, 0, 0);
+    journey.closeAfterEdit(window);
     CHECK(journey.hasEnded(stays));
 }
 
@@ -478,6 +489,57 @@ void opensRightAfterTheOneBefore() {
     CHECK(journey.until([&] { return WaitForSingleObject(before.get(), 0) == WAIT_OBJECT_0; }));
 }
 
+// The blur needs a pointer, so the test sends what the editor would. All the rest is real.
+void letsGoOfWhatWasHidden() {
+    WholeJourney journey(L"hidden");
+    journey.record();
+    const Link other(Role::Editor, [](const link::Message&, HWND) { return true; }, journey.name + L"other");
+    const auto save = [&](std::size_t frames, bool hides) {
+        const fs::path file = unfinishedGifIn(journey.recordings);
+        {
+            GifFile gif(file);
+            gif::EncodingThreads threads(2);
+            gif::GifEncoder encoder(64, 48, gif, threads);
+            for (std::size_t i = 0; i < frames; ++i) {
+                encoder.add(plain(64, 48, static_cast<std::uint32_t>(i) * 0x303030), Hundredths{10} * static_cast<int>(i));
+            }
+            encoder.finish(Hundredths{10} * static_cast<int>(frames));
+        }
+        CHECK(other.send(Link::find(Role::App, journey.name),
+                         {.what = link::Message::What::SaveGif, .recording = journey.number, .hides = hides, .file = file.wstring()}));
+        CHECK(journey.until([&] { return journey.framesSaved() == frames; }));
+    };
+    const auto [first, window] = journey.edit();
+    save(3, true);
+    save(2, false);  // without it after all
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(first));
+    CHECK(!journey.until([&] { return journey.leftInRecordings() == 0; }, 500));
+
+    // Its editor keeps what it needs for Undo, and with it everything goes.
+    const auto [second, again] = journey.edit();
+    CHECK(journey.asNarrator(again, [](const Reader& reader) { return reader.has(L"Frame 1 of 4", UIA_TextControlTypeId); }));
+    save(3, true);
+    CHECK(!journey.until([&] { return journey.leftInRecordings() == 0; }, 500));
+    CHECK(!journey.all->canEdit(journey.number));  // also for the moment in which its editor closes
+    journey.app->pressed(Card::Button::Draw);  // which only shows the window that is there
+    CHECK(!journey.editor);
+    journey.closeAfterEdit(again);
+    CHECK(journey.hasEnded(second) && journey.until([&] { return journey.leftInRecordings() == 0; }));
+
+    // Edit opens the GIF as it was saved, and there is no way back. Also right after its editor was closed.
+    const auto [third, last] = journey.edit();
+    CHECK(journey.asNarrator(last, [](const Reader& reader) {
+        return reader.has(L"Frame 1 of 3", UIA_TextControlTypeId) && !reader.isOn(L"Undo");
+    }));
+    PostMessageW(last, WM_CLOSE, 0, 0);
+    CHECK(journey.until([&] { return !IsWindow(last); }));
+    const auto [fourth, atOnce] = journey.edit();
+    CHECK(journey.asNarrator(atOnce, [](const Reader& reader) { return reader.has(L"Frame 1 of 3", UIA_TextControlTypeId); }));
+    PostMessageW(atOnce, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(third) && journey.hasEnded(fourth) && journey.until([&] { return journey.leftInRecordings() == 0; }));
+}
+
 // Right after the GIF is saved, so it had no time for anything else.
 void goesOnAfterTheEditorIsKilled() {
     WholeJourney journey(L"killed");
@@ -540,6 +602,47 @@ void cancelsAndTakesItBack() {
     CHECK(journey.leftInRecordings() == 1 && journey.gifs() == 1);
 }
 
+// Edit right after closing, sooner or later than the editor gets to it. Either the same window stays, or
+// another one opens, and it always has what was saved last.
+void opensAgainRightAfterItIsClosed() {
+    WholeJourney journey(L"closed and opened");
+    journey.record();
+    auto [editor, window] = journey.edit();
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+    CHECK(journey.until([&] { return journey.framesSaved() == 3; }));
+    int stayed = 0;
+    int missing = 0;
+    constexpr int Rounds = 16;
+    for (int i = 0; i < Rounds; ++i) {
+        PostMessageW(window, WM_CLOSE, 0, 0);
+        const ULONGLONG closed = GetTickCount64();
+        journey.until([&] { return GetTickCount64() - closed >= static_cast<ULONGLONG>(i % 8 * 4); });
+        journey.app->pressed(Card::Button::Draw);
+        if (journey.editor) {
+            CHECK(journey.hasEnded(editor));
+            editor = std::move(journey.editor);
+            window = journey.windowOf(editor);
+        } else {
+            ++stayed;
+        }
+        journey.until([] { return false; }, 150);  // or it could still be the one that is just closing
+        if (!IsWindowVisible(window)) {
+            ++missing;
+            journey.app->pressed(Card::Button::Draw);
+            CHECK(journey.until([&] { return journey.editor != nullptr; }));
+            editor = std::move(journey.editor);
+            window = journey.windowOf(editor);
+        }
+    }
+    std::printf("Edit right after closing: %d of %d times the window stayed, and %d times there was none\n", stayed, Rounds, missing);
+    CHECK(missing == 0);
+    CHECK(journey.asNarrator(window, [](const Reader& reader) {
+        return reader.has(L"Frame 1 of 3", UIA_TextControlTypeId) && reader.isOn(L"Undo") && !reader.isOn(L"Save");
+    }));
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(editor));
+}
+
 // Windows is in a hurry when it shuts down, and setup isn't.
 void setupAsksAboutChanges() {
     Journey journey(L"setup");
@@ -576,8 +679,10 @@ int wmain(int argc, wchar_t** argv) {
     neverSavesAPartOverTheWhole();
     savesTheSameGifAsItIs();
     opensRightAfterTheOneBefore();
+    letsGoOfWhatWasHidden();
     goesOnAfterTheEditorIsKilled();
     goesOnAfterEditWasPressedTwice();
+    opensAgainRightAfterItIsClosed();
     cancelsAndTakesItBack();
     setupAsksAboutChanges();
     return checkResult();

@@ -1,5 +1,7 @@
 #include "recorder/Clip.h"
 
+#include "core/Blur.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
@@ -112,23 +114,66 @@ std::vector<std::size_t> Clip::changeSpeed(std::uint32_t percent) {
 void Clip::freeze(FrameRange range, const Mask& mask) {
     checkRange(range);
     const std::size_t source = range.first == 0 ? 0 : range.first - 1;
-    takeFrom(source, {.first = source + 1, .count = range.first + range.count - source - 1}, mask);
+    const auto stays = frames[source].picture;
+    takeFrom(*stays, {.first = source + 1, .count = range.first + range.count - source - 1}, mask);
 }
 
 void Clip::freezeAll(std::size_t stays, const Mask& mask) {
     checkRange({.first = stays});
-    takeFrom(stays, {.first = 0, .count = frames.size()}, mask);
+    const auto picture = frames[stays].picture;
+    takeFrom(*picture, {.first = 0, .count = frames.size()}, mask);
 }
 
-void Clip::takeFrom(std::size_t source, FrameRange range, const Mask& mask) {
-    const auto stays = frames[source].picture;
+std::vector<std::size_t> Clip::hide(std::span<const FrameRange> ranges, std::size_t shown, const Area& area, std::uint64_t chance) {
+    checkRange({.first = shown});
+    std::vector<bool> isMeant(frames.size());
+    for (const FrameRange& range : ranges) {
+        checkRange(range);
+        std::fill_n(isMeant.begin() + static_cast<std::ptrdiff_t>(range.first), range.count, true);
+    }
+    std::vector<std::size_t> stayed;
+    const Area place = overlap(area, view.crop);
+    if (!place.empty()) {
+        hides = true;
+        // Only what can be seen may lend its colors, so nothing of what was cropped away.
+        Image seen(view.crop.width(), view.crop.height());
+        store->read(*frames[shown].picture, view.crop, seen);
+        const Rect inside = asRect(place).moved(-static_cast<int>(view.crop.left), -static_cast<int>(view.crop.top));
+        const StoredPicture blurry = store->paint(*frames[shown].picture, place,
+                                                  blurred(seen, {.area = inside, .chance = chance}, std::span(&inside, 1)));
+        Mask mask(store->width(), store->height());
+        mask.fill(place);
+        for (const FrameRange& range : ranges) {
+            takeFrom(blurry, range, mask);
+        }
+    }
+    std::vector<ClipFrame> next;
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        ClipFrame& frame = frames[i];
+        if (isMeant[i] && frame.pointer.shape && !overlap(frame.pointer.area(), place).empty()) {
+            frame.pointer = {};
+        }
+        const bool isLikeTheLast = i > 0 && isMeant[i - 1] && isMeant[i] && frame.pointer == next.back().pointer &&
+                                   *frame.picture == *next.back().picture;
+        if (isLikeTheLast && !place.empty()) {
+            next.back().delay += frame.delay;
+        } else {
+            stayed.push_back(i);
+            next.push_back(std::move(frame));
+        }
+    }
+    frames = std::move(next);
+    return stayed;
+}
+
+void Clip::takeFrom(const StoredPicture& source, FrameRange range, const Mask& mask) {
     const std::size_t first = range.first;
     const std::size_t end = range.first + range.count;
     std::vector<const StoredPicture*> pictures;
     for (std::size_t i = first; i < end; ++i) {
         pictures.push_back(frames[i].picture.get());
     }
-    std::vector<StoredPicture> frozen = store->combine(pictures, *stays, mask);
+    std::vector<StoredPicture> frozen = store->combine(pictures, source, mask);
     for (std::size_t i = first; i < end; ++i) {
         StoredPicture& now = frozen[i - first];
         if (now == *frames[i].picture) {

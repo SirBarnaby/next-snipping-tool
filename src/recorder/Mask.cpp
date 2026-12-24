@@ -52,6 +52,17 @@ void Mask::paint(Point from, Point to, double size) {
     }
 }
 
+void Mask::fill(const Area& area) {
+    area_ = {.left = std::min(area_.left, area.left),
+             .top = std::min(area_.top, area.top),
+             .right = std::max(area_.right, area.right),
+             .bottom = std::max(area_.bottom, area.bottom)};
+    for (std::uint32_t y = area.top; y < area.bottom; ++y) {
+        const auto row = painted_.begin() + static_cast<std::ptrdiff_t>(std::size_t{y} * width_);
+        std::fill(row + area.left, row + area.right, std::uint8_t{1});
+    }
+}
+
 std::size_t Mask::countIn(const Area& area) const noexcept {
     std::size_t count = 0;
     for (std::uint32_t y = area.top; y < area.bottom; ++y) {

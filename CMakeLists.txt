@@ -63,6 +63,7 @@ else()
 endif()
 
 add_library(snip_core STATIC
+  src/core/Blur.cpp
   src/core/Card.cpp
   src/core/Choosing.cpp
   src/core/CropFrame.cpp

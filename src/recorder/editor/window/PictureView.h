@@ -43,6 +43,7 @@ private:
     void showLatest();
     void showCropFrame();
     void showStroke();
+    void showHiding();
     void showBrush(std::optional<Point> at);
 
     void press(const xaml::Input::PointerRoutedEventArgs& pointer);
@@ -58,9 +59,11 @@ private:
     xaml::Controls::Canvas room_;
     xaml::Controls::Image image_;
     xaml::Shapes::Polyline stroke_;
+    xaml::Shapes::Rectangle hiding_;
     std::array<xaml::Shapes::Ellipse, 2> brush_;
     controls::CropFrameView cropFrame_;
     bool isCropping_ = false;
+    bool isBlurring_ = false;
 
     std::optional<PicturePlace> place_;
     View placedView_;

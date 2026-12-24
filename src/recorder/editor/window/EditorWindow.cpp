@@ -43,6 +43,7 @@ constexpr NamedCommand Commands[] = {
     {L"Crop", Command::Crop},
     {L"Resize", Command::Resize},
     {L"Freeze", Command::Freeze},
+    {L"Blur", Command::Blur},
     {L"ShowPointer", Command::ShowPointer},
     {L"ShowChanges", Command::ShowChanges},
     {L"DeleteEveryOther", Command::DeleteEveryOther},
@@ -75,7 +76,7 @@ winrt::Windows::Foundation::TimeSpan asTimeSpan(std::chrono::nanoseconds time) {
 }  // namespace
 
 controls::ControlsWindow::Options EditorWindow::options(const std::wstring& place, bool unseen) {
-    return {.title = titleWords(place), .size = {1048, 788}, .least = {640, 480}, .unseen = unseen};
+    return {.title = titleWords(place), .size = {1136, 788}, .least = {640, 480}, .unseen = unseen};
 }
 
 EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_ptr<controls::ControlsWindow> window)
@@ -104,10 +105,8 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
             gif_, app, *this),
       question_(window_, std::wstring(text(Text::SaveChangesQuestion)),
                 [this](EditorLife::Answer answer) {
-                    inbox_.add([this, answer] {
-                        life_.answered(answer);
-                        goOn();
-                    });
+                    life_.answered(answer);
+                    goOnSoon();
                 }),
       picture_(content_, model_, [this](const auto& how) { change(how); }, later()),
       strip_(content_, model_,
@@ -149,8 +148,9 @@ void EditorWindow::change(const std::function<void()>& how) {
     ownProblem_.reset();
     try {
         how();
-    } catch (const std::exception&) {  // only freezing needs new room on the disk
-        ownProblem_ = problemWords(Text::CouldNotFreeze, knownFailure(std::current_exception()));
+    } catch (const std::exception&) {  // only these two need new room on the disk
+        const Text what = model_.mode() == Mode::Blurring ? Text::CouldNotBlur : Text::CouldNotFreeze;
+        ownProblem_ = problemWords(what, knownFailure(std::current_exception()));
     }
     refresh();
 }
@@ -274,7 +274,9 @@ void EditorWindow::bindWindow() {
         showProgress();
     });
     window_.onClosing([this] {
-        inbox_.add([this] { close(); });  // not from inside the message, because this may end the window
+        if (!wantedAgain_.isSinceThisMessage()) {
+            close();
+        }
         return false;
     });
     window_.onWindowsEnds([this] {
@@ -315,10 +317,11 @@ void EditorWindow::takeWhatShows() {
     }
 }
 
+// What becomes of the editor is decided at once, so that whoever wants the window next hears the truth.
 void EditorWindow::close() {
     takeWhatShows();
     life_.close();
-    goOn();
+    goOnSoon();
 }
 
 void EditorWindow::hearKey(const xaml::Input::KeyRoutedEventArgs& key) {
@@ -505,14 +508,18 @@ void EditorWindow::showMode() {
     const Mode mode = model_.mode();
     part<xaml::UIElement>(content_, L"UsualRow").Visibility(visibleIf(mode == Mode::Usual));
     part<xaml::UIElement>(content_, L"ModeRow").Visibility(visibleIf(mode != Mode::Usual));
-    part<xaml::UIElement>(content_, L"StrokeBar").Visibility(visibleIf(mode == Mode::Freezing));
+    part<xaml::UIElement>(content_, L"StrokeBar").Visibility(visibleIf(mode == Mode::Freezing || mode == Mode::Blurring));
     part<xaml::UIElement>(content_, L"Brush").Visibility(visibleIf(mode == Mode::Freezing));
+    const auto forFrames = [this](Text all, Text some) {
+        return model_.isForAll() ? std::wstring(text(all)) : text(some, {std::to_wstring(model_.selectedCount())});
+    };
+    // Those that were chosen can have become one, since nothing tells them apart any more.
+    const Text blurSome = model_.selectedCount() == 1 ? Text::BlurOne : Text::BlurSome;
     const Area& crop = model_.cropFrame();
     part<xaml::Controls::TextBlock>(content_, L"ModeWords")
-        .Text(mode == Mode::Freezing
-                  ? winrt::hstring(model_.freezesAll() ? std::wstring(text(Text::FreezeHelp))
-                                                       : text(Text::FreezeSome, {std::to_wstring(model_.selectedCount())}))
-                  : winrt::hstring(text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())})));
+        .Text(mode == Mode::Freezing   ? forFrames(Text::FreezeHelp, Text::FreezeSome)
+              : mode == Mode::Blurring ? forFrames(Text::BlurHelp, blurSome)
+                                       : text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())}));
     part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(model_.look(Command::ShowChanges).isChecked));
     part<xaml::Controls::TextBlock>(content_, L"NoteWords")
         .Text(text(model_.comparedWith() || model_.isPlaying() ? Text::ShowChangesNote : Text::ShowChangesFirst));
@@ -644,11 +651,24 @@ void EditorWindow::play() {
 
 // ---- Saving, and the end ----
 
-void EditorWindow::hear(const link::Message& message) {
+bool EditorWindow::hear(const link::Message& message) {
+    if (message.what == link::Message::What::ShowEditor) {
+        // Not later, because until then it could have ended after all.
+        const bool comes = life_.comeBack();
+        if (comes) {
+            wantedAgain_.note();
+        }
+        return comes;
+    }
     inbox_.add([this, message] {
         life_.hear(message);
         goOn();
     });
+    return true;
+}
+
+void EditorWindow::goOnSoon() {
+    inbox_.add([this] { goOn(); });
 }
 
 void EditorWindow::goOn() {
@@ -686,10 +706,18 @@ void EditorWindow::show() {
     EnableWindow(window_.window(), TRUE);
     window_.show();
     window_.bringForward();
-    showProblem();
+    inbox_.add([this] { showProblem(); });  // this can come from inside a message of the app
 }
 
-void EditorWindow::end() { window_.close(); }
+// Later, because it can come from inside a message of the window, or a click in it.
+void EditorWindow::end() {
+    inbox_.add([this] { window_.close(); });
+}
+
+void EditorWindow::windowsEnds() {
+    life_.windowsEnds();
+    window_.close();
+}
 
 void EditorWindow::tellAboutSaving() {
     background_.hurry(life_.isBusy());

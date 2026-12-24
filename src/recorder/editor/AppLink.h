@@ -40,8 +40,9 @@ private:
 // The app, through the link between our processes.
 class AppLink final : public SaveDesk::App {
 public:
-    // `heard` gets what the app says to the editor of that recording, on this thread and while
-    // the app waits, so it may only note what to do. `apart` is for tests.
+    // `heard` gets what the app says to the editor of that recording, on this thread and while the
+    // app waits for the answer. That can be in the middle of send(), so what it does about the GIF has
+    // to come later. `apart` is for tests.
     AppLink(std::uint64_t recording, std::function<bool(const link::Message&)> heard, std::function<void()> startApp,
             const std::wstring& apart = {});
 

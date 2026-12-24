@@ -67,6 +67,9 @@ public:
             // Takes what the editor has made of it. To be called once the GIF of it is safe, or never.
             std::function<std::function<void()>(std::uint64_t recording, HWND editor, const link::Message::Edited& edited)>
                 takeEdited;
+            // Whether something is hidden in the GIF that is saved now. Then what was recorded goes with
+            // its editor, and a later one opens the GIF itself.
+            std::function<void(std::uint64_t recording, bool hides)> setHides;
             // Nothing needs it any more, and then a card does again. False if it is gone.
             std::function<void(std::uint64_t recording)> release;
             std::function<bool(std::uint64_t recording)> keep;
@@ -197,7 +200,13 @@ private:
         // Only for a GIF
         files::Moment stopped;
         std::uint32_t changesAtStop = 0;   // of the clipboard, to tell whether something newer is there
-        std::function<void()> keepEdited;  // once the GIF that an editor has sent is safe, see Doors
+        // What an editor has sent, until that GIF is safe here.
+        struct Change {
+            std::function<void()> keepEdited;  // see Doors
+            bool hides = false;
+        };
+        std::optional<Change> change;
+        bool hides = false;  // something is hidden in our unchanged copy
         bool isReleased = false;
         // Only for a snip
         bool isDrawn = false;  // a window for drawing reads our own copy
@@ -243,6 +252,7 @@ private:
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     void saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited);
+    void showUnchanged(SnipNumber snip, Known& known);  // of a GIF, everywhere that it shows
     void copyFromEditor(const link::Message& message, HWND from);
     void ask(Known& known, HWND from);
     void answer(Known& known, link::Message message);
@@ -288,6 +298,7 @@ private:
     // person has deleted, needed or not, since nobody could do it later.
     void settle(std::chrono::milliseconds longest);
     void dropOldVersions(Known& known);
+    void dropWhatWasHidden();
     void readSettingsAgain();
     void readLookAgain();
     [[nodiscard]] std::optional<Folder> pickFolder();

@@ -4,7 +4,7 @@
 //   EditGif pictures <folder> light|dark [scale]
 //                                          the window in every state, as it draws itself
 //   EditGif long                           opening, scrolling and editing 3,000 frames
-//   EditGif large                          making pictures of 4K frames that all move, and freezing them
+//   EditGif large                          making pictures of 4K frames that all move, freezing and blurring them
 //
 // Pictures only work while the PC is unlocked and its display is on.
 
@@ -231,6 +231,19 @@ void freeze(EditorModel& model, double left, double top, double right, int brush
     model.run(Command::Cancel, snip::now());
 }
 
+// The same place as with a wide line that is frozen, and then taken back.
+void blur(EditorModel& model, const char* what) {
+    model.run(Command::Blur, snip::now());
+    model.beginStroke({300, 400});
+    model.moveStroke({1500, 600});
+    const auto start = ticks();
+    model.endStroke(true, 1);
+    const double hidden = toMs(ticks() - start);
+    const std::size_t frames = model.clip().frames.size();
+    model.run(Command::Cancel, snip::now());
+    std::printf("%s: %.1f ms, and %zu frames are left\n", what, hidden, frames);
+}
+
 // Someone who freezes a lot, each time in all frames.
 void freezeOften(EditorModel& model, int strokes) {
     const double before = probe::privateMb();
@@ -291,6 +304,7 @@ void measureLong() {
     timeSteps(editor, "show or hide the pointer", 10, [&](int) { editor.window.run(Command::ShowPointer); });
     freeze(editor.window.model(), 1600, 1000, 1650, 40, "freeze a clock in all frames");
     freeze(editor.window.model(), 400, 500, 1400, 200, "freeze a wide line in all frames");
+    blur(editor.window.model(), "blur a wide place in all frames");
     editor.wait(1000);
     std::printf("memory afterwards: %.1f MB\n", probe::privateMb() - before);
 
@@ -336,6 +350,7 @@ void measureLarge() {
     const Clip video = recordVideo(1920, 1080, 300, std::make_unique<FileBlocks>(pictures.path));
     EditorModel model(video);
     freeze(model, 400, 500, 1400, 200, "freeze a wide line in 300 frames of video");
+    blur(model, "blur a wide place in 300 frames of video");
     freezeOften(model, 20);
 }
 
@@ -359,7 +374,7 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
         std::printf("%ls: %s\n", state, probe::saveLayer(window, pathOf(state), scale) ? "drawn" : "missing");
     };
     const auto answer = [&](What what, snip::SaveFailure why = {}) {
-        editor.window.hear({.what = what, .recording = 1, .why = why, .saved = {.place = L"D:\\Client work\\Recording 1.gif", .stamp = 1}});
+        (void)editor.window.hear({.what = what, .recording = 1, .why = why, .saved = {.place = L"D:\\Client work\\Recording 1.gif", .stamp = 1}});
         editor.wait(100);
     };
     const auto content = window.root().Children().GetAt(0).as<xaml::FrameworkElement>();
@@ -383,6 +398,19 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
     editor.window.run(Command::Freeze);
     save(L"05 freezing");
     editor.window.run(Command::Cancel);
+    editor.window.run(Command::Blur);
+    editor.window.model().beginStroke({150, 80});
+    editor.window.model().moveStroke({420, 200});
+    editor.window.model().endStroke(true, 1);
+    editor.window.run(Command::Done);
+    editor.window.run(Command::Blur);
+    editor.window.model().beginStroke({200, 230});
+    editor.window.model().moveStroke({330, 290});
+    editor.window.press(VirtualKey::Right, false, false);
+    save(L"05 blurring");  // one place is hidden, and another one is being dragged over
+    editor.window.model().endStroke(false);
+    editor.window.run(Command::Cancel);
+    editor.window.run(Command::Undo);
     editor.window.run(Command::ShowChanges);
     save(L"06 changes");
     editor.window.run(Command::ShowChanges);

@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <random>
 #include <utility>
 
 namespace snip::recorder::editor {
@@ -72,6 +74,7 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
       room_(part<xaml::Controls::Canvas>(window, L"Room")),
       image_(part<xaml::Controls::Image>(window, L"Shown")),
       stroke_(part<xaml::Shapes::Polyline>(window, L"Stroke")),
+      hiding_(part<xaml::Shapes::Rectangle>(window, L"Hiding")),
       brush_{part<xaml::Shapes::Ellipse>(window, L"BrushEdge"), part<xaml::Shapes::Ellipse>(window, L"BrushOuterEdge")},
       cropFrame_(part<xaml::Controls::Canvas>(window, L"CropFrame")),
       maker_(PicturesKept, [this, later] { later([this] { showLatest(); }); }) {
@@ -88,7 +91,7 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
     ground_.PointerCaptureLost([this](const auto&, const auto&) { release(false); });
     ground_.PointerExited([this](const auto&, const auto&) {
         showBrush(std::nullopt);
-        if (!cropDrag_) {
+        if (!cropDrag_ && !model_.isDragging()) {
             controls::showCropCursor(std::nullopt);
         }
     });
@@ -130,6 +133,7 @@ void PictureView::refresh() {
     showLatest();  // it may have been made before
     showCropFrame();
     showStroke();
+    showHiding();
     if (model_.mode() != Mode::Freezing) {
         showBrush(std::nullopt);
     }
@@ -182,6 +186,18 @@ void PictureView::showStroke() {
     stroke_.StrokeThickness(model_.brushSize() * place_->scale());
 }
 
+// What is about to be hidden. The arrow comes back with the end of the mode, wherever the pointer is.
+void PictureView::showHiding() {
+    const std::optional<Area> area = model_.hiding();
+    hiding_.Visibility(visibleIf(area.has_value()));
+    if (area) {
+        placeAt(hiding_, place_->ofRecorded(*area));
+    }
+    if (std::exchange(isBlurring_, model_.mode() == Mode::Blurring) && !isBlurring_) {
+        controls::showCropCursor(std::nullopt);
+    }
+}
+
 void PictureView::showBrush(std::optional<Point> at) {
     double size = model_.brushSize() * (place_ ? place_->scale() : 1);
     for (const auto& edge : brush_) {
@@ -221,6 +237,9 @@ void PictureView::press(const xaml::Input::PointerRoutedEventArgs& pointer) {
         stroke_.Points().Append(at);
         stroke_.Points().Append({at.X + 0.01F, at.Y});  // a line without length wouldn't show
         ground_.CapturePointer(pointer.Pointer());
+    } else if (model_.mode() == Mode::Blurring) {
+        model_.beginStroke(place_->toRecorded(at.X, at.Y));
+        ground_.CapturePointer(pointer.Pointer());
     }
 }
 
@@ -250,13 +269,20 @@ void PictureView::move(const xaml::Input::PointerRoutedEventArgs& pointer) {
         controls::showCropCursor(gripUnder(at, isFinger(pointer)));
     } else if (model_.mode() == Mode::Freezing) {
         showBrush(at);
+    } else if (model_.mode() == Mode::Blurring) {
+        controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Cross);
+        if (model_.isDragging()) {
+            model_.moveStroke(place_->toRecorded(at.X, at.Y));
+            showHiding();
+        }
     }
 }
 
 void PictureView::release(bool counts) {
     cropDrag_.reset();
-    if (model_.stroke()) {
-        change_([&] { model_.endStroke(counts); });
+    if (model_.isDragging()) {
+        std::random_device chance;
+        change_([&] { model_.endStroke(counts, std::uint64_t{chance()} << 32 | chance()); });
     }
 }
 

@@ -18,7 +18,7 @@ namespace {
 
 constexpr std::uint32_t Mark = 0x47494E53;  // "SNIG"
 constexpr std::uint32_t EditedMark = 0x45494E53;  // "SNIE"
-constexpr std::uint32_t Version = 2;
+constexpr std::uint32_t Version = 3;
 constexpr std::uint32_t NoShape = 0xFFFFFFFF;
 
 // More than a day of a whole large screen. A list that asks for more is damaged.
@@ -269,6 +269,7 @@ void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& p
     out.put(clip.view.percent);
     out.put(static_cast<std::uint8_t>(clip.view.showsPointer));
     out.put(static_cast<std::uint8_t>(clip.playsBackAndForth));
+    out.put(static_cast<std::uint8_t>(clip.hides));
 }
 
 View getView(Reader& in, const PictureStore& store) {
@@ -322,6 +323,7 @@ Clip getClip(Reader& in, const std::shared_ptr<PictureStore>& store, const Share
     }
     clip.view = getView(in, *store);
     clip.playsBackAndForth = in.get<std::uint8_t>() != 0;
+    clip.hides = in.get<std::uint8_t>() != 0;
     return clip;
 }
 

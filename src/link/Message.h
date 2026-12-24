@@ -51,6 +51,9 @@ struct Message {
     bool isCopy = false;
     // The app couldn't even keep the file, so the changes are only where they were made.
     bool isLost = false;
+    // With SaveGif: something is hidden in it that nobody should see. Once it is saved, nothing from
+    // before may be kept.
+    bool hides = false;
     std::wstring file;
 
     using Saved = SavedFile;

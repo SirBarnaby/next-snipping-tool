@@ -207,10 +207,14 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
         case WM_SETFOCUS:
             SetFocus(island_);
             return 0;
-        case WM_GETMINMAXINFO:
-            reinterpret_cast<MINMAXINFO*>(data)->ptMinTrackSize = {scaledFor(window, options_.least.width),
-                                                                   scaledFor(window, options_.least.height)};
+        case WM_GETMINMAXINFO: {
+            auto& limits = *reinterpret_cast<MINMAXINFO*>(data);
+            limits.ptMinTrackSize = {scaledFor(window, options_.least.width), scaledFor(window, options_.least.height)};
+            if (options_.unseen) {
+                limits.ptMaxTrackSize = {SHRT_MAX, SHRT_MAX};
+            }
             return 0;
+        }
         case WM_DPICHANGED: {
             const RECT& place = *reinterpret_cast<const RECT*>(data);
             SetWindowPos(window, nullptr, place.left, place.top, place.right - place.left, place.bottom - place.top,
@@ -257,7 +261,8 @@ void ControlsWindow::placeOnScreen() const {
     if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor) || !GetWindowRect(window_, &place)) {
         return;
     }
-    const RECT& room = monitor.rcWork;
+    // What a test finds in its window must not depend on the screen that it isn't on.
+    const RECT room = options_.unseen ? RECT{0, 0, SHRT_MAX, SHRT_MAX} : monitor.rcWork;
     const LONG width = std::min<LONG>(scaledFor(window_, options_.size.width), room.right - room.left);
     const LONG height = std::min<LONG>(scaledFor(window_, options_.size.height), room.bottom - room.top);
     SetWindowPos(window_, nullptr, std::clamp(place.left, room.left, room.right - width),

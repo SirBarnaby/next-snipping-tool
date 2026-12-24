@@ -19,7 +19,7 @@ void comesOutAsItWentIn() {
     CHECK(unpack(pack({})) == Message{});
     const Message drawn{.what = What::SaveGif, .recording = 7, .isSnip = true, .file = L"a.png"};
     CHECK(unpack(pack(drawn)) == drawn);
-    const Message edited{.what = What::SaveGif, .recording = 7, .file = L"a.gif", .edited = {.pictures = 0x1234, .list = 0x5678}};
+    const Message edited{.what = What::SaveGif, .recording = 7, .hides = true, .file = L"a.gif", .edited = {.pictures = 0x1234, .list = 0x5678}};
     CHECK(unpack(pack(edited)) == edited);
     const Message lost{.what = What::GifNotSaved, .recording = 7, .isCopy = true, .isLost = true};
     CHECK(unpack(pack(lost)) == lost);
@@ -42,7 +42,7 @@ void refusesWhatIsNotOurs() {
     auto longer = good;
     longer.push_back({});
     CHECK(!unpack(longer));
-    for (const unsigned place : {0U, 4U, 40U, 44U, 48U}) {  // version, what, why and both lengths
+    for (const unsigned place : {0U, 4U, 40U, 44U, 48U, 52U, 53U, 54U, 55U}) {  // version, what, why, both lengths, and yes or no
         auto wrong = good;
         wrong[place] = std::byte{0xEE};
         CHECK(!unpack(wrong));

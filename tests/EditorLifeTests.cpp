@@ -148,7 +148,7 @@ void staysWhenTheAppHasNoRoom() {
     editor.lose(Task::Save, SaveFailure::DiskFull);
     CHECK(!editor.window.hasEnded && !editor.window.isShown);
     CHECK(editor.untilSent(2) && editor.app.sent[1].what == What::GifNotSaved && editor.app.sent[1].why == SaveFailure::DiskFull);
-    editor.hear(What::ShowEditor);
+    CHECK(editor.life.comeBack());
     CHECK(editor.window.isShown && editor.model.hasUnsavedChanges() && editor.life.problem()->why == SaveFailure::DiskFull);
     editor.closeAndSave();
     CHECK(editor.untilSent(3) && editor.app.sent[2].what == What::SaveGif);
@@ -273,7 +273,7 @@ void staysHiddenWhenTheDiskIsFull() {
     CHECK(editor.app.sent[0].why == SaveFailure::DiskFull && editor.app.sent[0].recording == 42);
     CHECK(!editor.window.isShown && !editor.window.hasEnded);
 
-    editor.hear(What::ShowEditor);
+    CHECK(editor.life.comeBack());
     CHECK(editor.window.isShown && editor.window.shown == 1 && editor.model.hasUnsavedChanges());
     CHECK(editor.life.problem() && editor.life.problem()->why == SaveFailure::DiskFull);
     editor.hear(What::EndEditor);  // the card is closed, but the person is here now
@@ -358,6 +358,52 @@ void comesBackIfTheAppIsGone() {
     CHECK(both.until([&] { return both.window.isShown; }) && both.life.problem()->why == SaveFailure::DiskFull);
 }
 
+// Edit is pressed again. Only a yes may keep the app from starting another editor.
+void comesBackUnlessItHasEnded() {
+    Editor shown;
+    CHECK(shown.life.comeBack() && shown.window.shown == 1);
+    shown.life.close();  // nothing was changed
+    CHECK(shown.window.hasEnded && !shown.life.comeBack() && shown.window.shown == 1);
+
+    Editor asking;
+    asking.edit();
+    asking.life.close();
+    CHECK(asking.life.comeBack() && asking.window.shown == 1 && asking.life.isAsking());
+    asking.life.answered(Answer::DontSave);
+    CHECK(asking.window.hasEnded && !asking.life.comeBack() && asking.window.shown == 1);
+
+    // Hidden, while the GIF is on its way. It comes back, and what was about to end it doesn't any more.
+    Editor finishing;
+    finishing.edit();
+    finishing.closeAndSave();
+    CHECK(!finishing.window.isShown && finishing.life.comeBack() && finishing.window.isShown);
+    CHECK(finishing.untilSent(1));
+    finishing.hear(What::GifSaved);
+    CHECK(!finishing.window.hasEnded && !finishing.model.hasUnsavedChanges());
+    finishing.life.close();
+    CHECK(finishing.window.hasEnded && !finishing.life.comeBack());
+
+    // Hidden, because the disk is full.
+    Editor waiting;
+    waiting.edit();
+    waiting.files->full = true;
+    waiting.closeAndSave();
+    CHECK(waiting.untilSent(1) && !waiting.window.isShown && waiting.life.comeBack() && waiting.window.isShown);
+
+    Editor dropped;
+    dropped.edit();
+    dropped.files->full = true;
+    dropped.closeAndSave();
+    CHECK(dropped.untilSent(1));
+    dropped.hear(What::EndEditor);
+    CHECK(dropped.window.hasEnded && !dropped.life.comeBack());
+
+    Editor shutDown;
+    shutDown.edit();
+    shutDown.life.windowsEnds();
+    CHECK(shutDown.window.hasEnded && !shutDown.life.comeBack() && shutDown.window.shown == 0);
+}
+
 void saysWhatWentWrong() {
     Editor editor;
     editor.edit();
@@ -375,7 +421,7 @@ void saysWhatWentWrong() {
     CHECK(editor.until([&] { return editor.life.problem().has_value(); }) && editor.life.problem()->task == Task::Copy);
     editor.life.forgetProblem();
     CHECK(!editor.life.problem());
-    editor.hear(What::ShowEditor);  // Edit was pressed although the window is there
+    CHECK(editor.life.comeBack());  // Edit was pressed although the window is there
     CHECK(editor.window.shown == 1);
 }
 
@@ -407,6 +453,7 @@ int main() {
     endsWithTheCard();
     endsWhenALateTryWorks();
     comesBackIfTheAppIsGone();
+    comesBackUnlessItHasEnded();
     saysWhatWentWrong();
     leavesAnOldFailureToTheApp();
     return checkResult();

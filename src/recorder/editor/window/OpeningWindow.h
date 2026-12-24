@@ -2,6 +2,7 @@
 
 #include "controls/ControlsWindow.h"
 #include "recorder/editor/GifClip.h"
+#include "recorder/editor/window/WantedAgain.h"
 #include "recorder/editor/window/Xaml.h"
 #include "win/Handle.h"
 
@@ -28,7 +29,8 @@ public:
     // Until all of it is read. Nothing if the person has closed the window before, as after it said that
     // the GIF can't be opened.
     [[nodiscard]] std::optional<GifClip> run();
-    void bringForward() const { window_->bringForward(); }
+    // Edit was pressed again. False if the person has closed it.
+    [[nodiscard]] bool bringForward();
     // Once run() is done.
     [[nodiscard]] std::unique_ptr<controls::ControlsWindow> handOver();
 
@@ -44,6 +46,7 @@ private:
     std::filesystem::path gif_;
     std::filesystem::path folder_;
     std::unique_ptr<controls::ControlsWindow> window_;
+    WantedAgain wantedAgain_;
     xaml::Controls::Grid content_;
     xaml::Media::Imaging::WriteableBitmap bitmap_{nullptr};
 

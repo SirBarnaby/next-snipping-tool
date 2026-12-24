@@ -83,21 +83,20 @@ void EditorLife::endIfDone() {
     }
 }
 
-void EditorLife::comeBack() {
+bool EditorLife::comeBack() {
     if (state_ == State::Ended) {
-        return;
+        return false;
     }
     if (state_ != State::Asking) {
         state_ = State::Shown;
         windowsWaits_ = false;
     }
     window_.show();
+    return true;
 }
 
 void EditorLife::hear(const link::Message& message) {
-    if (message.what == What::ShowEditor) {
-        comeBack();
-    } else if (message.what == What::EndEditor) {
+    if (message.what == What::EndEditor) {
         // In any other state it belongs to a card from before, and there are changes to lose.
         if (state_ == State::Waiting) {
             state_ = State::Ended;
