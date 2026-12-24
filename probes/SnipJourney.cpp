@@ -28,6 +28,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -841,7 +842,41 @@ void tellEvents(std::size_t count) {
 }
 
 // The first strokes of drawsOnOne, and whether the window stays in front. False if it doesn't.
-bool staysInFront(const Journey& journey, int turn) {
+// Which of the two is above, looked at every two milliseconds.
+class Order {
+public:
+    Order(HWND ours, HWND other) : thread_([this, ours, other] {
+        int last = -1;
+        while (!isOver_) {
+            int above = 1;
+            for (HWND next = GetWindow(ours, GW_HWNDPREV); next; next = GetWindow(next, GW_HWNDPREV)) {
+                if (next == other) {
+                    above = 0;
+                }
+            }
+            if (above != last) {
+                last = above;
+                note(std::string(above ? "ORDER ours is above" : "ORDER ours is below") + (GetAsyncKeyState(VK_LBUTTON) < 0 ? ", button down" : ", button up") + ", in front " +
+                     nameOf(GetForegroundWindow()) + ", right above ours " + nameOf(GetWindow(ours, GW_HWNDPREV)) + ", right below " + nameOf(GetWindow(ours, GW_HWNDNEXT)));
+            }
+            Sleep(2);
+        }
+    }) {}
+    ~Order() {
+        isOver_ = true;
+        thread_.join();
+    }
+    Order(const Order&) = delete;
+    Order& operator=(const Order&) = delete;
+
+private:
+    std::atomic<bool> isOver_{false};
+    std::thread thread_;
+};
+
+// The other window is the paper, which is always on top as ours is then. Or it is File Explorer, and
+// both are windows like any other, as on somebody's PC.
+bool staysInFront(const Journey& journey, int turn, HWND other, bool isOnTop) {
     const auto before = journey.filesIn(journey.saved).size();
     journey.take({300, 300, 900, 700});
     if (journey.waitForFiles(before + 1, journey.saved) != before + 1) {
@@ -850,7 +885,8 @@ bool staysInFront(const Journey& journey, int turn) {
     note("---- turn " + std::to_string(turn));
     journey.click(journey.window(L"SnippingPreview", "the preview doesn't come"), L"Draw");
     HWND const window = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
-    SetWindowPos(window, HWND_TOPMOST, 60, 60, 1100, 760, SWP_SHOWWINDOW);
+    SetWindowPos(window, isOnTop ? HWND_TOPMOST : nullptr, 60, 60, 1100, 760, isOnTop ? SWP_SHOWWINDOW : SWP_NOZORDER | SWP_NOACTIVATE);
+    const Order order(window, other);
     sleepFor(2500);
     const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
     if (!sheet) {
@@ -989,12 +1025,22 @@ int wmain(int argc, wchar_t** argv) {
         startedAt = snip::now();
         hearAll();
         takesAllOfIt(journey);
-        for (int i = 1; i <= 22; ++i) {
+        HWND const paperWindow = FindWindowW(L"ProbePaper", nullptr);
+        HWND explorer = nullptr;
+        for (int i = 1; i <= 16; ++i) {
             try {
-                const bool isGood = staysInFront(journey, i);
-                say("turn %d: %s\n", i, isGood ? "stays in front" : "COVERED");
+                const bool isOnTop = i <= 4;
+                if (i == 5) {
+                    ShowWindow(paperWindow, SW_HIDE);
+                    ShellExecuteW(nullptr, L"open", journey.elsewhere.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    explorer = journey.window(L"CabinetWClass", "File Explorer doesn't open", 20000);
+                    SetWindowPos(explorer, HWND_TOP, 0, 0, 1500, 950, SWP_SHOWWINDOW);
+                    sleepFor(1500);
+                }
+                const bool isGood = staysInFront(journey, i, isOnTop ? paperWindow : explorer, isOnTop);
+                say("turn %d, %s: %s\n", i, isOnTop ? "both on top" : "both as usual", isGood ? "stays in front" : "COVERED");
+                tellEvents(isGood ? 12 : 16);
                 if (!isGood) {
-                    tellEvents(40);
                     (void)snip::files::writeNew((journey.results / (L"covered " + std::to_wstring(i) + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
                 }
             } catch (const std::exception& error) {
