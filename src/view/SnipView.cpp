@@ -301,6 +301,16 @@ void SnipView::takeDown() {
     sights_.clear();
 }
 
+void SnipView::takeAway() noexcept {
+    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, WindowClass, nullptr)) != nullptr;) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (process == GetCurrentProcessId()) {
+            (void)cloak(window, true);
+        }
+    }
+}
+
 // ---- from outside
 
 void SnipView::hear(const KeyAction& action, std::function<void()> done) {

@@ -150,6 +150,7 @@ if(MSVC)
   # What the main program is made of, apart from its main().
   add_library(snip_app STATIC
     src/app/App.cpp
+    src/app/HandOver.cpp
     src/app/Menu.cpp
     src/app/Pins.cpp
     src/app/Program.cpp

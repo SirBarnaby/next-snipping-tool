@@ -47,9 +47,14 @@ SnipSide::SnipSide(App& app, capture::Screens& screens, Doors doors) : app_(app)
                 }
             });
         },
-        // The program could start itself again here. That waits until it is certain that a window
-        // that hangs can be taken off the screen. The keys go through to everyone else meanwhile.
-        [] {});
+        [this] {
+            // From here on Win+Shift+S is Windows' own, until the next process is ready.
+            if (auto* const listener = listener_.load()) {
+                listener->setReady(false);
+                listener->setOpen(false);
+            }
+            doors_.hangs();
+        });
     listener_ = keys_.get();
     keys_->setShortcut(app_.settings().takeKeys);
     keys_->setOpen(isHearing_);

@@ -79,6 +79,8 @@ public:
     void close() noexcept { isClosed_ = true; }
     // As close(), for when the process may be over at any moment.
     void finish();
+    // After finish(), if another process goes on in its place. Nothing else can be done with it then.
+    void letGo();
     // From any thread: does this on the thread of the app.
     void later(std::function<void()> work) { inbox_.add(std::move(work)); }
     // What came that way, without going back to step() for it. For when there is no time left.

@@ -6,10 +6,12 @@
 #include "Check.h"
 #include "GifSamples.h"
 #include "OnWindows.h"
+#include "app/HandOver.h"
 #include "app/Program.h"
 #include "app/Removal.h"
 #include "app/Session.h"
 #include "app/Shell.h"
+#include "clipboard/MemoryBoard.h"
 #include "core/WaitingNote.h"
 #include "files/Png.h"
 #include "recorder/RecordingFiles.h"
@@ -24,6 +26,8 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -38,6 +42,8 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
 namespace {
+
+constexpr wchar_t HangWord[] = L"--hang";  // only this test knows it
 
 Setup setupFor(const std::wstring& name) {
     const fs::path folder = fs::temp_directory_path() / name;
@@ -410,11 +416,101 @@ void tellsWhenThePersonIsAway(const std::wstring& name) {
     CHECK(endings == 1);
 }
 
+// The program that hangs: everything of it is real but the view and the recording.
+int hang(const Setup& setup) {
+    OnlyOne only(L"SnippingApp" + setup.places.apart);
+    std::optional<App> app;
+    HandOver handOver({.takeAway = [] {},
+                       .onAppsThread = [&app](std::function<void()> work) { app->later(std::move(work)); },
+                       .letGo =
+                           [&] {
+                               app->finish();
+                               app->letGo();
+                               only.letGo();
+                           },
+                       .startNext = [&setup] { (void)setup.startSelf(QuietWord); },
+                       .rescue =
+                           [&setup](std::chrono::milliseconds) {
+                               // Ready only after the next process has looked for it.
+                               Sleep(1500);
+                               auto gif = test::encode({{.picture = test::plain(8, 8, 0x00FF00), .delay = test::Hundredths{10}}});
+                               std::ofstream(recorder::unfinishedGifIn(fs::path(setup.places.ownFolder) / L"Recordings"), std::ios::binary)
+                                   .write(reinterpret_cast<const char*>(gif.data()), static_cast<std::streamsize>(gif.size()));
+                           },
+                       .end = [] { TerminateProcess(GetCurrentProcess(), 7); }},
+                      setup.places.apart);
+    App::Doors doors{.showInExplorer = [](bool) {},
+                     .useShortcuts = [](const Settings&) {},
+                     .changed = [] {},
+                     .makeClipboard = [](App::Doors::Copied copied) { return std::make_unique<clipboard::MemoryBoard>(std::move(copied)); }};
+    app.emplace(setup.places, std::move(doors));
+    const ULONGLONG start = GetTickCount64();
+    while (app->step(10)) {
+        if (GetTickCount64() - start > 500) {
+            handOver.begin();
+        }
+    }
+    Sleep(INFINITE);  // as the view that hangs keeps the rest from ending
+    return 0;
+}
+
+void goesOnAfterAHang(const Setup& setup) {
+    const std::wstring& name = setup.places.apart;
+    const fs::path work = fs::temp_directory_path() / name / L"Rescued";
+    fs::create_directories(work);
+    fs::create_directories(fs::path(setup.places.ownFolder) / L"Recordings");
+    const SettingsStore store(setup.places.registry);
+    const FolderSettings before = store.loadFolders();
+    FolderSettings chosen = before;
+    chosen.chosen = work.wstring();
+    store.saveFolders(chosen, before);
+
+    const Handle hung = setup.startSelf(HangWord);
+    CHECK(waitFor([&] { return Link::find(Role::App, name) != nullptr; }));
+    // The next one is there while the first still saves its recording.
+    CHECK(waitFor([&] {
+        HWND const there = Link::find(Role::App, name);
+        return there && processOf(there) != GetProcessId(hung.get());
+    }));
+    CHECK(WaitForSingleObject(hung.get(), 0) == WAIT_TIMEOUT);
+    const Handle next(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processOf(Link::find(Role::App, name))));
+    CHECK(WaitForSingleObject(hung.get(), 10000) == WAIT_OBJECT_0 && test::exitCodeOf(hung) == 7);
+    CHECK(waitFor([&] {
+        const auto files = fs::directory_iterator(work);
+        return std::any_of(begin(files), end(files), [](const auto& file) { return file.path().extension() == L".gif"; });
+    }));
+    CHECK(Session::end(name) && endsWell(next));
+    store.saveFolders(before, chosen);
+}
+
+void endsEvenIfAllHangs() {
+    std::vector<std::string> steps;
+    {
+        HandOver handOver({.takeAway = [&] { steps.emplace_back("away"); },
+                           .onAppsThread = [](const std::function<void()>&) {},  // which never gets to it
+                           .letGo = [&] { steps.emplace_back("let go"); },
+                           .startNext = [&] { steps.emplace_back("next"); },
+                           .rescue =
+                               [&](std::chrono::milliseconds longest) {
+                                   steps.push_back(longest < 5s ? "short rescue" : "rescue");
+                                   throw std::runtime_error("no recording");
+                               },
+                           .end = [&] { steps.emplace_back("end"); }},
+                          L"nobody");
+        handOver.begin();
+        handOver.begin();  // it is told again and again
+    }
+    CHECK((steps == std::vector<std::string>{"away", "short rescue", "next", "end"}));
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
     if (argc > 1) {
         const std::vector<std::wstring> words(argv + 2, argv + argc);
+        if (words == std::vector<std::wstring>{HangWord}) {
+            return hang(setupFor(argv[1]));
+        }
         return run(readStartOrder(words), setupFor(argv[1]));
     }
     CHECK(test::endAllWithThis());
@@ -432,6 +528,8 @@ int wmain(int argc, wchar_t** argv) {
     opensADrawingOnce(setup);
     takesThePlaceOfOneThatHasEnded(name);
     startsAgainAtOnce(setup);
+    endsEvenIfAllHangs();
+    goesOnAfterAHang(setup);
     endsEverythingForSetup(setup);
     leavesNothingBehindWhenRemoved(setup);
     return snip::test::checkResult();

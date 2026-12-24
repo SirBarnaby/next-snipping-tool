@@ -1,5 +1,6 @@
 #include "app/Program.h"
 
+#include "app/HandOver.h"
 #include "app/Inbox.h"
 #include "app/RecorderSide.h"
 #include "app/Removal.h"
@@ -33,6 +34,7 @@ namespace {
 using link::Link;
 using link::Message;
 using link::Role;
+using view::SnipView;
 
 constexpr wchar_t RecordingsFolder[] = L"Recordings";  // the editor puts its GIFs there too
 constexpr DWORD LongestStartMs = 5000;  // for another process of ours that is only just starting
@@ -58,6 +60,13 @@ bool tell(Role role, const std::wstring& apart, DWORD longestMs, const Message& 
             return false;
         }
     }
+}
+
+// Not one that hangs and is about to end.
+bool isAnswering(HWND window) {
+    constexpr UINT LongestMs = 500;
+    DWORD_PTR unused = 0;
+    return window && SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, LongestMs, &unused);
 }
 
 bool bringForward(Role role, const std::wstring& apart, DWORD longestMs) {
@@ -177,11 +186,11 @@ int runApp(const StartOrder& order, const Setup& setup) {
             return 0;
         }
     }
-    const OnlyOne only(L"SnippingApp" + setup.places.apart, [&] {
+    OnlyOne only(L"SnippingApp" + setup.places.apart, [&] {
         // It runs already. Someone who starts it by hand wants to see its settings.
         const std::wstring& apart = setup.places.apart;
         return !order.folder.empty() ? tell(Role::App, apart, 0, {.what = Message::What::UseFolder, .file = order.folder})
-               : order.isQuiet       ? Link::find(Role::App, apart) != nullptr
+               : order.isQuiet       ? isAnswering(Link::find(Role::App, apart))
                                      : bringForward(Role::App, apart, 0);
     });
     if (!only.isFirst()) {
@@ -191,6 +200,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
         // After a fault Windows starts it again, unless that happens in its first minute. After
         // a restart of the PC the switch for signing in decides.
         RegisterApplicationRestart(QuietWord, RESTART_NO_REBOOT);
+        // Windows would show a picture of a window that hangs, in place of the one that is taken away.
+        DisableProcessWindowsGhosting();
     }
 
     const Ole ole;
@@ -270,6 +281,21 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                     .isTest = setup.places.isTest},
         recorderEvents([&app]() -> App& { return *app; }));
     recordings->findLeftBehind();
+    // One that hung may still be saving its recording.
+    const AfterHandOver later([&app, &recordings] { app->later([&recordings] { recordings->findLeftBehind(); }); }, setup.places.apart);
+    HandOver handOver({.takeAway = SnipView::takeAway,
+                       .onAppsThread = [&app](std::function<void()> work) { app->later(std::move(work)); },
+                       .letGo =
+                           [&app, &shortcuts, &only] {
+                               app->finish();
+                               app->letGo();
+                               shortcuts.letGo();
+                               only.letGo();
+                           },
+                       .startNext = [&setup] { (void)setup.startSelf(QuietWord); },
+                       .rescue = [&recordings](std::chrono::milliseconds longest) { (void)recordings->rescue(longest); },
+                       .end = [] { TerminateProcess(GetCurrentProcess(), 1); }},
+                      setup.places.apart);
     session = std::make_unique<Session>(
         Session::Events{.away =
                             [&app, &snips](bool away) {
@@ -292,7 +318,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
     if (!setup.places.isTest) {  // a test must not listen to the keys of the person at the PC
         snips = std::make_unique<SnipSide>(*app, screens,
                                            SnipSide::Doors{.record = [&](const Rect& area) { record(area, screens, *app, *recordings); },
-                                                           .openSettings = [&settings] { settings.open(); }});
+                                                           .openSettings = [&settings] { settings.open(); },
+                                                           .hangs = [&handOver] { handOver.begin(); }});
     }
     if (!order.folder.empty()) {
         app->chooseFolder(folderAt(order.folder));

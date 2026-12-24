@@ -146,6 +146,14 @@ void App::finish() {
     clipboard_ = std::make_unique<clipboard::MemoryBoard>();  // the real one makes good on its promises as it goes
 }
 
+void App::letGo() {
+    link_.reset();  // so that nobody talks to this one any more
+    tray_.reset();
+    pins_.closeAll();
+    cardGif_.reset();
+    preview_.setSnipping(true);  // off the screen at once
+}
+
 // ---- a snip and a GIF
 
 SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden) {

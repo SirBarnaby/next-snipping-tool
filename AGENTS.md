@@ -93,6 +93,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 ### The snip view
 
 - `view::SnipScene` is all of its behaviour without a window: toolbar, area, panel, guide lines and keys.
+- If it hangs, `KeyListener` says so after three seconds. `app::HandOver` then takes its windows away, lets go of what only one process can have, starts the program again and saves a running recording. `AfterHandOver` is the other end of it.
 - `view::Shot` is all screens at one moment. Following them starts with Win+Shift, before S, and the pictures are brought into memory as soon as they are there. So a snip is only cut out of them at the end, and never taken from the screen as it is by then.
 - `view::ScreenLayers` is what one screen shows. Windows puts the layers together, and they are only moved. The test lets Windows print them, which works for a cloaked window and while the PC is locked.
 - `view::SnipView` brings these together on a thread of its own. Its windows are made at the start and stay there, cloaked. While a menu of it is open the keys go to the menu.

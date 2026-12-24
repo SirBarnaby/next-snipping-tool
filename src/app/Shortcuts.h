@@ -23,6 +23,8 @@ public:
     // Takes the keys that are set now and gives all others back. One that another app has is tried
     // again each time, and the settings window hears of it.
     void use(const Settings& settings);
+    // Gives all of them back, for another process of ours.
+    void letGo() noexcept { all_.clear(); }
 
 private:
     struct Held {
