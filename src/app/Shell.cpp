@@ -75,6 +75,19 @@ std::optional<std::wstring> pickFolder(HWND owner) {
     return path;
 }
 
+void takeForeground(HWND window) noexcept {
+    if (SetForegroundWindow(window) && GetForegroundWindow() == window) {
+        return;
+    }
+    // Windows lets whoever shares the input of the program in front. Not if that hangs, or we would too.
+    HWND const front = GetForegroundWindow();
+    const DWORD other = front && !IsHungAppWindow(front) ? GetWindowThreadProcessId(front, nullptr) : 0;
+    if (other != 0 && other != GetCurrentThreadId() && AttachThreadInput(GetCurrentThreadId(), other, TRUE)) {
+        SetForegroundWindow(window);
+        AttachThreadInput(GetCurrentThreadId(), other, FALSE);
+    }
+}
+
 void cancelDialogs() noexcept {
     EnumWindows(
         [](HWND window, LPARAM) -> BOOL {

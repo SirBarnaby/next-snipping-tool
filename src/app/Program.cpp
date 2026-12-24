@@ -280,7 +280,10 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .openFolder = openFolder,
                    .recycle = recycle,
                    .dragOut = dragOut,
-                   .showMenu = [&session](POINT at, const auto& lines) { return showMenu(session->window(), at, lines); },
+                   .showMenu =
+                       [&session, &app](POINT at, const auto& lines) {
+                           return showMenu(session->window(), at, lines, {.isDark = hasDarkMenus(app->look(), app->look().darkWindows)});
+                       },
                    .showInExplorer = [&explorerMenu](bool shown) { explorerMenu.show(shown); },
                    .useShortcuts = [&shortcuts](const Settings& settings) { shortcuts.use(settings); },
                    .changed =

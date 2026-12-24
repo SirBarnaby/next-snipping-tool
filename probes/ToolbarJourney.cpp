@@ -231,6 +231,7 @@ void usesOnlyKeys(const Journey& journey) {
         tap(VK_ESCAPE);
         sleepFor(700);
         expect(journey.paper.keys() == before, "nor the Esc that closes the view");
+        clickAt({300, 900});  // another program can have come to the front since the last click
         tap('Q');
         sleepFor(300);
         say("        %d keys before, %d after\n", before, journey.paper.keys());

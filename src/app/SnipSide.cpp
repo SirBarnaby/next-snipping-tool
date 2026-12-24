@@ -86,13 +86,7 @@ SnipView::Doors SnipSide::viewDoors() {
                     }
                 },
             .open = [this](bool isOpen) { app_.later([this, isOpen] { app_.setSnipping(isOpen); }); },
-            .hears =
-                [this](bool isHearing) {
-                    isHearing_ = isHearing;
-                    if (auto* const listener = listener_.load()) {
-                        listener->setOpen(isHearing);
-                    }
-                },
+            .hears = [this](bool isHearing) { setHearing(isHearing); },
             .taken =
                 [this](SnipView::Snip snip) {
                     app_.later([this, snip = std::move(snip)] {
@@ -120,6 +114,13 @@ SnipView::Doors SnipSide::viewDoors() {
                 }};
 }
 
+void SnipSide::setHearing(bool isHearing) {
+    isHearing_ = isHearing;
+    if (auto* const listener = listener_.load()) {
+        listener->setOpen(isHearing);
+    }
+}
+
 void SnipSide::startSnip() {
     view_->openLater(MenuFades);
 }
@@ -132,6 +133,7 @@ void SnipSide::appChanged() {
     {
         const std::scoped_lock lock(mutex_);
         state_ = app_.trayState();
+        hasDarkMenus_ = hasDarkMenus(app_.look(), app_.look().darkApps);
     }
     if (keys_) {
         keys_->setShortcut(app_.settings().takeKeys);
@@ -181,16 +183,19 @@ Answer SnipSide::fromApp(std::function<Answer()> find) {
 void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
     using Do = SnipScene::Wish::Do;
     TrayState state;
+    bool isDark = false;
     {
         const std::scoped_lock lock(mutex_);
         state = state_;
+        isDark = hasDarkMenus_;
     }
     const auto items = wish.what == Do::FolderMenu
                            ? folderMenu(state, fromApp<bool>([] { return folderInExplorer().has_value(); }))
                        : wish.what == Do::DelayMenu
                            ? delayMenu(wish.number != 0)
                            : toolbarMenu(fromApp<std::vector<RecentLine>>([this] { return app_.recentLines(); }));
-    const auto chosen = showMenu(owner, {wish.below.left, wish.below.bottom}, linesOf(items), Opens::Below);
+    const auto chosen = showMenu(owner, {wish.below.left, wish.below.bottom}, linesOf(items),
+                                 {.isDark = isDark, .opensBelow = true, .comesForward = false});
     if (!chosen) {
         return;
     }
@@ -204,7 +209,9 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
             return;
         case ViewItem::Do::ExplorerFolder: app_.later([this] { doWish({.what = Do::ExplorerFolder}); }); return;
         case ViewItem::Do::ChooseFolder:
-            // Over the dimmed screen, so that the snip goes on afterwards.
+            // Over the dimmed screen, so that the snip goes on afterwards. This window needs all keys itself.
+            setHearing(false);
+            takeForeground(owner);
             if (const auto path = pickFolder(owner)) {
                 app_.later([this, folder = folderAt(*path)] { app_.chooseFolder(folder); });
             }

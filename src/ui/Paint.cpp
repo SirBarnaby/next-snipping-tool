@@ -65,7 +65,9 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
         }
         paintPointed(canvas, button.place, i, colors, pointed);
         // On the accent color, whichever of black and white can be read better.
-        const look::Color ink = filled ? look::edgeBeside(colors.accent) : palette.text;
+        const look::Color ink = palette.chosenText && button.isChosen ? *palette.chosenText
+                                : filled                              ? look::edgeBeside(colors.accent)
+                                                                      : palette.text;
         canvas.icon(button.icon, button.glyph, layout.iconSize, ink);
         if (!button.words.empty()) {
             canvas.words(button.wordsPlace, button.words, layout.fontSize, ink, Align::Left, Lines::OneWithDots);

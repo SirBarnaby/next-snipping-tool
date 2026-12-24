@@ -42,6 +42,7 @@ private:
     [[nodiscard]] view::SnipView::Doors viewDoors();
     [[nodiscard]] view::SnipView::Known known() const;
     void ask(const view::SnipScene::Wish& wish, HWND owner);
+    void setHearing(bool isHearing);  // whether the keys are for the view
     template <typename Answer>
     [[nodiscard]] Answer fromApp(std::function<Answer()> find);
     void doWish(const view::SnipScene::Wish& wish);
@@ -50,6 +51,7 @@ private:
     Doors doors_;
     std::mutex mutex_;  // for the state, which the view's thread makes its menus from
     TrayState state_;
+    bool hasDarkMenus_ = false;
     std::atomic<bool> isReady_ = false;
     std::atomic<bool> isHearing_ = false;
     std::atomic<keys::KeyListener*> listener_ = nullptr;

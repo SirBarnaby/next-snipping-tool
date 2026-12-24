@@ -43,13 +43,14 @@ public:
         // Whether a snip could start at once. If not, the shortcut belongs to Windows' own tool.
         std::function<void(bool isReady)> ready;
         std::function<void(bool isOpen)> open;
-        // Whether the keys are for the view. Not while a menu of it is open.
+        // Whether the keys are for the view, or for a menu of it.
         std::function<void(bool isHearing)> hears;
         std::function<void(Snip snip)> taken;
         std::function<void()> recordingComes;          // before the view is closed for one
         std::function<void(const Rect& area)> record;  // lies on one screen
         std::function<void(const SnipScene::Wish& wish)> wished;
-        // Shows a menu, and comes back once it is closed. `owner` may come to the front for it.
+        // Shows a menu, and comes back once it is closed. It gets its keys from the view, as WM_KEYDOWN to
+        // `owner`, because nothing may rely on being in front.
         std::function<void(const SnipScene::Wish& wish, HWND owner)> ask;
         std::function<void(Point to)> movePointer;  // after an arrow key
         Shot::DrawPointer drawPointer;              // on the thread that reads pictures
@@ -125,6 +126,7 @@ private:
     void add(std::function<void()> work) { inbox_->add([this, work = std::move(work)] { attempt(work); }); }
 
     void act(const KeyAction& action);
+    void actInMenu(const KeyAction& action);
     [[nodiscard]] SnipScene::ColorsAround colorsHere() const;
     void answer();
     void prepare();
