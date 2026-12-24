@@ -110,6 +110,7 @@ void setScaling(int percent) {
     wanted.header = {static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(-4), sizeof wanted, path[0].sourceInfo.adapterId, path[0].sourceInfo.id};
     wanted.now = step + known.least;  // counted from the one that Windows recommends
     const LONG set = DisplayConfigSetDeviceInfo(&wanted.header);
+    say("        scaling: from %d to %d around what Windows recommends, wanted %d\n", known.least, known.most, wanted.now);
     if (asked != ERROR_SUCCESS || set != ERROR_SUCCESS) {
         say("        Windows doesn't change the scaling: %ld, %ld\n", asked, set);
         throw Missing("the screen keeps its scaling");
@@ -1030,7 +1031,39 @@ void setAccent(std::uint32_t color) {
     tellEveryone(L"ImmersiveColorSet");
 }
 
+// The second screen, and no other.
+void useOnlyTheLargeScreen() {
+    DISPLAY_DEVICEW device{};
+    device.cb = sizeof device;
+    std::wstring first;
+    std::wstring second;
+    for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &device, 0); ++i) {
+        if ((device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0) {
+            ((device.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0 ? first : second) = device.DeviceName;
+        }
+    }
+    if (second.empty()) {
+        throw Missing("there is no second screen");
+    }
+    DEVMODEW mode{};
+    mode.dmSize = sizeof mode;
+    mode.dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT;
+    mode.dmPelsWidth = 3840;
+    mode.dmPelsHeight = 2160;
+    const LONG large = ChangeDisplaySettingsExW(second.c_str(), &mode, nullptr, CDS_SET_PRIMARY | CDS_UPDATEREGISTRY | CDS_NORESET, nullptr);
+    mode.dmPelsWidth = 0;
+    mode.dmPelsHeight = 0;
+    const LONG none = ChangeDisplaySettingsExW(first.c_str(), &mode, nullptr, CDS_UPDATEREGISTRY | CDS_NORESET, nullptr);
+    const LONG applied = ChangeDisplaySettingsExW(nullptr, nullptr, nullptr, 0, nullptr);
+    sleepFor(6000);
+    say("        %ls alone: %ld, %ld, %ld, and now it is %d x %d\n", second.c_str(), large, none, applied, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+}
+
 void measureEdges(const Journey& journey) {
+    const bool isLarge = environment(L"SNIP_STEPS") == L"large";
+    if (isLarge) {
+        useOnlyTheLargeScreen();
+    }
     const WithoutPaper withoutPaper;
     const Floor floor;
     const snip::SettingsStore store(L"Software\\Snipping");
@@ -1047,7 +1080,7 @@ void measureEdges(const Journey& journey) {
             sleepFor(1000);
             try {
                 screens[isOurs ? 1 : 0].emplace(measureEdge(journey, (isOurs ? L"ours " : L"windows ") + name, isOurs));
-                if (name == L"light 100" || name == L"light 150") {
+                if (name == L"light 100" || name == L"light 150" || name == L"light 200") {
                     measureWindow(journey, name, isOurs);
                 }
             } catch (const std::exception& error) {
@@ -1074,6 +1107,12 @@ void measureEdges(const Journey& journey) {
         sleepFor(4000);
     };
     const auto asNew = [] { setDark(false, true); };
+    if (isLarge) {
+        for (const int percent : {175, 200, 225, 250, 300, 350}) {
+            step(L"light " + std::to_wstring(percent), [=] { setScaling(percent); }, [] { setScaling(100); });
+        }
+        return;
+    }
     step(L"light 100", asNew, asNew);
     for (const int percent : {125, 150, 175, 200, 250, 300}) {
         step(L"light " + std::to_wstring(percent), [=] { setScaling(percent); }, [] { setScaling(100); });
@@ -1086,7 +1125,7 @@ void measureEdges(const Journey& journey) {
 
 int wmain(int argc, wchar_t** argv) {
     const auto asNew = [] { setDark(false, true); };  // light apps on a dark Windows, as Windows 10 comes
-    if (environment(L"SNIP_STEPS") == L"edges") {
+    if (environment(L"SNIP_STEPS") == L"edges" || environment(L"SNIP_STEPS") == L"large") {
         return play(argc, argv, {{"Windows' own edge", measureEdges}}, 0);
     }
     if (environment(L"SNIP_STEPS") == L"colors") {
