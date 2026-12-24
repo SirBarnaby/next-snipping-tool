@@ -1,6 +1,6 @@
 # State on 24 December 2026
 
-Everything runs on the test PC. `.\Build.ps1` builds it and runs 78 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+Everything runs on the test PC. `.\Build.ps1` builds it and runs 85 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -20,7 +20,7 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 
 ## Still to build
 
-- Everything promised for the first version is written, and all of it has passed `SnipJourney` with a real mouse and keyboard, except the eraser on a line that is only clicked.
+- Everything promised for the first version is written, and all of it has passed `SnipJourney` with a real mouse and keyboard.
 - Signing the program and its setup file, which needs a certificate in the publisher's name.
 - The toolbar in the look of Windows lets the screen shine through, blurred. How much of its colors is left is still a guess (`look::toolbar::TintShare`, `ColorShare`), until Windows' own was measured over other colors than white.
 
