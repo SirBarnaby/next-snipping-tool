@@ -312,7 +312,9 @@ std::vector<SaveJob> Saving::chooseForWaiting(const Folder& folder) {
         }
     }
     failureOpen_ = false;
-    startCount(jobs.empty() ? shownBelow_ : jobs.back().snip, folder);
+    if (!jobs.empty()) {  // their own folder can be back since that window was opened
+        startCount(jobs.back().snip, folder);
+    }
     return jobs;
 }
 

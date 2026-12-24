@@ -16,6 +16,7 @@
 #include "settings/SettingsStore.h"
 #include "ui/PreviewWindow.h"
 #include "text/Text.h"
+#include "win/Alarm.h"
 #include "win/WindowsLook.h"
 #include "win/Worker.h"
 
@@ -302,6 +303,8 @@ private:
     Settings settings_;
     FolderSettings folders_;
     WindowsLookWatch look_;
+    EventWatch settingsChange_{store_.watch().changed(), [this] { inbox_.add([this] { readSettingsAgain(); }); }};
+    EventWatch lookChange_{look_.changed(), [this] { inbox_.add([this] { readLookAgain(); }); }};
 
     Saving saving_;
     FileNames names_;
@@ -323,10 +326,14 @@ private:
     std::deque<EditorTrouble> troubles_;  // the first one has the card
     std::optional<Notice> notice_;        // has it next
     std::shared_ptr<const Image> inPreview_;
-    std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
-    std::optional<ULONGLONG> looksAgainAt_;  // whether recordings that only a recent GIF needs may stay
+    // When the card says that a GIF is still being finished
+    Alarm takesLong_{[this] {
+        saving_.gifTakesLong();
+        refreshCard();
+    }};
+    Alarm looksAgain_{[this] { releaseUnneeded(); }};  // whether recordings that only a recent GIF needs may stay
 
-    std::optional<ULONGLONG> looksForFoldersAt_;  // only as long as snips wait for one
+    Alarm looksForFolders_{[this] { lookForFolders(); }};  // only set as long as snips wait for one
     bool isLookingForFolders_ = false;
 
     SmallPictures smallPictures_;
