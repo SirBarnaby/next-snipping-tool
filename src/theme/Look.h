@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 // Every color and size the app draws with. Sizes are for 100% scaling; scaled() makes them right
 // for a screen.
@@ -45,6 +46,10 @@ struct Palette {
     Color panelEdge;
     Color hover;
     Color pressed;
+    std::optional<Color> chosenText;  // on `chosen`, if that isn't `text`
+    // Around the toolbar, the preview and its buttons. Only high contrast has one, because everything else
+    // may have the same color there.
+    Color edge{0, 0, 0, 0};
 
     friend bool operator==(const Palette&, const Palette&) = default;
 };

@@ -2,6 +2,7 @@
 
 #include "Check.h"
 #include "OnWindows.h"
+#include "Printed.h"
 #include "app/Inbox.h"
 #include "app/Menu.h"
 #include "app/Shell.h"
@@ -14,6 +15,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <initializer_list>
+#include <optional>
+#include <string>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -167,6 +172,55 @@ void opensAMenuInAMenu() {
     }
 }
 
+// On a desktop of its own that nobody ever sees. No window is in front there, as when the program below
+// the snip view has the keyboard.
+void choosesFromAMenuWithoutBeingInFront() {
+    const std::vector<MenuLine> lines{{.words = L"Snip in 3 seconds"}, {.words = L"Snip in 5 seconds"}, {.words = L"Snip in 10 seconds"}};
+    std::thread([&] {
+        HDESK const desk = CreateDesktopW((L"SnippingTest" + std::to_wstring(GetCurrentProcessId())).c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+        if (!desk || !SetThreadDesktop(desk)) {
+            CHECK(false);
+            return;
+        }
+        HWND const owner = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP | WS_VISIBLE, 0, 0, 800, 600, nullptr, nullptr, nullptr, nullptr);
+        const auto shades = [&](bool isDark, std::initializer_list<WPARAM> keys, std::optional<std::size_t> wanted) {
+            int brightness = -1;
+            std::thread person([&] {
+                SetThreadDesktop(desk);
+                HWND menu = nullptr;
+                // Windows keeps one more of them that is hidden.
+                const auto isOpen = [&] {
+                    while ((menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr && !IsWindowVisible(menu)) {
+                    }
+                    return menu != nullptr;
+                };
+                CHECK(test::waitFor(isOpen, test::sleepBriefly));
+                Sleep(100);
+                const Image picture = test::printed(menu);
+                brightness = static_cast<int>(test::pixelOf(picture, static_cast<int>(picture.width()) - 8, static_cast<int>(picture.height()) / 2) & 0xFF);
+                for (const WPARAM key : keys) {
+                    PostMessageW(owner, WM_KEYDOWN, key, 1);
+                    Sleep(50);
+                }
+                if (!test::waitFor([&] { return !IsWindowVisible(menu); }, test::sleepBriefly, 5000)) {
+                    PostMessageW(owner, WM_CANCELMODE, 0, 0);  // they were no use, and it would stay for good
+                }
+            });
+            const auto chosen = showMenu(owner, {100, 100}, lines, {.isDark = isDark, .opensBelow = true, .comesForward = false});
+            person.join();
+            CHECK(chosen == wanted);
+            return brightness;
+        };
+        const int light = shades(false, {VK_DOWN, VK_DOWN, VK_RETURN}, 1);
+        const int dark = shades(true, {VK_DOWN, VK_RETURN}, 0);
+        const int again = shades(false, {VK_DOWN, VK_ESCAPE}, std::nullopt);
+        std::printf("a light menu has the brightness %d, a dark one %d, and then a light one %d\n", light, dark, again);
+        CHECK(readWindowsLook().highContrast || (light > 200 && dark < 80));
+        CHECK(again == light);  // the next one is as it always was
+        DestroyWindow(owner);
+    }).join();
+}
+
 void makesSmallPictures() {
     Image wide(2560, 1440);
     std::ranges::fill(wide.pixels(), std::byte{0x80});
@@ -219,6 +273,7 @@ int main() {
     drawsTheIcon();
     keepsTheAmpersand();
     opensAMenuInAMenu();
+    choosesFromAMenuWithoutBeingInFront();
     makesSmallPictures();
     closesWindowsOfWindows();
     return snip::test::checkResult();

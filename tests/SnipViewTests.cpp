@@ -455,10 +455,26 @@ void asksWithAMenu(const graphics::Device& device) {
     tested.key(Kind::Snip);
     tested.key(Kind::Folder, 3);
     CHECK((tested.wishes == std::vector<SnipScene::Wish>{{.what = Do::ChooseNumber, .number = 3}}));
-    // While its menu is open the keys are not for the view, and a folder that is chosen there shows.
+    // While its menu is open it hands the keys on, and a folder that is chosen there shows.
+    std::vector<WPARAM> handed;
     tested.inMenu = [&] {
-        tested.note([&] { CHECK(!tested.isHearing && tested.isOpen); });
+        tested.note([&] { CHECK(tested.isHearing && tested.isOpen); });
         tested.view->know({.settings = {}, .folder = L"Client work", .look = {}});
+        for (const Kind kind : {Kind::Down, Kind::Unused, Kind::Color, Kind::Choose, Kind::Close}) {
+            tested.view->hear({.kind = kind});
+        }
+        tested.view->hear({.kind = Kind::Folder, .folder = 2});  // as it says beside a line
+        // The loop of a menu, which has the thread now
+        CHECK(test::waitFor([&] { return handed.size() >= 3; }, [&] {
+            MSG message;
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                if (message.message == WM_KEYDOWN) {
+                    handed.push_back(message.wParam);
+                }
+                DispatchMessageW(&message);
+            }
+            return true;
+        }));
     };
     tested.key(Kind::Toolbar);
     tested.key(Kind::Left);
@@ -466,8 +482,10 @@ void asksWithAMenu(const graphics::Device& device) {
     tested.key(Kind::Left);
     tested.key(Kind::Left);  // Close, Delay, Panel, Folder
     tested.key(Kind::Choose);
-    CHECK(tested.wishes.back().what == Do::FolderMenu && tested.wishes.back().below.width() > 0);
-    CHECK(tested.until([&] { return tested.isHearing; }));
+    CHECK(tested.until([&] { return tested.wishes.size() == 3; }));
+    CHECK(tested.wishes[1].what == Do::FolderMenu && tested.wishes[1].below.width() > 0);
+    CHECK((tested.wishes[2] == SnipScene::Wish{.what = Do::ChooseNumber, .number = 2}));
+    CHECK((handed == std::vector<WPARAM>{VK_DOWN, VK_RETURN, VK_ESCAPE}) && tested.isHearing && tested.isOpen);
     tested.key(Kind::Close);
     tested.key(Kind::Close);
     CHECK(!tested.isOpen && !tested.isHearing);
@@ -550,6 +568,26 @@ void tellsNarratorWhatThereIs(const graphics::Device& device) {
     CHECK(tested.until([&] { return !tested.wishes.empty() && tested.wishes.back().what == Do::DelayMenu; }));
     CHECK(test::pressIn(window, L"Close"));
     CHECK(tested.until([&] { return !tested.isOpen; }));
+}
+
+void hasAnEdgeInHighContrast(const graphics::Device& device) {
+    Tested tested(device);
+    WindowsLook contrast;
+    contrast.highContrast = true;
+    contrast.seeThrough = false;
+    contrast.apps = look::Dark;
+    contrast.apps.surface = look::rgb(0x000000);
+    contrast.apps.edge = look::rgb(0xFFFF00);
+    tested.key(Kind::Snip);
+    tested.showBoth();
+    // The toolbar is in the middle and begins 8 pixels below the edge of the screen.
+    const auto topLine = [&] { return pixelOf(tested.print(0), Left.width() / 2 + 20, 8) & 0xFFFFFF; };
+    CHECK(tested.until([&] { return topLine() == 0xE6E6E6; }));
+    tested.view->know({.settings = {}, .folder = {}, .look = contrast});
+    CHECK(tested.until([&] { return topLine() == 0xFFFF00; }));
+    CHECK((pixelOf(tested.print(0), Left.width() / 2 + 20, 10) & 0xFFFFFF) == 0);
+    tested.view->tell(L"No folder is open in File Explorer.");
+    CHECK(tested.until([&] { return (pixelOf(tested.print(0), Left.width() / 2, 72) & 0xFFFFFF) == 0xFFFF00; }));
 }
 
 void saysWhyAKeyDidNothing(const graphics::Device& device) {
@@ -688,6 +726,7 @@ int main() {
         asksWithAMenu(device);
         letsTheScreenShineThrough(device);
         tellsNarratorWhatThereIs(device);
+        hasAnEdgeInHighContrast(device);
         saysWhyAKeyDidNothing(device);
         comesBackAfterAFault(device);
         choosesForARecording(device);

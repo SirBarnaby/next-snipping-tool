@@ -333,14 +333,17 @@ void SettingsWindow::addShortcut(const Panel& page, const PageRow& row) {
     const auto which = row.keys;
     StackPanel both;
     both.Orientation(Orientation::Horizontal);
-    const ToggleSwitch toggle = makeSwitch(row.label, (settings_.*which).isOn);
+    // Its name has a line of its own, or longer words would push the button away from those of the others.
+    ToggleSwitch toggle = makeSwitch(row.label, (settings_.*which).isOn);
+    toggle.Header(nullptr);
+    xaml::Automation::AutomationProperties::SetName(toggle, words(row.label));
     toggle.Toggled([this, which](const auto& sender, const auto&) {
         switchShortcut(which, sender.template as<ToggleSwitch>().IsOn());
     });
     both.Children().Append(toggle);
     Button keys;
     keys.MinWidth(sizes::Keys);
-    keys.VerticalAlignment(xaml::VerticalAlignment::Bottom);
+    keys.VerticalAlignment(xaml::VerticalAlignment::Center);
     keys.Click([this, which](const auto&, const auto&) { chooseKeys(which); });
     keys.LostFocus([this, which](const auto&, const auto&) {
         if (choosing_ == which) {
@@ -352,6 +355,7 @@ void SettingsWindow::addShortcut(const Panel& page, const PageRow& row) {
 
     StackPanel all;
     all.Spacing(sizes::AboveHelp);
+    all.Children().Append(write(words(row.label), look::font::Body));
     all.Children().Append(both);
     const TextBlock below = write({}, look::font::Small, true);
     all.Children().Append(below);

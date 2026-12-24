@@ -1,5 +1,6 @@
 #include "capture/GdiPicture.h"
 
+#include "capture/ScreenTaken.h"
 #include "win/Bitmap.h"
 #include "win/Handle.h"
 #include "win/PcLock.h"
@@ -122,15 +123,18 @@ Image readWithGdi(const Rect& area) {
     // Declared before the DC that holds it, so it goes after it.
     const Bitmap bitmap(width, height);
     const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(desktop.get()));
-    if (!desktop || !bitmap.handle || !memory || !SelectObject(memory.get(), bitmap.handle.get()) ||
-        !BitBlt(memory.get(), 0, 0, width, height, desktop.get(), area.left, area.top, SRCCOPY)) {
-        throwLastError("reading the desktop with GDI");
-    }
+    const bool isRead = desktop && bitmap.handle && memory && SelectObject(memory.get(), bitmap.handle.get()) &&
+                        BitBlt(memory.get(), 0, 0, width, height, desktop.get(), area.left, area.top, SRCCOPY);
+    const DWORD error = GetLastError();
     GdiFlush();
-    // Asked afterwards, so that it also holds if the PC was locked in the middle.
+    // Asked afterwards, so that it also holds if the PC was locked in the middle. Mostly GDI says that all
+    // went well.
     if (!isDesktopShown()) {
-        SetLastError(ERROR_ACCESS_DENIED);
-        throwLastError("reading a desktop that isn't shown");
+        throw ScreenTaken(isPcLocked());
+    }
+    if (!isRead) {
+        SetLastError(error);
+        throwLastError("reading the desktop with GDI");
     }
     const std::size_t stride = static_cast<std::size_t>(width) * Image::BytesPerPixel;
     Image image = Image::fromRows(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),

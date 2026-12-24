@@ -58,7 +58,7 @@ public:
     DrawWindow& operator=(const DrawWindow&) = delete;
 
     void run();
-    void bringForward() const { window_.bringForward(); }
+    bool bringForward() const { return !isEnding_ && window_.bringForward(); }
     // On this thread. False if it isn't about this snip.
     bool hear(const link::Message& message);
 
