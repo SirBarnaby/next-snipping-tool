@@ -10,41 +10,18 @@ jobs:
   looks:
     runs-on: windows-2022
     timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        what: [toolbar, looks, screens]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping SnippingInPictures ToolbarJourney LooksJourney ScreensJourney
-          exit $LASTEXITCODE
-      - name: The toolbar and the keyboard
-        if: ${{ matrix.what == 'toolbar' }}
-        continue-on-error: true
-        timeout-minutes: 12
-        run: |
-          build\probes\Release\ToolbarJourney.exe snips\toolbar build\Release\Snipping.exe
+          cmake --build build --config Release --parallel --target Snipping SnippingInPictures LooksJourney
           exit $LASTEXITCODE
       - name: Every look
-        if: ${{ matrix.what == 'looks' }}
         continue-on-error: true
         timeout-minutes: 25
         run: |
           build\probes\Release\LooksJourney.exe snips\looks build\probes\Release\SnippingInPictures.exe
-          exit $LASTEXITCODE
-      - name: Add a second screen
-        if: ${{ matrix.what == 'screens' }}
-        timeout-minutes: 10
-        run: .\probes\screens\Add-Screen.ps1 -Side left -Percent 150
-      - name: Take snips on two screens
-        if: ${{ matrix.what == 'screens' }}
-        continue-on-error: true
-        timeout-minutes: 15
-        run: |
-          build\probes\Release\ScreensJourney.exe snips\screens build\Release\Snipping.exe
           exit $LASTEXITCODE
       - name: The same as text
         if: ${{ !cancelled() }}
@@ -52,3 +29,35 @@ jobs:
           Compress-Archive -Path snips\* -DestinationPath snips.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+
+  # The toolbar's place, snips and pins on two screens. GitHub's machine has only one, so it gets a
+  # second one that nobody can see.
+  screens:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    continue-on-error: true  # until it has shown that it finds mistakes and makes none
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {side: right, percent: 150}
+          - {side: left, percent: 125}
+          - {side: right, percent: 100}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target Snipping ScreensJourney
+          exit $LASTEXITCODE
+
+      - name: Add a second screen
+        timeout-minutes: 10
+        run: .\probes\screens\Add-Screen.ps1 -Side ${{ matrix.side }} -Percent ${{ matrix.percent }}
+
+      - name: Take snips on two screens
+        timeout-minutes: 15
+        run: |
+          build\probes\Release\ScreensJourney.exe screens build\Release\Snipping.exe
+          exit $LASTEXITCODE

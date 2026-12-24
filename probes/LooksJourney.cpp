@@ -18,10 +18,12 @@
 #include "theme/Look.h"
 #include "win/Registry.h"
 
+#include <array>
 #include <cstdlib>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace probe;
@@ -122,24 +124,69 @@ bool isIn(const Rect& place, const Rect& room) { return !place.empty() && place.
 
 // ---- The settings
 
+bool isSettings(HWND window) {
+    std::array<wchar_t, 100> title{};
+    GetWindowTextW(window, title.data(), static_cast<int>(title.size()));
+    return std::wstring_view(title.data()).ends_with(L" settings");
+}
+// The window for drawing is of the same kind.
+HWND seenSettings() {
+    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingControls", nullptr)) != nullptr;) {
+        if (IsWindowVisible(window) && isSettings(window)) {
+            return window;
+        }
+    }
+    return nullptr;
+}
+void tellWindows(const Journey& journey) {
+    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingControls", nullptr)) != nullptr;) {
+        std::array<wchar_t, 100> title{};
+        GetWindowTextW(window, title.data(), static_cast<int>(title.size()));
+        say("        a window \"%ls\", visible %d, in front %d, with\n", title.data(), IsWindowVisible(window), GetForegroundWindow() == window);
+        for (const CONTROLTYPEID kind : {UIA_ListItemControlTypeId, UIA_ButtonControlTypeId, UIA_RadioButtonControlTypeId}) {
+            for (const auto& each : journey.reader.all(window, kind)) {
+                say("            %d \"%ls\" at %d, %d\n", static_cast<int>(kind), each.name.c_str(), each.place.left, each.place.top);
+            }
+        }
+    }
+}
 HWND openSettings(const Journey& journey) {
     journey.start(L"");  // it runs already, so this opens them
-    HWND const window = journey.window(L"SnippingControls", "the settings don't open", 20000);
+    if (!waitUntil([] { return seenSettings() != nullptr; }, 20000)) {
+        throw Missing("the settings don't open");
+    }
     sleepFor(2000);
-    return window;
+    return seenSettings();
 }
 void close(HWND window) {
     PostMessageW(window, WM_CLOSE, 0, 0);
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "it can be closed");
     sleepFor(500);
 }
+void turnWheel(HWND window, int notches) {
+    const Rect place = placeOf(window);
+    glideTo({place.right - 60, (place.top + place.bottom) / 2});
+    for (int i = 0; i < std::abs(notches); ++i) {
+        INPUT input{};
+        input.type = INPUT_MOUSE;
+        input.mi.dwFlags = MOUSEEVENTF_WHEEL;
+        input.mi.mouseData = static_cast<DWORD>(notches > 0 ? WHEEL_DELTA : -WHEEL_DELTA);
+        SendInput(1, &input, sizeof input);
+        sleepFor(60);
+    }
+    sleepFor(500);
+}
+// Turns the wheel if it is further down on the page.
 void clickOn(const Journey& journey, HWND window, CONTROLTYPEID kind, const wchar_t* name) {
-    const auto part = journey.reader.find(window, kind, name, false, 4000);
+    auto part = journey.reader.find(window, kind, name, false, 3000);
+    for (int i = 0; i < 8 && kind != UIA_ListItemControlTypeId && (!part || part->place.bottom > placeOf(window).bottom - 24); ++i) {
+        turnWheel(window, -2);
+        part = journey.reader.find(window, kind, name, false, 300);
+    }
     if (!part) {
-        for (const auto& each : journey.reader.all(window, kind)) {
-            say("        there is \"%ls\"\n", each.name.c_str());
-        }
-        say("        but no \"%ls\"\n", name);
+        say("        there is no \"%ls\"\n", name);
+        tellWindows(journey);
+        keep(journey, std::wstring(L"without ") + name + L" " + std::to_wstring(GetTickCount()), {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
         throw Missing("something is missing in the settings");
     }
     clickAt(middleOf(part->place));
@@ -268,6 +315,9 @@ void inLook(const Journey& journey, const std::wstring& name, const Expected& ex
     try {
         change();
         sleepFor(4000);
+        if (HWND const left = seenSettings()) {  // from a step that failed
+            close(left);
+        }
         showAll(journey, name, expected);
     } catch (...) {
         tap(VK_ESCAPE, 2);
