@@ -277,6 +277,8 @@ public:
         return filesIn(folder).size();
     }
 
+    [[nodiscard]] const fs::path& program() const noexcept { return program_; }
+
     fs::path results;
     fs::path saved;
     fs::path elsewhere;
