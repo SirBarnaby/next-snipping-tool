@@ -7,29 +7,6 @@ permissions:
   contents: read
 
 jobs:
-  looks:
-    runs-on: windows-2022
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Build
-        run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping SnippingInPictures LooksJourney
-          exit $LASTEXITCODE
-      - name: Every look
-        continue-on-error: true
-        timeout-minutes: 35
-        run: |
-          build\probes\Release\LooksJourney.exe snips\looks build\probes\Release\SnippingInPictures.exe
-          exit $LASTEXITCODE
-      - name: The same as text
-        if: ${{ !cancelled() }}
-        run: |
-          Compress-Archive -Path snips\* -DestinationPath snips.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-
   sign-in:
     runs-on: windows-2022
     timeout-minutes: 45

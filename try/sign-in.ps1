@@ -34,13 +34,25 @@ Show-App 'ended'
 $session = (Get-Process -Id $PID).SessionId
 $info = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\$session"
 Get-ChildItem $info -ErrorAction SilentlyContinue | ForEach-Object { "    $($_.Name)" }
-Remove-Item "$info\StartupHasBeenRun" -Force -ErrorAction SilentlyContinue
+foreach ($mark in 'StartupHasBeenRun', 'RunStuffHasBeenRun') { Remove-Item "$info\$mark" -Recurse -Force -ErrorAction SilentlyContinue }
+# Another program in the same list, to tell whether Explorer goes through the list at all
+$sign = "$env:TEMP\control.txt"
+Set-ItemProperty $run -Name Control -Value "cmd.exe /c echo %TIME% > `"$sign`""
 "Explorer: $((Get-Process explorer -ErrorAction SilentlyContinue).Id)"
 Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
 Start-Sleep 3
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
 $began = Get-Date
-while (-not (Get-App) -and ((Get-Date) - $began).TotalSeconds -lt 120) { Start-Sleep -Milliseconds 500 }
+$seen = @{}
+while ($seen.Count -lt 2 -and ((Get-Date) - $began).TotalSeconds -lt 120) {
+    if (-not $seen.app -and (Get-App)) { $seen.app = "$([int]((Get-Date) - $began).TotalSeconds) s" }
+    if (-not $seen.control -and (Test-Path $sign)) { $seen.control = "$([int]((Get-Date) - $began).TotalSeconds) s" }
+    Start-Sleep -Milliseconds 500
+}
+"the app started after: $($seen.app)"
+"the other program started after: $($seen.control)"
+"Explorer now: $((Get-Process explorer -ErrorAction SilentlyContinue).Id)"
+Get-ChildItem $info -ErrorAction SilentlyContinue | ForEach-Object { "    $($_.Name)" }
 "after $([int]((Get-Date) - $began).TotalSeconds) s"
 Show-App 'after Explorer has started anew'
 Start-Sleep 5
