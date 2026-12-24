@@ -14,8 +14,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {which: edit, probe: LongJourney, program: Snipping, steps: edit, rounds: ""}
-          - {which: edit again, probe: LongJourney, program: Snipping, steps: edit, rounds: ""}
+          - {which: edges, probe: LooksJourney, program: SnippingInPictures, steps: edges, screen: ""}
+          - {which: large, probe: LooksJourney, program: SnippingInPictures, steps: large, screen: large}
+          - {which: administrator, probe: AdministratorJourney, program: Snipping, steps: "", screen: ""}
+          - {which: administrator again, probe: AdministratorJourney, program: SnippingInPictures, steps: "", screen: ""}
+          - {which: looks, probe: LooksJourney, program: SnippingInPictures, steps: "", screen: ""}
+          - {which: long, probe: LongJourney, program: Snipping, steps: "", screen: ""}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
@@ -23,12 +27,20 @@ jobs:
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
           cmake --build build --config Release --parallel --target ${{ matrix.program }} ${{ matrix.probe }}
           exit $LASTEXITCODE
+      - name: Add a large second screen
+        if: ${{ matrix.screen == 'large' }}
+        timeout-minutes: 10
+        run: |
+          $script = Get-Content probes\screens\Add-Screen.ps1 -Raw
+          $script = $script -replace "'IDD_SAMPLE_MONITOR_COUNT = 1' \| Set-Content", "'IDD_SAMPLE_MONITOR_COUNT = 1' -replace '2560,\s*1440,\s*\d+', '3840, 2160, 60' | Set-Content"
+          Set-Content probes\screens\Add-Screen.ps1 $script -NoNewline
+          Select-String -Path probes\screens\Add-Screen.ps1 -Pattern 3840
+          .\probes\screens\Add-Screen.ps1 -Side right -Percent 100
       - name: Run
         continue-on-error: true
         timeout-minutes: 50
         env:
           SNIP_STEPS: ${{ matrix.steps }}
-          SNIP_ROUNDS: ${{ matrix.rounds }}
         run: |
           $program = Get-ChildItem build -Recurse -Filter "${{ matrix.program }}.exe" | Where-Object FullName -Like '*Release*' | Select-Object -First 1
           & "build\probes\Release\${{ matrix.probe }}.exe" snips $program.FullName

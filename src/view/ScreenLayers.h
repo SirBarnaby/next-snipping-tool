@@ -5,6 +5,7 @@
 #include "core/Rect.h"
 #include "graphics/Composition.h"
 #include "theme/Look.h"
+#include "theme/WindowsEdge.h"
 
 #include <array>
 #include <optional>
@@ -31,8 +32,9 @@ public:
     void setPicture(const capture::ScreenPicture* picture);
     void setLines(const Lines& lines);
 
-    // All of the screen is dimmed except for the area. With `isOutlined` there is a line around it.
-    void dim(const std::optional<Rect>& area, bool isOutlined);
+    // All of the screen is dimmed except for the area. With `isOutlined` there is a line around it. Windows'
+    // own lies on the last pixels of a window at the right and the bottom, and just beyond any other area.
+    void dim(const std::optional<Rect>& area, bool isOutlined, bool isWindow = false);
     void guide(const std::optional<Point>& crossing);
     // Goes over everything so far. Drawn once, it can be moved. The picture stays until another.
     void drawToolbar(const Image& picture) { drawWhole(toolbar_, picture); }
@@ -70,6 +72,7 @@ private:
     graphics::Composition::Surface lineColor_;
     graphics::Composition::Surface edgeColor_;
     Lines lines_;
+    look::WindowsEdge edge_;
 
     // From the bottom to the top
     Layer picture_;

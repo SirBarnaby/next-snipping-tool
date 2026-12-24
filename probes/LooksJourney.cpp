@@ -871,9 +871,9 @@ void tellCorner(const Image& screen, Point corner) {
 }
 
 // What the screen shows while the area is held.
-Image measureEdge(const Journey& journey, const std::wstring& name, bool isOurs) {
+Image measureEdge(const Journey& journey, const std::wstring& name, bool isOurs, bool fromBelow = false) {
     const Rect area{400, 250, 1360, 850};  // its upper left corner is on black
-    glideTo({area.left, area.top});
+    glideTo(fromBelow ? Point{area.right, area.bottom} : Point{area.left, area.top});
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
     if (!waitUntil([&] { return isOurs ? seenWindow(L"SnippingView") != nullptr : isWindowsToolThere(); })) {
         throw Missing("the tool doesn't come");
@@ -881,7 +881,7 @@ Image measureEdge(const Journey& journey, const std::wstring& name, bool isOurs)
     sleepFor(2000);
     const Image dimmed = rawScreen();
     press();
-    glideTo({area.right, area.bottom}, 600);
+    glideTo(fromBelow ? Point{area.left, area.top} : Point{area.right, area.bottom}, 600);
     sleepFor(1000);
     const Image screen = rawScreen();
     ICONINFO about{};
@@ -926,12 +926,15 @@ Image measureEdge(const Journey& journey, const std::wstring& name, bool isOurs)
         tap(VK_ESCAPE);
         sleepFor(1500);
     }
+    (void)waitUntil([] { return !isWindowsToolThere() && seenWindow(L"SnippingView") == nullptr; }, 10000);
     return screen;
 }
 
 // A window instead of an area. The button of Windows' own has another name in each version.
-void measureWindow(const Journey& journey, const std::wstring& name, bool isOurs) {
-    const Rect area{560, 350, 1360, 850};
+constexpr Rect MeasuredWindow{560, 350, 1360, 850};
+std::optional<Image> measureWindow(const Journey& journey, const std::wstring& name, bool isOurs) {
+    std::optional<Image> seen;
+    const Rect area = MeasuredWindow;
     const Paper sheet(area);
     glideTo({300, 900});
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
@@ -961,7 +964,7 @@ void measureWindow(const Journey& journey, const std::wstring& name, bool isOurs
         sleepFor(500);
         glideTo({900, 600});
         sleepFor(1500);
-        const Image screen = rawScreen();
+        const Image& screen = seen.emplace(rawScreen());
         const std::wstring what = (isOurs ? L"ours " : L"windows ") + name;
         keep(journey, L"window all " + what, {area.left - 60, area.top - 60, area.right + 60, area.bottom + 60});
         keepLarge(journey, L"window corner " + what, screen, {area.left - 12, area.top - 12, area.left + 28, area.top + 28}, 12);
@@ -993,28 +996,45 @@ void measureWindow(const Journey& journey, const std::wstring& name, bool isOurs
         tap(VK_ESCAPE);
         sleepFor(1500);
     }
+    (void)waitUntil([] { return !isWindowsToolThere(); }, 10000);
+    return seen;
 }
 
 // Around the area, where the two should look the same.
-void compareEdges(const Image& windows, const Image& ours) {
-    const Rect area{400, 250, 1360, 850};
-    int others = 0;
-    int most = 0;
-    int beyond = 0;
-    for (int y = area.top - 40; y < area.bottom + 40; ++y) {
-        for (int x = area.left - 40; x < area.right + 40; ++x) {
-            const std::uint32_t one = pixelOf(windows, x, y);
-            const std::uint32_t other = pixelOf(ours, x, y);
-            int away = 0;
-            for (const int shift : {0, 8, 16}) {
-                away = std::max(away, std::abs(static_cast<int>(one >> shift & 0xFF) - static_cast<int>(other >> shift & 0xFF)));
+void compareEdges(const char* what, const Image& windows, const Image& ours, const Rect& area) {
+    struct Part {
+        const char* name;
+        Rect place;
+    };
+    const Part parts[]{{"all of it", {area.left - 40, area.top - 40, area.right + 40, area.bottom + 40}},
+                       {"upper left", {area.left - 40, area.top - 40, area.left + 40, area.top + 40}},
+                       {"upper right", {area.right - 40, area.top - 40, area.right + 40, area.top + 40}},
+                       {"lower left", {area.left - 40, area.bottom - 40, area.left + 40, area.bottom + 40}},
+                       {"lower right", {area.right - 40, area.bottom - 40, area.right + 40, area.bottom + 40}}};
+    for (const auto& [name, place] : parts) {
+        int others = 0;
+        int most = 0;
+        int beyond = 0;
+        Point worst{};
+        for (int y = place.top; y < place.bottom; ++y) {
+            for (int x = place.left; x < place.right; ++x) {
+                const std::uint32_t one = pixelOf(windows, x, y);
+                const std::uint32_t other = pixelOf(ours, x, y);
+                int away = 0;
+                for (const int shift : {0, 8, 16}) {
+                    away = std::max(away, std::abs(static_cast<int>(one >> shift & 0xFF) - static_cast<int>(other >> shift & 0xFF)));
+                }
+                others += away > 0 ? 1 : 0;
+                beyond += away > 9 ? 1 : 0;
+                if (away > most) {
+                    most = away;
+                    worst = {x, y};
+                }
             }
-            others += away > 0 ? 1 : 0;
-            beyond += away > 3 ? 1 : 0;
-            most = std::max(most, away);
         }
+        say("      %s, %-11s: %6d pixels are others, by %3d of 255 at most (at %d, %d from the corner of the area or window), %5d by more than 9\n", what, name, others, most, worst.x - area.left,
+            worst.y - area.top, beyond);
     }
-    say("      ours beside Windows': %d pixels are others, by %d of 255 at most, and %d of them by more than 3\n", others, most, beyond);
 }
 
 void setAccent(std::uint32_t color) {
@@ -1075,14 +1095,16 @@ void measureEdges(const Journey& journey) {
     store.save(ours, first);
     const auto both = [&](const std::wstring& name) {
         std::optional<Image> screens[2];
+        std::optional<Image> fromBelow[2];
+        std::optional<Image> windowsSeen[2];
         for (const bool isOurs : {false, true}) {
             isOurs ? store.save(ours, windows) : store.save(windows, ours);
             sleepFor(1000);
             try {
-                screens[isOurs ? 1 : 0].emplace(measureEdge(journey, (isOurs ? L"ours " : L"windows ") + name, isOurs));
-                if (name == L"light 100" || name == L"light 150" || name == L"light 200") {
-                    measureWindow(journey, name, isOurs);
-                }
+                const std::wstring what = (isOurs ? L"ours " : L"windows ") + name;
+                screens[isOurs ? 1 : 0].emplace(measureEdge(journey, what, isOurs));
+                fromBelow[isOurs ? 1 : 0].emplace(measureEdge(journey, what + L" from below", isOurs, true));
+                windowsSeen[isOurs ? 1 : 0] = measureWindow(journey, name, isOurs);
             } catch (const std::exception& error) {
                 expect(false, error.what());
                 tap(VK_ESCAPE, 2);
@@ -1091,7 +1113,13 @@ void measureEdges(const Journey& journey) {
             }
         }
         if (screens[0] && screens[1]) {
-            compareEdges(*screens[0], *screens[1]);
+            compareEdges("an area", *screens[0], *screens[1], {400, 250, 1360, 850});
+        }
+        if (fromBelow[0] && fromBelow[1]) {
+            compareEdges("an area from below", *fromBelow[0], *fromBelow[1], {400, 250, 1360, 850});
+        }
+        if (windowsSeen[0] && windowsSeen[1]) {
+            compareEdges("a window", *windowsSeen[0], *windowsSeen[1], MeasuredWindow);
         }
         store.save(ours, windows);
     };
