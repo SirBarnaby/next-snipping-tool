@@ -56,11 +56,10 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
         order.recording,
         [&window, &opening](const link::Message& message) {
             if (window) {
-                window->hear(message);
-            } else if (opening && message.what == link::Message::What::ShowEditor) {
-                opening->bringForward();
+                return window->hear(message);
             }
-            return window || opening;
+            const bool isWanted = message.what == link::Message::What::ShowEditor;
+            return opening && (!isWanted || opening->bringForward());
         },
         [&setup] { (void)setup.startSelf(QuietWord); }, apart);
     EditorWindow::Setup editor{.recording = {},

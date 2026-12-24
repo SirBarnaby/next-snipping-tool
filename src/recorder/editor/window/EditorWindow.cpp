@@ -105,10 +105,8 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
             gif_, app, *this),
       question_(window_, std::wstring(text(Text::SaveChangesQuestion)),
                 [this](EditorLife::Answer answer) {
-                    inbox_.add([this, answer] {
-                        life_.answered(answer);
-                        goOn();
-                    });
+                    life_.answered(answer);
+                    goOnSoon();
                 }),
       picture_(content_, model_, [this](const auto& how) { change(how); }, later()),
       strip_(content_, model_,
@@ -276,7 +274,9 @@ void EditorWindow::bindWindow() {
         showProgress();
     });
     window_.onClosing([this] {
-        inbox_.add([this] { close(); });  // not from inside the message, because this may end the window
+        if (!wantedAgain_.isSinceThisMessage()) {
+            close();
+        }
         return false;
     });
     window_.onWindowsEnds([this] {
@@ -317,10 +317,11 @@ void EditorWindow::takeWhatShows() {
     }
 }
 
+// What becomes of the editor is decided at once, so that whoever wants the window next hears the truth.
 void EditorWindow::close() {
     takeWhatShows();
     life_.close();
-    goOn();
+    goOnSoon();
 }
 
 void EditorWindow::hearKey(const xaml::Input::KeyRoutedEventArgs& key) {
@@ -650,11 +651,24 @@ void EditorWindow::play() {
 
 // ---- Saving, and the end ----
 
-void EditorWindow::hear(const link::Message& message) {
+bool EditorWindow::hear(const link::Message& message) {
+    if (message.what == link::Message::What::ShowEditor) {
+        // Not later, because until then it could have ended after all.
+        const bool comes = life_.comeBack();
+        if (comes) {
+            wantedAgain_.note();
+        }
+        return comes;
+    }
     inbox_.add([this, message] {
         life_.hear(message);
         goOn();
     });
+    return true;
+}
+
+void EditorWindow::goOnSoon() {
+    inbox_.add([this] { goOn(); });
 }
 
 void EditorWindow::goOn() {
@@ -692,10 +706,18 @@ void EditorWindow::show() {
     EnableWindow(window_.window(), TRUE);
     window_.show();
     window_.bringForward();
-    showProblem();
+    inbox_.add([this] { showProblem(); });  // this can come from inside a message of the app
 }
 
-void EditorWindow::end() { window_.close(); }
+// Later, because it can come from inside a message of the window, or a click in it.
+void EditorWindow::end() {
+    inbox_.add([this] { window_.close(); });
+}
+
+void EditorWindow::windowsEnds() {
+    life_.windowsEnds();
+    window_.close();
+}
 
 void EditorWindow::tellAboutSaving() {
     background_.hurry(life_.isBusy());

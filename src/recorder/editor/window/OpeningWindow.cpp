@@ -56,6 +56,7 @@ OpeningWindow::OpeningWindow(const controls::ControlsWindow::Options& options, s
     }
     window_->setContent(content_);
     window_->onEvent(changed_.get(), [this] { showFirst(); });
+    window_->onClosing([this] { return !wantedAgain_.isSinceThisMessage(); });
     part<xaml::Controls::Canvas>(content_, L"Room").SizeChanged([this](const auto&, const auto&) { place(); });
     reader_ = std::jthread([this](const std::stop_token& stop) { read(stop); });
 }
@@ -91,8 +92,18 @@ std::optional<GifClip> OpeningWindow::run() {
     }
 }
 
+bool OpeningWindow::bringForward() {
+    if (!window_ || !window_->window()) {
+        return false;
+    }
+    window_->bringForward();
+    wantedAgain_.note();
+    return true;
+}
+
 std::unique_ptr<controls::ControlsWindow> OpeningWindow::handOver() {
     window_->onEvent(nullptr, {});
+    window_->onClosing({});
     return std::move(window_);
 }
 

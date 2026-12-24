@@ -374,7 +374,7 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
         std::printf("%ls: %s\n", state, probe::saveLayer(window, pathOf(state), scale) ? "drawn" : "missing");
     };
     const auto answer = [&](What what, snip::SaveFailure why = {}) {
-        editor.window.hear({.what = what, .recording = 1, .why = why, .saved = {.place = L"D:\\Client work\\Recording 1.gif", .stamp = 1}});
+        (void)editor.window.hear({.what = what, .recording = 1, .why = why, .saved = {.place = L"D:\\Client work\\Recording 1.gif", .stamp = 1}});
         editor.wait(100);
     };
     const auto content = window.root().Children().GetAt(0).as<xaml::FrameworkElement>();

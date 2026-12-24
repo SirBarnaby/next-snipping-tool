@@ -79,8 +79,8 @@ struct Editor {
     bool shows(Rgb color) {
         return until([&] { return colorAt(*window.picture().shown(), 0) == color; });
     }
-    void hear(What what, SaveFailure why = {}) {
-        window.hear({.what = what, .recording = 42, .why = why, .saved = {.place = L"D:\\Work\\Recording 1.gif", .stamp = 2}});
+    bool hear(What what, SaveFailure why = {}) {
+        return window.hear({.what = what, .recording = 42, .why = why, .saved = {.place = L"D:\\Work\\Recording 1.gif", .stamp = 2}});
     }
     EditorModel& model() { return window.model(); }
 
@@ -575,6 +575,20 @@ void closeAndAnswer(Editor& editor, const wchar_t* answer) {
     CHECK(!editor.window.life().isAsking());
 }
 
+// Edit comes while the click on X still waits to be handled. What is wanted last counts.
+void staysIfItIsWantedAgain() {
+    Editor editor(recordedFrames(4));
+    const HWND window = editor.window.window().window();
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(editor.hear(What::ShowEditor));
+    editor.until([] { return false; }, 200ms);
+    CHECK(editor.window.window().window() == window && IsWindowVisible(window));
+    // The other way round it is closed, and says so before it is gone.
+    editor.window.close();
+    CHECK(!editor.hear(What::ShowEditor) && !editor.hear(What::ShowEditor));
+    CHECK(!editor.until([] { return false; }, 5s) && editor.window.window().window() == nullptr);
+}
+
 void staysOpenAfterCancel() {
     Editor editor(recordedFrames(4));
     closeAndAnswer(editor, L"Cancel");
@@ -624,8 +638,7 @@ void savesAndSaysWhatWentWrong() {
     editor.window.close();
     CHECK(!IsWindowVisible(window));
     CHECK(editor.until([&] { return editor.app.sent.size() == 2; }) && editor.app.sent[1].what == What::GifNotSaved);
-    editor.hear(What::ShowEditor);
-    CHECK(editor.until([&] { return IsWindowVisible(window) != FALSE; }));
+    CHECK(editor.hear(What::ShowEditor) && IsWindowVisible(window));  // before the app has its answer
     CHECK(editor.model().hasUnsavedChanges() && editor.window.life().problem()->why == SaveFailure::DiskFull);
 
     editor.files->full = false;
@@ -656,6 +669,7 @@ const std::map<std::string, void (*)()> Tests{
     {"trimsWithTheKeyboard", trimsWithTheKeyboard},
     {"playsTheClip", playsTheClip},
     {"closesAtOnceWithoutChanges", closesAtOnceWithoutChanges},
+    {"staysIfItIsWantedAgain", staysIfItIsWantedAgain},
     {"staysOpenAfterCancel", staysOpenAfterCancel},
     {"dropsChangesIfTold", dropsChangesIfTold},
     {"savesAtTheEnd", savesAtTheEnd},

@@ -131,6 +131,11 @@ struct Stage {
     bool asNarrator(HWND window, const std::function<bool(const Reader&)>& act) {
         return test::asNarrator(window, [this](const auto& holds) { until(holds, 200000); }, act);
     }
+    // As a person does it. In the same tick of Windows' clock nobody could tell which came first, Edit or this.
+    void closeAfterEdit(HWND window) {
+        until([] { return false; }, 40);
+        PostMessageW(window, WM_CLOSE, 0, 0);
+    }
     bool hasEnded(const Handle& process) {
         return until([&] { return WaitForSingleObject(process.get(), 0) == WAIT_OBJECT_0; }) && exitCodeOf(process) == 0;
     }
@@ -309,7 +314,7 @@ void opensOnce() {
     CHECK(exitCodeOf(isOver(first) ? first : second) == 0);
     const HWND window = journey.windowOf(stays);
     CHECK(!journey.open());  // it is there now
-    PostMessageW(window, WM_CLOSE, 0, 0);
+    journey.closeAfterEdit(window);
     CHECK(journey.hasEnded(stays));
 }
 
@@ -519,16 +524,20 @@ void letsGoOfWhatWasHidden() {
     CHECK(!journey.all->canEdit(journey.number));  // also for the moment in which its editor closes
     journey.app->pressed(Card::Button::Draw);  // which only shows the window that is there
     CHECK(!journey.editor);
-    PostMessageW(again, WM_CLOSE, 0, 0);
+    journey.closeAfterEdit(again);
     CHECK(journey.hasEnded(second) && journey.until([&] { return journey.leftInRecordings() == 0; }));
 
-    // Edit opens the GIF as it was saved, and there is no way back.
+    // Edit opens the GIF as it was saved, and there is no way back. Also right after its editor was closed.
     const auto [third, last] = journey.edit();
     CHECK(journey.asNarrator(last, [](const Reader& reader) {
         return reader.has(L"Frame 1 of 3", UIA_TextControlTypeId) && !reader.isOn(L"Undo");
     }));
     PostMessageW(last, WM_CLOSE, 0, 0);
-    CHECK(journey.hasEnded(third) && journey.until([&] { return journey.leftInRecordings() == 0; }));
+    CHECK(journey.until([&] { return !IsWindow(last); }));
+    const auto [fourth, atOnce] = journey.edit();
+    CHECK(journey.asNarrator(atOnce, [](const Reader& reader) { return reader.has(L"Frame 1 of 3", UIA_TextControlTypeId); }));
+    PostMessageW(atOnce, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(third) && journey.hasEnded(fourth) && journey.until([&] { return journey.leftInRecordings() == 0; }));
 }
 
 // Right after the GIF is saved, so it had no time for anything else.
@@ -593,6 +602,47 @@ void cancelsAndTakesItBack() {
     CHECK(journey.leftInRecordings() == 1 && journey.gifs() == 1);
 }
 
+// Edit right after closing, sooner or later than the editor gets to it. Either the same window stays, or
+// another one opens, and it always has what was saved last.
+void opensAgainRightAfterItIsClosed() {
+    WholeJourney journey(L"closed and opened");
+    journey.record();
+    auto [editor, window] = journey.edit();
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+    CHECK(journey.until([&] { return journey.framesSaved() == 3; }));
+    int stayed = 0;
+    int missing = 0;
+    constexpr int Rounds = 16;
+    for (int i = 0; i < Rounds; ++i) {
+        PostMessageW(window, WM_CLOSE, 0, 0);
+        const ULONGLONG closed = GetTickCount64();
+        journey.until([&] { return GetTickCount64() - closed >= static_cast<ULONGLONG>(i % 8 * 4); });
+        journey.app->pressed(Card::Button::Draw);
+        if (journey.editor) {
+            CHECK(journey.hasEnded(editor));
+            editor = std::move(journey.editor);
+            window = journey.windowOf(editor);
+        } else {
+            ++stayed;
+        }
+        journey.until([] { return false; }, 150);  // or it could still be the one that is just closing
+        if (!IsWindowVisible(window)) {
+            ++missing;
+            journey.app->pressed(Card::Button::Draw);
+            CHECK(journey.until([&] { return journey.editor != nullptr; }));
+            editor = std::move(journey.editor);
+            window = journey.windowOf(editor);
+        }
+    }
+    std::printf("Edit right after closing: %d of %d times the window stayed, and %d times there was none\n", stayed, Rounds, missing);
+    CHECK(missing == 0);
+    CHECK(journey.asNarrator(window, [](const Reader& reader) {
+        return reader.has(L"Frame 1 of 3", UIA_TextControlTypeId) && reader.isOn(L"Undo") && !reader.isOn(L"Save");
+    }));
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(editor));
+}
+
 // Windows is in a hurry when it shuts down, and setup isn't.
 void setupAsksAboutChanges() {
     Journey journey(L"setup");
@@ -632,6 +682,7 @@ int wmain(int argc, wchar_t** argv) {
     letsGoOfWhatWasHidden();
     goesOnAfterTheEditorIsKilled();
     goesOnAfterEditWasPressedTwice();
+    opensAgainRightAfterItIsClosed();
     cancelsAndTakesItBack();
     setupAsksAboutChanges();
     return checkResult();

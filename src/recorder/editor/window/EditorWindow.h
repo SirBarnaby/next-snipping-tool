@@ -11,6 +11,7 @@
 #include "recorder/editor/HandOver.h"
 #include "recorder/editor/window/FrameStrip.h"
 #include "recorder/editor/window/PictureView.h"
+#include "recorder/editor/window/WantedAgain.h"
 #include "recorder/gif/EncodingThreads.h"
 
 #include <cstddef>
@@ -46,10 +47,10 @@ public:
     void run();
     [[nodiscard]] bool step(DWORD longestWaitMs) { return window_.step(longestWaitMs); }
 
-    // Something the app says. Only notes it.
-    void hear(const link::Message& message);
+    // Something the app says. False if it wants the window, and that has been closed.
+    [[nodiscard]] bool hear(const link::Message& message);
     // Windows shuts down. The window is gone after this.
-    void windowsEnds() { life_.windowsEnds(); }
+    void windowsEnds();
 
     // A key, if the control that has the focus has no use for it. Says whether it was used.
     bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
@@ -114,6 +115,7 @@ private:
     void play();
     void setPlaying();
     void goOn();
+    void goOnSoon();
     void hearKey(const xaml::Input::KeyRoutedEventArgs& key);
     bool pressWithCtrl(winrt::Windows::System::VirtualKey key, bool shift);
     bool pressInMode(winrt::Windows::System::VirtualKey key, bool shift);
@@ -137,6 +139,7 @@ private:
     xaml::DispatcherTimer progressTimer_;  // before it shows, and until "Copied" goes
     xaml::Media::CompositionTarget::Rendering_revoker frames_;  // while it plays
     controls::SaveQuestion question_;
+    WantedAgain wantedAgain_;
     winrt::hstring delayShown_;
     std::wstring said_;            // what Narrator heard last about where it is
     std::size_t lettersInRow_ = 0;  // of what can get longer beside the times
