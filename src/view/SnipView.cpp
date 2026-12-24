@@ -384,7 +384,11 @@ void SnipView::act(const KeyAction& action) {
         case Kind::Snip: start(Purpose::Snip); return;
         default: break;
     }
-    if (!open_ || isInMenu_) {
+    if (!open_) {
+        return;
+    }
+    if (isInMenu_) {
+        actInMenu(action);
         return;
     }
     dropNote();
@@ -396,6 +400,26 @@ void SnipView::act(const KeyAction& action) {
     }
     handleWish(wish);
     goOnAfter();
+}
+
+void SnipView::actInMenu(const KeyAction& action) {
+    using Kind = KeyAction::Kind;
+    const auto hand = [this](WPARAM key) { PostMessageW(panes_.front()->window(), WM_KEYDOWN, key, 1); };
+    switch (action.kind) {
+        case Kind::Left: hand(VK_LEFT); return;
+        case Kind::Right: hand(VK_RIGHT); return;
+        case Kind::Up: hand(VK_UP); return;
+        case Kind::Down: hand(VK_DOWN); return;
+        case Kind::Choose: hand(VK_RETURN); return;
+        case Kind::Close: hand(VK_ESCAPE); return;
+        case Kind::Folder:
+        case Kind::ExplorerFolder:
+            // As the menu itself says beside its lines
+            EndMenu();
+            handleWish(open_->scene.act(action));
+            return;
+        default: return;
+    }
 }
 
 void SnipView::prepare() {
@@ -608,9 +632,7 @@ void SnipView::handleWish(const std::optional<SnipScene::Wish>& wish) {
         return;
     }
     update();  // so that the button isn't left as it was before the click
-    // The arrow keys and Enter are for the menu now.
-    isInMenu_ = true;
-    doors_.hears(false);
+    isInMenu_ = true;  // and so the keys are for that
     answer();  // the menu can stay open for as long as anyone likes, and that is no fault
     doors_.ask(*wish, panes_.front()->window());
     isInMenu_ = false;

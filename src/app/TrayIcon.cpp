@@ -71,6 +71,7 @@ void TrayIcon::show(const WindowsLook& look, bool hasMark, const std::wstring& t
     if (isSameIcon && isShown_ && tip == tip_) {
         return;
     }
+    isDark_ = hasDarkMenus(look, look.darkWindows);
     Icon old;  // stays until Windows is told
     if (!isSameIcon) {
         old = std::exchange(icon_, drawTrayIcon(next.size, look, hasMark));
@@ -105,7 +106,7 @@ void TrayIcon::tellWindows(DWORD what) noexcept {
 
 void TrayIcon::openMenu(POINT at) {
     const std::vector<TrayItem> items = ask_();
-    if (const auto chosen = showMenu(window_, at, linesOf(items))) {
+    if (const auto chosen = showMenu(window_, at, linesOf(items), {.isDark = isDark_})) {
         chosen_(items[*chosen]);
     }
 }

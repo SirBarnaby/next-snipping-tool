@@ -277,11 +277,15 @@ void PreviewWindow::tellNarrator() {
 
 void PreviewWindow::refresh() {
     if (stay_.isVisible()) {
+        // It goes above everything only as it comes up. Later it would cover a menu that is open over it.
+        const bool comesUp = !IsWindowVisible(window_);
         // Drawn before it shows, so nothing old is ever seen.
         SetWindowPos(window_, HWND_TOPMOST, place_.left, place_.top, place_.width(), place_.height(),
-                     SWP_NOACTIVATE | SWP_NOREDRAW);
+                     SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
         RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_NOERASE);
-        ShowWindow(window_, SW_SHOWNOACTIVATE);
+        if (comesUp) {
+            ShowWindow(window_, SW_SHOWNOACTIVATE);
+        }
         UpdateWindow(window_);
     } else if (!slidesSince_) {
         ShowWindow(window_, SW_HIDE);

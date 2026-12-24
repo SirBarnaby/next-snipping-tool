@@ -43,8 +43,8 @@ public:
 
     // `area` is in pixels of the picture and must lie in it. Returns when the graphics chip is
     // done, and holds up nobody else. If the picture has the pointer in it, the pixels don't come from
-    // there but from the screen as it is now. So read it soon. Throws if that shows something else, such as
-    // a locked PC.
+    // there but from the screen as it is now. So read it soon. Throws ScreenTaken while the PC is locked or
+    // Windows asks for an administrator.
     [[nodiscard]] Image read(const ScreenPicture& picture, const Rect& area);
     // Several areas at once, and nothing between them. `take` gets the rows of each, which are good
     // only until it returns.

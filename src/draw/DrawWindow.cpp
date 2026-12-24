@@ -550,8 +550,7 @@ DrawLife::Written DrawWindow::write(const Sheet& sheet) {
 
 bool DrawWindow::hear(const link::Message& message) {
     if (message.what == link::Message::What::ShowEditor && message.isSnip && message.recording == setup_.snip) {
-        bringForward();
-        return true;
+        return bringForward();
     }
     const bool isOurs = life_.hear(message);
     if (isOurs) {

@@ -52,6 +52,7 @@ private:
     Drawn drawn_;
     std::wstring tip_;
     bool isShown_ = false;
+    bool isDark_ = false;  // the menu
 };
 
 }  // namespace snip::app
