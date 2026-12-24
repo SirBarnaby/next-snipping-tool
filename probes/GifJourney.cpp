@@ -19,6 +19,7 @@
 #include "MovingClip.h"
 #include "SnipSpeed.h"
 
+#include "core/Blur.h"
 #include "core/StartOrder.h"
 #include "files/Png.h"
 #include "link/Link.h"
@@ -152,7 +153,8 @@ struct FrameFacts {
     std::optional<Rect> pointer;         // on the desktop, as large as its shape
 };
 struct GifFacts {
-    std::shared_ptr<GifFrames> gif;  // for its pictures, if something is wrong
+    std::shared_ptr<const void> memory = {};  // that `gif` reads from, if it isn't a file
+    std::shared_ptr<GifFrames> gif;           // for its pictures, if something is wrong
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     Time length{0};
@@ -743,9 +745,8 @@ struct Editor {
     }
 };
 
-// The photo slides along everywhere else, so there the frames differ a lot.
-void checkFrozen(GifFrames& gif, const Rect& painted) {
-    const Rect beside{painted.left, 40, painted.right, 40 + painted.height()};
+// The photo slides along everywhere else, also in `beside`, so there the frames differ a lot.
+bool staysStill(GifFrames& gif, const Rect& still, const Rect& beside, const char* what) {
     const Image first = gif.picture(0);
     const auto away = [&first](const Image& picture, const Rect& where) {
         double sum = 0;
@@ -758,16 +759,32 @@ void checkFrozen(GifFrames& gif, const Rect& painted) {
         }
         return sum / (where.width() * where.height() * 3.0);  // the fourth channel is always the same
     };
-    double inPainted = 0;
+    double inStill = 0;
     double elsewhere = 0;
     for (std::size_t i = 1; i < gif.delays().size(); ++i) {
         const Image picture = gif.picture(i);
-        inPainted = std::max(inPainted, away(picture, painted));
+        inStill = std::max(inStill, away(picture, still));
         elsewhere = std::max(elsewhere, away(picture, beside));
     }
     // A GIF has few colors, so the same color can come out a little different.
-    say("        from the first frame the painted part differs by %.1f at most, and the part beside it by %.1f\n", inPainted, elsewhere);
-    expect(inPainted < 6 && elsewhere > inPainted * 2, "what was painted is the same in every frame");
+    say("        from the first frame this part differs by %.1f at most, and the part beside it by %.1f\n", inStill, elsewhere);
+    return expect(inStill < 6 && elsewhere > inStill * 2, what);
+}
+
+// The frames in which somebody could still tell the time.
+std::size_t readableClocks(GifFrames& gif) {
+    std::size_t readable = 0;
+    for (std::size_t i = 0; i < gif.delays().size(); ++i) {
+        readable += readClock(gif.picture(i), 0, 0).hundredths ? 1U : 0U;
+    }
+    return readable;
+}
+
+// For a GIF of the clip from its corner on. The clock is hidden, and with it what the photo shows there.
+constexpr Rect HiddenPart{0, 0, 470, 60};
+bool checkHidden(GifFrames& gif) {
+    const bool isStill = staysStill(gif, HiddenPart, {0, 120, 470, 180}, "what was hidden is the same in every frame");
+    return expect(readableClocks(gif) == 0, "and the clock can't be read in any") && isStill;
 }
 
 // Lists of Windows' controls can have a window of their own.
@@ -985,7 +1002,8 @@ void editsWithTheMouse(Journey& journey) {
         const Image& first = gif.picture(0);
         expect(static_cast<int>(first.width()) == width && static_cast<int>(first.height()) == height, "it is as large as it was cropped");
         expect(std::ranges::find(gif.delays(), Hundredths{70}) != gif.delays().end(), "and has the time that was typed");
-        checkFrozen(gif, {width / 2 - 60, height / 2 - 8, width / 2 + 60, height / 2 + 8});
+        (void)staysStill(gif, {width / 2 - 60, height / 2 - 8, width / 2 + 60, height / 2 + 8}, {width / 2 - 60, 40, width / 2 + 60, 56},
+                         "what was painted is the same in every frame");
     }
     journey.picture(L"saved");
 
@@ -1069,6 +1087,66 @@ void editsAgain(Journey& journey) {
     expect(fourth.counts(all), "and Ctrl+Z still brings back all that was recorded");
     tapWith({VK_LCONTROL}, 'S');
     expect(isSaved(all) && closeIt(fourth.window), "and it is saved in its place");
+}
+
+// The clip's clock, in the whole GIF. After that nothing leads back to it.
+void hidesAPart(Journey& journey) {
+    const Rect clip = journey.clipPlace();
+    constexpr int Width = 480;  // small enough to be shown at its real size
+    constexpr int Height = 300;
+    const fs::path file = journey.recordShortly({clip.left, clip.top, clip.left + Width, clip.top + Height});
+    std::size_t before = 0;
+    {
+        GifFrames gif(file);
+        before = readableClocks(gif);
+        expect(before > 0, "the clock is in the GIF at first");
+    }
+    const auto canUndo = [&](const Editor& editor, bool can) {
+        return waitUntil([&] {
+            const auto part = journey.reader.find(editor.window, UIA_ButtonControlTypeId, L"Undo", true, 500);
+            return part && part->isOn == can;
+        }, 5000);
+    };
+    int frames = 0;
+    {
+        Editor editor(journey);
+        frames = editor.count();
+        editor.click(L"Blur part of the picture");
+        expect(editor.has(UIA_TextControlTypeId, L"Drag over what should be hidden."), "Blur is for the whole GIF");
+        const Point middle = middleOf(editor.picturePlace());
+        const Point corner{middle.x - Width / 2, middle.y - Height / 2};
+        glideTo({corner.x - 8, corner.y - 8});  // from beside the picture, so that its edge is hidden too
+        press();
+        glideTo({corner.x + HiddenPart.right, corner.y + HiddenPart.bottom}, 500);
+        journey.picture(L"choosing what to hide");
+        letGo();
+        expect(canUndo(editor, true), "it counts when the button is let go");
+        journey.picture(L"hidden");
+        tapWith({VK_LCONTROL}, 'Z');
+        expect(canUndo(editor, false), "Ctrl+Z takes it back");
+        tapWith({VK_LCONTROL}, 'Y');
+        expect(canUndo(editor, true), "Ctrl+Y hides it again");
+        editor.click(L"Done");
+        expect(editor.count() == frames, "there are as many frames, since the rest moves");
+        journey.picture(L"after Blur");
+        tapWith({VK_LCONTROL}, 'S');
+        expect(waitUntil([&] {
+                   try {
+                       GifFrames gif(file);
+                       return static_cast<int>(gif.delays().size()) == frames && readableClocks(gif) < before;
+                   } catch (const std::exception&) {
+                       return false;  // it is just being replaced
+                   }
+               }, 15000),
+               "it is saved over the same file");
+        GifFrames gif(file);
+        checkHidden(gif);
+        tapWith({VK_LMENU}, VK_F4);
+        expect(waitUntil([&] { return !IsWindow(editor.window) || !IsWindowVisible(editor.window); }), "the editor closes without a question");
+    }
+    Editor again(journey);
+    expect(again.count() == frames && canUndo(again, false), "edited again, it is as it was saved, with nothing to undo");
+    journey.picture(L"hidden and edited again");
 }
 
 // From the choice of the area on, but for the way from the card to the editor.
@@ -1282,6 +1360,7 @@ void goAllTheWay(Journey& journey, bool isShort = false) {
     journey.step("A card where the bar is", [&] { keepsTheCardOffTheBar(journey); });
     journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
     journey.step("Edit again", [&] { editsAgain(journey); });
+    journey.step("Hide a part", [&] { hidesAPart(journey); });
     journey.step("Everything with the keyboard", [&] { worksWithTheKeyboard(journey); });
     DWORD code = 0;
     GetExitCodeProcess(journey.app.get(), &code);
@@ -1311,9 +1390,9 @@ std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
     const Rect clip{100, 50, 100 + ClipWidth, 50 + ClipHeight};
     const Rect strip{clip.left, clip.top + PhotoHeight, clip.right, clip.bottom};
     const Image photo = photoForClip();
-    Memory memory;
+    const auto memory = std::make_shared<Memory>();
     snip::recorder::gif::EncodingThreads threads(4);
-    snip::recorder::gif::GifEncoder encoder(ClipWidth, ClipHeight, memory, threads);
+    snip::recorder::gif::GifEncoder encoder(ClipWidth, ClipHeight, *memory, threads);
     std::vector<Walk::Seen> seen;
     for (Time time{0}; time < 8s; time += 8ms) {
         seen.push_back({.at = 1000s + time, .corner = Walk::placeAt(strip, 1000s + time)});
@@ -1334,7 +1413,32 @@ std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
         encoder.add(picture, Hundredths(static_cast<int>(i * 5 * how.speed)));
     }
     encoder.finish(Hundredths(static_cast<int>(Frames * 5 * how.speed)));
-    return {factsOf(GifFrames(memory.file), clip, clip), std::move(seen)};
+    GifFacts facts = factsOf(GifFrames(memory->file), clip, clip);
+    facts.memory = memory;
+    return {std::move(facts), std::move(seen)};
+}
+
+// The clip with its clock hidden, but for one frame if there is any.
+std::vector<std::byte> hideTheClock(int isForgotten) {
+    const Image photo = photoForClip();
+    Memory memory;
+    snip::recorder::gif::EncodingThreads threads(4);
+    snip::recorder::gif::GifEncoder encoder(ClipWidth, ClipHeight, memory, threads);
+    std::optional<Image> hidden;
+    constexpr int Frames = 30;
+    for (int i = 0; i < Frames; ++i) {
+        Image picture(ClipWidth, ClipHeight);
+        paintClip(picture, 0, 0, photo, i, 1000s + i * 50ms);
+        if (!hidden) {
+            hidden = snip::blurred(picture, {.area = HiddenPart, .chance = 5}, std::span(&HiddenPart, 1));
+        }
+        for (int y = 0; y < HiddenPart.height() && i != isForgotten; ++y) {
+            std::ranges::copy(hidden->row(static_cast<std::uint32_t>(y)), picture.row(static_cast<std::uint32_t>(HiddenPart.top + y)).begin());
+        }
+        encoder.add(picture, Hundredths(i * 5));
+    }
+    encoder.finish(Hundredths(Frames * 5));
+    return std::move(memory.file);
 }
 
 int tryTheChecks() {
@@ -1362,7 +1466,15 @@ int tryTheChecks() {
     wrong += kept == 6 ? 0 : 1;
     std::error_code ignored;
     fs::remove_all(pictureFolder, ignored);
-    say("%d of 6 not as they should be\n", wrong);
+    for (const int isForgotten : {-1, 17}) {
+        say(isForgotten < 0 ? "One whose clock is hidden\n" : "One with a frame in which it isn't\n");
+        const std::vector<std::byte> file = hideTheClock(isForgotten);
+        GifFrames gif(file);
+        const bool isAsItShould = checkHidden(gif) == (isForgotten < 0);
+        say("  %s\n", isAsItShould ? "as it should be" : "NOT as it should be");
+        wrong += isAsItShould ? 0 : 1;
+    }
+    say("%d of 8 not as they should be\n", wrong);
     return wrong;
 }
 

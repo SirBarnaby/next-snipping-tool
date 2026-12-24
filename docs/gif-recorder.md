@@ -119,16 +119,30 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Show changes: unchanged parts are painted green, as in GifCam. Turned on at the first frame it goes on to the second, because everything in the first one is new. Back there, the words over the picture say so.
 - Frames are chosen as files are in File Explorer: a click, Shift for all up to there, Ctrl for single ones. Every edit counts for all that are chosen, but see Freeze.
 - Freeze: paint over a part, and it stays still. Useful for a blinking clock or a message that popped up. With one frame chosen, as when the editor opens, that is meant for the whole GIF, and what stays is the picture that shows. With several chosen it is for those, they keep the picture from before them, and the words above say how many they are. Each stroke counts as soon as the button is let go, and can be undone.
+- Blur: drag over a part, and nobody can find out any more what was there. It has the name and the look of the blur in snips, and counts for the same frames as Freeze. See below.
 - Crop shows the whole picture with a frame around the part that stays, and ends with Done or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Undo and redo for everything.
 - The keys are for the frames wherever somebody has clicked, also on the picture or beside the buttons. Only while a time is typed they are for the box.
-- Edit goes on where the person left off: the GIF opens as it was last saved, and one Undo brings back all that was recorded. Nothing that was cut is lost while the recording is kept.
+- Edit goes on where the person left off: the GIF opens as it was last saved, and one Undo brings back all that was recorded. Nothing that was cut is lost while the recording is kept. What was hidden with Blur is the exception.
 - The size of the finished GIF, always visible. While it is worked out again, the old number stays in gray.
 - Copy, Save. The app alone decides where the GIF goes: over the file it saved before, if that is still the same one, or as with Save on the card.
 - Closing with changes that aren't saved asks first, with Save, Don't save and Cancel. With Save the window goes at once, and the process ends when the app has the new GIF. If it can't be written, the app's card says why and offers Edit, which brings the window back with all changes. If the app can't be reached, the window comes back by itself.
 - If Windows shuts down while the window is open with changes that aren't saved, Windows says so and waits, and the window asks as when it is closed. It stays in view until the app has the new GIF, because Windows waits for no program without a window. If the person shuts down anyway, or the battery is about to run out, nothing asks: the GIF from before stays as it was.
 - An editor whose window is closed holds nothing up. A new GIF that is finished but not taken yet is found at the next start.
 - The process ends only once the app has said what became of the new GIF, or has had three seconds to say that it had no room for it. Then the changes are still there, and the app's card leads back to them.
+
+### Blur
+
+Nothing under it may have any influence on the GIF: not on its colors, not on its size, not on its frames or their times. Two recordings that differ only there give the same file to the byte, and a test holds that (`HidingTests`).
+
+- The part shows one picture in all frames meant. It is made once, from the frame that shows, out of the colors around the part and nothing in it. Only what lies inside the crop is looked at.
+- A pointer that touches the part goes from that frame, so its way over what is hidden can't be followed. "Show pointer" doesn't bring it back there.
+- Frames that differed only under the blur become one that shows for as long as all of them. Otherwise the times would tell, for example, how fast somebody typed.
+- Undo takes it back while the editor is open. Once the GIF is saved and the editor closed, nothing of what was hidden is kept: the recorded frames go, and Edit opens the GIF from its own file. Copies of ours from before go too, behind the clipboard as soon as something else is there, and the card, a pin and the recent snips show the new GIF.
+- A save that failed keeps everything, and so does a copy for the clipboard. Saving once more without the blur makes it a recording like any other again.
+- What isn't ours stays: a file that somebody has put elsewhere, or that another program had open while the GIF was saved, and what a clipboard history has noted.
+
+### How long the recording is kept
 
 The unedited frames are kept as long as the preview card, a pin or the editor needs them. After that they stay for as long as the GIF can come back from the recent snips, which is a day, so that Edit is there again. All of these together take 1 GB at most, and the oldest go first (`core/KeptRecordings`). With less than 5 GB free on the drive none are kept, and with "Keep copied snips for a day" off only those whose GIF is saved. One that is deleted goes at once, and with the app all of them go.
 
@@ -145,7 +159,7 @@ A GIF whose unedited frames are gone opens from its own file, for example after 
 | Space | Play, pause |
 | Delete, Ctrl+Z, Ctrl+Y, Ctrl+A | As everywhere |
 | Ctrl+S, Ctrl+C | Save, copy the whole GIF |
-| Enter, Esc | Done, Cancel while cropping or freezing |
+| Enter, Esc | Done, Cancel while cropping, freezing or blurring |
 | Enter, Esc while typing a time | Take it, or put the old one back. The keys are for the frames again after both |
 | Arrow keys while cropping | Move the frame; with Shift, its lower right corner |
 | Tab from a frame in the strip | To the end of the GIF, Shift+Tab to its start. The arrow keys move that end, Enter or Tab lets it count, Esc takes it back |
@@ -155,7 +169,7 @@ A GIF whose unedited frames are gone opens from its own file, for example after 
 The editor is Snipping.exe, started with `--edit`, the number of the recording and two handles. So the memory of Windows' controls is given back when it ends, and a fault in it can't touch the snips.
 
 - The app calls `openEditor()`. The new process gets two handles and nothing else that the app has open: the file with the pictures, which it can only read, and a list of the frames. The pictures aren't copied, and the file is gone once the last of both processes is.
-- With each GIF that is to be saved the editor offers two handles of its own: its list, and its file with the pictures that Freeze has made. The app takes copies while the editor waits for the answer, and keeps them once the new GIF is safe. The next editor gets them too. So the app never has a GIF without the edits that belong to it, or the other way around, however an editor ends. A copy for the clipboard offers nothing.
+- With each GIF that is to be saved the editor offers two handles of its own: its list, and its file with the pictures that Freeze and Blur have made. The app takes copies while the editor waits for the answer, and keeps them once the new GIF is safe. The next editor gets them too. So the app never has a GIF without the edits that belong to it, or the other way around, however an editor ends. A copy for the clipboard offers nothing.
 - The app never looks into such a list. The next editor checks it like any other, and copies the pictures it still needs into its own file, so there are never more than two files.
 - There is one editor for each recording. Edit a second time brings it to the front, also when the first one was still starting.
 - Nothing is written before the first change. After that the new GIF is made in the background, so its real size shows and saving takes no time.
@@ -197,7 +211,7 @@ The pictures that `EditGif` makes have been looked at: 16 states in light and da
 5. Playing: even, and the mark that goes along in the strip. Then minimized and back.
 6. Trimming with the mouse at both ends (unsure): the pointer over a handle, letting go, Esc while holding it, and the way to the far end of a long clip.
 7. Cropping: grips, pointers at sides and corners, the dimmed part, arrow keys. The pointer is an arrow again after Enter.
-8. Freezing: the round brush under the pointer, a quick stroke, and the moment when it is let go.
+8. Freezing: the round brush under the pointer, a quick stroke, and the moment when it is let go. Blur: the frame while dragging, from beside the picture too, and the pointer, which is a cross until Done.
 9. The box for the time: no X inside, up and down arrow keys (unsure), holding Longer, and a click on another frame while something is typed.
 10. "Finishing the GIF" and "Copied" over the picture, an error row, and the question at closing, also answered with a very quick Enter.
 11. The keyboard alone: Tab through everything, the line around what has the focus, and Tab from the strip to its ends.
@@ -237,7 +251,7 @@ Portable, no Windows headers, tested anywhere:
 | `PictureStore`, `TileLists`, `PixelPacker` | Keeps pictures without loss, as tiles that frames share |
 | `Area`, `Color`, `Hundredths` | A part of a picture, a color and GIF's unit of time, shared by all of these |
 | `Clip`, `EditHistory` | The frames as edited so far: which picture, how long, where the pointer is, crop and size. Undo and redo |
-| `Mask`, `Pointer` | The area painted with Freeze, and what the pointer looks like |
+| `Mask`, `Pointer` | The area painted with Freeze or hidden with Blur, and what the pointer looks like. What a blur looks like is the app's `core/Blur` |
 | `FrameRenderer`, `Resizer` | A frame as it goes into the GIF: cropped, with pointer, resized |
 | `ClipWriter` | Writes an edited clip as a GIF, and can be told to stop |
 | `editor/EditorModel`, `editor/Player` | What the frame editor knows and does. Dragging the crop frame is the app's `core/CropFrame` |
@@ -291,7 +305,7 @@ Tiles are packed without loss as they come in, in the manner of [QOI](https://qo
 
 Which tiles make up a picture is a list too, and for thousands of frames those lists would be the larger part of what an edit costs. They are cut into parts of 32 tiles, and equal parts are kept once, for all frames and all steps of Undo.
 
-An edit makes a small list of frames that point to the same pictures, and undo goes back to the list before. Only Freeze makes new pictures, and of those only the tiles that were painted on. The pointer is drawn when a frame is shown or written, so it can still be turned off.
+An edit makes a small list of frames that point to the same pictures, and undo goes back to the list before. Only Freeze and Blur make new pictures, and of those only the tiles that were painted on. The pointer is drawn when a frame is shown or written, so it can still be turned off.
 
 The encoder reads frames from this store. When it falls behind, the recording goes on and nothing is lost; the GIF is finished a moment after Stop. When eight frames already wait to be stored, a new one takes the place of the newest of them, so the last thing on the screen is always in the GIF.
 
