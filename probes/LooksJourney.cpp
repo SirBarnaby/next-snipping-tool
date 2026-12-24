@@ -711,6 +711,7 @@ void keepsTheColor(const Journey& journey) {
     });
     expect(arrowAfter(Does::Nothing, L"after green").first == green, "and that one stays");
     expect(arrowAfter(Does::OpensTheMenu, L"after green, with the menu").first == green, "also after the usual menu was open");
+}
 
 // ---- What Windows' own tool draws around an area, beside ours
 
