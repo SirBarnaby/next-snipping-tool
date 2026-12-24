@@ -95,6 +95,13 @@ void Canvas::ring(const Rect& place, int width, look::Color color) const {
     target_.DrawEllipse(circleIn(place, static_cast<float>(width) / 2), brush_.Get(), static_cast<float>(width));
 }
 
+void Canvas::frame(const Rect& place, int width, look::Color color) const {
+    fill({place.left, place.top, place.right, place.top + width}, color);
+    fill({place.left, place.bottom - width, place.right, place.bottom}, color);
+    fill({place.left, place.top + width, place.left + width, place.bottom - width}, color);
+    fill({place.right - width, place.top + width, place.right, place.bottom - width}, color);
+}
+
 void Canvas::picture(const Rect& place, ID2D1Bitmap* bitmap) const {
     if (bitmap && !place.empty()) {
         target_.DrawBitmap(bitmap, toF(place), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);

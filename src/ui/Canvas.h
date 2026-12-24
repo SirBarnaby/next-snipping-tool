@@ -45,6 +45,7 @@ public:
     void fill(const Rect& place, look::Color color) const;
     void disc(const Rect& place, look::Color color) const;
     void ring(const Rect& place, int width, look::Color color) const;  // inside the same circle
+    void frame(const Rect& place, int width, look::Color color) const;  // inside the place
     void picture(const Rect& place, ID2D1Bitmap* bitmap) const;
     void words(const Rect& place, std::wstring_view words, int size, look::Color color, Align align = Align::Left,
                Lines lines = Lines::Break) const;

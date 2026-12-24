@@ -1,6 +1,7 @@
 #include "view/ScreenLayers.h"
 
 #include "theme/AccentLine.h"
+#include "theme/WindowsEdge.h"
 
 #include <algorithm>
 #include <utility>
@@ -23,6 +24,7 @@ ScreenLayers::ScreenLayers(graphics::Device device, HWND window, const Rect& scr
     std::ranges::for_each(dimmed_, add);
     std::ranges::for_each(guides_, add);
     std::ranges::for_each(outline_, add);
+    std::ranges::for_each(windowsEdge_, add);
     add(freeform_);
     add(panel_);
     add(note_);
@@ -46,7 +48,53 @@ void ScreenLayers::dim(const std::optional<Rect>& area, bool isOutlined) {
     for (std::size_t i = 0; i < parts.size(); ++i) {
         fill(dimmed_[i], dimColor_, parts[i]);
     }
-    outline(isOutlined ? area : std::nullopt);
+    const auto outlined = isOutlined ? area : std::nullopt;
+    const bool isLikeWindows = lines_.likeWindows > 0;
+    outline(isLikeWindows ? std::nullopt : outlined);
+    placeWindowsEdge(isLikeWindows ? outlined : std::nullopt);
+}
+
+// Each part as it is drawn at the upper left, or mirrored. A side is one pixel long and gets stretched.
+void ScreenLayers::drawWindowsEdge(int percent) {
+    constexpr int Side = look::WindowsEdge::Side;
+    const look::WindowsEdge edge = look::windowsEdge(percent);
+    const auto parts = look::windowsEdgeAround({0, 0, 100, 100});
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const int width = std::min(parts[i].place.width(), Side);
+        const int height = std::min(parts[i].place.height(), Side);
+        const bool isCorner = i < 4;
+        const bool isUpright = i >= 6;
+        Image picture(static_cast<std::uint32_t>(isCorner || isUpright ? width : 1), static_cast<std::uint32_t>(isCorner || !isUpright ? height : 1));
+        auto* const pixels = reinterpret_cast<std::uint32_t*>(picture.pixels().data());
+        for (int y = 0; y < static_cast<int>(picture.height()); ++y) {
+            for (int x = 0; x < static_cast<int>(picture.width()); ++x) {
+                const int column = !isCorner && !isUpright ? Side - 1 : parts[i].isRight ? Side - 1 - x : x;
+                const int row = isUpright ? Side - 1 : parts[i].isBottom ? Side - 1 - y : y;
+                const std::uint32_t white = edge.corner[static_cast<std::size_t>(row)][static_cast<std::size_t>(column)];
+                pixels[y * static_cast<int>(picture.width()) + x] = white * 0x01010101U;  // multiplied by itself, as Windows wants it
+            }
+        }
+        layers_.setSmooth(windowsEdge_[i], false);
+        drawWhole(windowsEdge_[i], picture);
+    }
+}
+
+void ScreenLayers::placeWindowsEdge(const std::optional<Rect>& area) {
+    const auto parts = look::windowsEdgeAround(area.value_or(Rect{}));
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        Layer& layer = windowsEdge_[i];
+        const auto& [place, shown, isRight, isBottom] = parts[i];
+        if (!area || shown.empty()) {
+            layers_.remove(layer);
+            continue;
+        }
+        // In the units of its picture, of which a side has only one along itself.
+        const Rect part{(shown.left - place.left) * layer.width / place.width(), (shown.top - place.top) * layer.height / place.height(),
+                        layer.width - (place.right - shown.right) * layer.width / place.width(),
+                        layer.height - (place.bottom - shown.bottom) * layer.height / place.height()};
+        layers_.crop(layer, shown == place ? std::nullopt : std::optional(part));
+        layers_.put(layer, {place.left - screen_.left, place.top - screen_.top}, place);
+    }
 }
 
 void ScreenLayers::outline(const std::optional<Rect>& area) {
@@ -75,7 +123,11 @@ void ScreenLayers::guide(const std::optional<Point>& crossing) {
 
 void ScreenLayers::setLines(const Lines& lines) {
     const bool isOther = !lineColor_ || lines.line != lines_.line || lines.edge != lines_.edge;
+    const bool isOtherEdge = lines.likeWindows != lines_.likeWindows && lines.likeWindows > 0;
     lines_ = lines;
+    if (isOtherEdge) {
+        drawWindowsEdge(lines.likeWindows);
+    }
     if (isOther) {
         lineColor_ = layers_.makeColor(lines.line);
         edgeColor_ = layers_.makeColor(lines.edge);
@@ -129,6 +181,7 @@ void ScreenLayers::clear() {
     }
     guide(std::nullopt);
     outline(std::nullopt);
+    placeWindowsEdge(std::nullopt);
 }
 
 }  // namespace snip::view

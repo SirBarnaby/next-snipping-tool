@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <new>
 #include <vector>
 
@@ -591,25 +592,44 @@ void remembersThePen(const std::wstring& place) {
                                                               .send = [](const Message&) { return true; },
                                                               .startApp = {}});
     };
-    const auto openAndClose = [&](bool atOnce) {
+    const auto openAndClose = [&](bool atOnce, const std::function<void(const xaml::Controls::InkToolbar& tools)>& meanwhile = {}) {
         const auto window = make();
         for (int i = 0; !atOnce && i < 30; ++i) {
             window->window().show();
             window->window().step(10);
         }
+        if (meanwhile) {
+            meanwhile(controls::findInside<xaml::Controls::InkToolbar>(window->window().root()));
+        }
         PostMessageW(window->window().window(), WM_CLOSE, 0, 0);
         window->run();  // nothing has changed, so it just ends
     };
     openAndClose(false);
-    CHECK(readUserNumber(place.c_str(), L"PenColor") && readUserNumber(place.c_str(), L"Tool"));
+    CHECK(readUserNumber(place.c_str(), L"PenWidth") && readUserNumber(place.c_str(), L"Tool"));
+    CHECK(!readUserNumber(place.c_str(), L"PenInk") && !readUserNumber(place.c_str(), L"ArrowInk"));  // nobody has chosen one
+    // Earlier versions stored the place in the list of colors.
     writeNumber(HKEY_CURRENT_USER, place.c_str(), L"HighlighterColor", 3);
     writeNumber(HKEY_CURRENT_USER, place.c_str(), L"PenWidth", 9);
     writeNumber(HKEY_CURRENT_USER, place.c_str(), L"PenColor", 100000);  // there is no such color
     openAndClose(true);  // perhaps before the pens are there, and then nothing may be written
     CHECK(readUserNumber(place.c_str(), L"HighlighterColor") == 3u);
     openAndClose(false);
-    CHECK(readUserNumber(place.c_str(), L"HighlighterColor") == 3u && readUserNumber(place.c_str(), L"PenWidth") == 9u);
-    CHECK(readUserNumber(place.c_str(), L"PenColor") < 100u);
+    const auto pen = [](const xaml::Controls::InkToolbar& tools, xaml::Controls::InkToolbarTool tool) {
+        return tools.GetToolButton(tool).as<xaml::Controls::InkToolbarPenButton>();
+    };
+    using xaml::Controls::InkToolbarTool;
+    openAndClose(false, [&](const auto& tools) {
+        // The menus are there from the start. In high contrast only what is chosen in them counts.
+        CHECK(xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(pen(tools, InkToolbarTool::BallpointPen)) != nullptr);
+        CHECK(xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(tools.Children().GetAt(0).template as<xaml::FrameworkElement>()) != nullptr);
+        CHECK(pen(tools, InkToolbarTool::Highlighter).SelectedBrushIndex() == 3 && pen(tools, InkToolbarTool::BallpointPen).SelectedStrokeWidth() == 9);
+        pen(tools, InkToolbarTool::BallpointPen).SelectedBrushIndex(5);
+    });
+    // The color itself, wherever it stands in the list the next time
+    const auto chosen = readUserNumber(place.c_str(), L"PenInk");
+    CHECK(chosen.has_value() && !readUserNumber(place.c_str(), L"HighlighterInk"));
+    openAndClose(false, [&](const auto& tools) { CHECK(pen(tools, InkToolbarTool::BallpointPen).SelectedBrushIndex() == 5); });
+    CHECK(readUserNumber(place.c_str(), L"PenInk") == chosen);
 }
 
 void saysHowQuickItIs() {

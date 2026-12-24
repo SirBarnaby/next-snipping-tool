@@ -619,7 +619,15 @@ void SnipView::mouse(UINT message, Point at) {
             ReleaseCapture();
             break;
         case WM_RBUTTONUP: wish = scene.pressRight(); break;
-        default: break;
+        default:
+            // While the button is held Windows doesn't ask which pointer to show, and another screen may need
+            // another size.
+            for (const auto& pane : panes_) {
+                if (scene.state() == Choosing::State::Open && !scene.showsToolbar() && pane->area().contains(at)) {
+                    pane->showPointer();
+                }
+            }
+            break;
     }
     handleWish(wish);
     goOnAfter();
@@ -668,7 +676,10 @@ void SnipView::goOnAfter() {
 
 ScreenLayers::Lines SnipView::linesFor(unsigned dpi) const {
     const look::Color line = known_.settings.useAccent ? known_.look.accent : look::rgb(0xFFFFFF);
-    return {.line = line, .edge = look::edgeBeside(line), .width = look::scaled(look::LineWidth, dpi)};
+    return {.line = line,
+            .edge = look::edgeBeside(line),
+            .width = look::scaled(look::LineWidth, dpi),
+            .likeWindows = lookOf(known_.settings) == Look::LikeWindows ? static_cast<int>(dpi * 100 / USER_DEFAULT_SCREEN_DPI) : 0};
 }
 
 void SnipView::update() {

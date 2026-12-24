@@ -12,11 +12,13 @@ namespace snip {
 class CrossPointer {
 public:
     // For a screen with this scaling, and made only if it isn't there yet. Good until the next one, and
-    // Windows' own cross if there is none.
+    // Windows' own cross if there is none. Quick enough for each move of the mouse.
     HCURSOR get(look::Color line, unsigned dpi);
 
 private:
     look::Color line_;
+    unsigned dpi_ = 0;
+    ULONGLONG lookedAt_ = 0;  // at how large Windows' own is, which somebody may change
     int size_ = 0;
     int width_ = 0;
     Owned<HCURSOR, DestroyCursor> made_;

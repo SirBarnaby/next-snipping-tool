@@ -151,7 +151,8 @@ private:
     // The place in the palette that comes nearest.
     [[nodiscard]] static int nearestTo(const winrt::Windows::Foundation::Collections::IVector<controls::xaml::Media::Brush>& palette,
                                          winrt::Windows::UI::Color wanted);
-    [[nodiscard]] std::vector<std::pair<controls::xaml::Controls::InkToolbarPenButton, std::wstring>> pens() const;
+    void findPens();
+    void colorChanged(std::size_t pen);
 
     void loadPen();
     void savePen() const;
@@ -185,7 +186,20 @@ private:
     std::array<controls::xaml::Controls::InkToolbarToolButton, 4> own_{nullptr, nullptr, nullptr, nullptr};
     std::optional<Tool> tool_;  // nothing while one of Windows' own is used
     std::optional<Making> making_;
+    std::optional<std::uint32_t> drawsWith_;  // the finger, pen or mouse. Any other is left out meanwhile
     controls::xaml::Shapes::Polyline line_;    // the arrow or box so far
+    // Each with a menu for its color and width. The color is the one that the person has chosen, since
+    // Windows chooses others by itself in high contrast.
+    struct Pen {
+        controls::xaml::Controls::InkToolbarPenButton button;
+        std::wstring name;  // as it is stored
+        std::uint32_t color = 0;
+        bool isNew = false;  // chosen since the window is open
+        bool isMenuOpen = false;
+    };
+    std::vector<Pen> pens_;  // once its tools are there
+    bool wasInHighContrast_ = false;
+    std::shared_ptr<bool> isThere_ = std::make_shared<bool>(true);  // for what comes late, when the window may be gone
     // Around a place that is being chosen, or that was: black, the accent and white, from the outside in
     std::array<controls::xaml::Shapes::Rectangle, 3> frame_;
     controls::xaml::Controls::Button removeBlur_;
@@ -205,7 +219,6 @@ private:
     controls::SaveQuestion question_;
     std::optional<SaveAnswer> given_;
     bool isAsking_ = false;
-    bool isPenLoaded_ = false;
     bool isFitted_ = true;  // until the person zooms
     bool isEnding_ = false;
 };

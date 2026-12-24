@@ -1,6 +1,7 @@
 #include "ui/PinFace.h"
 
 #include "theme/AccentLine.h"
+#include "ui/Paint.h"
 #include "ui/Sample.h"
 #include "win/Bitmap.h"
 #include "win/Handle.h"
@@ -50,12 +51,7 @@ void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* pict
         canvas.picture(inside, picture);
     }
     if (edge > 0) {
-        const auto outline = look::doubleOutlineAround(inside, look::DoubleOutline::lineIn(edge));
-        for (std::size_t side = 0; side < outline.line.size(); ++side) {
-            canvas.fill(outline.inner[side], look::DoubleOutline::InnerColor);
-            canvas.fill(outline.line[side], accent);
-            canvas.fill(outline.outer[side], look::DoubleOutline::OuterColor);
-        }
+        paint(canvas, look::doubleOutlineAround(inside, look::DoubleOutline::lineIn(edge)), accent);
     }
 }
 

@@ -89,6 +89,13 @@ Image crossPicture(int size, int width, look::Color line) {
 }
 
 HCURSOR CrossPointer::get(look::Color line, unsigned dpi) {
+    constexpr ULONGLONG GoodForMs = 1000;
+    const ULONGLONG time = GetTickCount64();
+    if (made_ && line == line_ && dpi == dpi_ && time - lookedAt_ < GoodForMs) {
+        return made_.get();
+    }
+    lookedAt_ = time;
+    dpi_ = dpi;
     const int size = sizeFor(dpi);
     const int width = look::scaled(look::LineWidth, dpi);
     if (!made_ || line != line_ || size != size_ || width != width_) {
