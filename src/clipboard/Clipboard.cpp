@@ -160,15 +160,19 @@ void Clipboard::noFile(SnipNumber snip) {
     changed_.notify_all();
 }
 
-void Clipboard::copyText(std::wstring words) {
-    hand([this, words = std::move(words)] {
+void Clipboard::copyText(std::wstring words, std::function<void(bool worked)> done) {
+    hand([this, words = std::move(words), done = std::move(done)] {
         Memory made = makeMemory((words.size() + 1) * sizeof(wchar_t), [&](std::byte* place) {
             std::memcpy(place, words.data(), words.size() * sizeof(wchar_t));
         });
+        bool worked = false;
         if (open(newest_)) {
             EmptyClipboard();
-            give(CF_UNICODETEXT, std::move(made));
+            worked = give(CF_UNICODETEXT, std::move(made));
             CloseClipboard();
+        }
+        if (done) {
+            done(worked);
         }
     });
 }
@@ -333,8 +337,11 @@ LRESULT Clipboard::handle(UINT message, WPARAM wide, LPARAM data) {
         case WM_DESTROYCLIPBOARD:
             // Someone copies something else. That can also be us.
             if (!isWriting_) {
-                const std::scoped_lock lock(mutex_);
-                current_.reset();
+                {
+                    const std::scoped_lock lock(mutex_);
+                    current_.reset();
+                }
+                tellLost();
             }
             return 0;
         case WM_DESTROY: PostQuitMessage(0); return 0;

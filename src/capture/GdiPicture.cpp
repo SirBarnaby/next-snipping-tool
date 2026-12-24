@@ -2,8 +2,12 @@
 
 #include "win/Handle.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace snip::capture {
 
@@ -14,7 +18,66 @@ struct ScreenDcReleaser {
     void operator()(HDC dc) const noexcept { ReleaseDC(nullptr, dc); }
 };
 
+// The pointer over one plain color, as Windows draws it.
+std::vector<std::uint32_t> drawnOver(HDC desktop, HCURSOR pointer, int side, COLORREF color) {
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), side, -side, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* bits = nullptr;
+    const Owned<HBITMAP, DeleteObject> bitmap(CreateDIBSection(desktop, &info, DIB_RGB_COLORS, &bits, nullptr, 0));
+    const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(desktop));
+    const Owned<HBRUSH, DeleteObject> brush(CreateSolidBrush(color));
+    if (!bitmap || !memory || !SelectObject(memory.get(), bitmap.get())) {
+        return {};
+    }
+    const RECT whole{0, 0, side, side};
+    FillRect(memory.get(), &whole, brush.get());
+    DrawIconEx(memory.get(), 0, 0, pointer, 0, 0, 0, nullptr, DI_NORMAL);
+    GdiFlush();
+    const auto* const pixels = static_cast<const std::uint32_t*>(bits);
+    return {pixels, pixels + static_cast<std::size_t>(side) * static_cast<std::size_t>(side)};
+}
+
 }  // namespace
+
+Pointer pointerWithGdi(const Rect& screen) {
+    CURSORINFO now{};
+    now.cbSize = sizeof now;
+    if (!GetCursorInfo(&now) || (now.flags & CURSOR_SHOWING) == 0 || !screen.contains({now.ptScreenPos.x, now.ptScreenPos.y})) {
+        return {};
+    }
+    ICONINFO about{};
+    if (!GetIconInfo(now.hCursor, &about)) {
+        return {};
+    }
+    const Owned<HBITMAP, DeleteObject> mask(about.hbmMask);
+    const Owned<HBITMAP, DeleteObject> colors(about.hbmColor);
+    BITMAP size{};
+    GetObjectW(mask.get(), sizeof size, &size);
+    const int side = std::max<int>(size.bmWidth, colors ? size.bmHeight : size.bmHeight / 2);
+    const std::unique_ptr<HDC, ScreenDcReleaser> desktop(GetDC(nullptr));
+    const auto black = drawnOver(desktop.get(), now.hCursor, side, RGB(0, 0, 0));
+    const auto white = drawnOver(desktop.get(), now.hCursor, side, RGB(255, 255, 255));
+    if (black.empty() || white.empty()) {
+        return {};
+    }
+    // What differs between the two shines through.
+    auto shape = std::make_shared<PointerShape>();
+    shape->width = shape->height = static_cast<std::uint32_t>(side);
+    shape->stride = static_cast<std::size_t>(side) * 4;
+    shape->hotspot = {static_cast<int>(about.xHotspot), static_cast<int>(about.yHotspot)};
+    shape->bytes.resize(shape->stride * static_cast<std::size_t>(side));
+    for (std::size_t i = 0; i < black.size(); ++i) {
+        const int through = static_cast<int>(white[i] >> 8 & 0xFF) - static_cast<int>(black[i] >> 8 & 0xFF);
+        const std::uint32_t alpha = static_cast<std::uint32_t>(std::clamp(255 - through, 0, 255));
+        std::uint32_t pixel = alpha << 24;
+        for (int shift = 0; shift < 24 && alpha > 0; shift += 8) {
+            pixel |= std::min(255u, (black[i] >> shift & 0xFF) * 255 / alpha) << shift;
+        }
+        std::memcpy(shape->bytes.data() + i * 4, &pixel, sizeof pixel);
+    }
+    const Point corner{now.ptScreenPos.x - shape->hotspot.x - screen.left, now.ptScreenPos.y - shape->hotspot.y - screen.top};
+    return {.shape = std::move(shape), .corner = corner, .visible = true};
+}
 
 Image readWithGdi(const Rect& area) {
     const int width = area.width();

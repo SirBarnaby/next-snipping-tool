@@ -3,8 +3,7 @@
 #include "core/RecentSnips.h"
 #include "recorder/Resizer.h"
 #include "theme/Look.h"
-
-#include <objbase.h>
+#include "win/Com.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,12 +38,9 @@ void SmallPictures::make(SnipNumber snip, Read read) {
     worker_.add([this, snip, read = std::move(read)] {
         std::shared_ptr<const Image> reduced;
         try {
-            const bool hasCom = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+            const ComHere com;
             if (const auto picture = read(); picture && !picture->empty()) {
                 reduced = std::make_shared<const Image>(smallPicture(*picture));
-            }
-            if (hasCom) {
-                CoUninitialize();
             }
         } catch (const std::exception&) {
             reduced.reset();  // too little memory. The menu does without

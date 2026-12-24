@@ -62,6 +62,23 @@ void Choosing::finish() noexcept {
     state_ = area() ? State::Done : State::Closed;
 }
 
+void Choosing::takeAgain(const TakenArea& last) {
+    Rect shown;
+    for (const Rect& screen : screens_) {
+        const Rect here = last.area.intersected(screen);
+        shown = here.empty() ? shown : shown.empty() ? here : shown.united(here);
+    }
+    if (state_ != State::Open || shown.empty()) {
+        return;
+    }
+    // A line that goes over the edge of all screens would show nothing there.
+    const bool hasLine = shown == last.area && last.line.size() >= 3;
+    setKind(hasLine ? SnipKind::Freeform : SnipKind::Rectangle);
+    line_ = hasLine ? last.line : std::vector<Point>{};
+    again_ = shown;
+    state_ = State::Done;
+}
+
 bool Choosing::act(KeyAction::Kind action, bool isRepeat) {
     using Kind = KeyAction::Kind;
     steps_ = isRepeat ? steps_ + 1 : 0;
@@ -87,6 +104,9 @@ bool Choosing::act(KeyAction::Kind action, bool isRepeat) {
 }
 
 std::optional<Rect> Choosing::area() const noexcept {
+    if (again_) {
+        return again_;
+    }
     switch (kind_) {
         case SnipKind::FullScreen: return screenAt(pointer_);
         case SnipKind::Window: {

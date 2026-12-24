@@ -7,7 +7,9 @@
 #include <inkrenderer.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <variant>
 
 namespace snip::draw {
 
@@ -53,37 +55,136 @@ ComPtr<ID2D1Bitmap1> makeBitmap(ID2D1DeviceContext& context, D2D1_SIZE_U size, D
     return bitmap;
 }
 
-}  // namespace
+void write(ID2D1DeviceContext& context, const Words& words, const Rect& place, ui::Fonts& fonts) {
+    const auto part = [&](int shift) { return static_cast<float>(words.color >> shift & 0xFF) / 255; };
+    ComPtr<ID2D1SolidColorBrush> brush;
+    require(context.CreateSolidColorBrush({part(16), part(8), part(0), 1}, &brush), "CreateSolidColorBrush");
+    // Every pixel can end up in another program, on another screen.
+    context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    context.DrawText(words.text.data(), static_cast<UINT32>(words.text.size()),
+                     fonts.get(ui::Font::Words, words.size, ui::Align::Left, ui::Lines::Break),
+                     {static_cast<float>(place.left), static_cast<float>(place.top), static_cast<float>(place.right), static_cast<float>(place.bottom)},
+                     brush.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+}
 
-Image withInk(const Image& picture, const Strokes& strokes, const Rect& crop) {
-    const Image source = multipliedByAlpha(picture);
-    const D2D1_SIZE_U size{static_cast<UINT32>(crop.width()), static_cast<UINT32>(crop.height())};
+Rect placeOf(const Words& words, int right, ui::Fonts& fonts) {
+    const int width = std::max(1, right - words.at.x);
+    const ui::Size size = fonts.measure(words.text, words.size, width);
+    // Some letters reach a little over their own width.
+    return {words.at.x, words.at.y, std::min(right, words.at.x + size.width + words.size / 4), words.at.y + size.height};
+}
 
-    const auto context = makeContext();
-    const auto page = makeBitmap(*context.Get(), {source.width(), source.height()}, D2D1_BITMAP_OPTIONS_NONE, &source);
-    const auto target = makeBitmap(*context.Get(), size, D2D1_BITMAP_OPTIONS_TARGET);
-    const auto readable = makeBitmap(*context.Get(), size, D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW);
-    ComPtr<IInkD2DRenderer> ink;
-    require(CoCreateInstance(__uuidof(InkD2DRenderer), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&ink)), "InkD2DRenderer");
-
-    context->SetTarget(target.Get());
-    context->BeginDraw();
-    context->Clear();
-    context->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(-crop.left), static_cast<float>(-crop.top)));
-    context->DrawBitmap(page.Get());
-    // High contrast is about the screen. The colors in the file stay those that were chosen.
-    const HRESULT drawn = ink->Draw(context.Get(), strokes.as<::IUnknown>().get(), FALSE);
-    require(context->EndDraw(), "drawing on the snip");
-    require(drawn, "drawing the strokes");
-    require(readable->CopyFromBitmap(nullptr, target.Get(), nullptr), "reading what was drawn");
+Image readBack(ID2D1DeviceContext& context, ID2D1Bitmap1& target, D2D1_SIZE_U size) {
+    const auto readable = makeBitmap(context, size, D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW);
+    require(readable->CopyFromBitmap(nullptr, &target, nullptr), "reading what was drawn");
     D2D1_MAPPED_RECT rows{};
     require(readable->Map(D2D1_MAP_OPTIONS_READ, &rows), "reading what was drawn");
     Image result = Image::fromRows(size.width, size.height,
                                    {reinterpret_cast<const std::byte*>(rows.bits), std::size_t{rows.pitch} * size.height},
                                    rows.pitch);
     readable->Unmap();
+    return result;
+}
+
+Image draw(const Image& picture, const StrokeOf& strokeOf, const Sheet& sheet, const Rect& part, bool withRest) {
+    const Image source = multipliedByAlpha(picture);
+    const D2D1_SIZE_U size{static_cast<UINT32>(part.width()), static_cast<UINT32>(part.height())};
+    const int right = static_cast<int>(picture.width());
+    ui::Fonts fonts;
+    const auto isGround = groundOf(sheet, [&](const Mark& mark) { return boundsOf(mark, strokeOf, right, fonts); });
+    const auto places = blurredPlaces(sheet);
+
+    const auto context = makeContext();
+    const auto page = makeBitmap(*context.Get(), {source.width(), source.height()}, D2D1_BITMAP_OPTIONS_NONE, &source);
+    const auto target = makeBitmap(*context.Get(), size, D2D1_BITMAP_OPTIONS_TARGET);
+    ComPtr<IInkD2DRenderer> ink;
+    require(CoCreateInstance(__uuidof(InkD2DRenderer), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&ink)), "InkD2DRenderer");
+    const auto drawStrokes = [&](const winrt::Windows::Foundation::Collections::IVector<InkStroke>& strokes) {
+        // High contrast is about the screen. The colors in the file stay those that were chosen.
+        const Strokes all = strokes;
+        require(ink->Draw(context.Get(), all.as<::IUnknown>().get(), FALSE), "drawing the strokes");
+    };
+    const auto drawWords = [&](const Words& words) {
+        write(*context.Get(), words, {words.at.x, words.at.y, std::max(words.at.x + 1, right), static_cast<int>(picture.height())}, fonts);
+    };
+
+    context->SetTarget(target.Get());
+    context->BeginDraw();
+    context->Clear();
+    context->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(-part.left), static_cast<float>(-part.top)));
+    context->DrawBitmap(page.Get());
+    for (std::size_t i = 0; i < sheet.marks.size(); ++i) {
+        const Mark& mark = sheet.marks[i];
+        if (!isGround[i]) {
+            continue;
+        }
+        if (const auto* const blur = std::get_if<Blur>(&mark)) {
+            const Image hidden = blurred(picture, *blur, places);
+            const auto bitmap = makeBitmap(*context.Get(), {hidden.width(), hidden.height()}, D2D1_BITMAP_OPTIONS_NONE, &hidden);
+            const D2D1_RECT_F place{static_cast<float>(blur->area.left), static_cast<float>(blur->area.top), static_cast<float>(blur->area.right),
+                                    static_cast<float>(blur->area.bottom)};
+            context->DrawBitmap(bitmap.Get(), place, 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+        } else if (const auto* const words = std::get_if<Words>(&mark)) {
+            drawWords(*words);
+        } else {
+            drawStrokes(winrt::single_threaded_vector<InkStroke>({strokeOf(std::get<StrokeNumber>(mark))}));
+        }
+    }
+    if (withRest) {
+        const auto strokes = winrt::single_threaded_vector<InkStroke>();
+        for (std::size_t i = 0; i < sheet.marks.size(); ++i) {
+            if (const auto* const stroke = std::get_if<StrokeNumber>(&sheet.marks[i]); stroke && !isGround[i]) {
+                strokes.Append(strokeOf(*stroke));
+            }
+        }
+        if (strokes.Size() > 0) {
+            drawStrokes(strokes);
+        }
+        for (std::size_t i = 0; i < sheet.marks.size(); ++i) {
+            if (const auto* const words = std::get_if<Words>(&sheet.marks[i]); words && !isGround[i]) {
+                drawWords(*words);
+            }
+        }
+    }
+    require(context->EndDraw(), "drawing on the snip");
+    Image result = readBack(*context.Get(), *target.Get(), size);
     divideByAlpha(result);
     return result;
+}
+
+}  // namespace
+
+Rect boundsOf(const Mark& mark, const StrokeOf& strokeOf, int right, ui::Fonts& fonts) {
+    if (const auto* const blur = std::get_if<Blur>(&mark)) {
+        return blur->area;
+    }
+    if (const auto* const words = std::get_if<Words>(&mark)) {
+        return placeOf(*words, right, fonts);
+    }
+    const auto place = strokeOf(std::get<StrokeNumber>(mark)).BoundingRect();
+    return {static_cast<int>(std::floor(place.X)), static_cast<int>(std::floor(place.Y)), static_cast<int>(std::ceil(place.X + place.Width)),
+            static_cast<int>(std::ceil(place.Y + place.Height))};
+}
+
+WrittenWords writtenWords(const Words& words, int right) {
+    ui::Fonts fonts;
+    const Rect place = placeOf(words, right, fonts);
+    const D2D1_SIZE_U size{static_cast<UINT32>(std::max(1, place.width())), static_cast<UINT32>(std::max(1, place.height()))};
+    const auto context = makeContext();
+    const auto target = makeBitmap(*context.Get(), size, D2D1_BITMAP_OPTIONS_TARGET);
+    context->SetTarget(target.Get());
+    context->BeginDraw();
+    context->Clear();
+    // As wide as when it is drawn on the picture, or it could break elsewhere.
+    write(*context.Get(), words, {0, 0, std::max(1, right - words.at.x), place.height()}, fonts);
+    require(context->EndDraw(), "drawing the words");
+    return {.place = place, .picture = readBack(*context.Get(), *target.Get(), size)};
+}
+
+Image drawnOn(const Image& picture, const StrokeOf& strokeOf, const Sheet& sheet) { return draw(picture, strokeOf, sheet, sheet.crop, true); }
+
+Image groundPicture(const Image& picture, const StrokeOf& strokeOf, const Sheet& sheet) {
+    return draw(picture, strokeOf, sheet, {0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())}, false);
 }
 
 }  // namespace snip::draw

@@ -4,6 +4,7 @@
 #include "app/Shell.h"
 #include "core/ViewMenus.h"
 #include "recorder/ForbiddenWindows.h"
+#include "recorder/PointerTracker.h"
 
 #include <algorithm>
 #include <chrono>
@@ -73,7 +74,7 @@ SnipSide::~SnipSide() {
 }
 
 SnipView::Known SnipSide::known() const {
-    return {.settings = app_.settings(), .folder = app_.trayState().chosen, .look = app_.look()};
+    return {.settings = app_.settings(), .folder = app_.trayState().chosen, .look = app_.look(), .areaBefore = app_.areaBefore()};
 }
 
 SnipView::Doors SnipSide::viewDoors() {
@@ -108,6 +109,13 @@ SnipView::Doors SnipSide::viewDoors() {
                 [this](Point to) {
                     if (!isTest_) {
                         SetCursorPos(to.x, to.y);
+                    }
+                },
+            .drawPointer =
+                [](Image& screen, const capture::Pointer& pointer) {
+                    recorder::PointerTracker tracker({0, 0, static_cast<int>(screen.width()), static_cast<int>(screen.height())});
+                    if (const auto place = tracker.placeOf(pointer); place.shape) {
+                        place.shape->draw(screen, place.left, place.top);
                     }
                 }};
 }
@@ -149,6 +157,7 @@ void SnipSide::doWish(const SnipScene::Wish& wish) {
             }
             return;
         case Do::KeepPanel: app_.showPanel(wish.number != 0); return;
+        case Do::CopyColor: app_.copyText(ui::colorWords(look::rgb(static_cast<std::uint32_t>(wish.number)))); return;
         default: return;
     }
 }

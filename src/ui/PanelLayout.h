@@ -26,6 +26,9 @@ struct PanelFacts {
     [[nodiscard]] look::Color color() const noexcept { return pixels[pixels.size() / 2]; }
 };
 
+// "#1A2B3C"
+[[nodiscard]] std::wstring colorWords(look::Color color);
+
 struct PanelLayout {
     struct Cell {
         Rect place;

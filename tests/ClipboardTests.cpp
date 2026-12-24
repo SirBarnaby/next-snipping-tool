@@ -243,9 +243,13 @@ void copiesGifsAndText(const Files& files) {
     CHECK(pasted.file == gif && pasted.effect == DROPEFFECT_COPY && pasted.width == 0);
     CHECK(tested.clipboard.holds() == 5 && tested.clipboard.file() == gif);
 
-    tested.clipboard.copyText(L"Version 1");
-    CHECK(test::waitFor([&] { return !tested.clipboard.holds(); }, test::sleepBriefly));
+    std::atomic<int> lost = 0;
+    std::atomic<int> done = 0;
+    tested.clipboard.whenLost([&] { ++lost; });
+    tested.clipboard.copyText(L"Version 1", [&](bool worked) { done = worked ? 1 : 2; });
+    CHECK(test::waitFor([&] { return done == 1 && lost == 1; }, test::sleepBriefly) && !tested.clipboard.holds());
     CHECK(paste().words == L"Version 1");
+    tested.clipboard.whenLost({});
 }
 
 void showsWhiteOutsideAFreeform() {

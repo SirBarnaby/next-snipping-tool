@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture/Pointer.h"
 #include "capture/ScreenCapture.h"
 
 #include <functional>
@@ -24,6 +25,8 @@ public:
     void fix();
     // Null until it is ready.
     [[nodiscard]] std::shared_ptr<const capture::ScreenPicture> picture() const;
+    // As it was then. It isn't in the picture.
+    [[nodiscard]] capture::Pointer pointer() const;
 
     void take(const capture::Frame& frame) noexcept override;
     void lost(capture::Loss loss) noexcept override;
@@ -36,6 +39,7 @@ private:
     Ready ready_;
     mutable std::mutex mutex_;
     std::shared_ptr<const capture::ScreenPicture> newest_;
+    capture::Pointer pointer_;
     bool isWanted_ = false;
     bool isReady_ = false;
 };

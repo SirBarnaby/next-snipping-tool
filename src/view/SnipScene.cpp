@@ -106,6 +106,11 @@ std::optional<SnipScene::Wish> SnipScene::act(const KeyAction& action) {
         // These work everywhere, also in the middle of a drag.
         case Kind::Folder: return Wish{.what = Do::ChooseNumber, .number = action.folder};
         case Kind::ExplorerFolder: return Wish{.what = Do::ExplorerFolder};
+        case Kind::Again:
+            if (facts_.last && !choosing_.isDrawing()) {
+                choosing_.takeAgain(*facts_.last);
+            }
+            return std::nullopt;
         default: break;
     }
     if (focused_) {
@@ -268,6 +273,16 @@ std::optional<SnipScene::Panel> SnipScene::panel(const ColorsAround& colorsAroun
                                            look::scaled(look::panel::FromScreenEdge, screen.dpi))
                       : placePanel(screen.area, pointer(), width, height, look::scaled(look::panel::FromPointer, screen.dpi));
     return panel;
+}
+
+std::optional<SnipScene::Wish> SnipScene::copyColor(const ColorsAround& colorsAround) {
+    if (!facts_.settings.panelColor || !panel(colorsAround)) {
+        return std::nullopt;
+    }
+    std::uint32_t color = 0;
+    colorsAround(pointer(), {&color, 1});
+    choosing_.leave();
+    return Wish{.what = Do::CopyColor, .number = static_cast<int>(color & 0xFFFFFF)};
 }
 
 }  // namespace snip::view

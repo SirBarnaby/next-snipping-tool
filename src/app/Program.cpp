@@ -10,6 +10,7 @@
 #include "clipboard/Clipboard.h"
 #include "clipboard/MemoryBoard.h"
 #include "draw/DrawWindow.h"
+#include "reader/TextReader.h"
 #include "files/Disk.h"
 #include "files/Png.h"
 #include "app/Shortcuts.h"
@@ -288,6 +289,12 @@ int runApp(const StartOrder& order, const Setup& setup) {
                            }
                        },
                    .end = [&app, &recordings] { recordings->finishAll([&app] { app->close(); }); },
+                   .canRead = reader::canRead,
+                   .textIn =
+                       [](const Image& picture) {
+                           const ComHere com;
+                           return reader::textIn(picture);
+                       },
                    .makeClipboard = [&setup, &board](App::Doors::Copied copied) -> std::unique_ptr<clipboard::Board> {
                        // A test must not touch what the person at the PC has copied.
                        if (setup.places.isTest) {
@@ -412,6 +419,7 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         .saved = snip.saved,
         .isChanged = snip.isChanged,
         .registry = setup.places.registry + L"\\Drawing",
+        .hasTools = SettingsStore(setup.places.registry).load().drawTools,
         .isUnseen = setup.places.isTest,
         // Into the app's own folder. It moves the file from there and gives it its name.
         .write = [&setup](const Image& drawn) -> draw::DrawLife::Written {

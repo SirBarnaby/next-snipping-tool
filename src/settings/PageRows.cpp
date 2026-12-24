@@ -15,6 +15,10 @@ constexpr PageRow General[] = {
     {Kind::Switch, Text::FolderButton, &Settings::folderButton},
     {Kind::Switch, Text::PanelButton, &Settings::panelButton},
     {Kind::Switch, Text::DelayButton, &Settings::delayButton},
+    {Kind::Heading, Text::SnipsGroup},
+    {Kind::Switch, Text::PointerInSnips, &Settings::pointerInSnips},
+    {Kind::Heading, Text::DrawingGroup},
+    {Kind::Switch, Text::DrawTools, &Settings::drawTools},
     {Kind::Heading, Text::TrayGroup},
     {Kind::Switch, Text::ShowTrayIcon, &Settings::trayIcon},
 };
@@ -31,7 +35,7 @@ constexpr PageRow Panel[] = {
     {Kind::Switch, Text::Magnifier, &Settings::panelMagnifier},
     {Kind::Switch, Text::PanelPosition, &Settings::panelPosition},
     {Kind::Switch, Text::PanelSize, &Settings::panelSize},
-    {Kind::Switch, Text::PanelColor, &Settings::panelColor},
+    {Kind::Switch, Text::PanelColor, &Settings::panelColor, Text::PanelColorHelp},
     {Kind::Switch, Text::PanelFolder, &Settings::panelFolder},
     {Kind::Heading, Text::PanelPlaceGroup},
     {Kind::TwoChoices, Text::BesidePointer, &Settings::panelInCorner, {}, Text::InCorner},
@@ -56,6 +60,7 @@ constexpr PageRow Gif[] = {
 };
 constexpr PageRow Shortcuts[] = {
     {.kind = Kind::Shortcut, .label = Text::TakeASnip, .help = Text::TakeASnipHelp, .keys = &Settings::takeKeys},
+    {Kind::Help, Text::LastAreaHelp},
     {.kind = Kind::Shortcut, .label = Text::PinLastSnip, .keys = &Settings::pinKeys},
     {.kind = Kind::Shortcut, .label = Text::SaveLastSnip, .keys = &Settings::saveKeys},
     {.kind = Kind::Shortcut, .label = Text::GifButton, .keys = &Settings::gifKeys},

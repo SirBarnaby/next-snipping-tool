@@ -478,17 +478,33 @@ void SnipFiles::keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& 
     });
 }
 
-void SnipFiles::dropOwn(SnipNumber snip) {
-    hand([this, snip] {
+void SnipFiles::dropOwn(SnipNumber snip, std::vector<std::wstring> versions) {
+    hand([this, snip, versions = std::move(versions)]() mutable {
         const auto found = items_.find(snip);
-        if (found == items_.end() || found->second.ownFile.empty() ||
-            GetFileAttributesW((found->second.ownFile + NoteEnding).c_str()) != INVALID_FILE_ATTRIBUTES) {
-            return;
+        if (found != items_.end() && !found->second.ownFile.empty()) {
+            versions.push_back(found->second.ownFile);
         }
-        DeleteFileW(found->second.ownFile.c_str());
-        found->second.ownFile.clear();
-        if (found->second.saved.place.empty()) {
+        for (const std::wstring& each : versions) {
+            if (GetFileAttributesW((each + NoteEnding).c_str()) != INVALID_FILE_ATTRIBUTES) {
+                continue;
+            }
+            DeleteFileW(each.c_str());
+            if (found != items_.end() && found->second.ownFile == each) {
+                found->second.ownFile.clear();
+            }
+        }
+        if (found != items_.end() && found->second.ownFile.empty() && found->second.saved.place.empty() && !found->second.picture) {
             items_.erase(found);
+        }
+    });
+}
+
+void SnipFiles::dropVersions(std::vector<std::wstring> versions) {
+    hand([versions = std::move(versions)] {
+        for (const std::wstring& each : versions) {
+            if (GetFileAttributesW((each + NoteEnding).c_str()) == INVALID_FILE_ATTRIBUTES) {
+                DeleteFileW(each.c_str());
+            }
         }
     });
 }

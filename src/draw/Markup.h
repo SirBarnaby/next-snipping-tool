@@ -68,11 +68,28 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
         <Canvas x:Name="Sheet" HorizontalAlignment="Left" VerticalAlignment="Top">
           <Image x:Name="Picture" Stretch="Fill"/>
           <InkCanvas x:Name="Ink"/>
+          <Canvas x:Name="Written" IsHitTestVisible="False"/>
+          <Canvas x:Name="Making"/>
           <Canvas x:Name="CropFrame" Visibility="Collapsed" Background="Transparent" ManipulationMode="None"/>
         </Canvas>
       </Grid>
     </ScrollViewer>
   </Grid>
 </Grid>)";
+
+// Where words are written. It looks like the words themselves, so nothing moves once they are done.
+inline constexpr wchar_t WritingMarkup[] = LR"(
+<TextBox xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         AcceptsReturn="True" TextWrapping="Wrap" IsSpellCheckEnabled="False" Padding="0" BorderThickness="0"
+         MinWidth="24" MinHeight="0" Background="Transparent" UseSystemFocusVisuals="False"
+         ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.VerticalScrollMode="Disabled"
+         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+  <TextBox.Resources>
+    <SolidColorBrush x:Key="TextControlBackground" Color="Transparent"/>
+    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent"/>
+    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent"/>
+  </TextBox.Resources>
+</TextBox>)";
 
 }  // namespace snip::draw
