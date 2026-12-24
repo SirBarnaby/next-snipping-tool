@@ -4,6 +4,7 @@
 #include "KeysAndPresses.h"
 #include "OnWindows.h"
 #include "controls/ControlsWindow.h"
+#include "win/Handle.h"
 
 #include "../probes/Desktop.h"
 
@@ -12,9 +13,11 @@
 #include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <thread>
 #include <vector>
 
 using namespace snip;
@@ -59,6 +62,45 @@ void holdsControls() {
 
     window.setContent(xaml::Controls::Button());  // takes the place of the first
     CHECK(window.root().Children().Size() == 1);
+}
+
+// Windows lets another program's message in while the window comes up, and whoever hears that may handle all
+// messages of this thread for a while, as a menu does.
+void comesUpWhileSomebodyTakesItsMessages() {
+    constexpr UINT TakeAll = WM_APP + 1;
+    static int taken = 0;
+    const Owned<HWND, DestroyWindow> taker(CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr));
+    SetWindowLongPtrW(taker.get(), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(static_cast<WNDPROC>([](HWND window, UINT message, WPARAM wide, LPARAM data) -> LRESULT {
+        for (MSG next; message == TakeAll && PeekMessageW(&next, nullptr, 0, 0, PM_REMOVE);) {
+            ++taken;
+            DispatchMessageW(&next);
+        }
+        return DefWindowProcW(window, message, wide, data);
+    })));
+    ControlsWindow window(unseen());
+    window.setContent(xaml::Controls::Button());
+    std::atomic<bool> isShown = false;
+    std::atomic<bool> wasStuck = false;
+    const std::jthread sender([&] {
+        while (!isShown) {
+            DWORD_PTR none = 0;
+            SendMessageTimeoutW(taker.get(), TakeAll, 0, 0, SMTO_NORMAL, 1000, &none);
+        }
+    });
+    const std::jthread rescuer([&, thread = GetCurrentThreadId()] {
+        const auto end = std::chrono::steady_clock::now() + 10s;
+        while (!isShown) {
+            if (std::chrono::steady_clock::now() > end) {
+                wasStuck = true;
+                PostThreadMessageW(thread, WM_APP, 0, 0);  // what it once waited for, or this would never end
+            }
+            Sleep(10);
+        }
+    });
+    window.show();
+    isShown = true;
+    CHECK(!wasStuck && IsWindowVisible(window.window()));
+    std::printf("somebody took %d messages while a window came up\n", taken);
 }
 
 // After a click on nothing, no control has the keyboard, and the window hears of the keys itself.
@@ -184,6 +226,7 @@ int main() {
     try {
         const Controls controls;
         holdsControls();
+        comesUpWhileSomebodyTakesItsMessages();
         hearsKeysThatNoControlGets();
         keepsDrawing();
         asksBeforeClosing();

@@ -10,11 +10,24 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 
 namespace snip::controls {
 
 namespace {
 
+// Windows shows a busy pointer for a program that has just been started, until one of its threads waits for a
+// message in this way. Otherwise that goes on for seconds. It needs a thread of its own: others may handle
+// the messages of the window's thread too, such as a menu, and take the one that it would wait for.
+void endBusyPointer() {
+    std::thread([] {
+        MSG message;
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);  // Windows only keeps messages for it after this
+        if (PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0)) {
+            GetMessageW(&message, nullptr, 0, 0);
+        }
+    }).join();
+}
 
 int scaledFor(HWND window, int size) {
     return look::scaled(size, GetDpiForWindow(window));
@@ -123,13 +136,7 @@ void ControlsWindow::setTip(const xaml::DependencyObject& control, const std::ws
 void ControlsWindow::show() const {
     fitContent();
     ShowWindow(window_, options_.unseen ? SW_SHOWNOACTIVATE : SW_SHOW);
-    // Windows shows a busy pointer for a program that has just been started, until it asks for a message in
-    // this way. Otherwise that goes on for seconds. It takes only this one, and leaves all others where they
-    // are, since nobody expects them yet.
-    if (HWND const forThread = reinterpret_cast<HWND>(-1); PostThreadMessageW(GetCurrentThreadId(), WM_APP, 0, 0)) {
-        MSG message;
-        GetMessageW(&message, forThread, WM_APP, WM_APP);
-    }
+    endBusyPointer();
 }
 
 bool ControlsWindow::bringForward() const {
