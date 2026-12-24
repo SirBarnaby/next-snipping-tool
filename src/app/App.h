@@ -19,6 +19,7 @@
 #include "win/WindowsLook.h"
 #include "win/Worker.h"
 
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -26,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace snip::app {
@@ -219,6 +221,7 @@ private:
     void rememberRecent();
     void copyWords(SnipNumber snip);  // those written on it
     void showPicture(SnipNumber snip, std::shared_ptr<const Image> picture);
+    [[nodiscard]] std::shared_ptr<const Image> cardPictureOf(SnipNumber snip);
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     void saveFromEditor(const link::Message& message, HWND from);
@@ -248,8 +251,9 @@ private:
     void keepFolders();
     void cleanUpDaily(std::uint64_t now);
     void dropUnneeded();
-    // Whether they are needed or not, since nobody could do it later.
-    void dropDeleted();
+    // For the end: hears what became of everything that is still being written, and deletes what the
+    // person has deleted, needed or not, since nobody could do it later.
+    void settle(std::chrono::milliseconds longest);
     void dropOldVersions(Known& known);
     void readSettingsAgain();
     void readLookAgain();
@@ -271,9 +275,11 @@ private:
     FileNames names_;
     std::map<SnipNumber, Known> known_;
     SnipNumber next_ = 1;
-    SnipNumber shown_ = 0;  // the one that the card is about
+    SnipNumber shown_ = 0;   // the one that the card is about
+    SnipNumber newest_ = 0;  // the last that was taken, changed or brought back, for the shortcut that pins it
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
     std::shared_ptr<const Image> latestPicture_;  // of shown_. For a GIF one picture of it
+    std::shared_ptr<const Image> newestPicture_;  // of newest_, if that is a snip
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
     std::optional<SnipNumber> toBringBack_;       // the same
     // What the card says for once, instead of where the snip is.
@@ -282,12 +288,13 @@ private:
         Text words;
     };
     std::optional<Said> said_;
-    std::optional<SnipNumber> broughtBack_;       // while the card is about it
     std::optional<Rect> areaBefore_;
     std::uint64_t cleanedUp_ = 0;                 // when, as Windows keeps the time of files
     std::deque<EditorTrouble> troubles_;  // the first one has the card
     std::optional<Notice> notice_;        // has it next
     std::shared_ptr<const Image> inPreview_;
+    // What a card about a failure shows. It can be open while many more snips are taken.
+    std::pair<SnipNumber, std::shared_ptr<const Image>> failingPicture_;
     std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
 
     SmallPictures smallPictures_;

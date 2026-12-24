@@ -122,7 +122,9 @@ public:
 
     void add(std::uint64_t recording, bool isSnip, Handle process) {
         if (!process) {
-            return;  // Windows couldn't start it
+            // Windows couldn't start it, or it is open already and only came to the front.
+            comesForward(recording, isSnip);
+            return;
         }
         std::erase_if(open_, [](const auto& each) {
             const bool isOver = WaitForSingleObject(each->process.get(), 0) == WAIT_OBJECT_0;
@@ -139,6 +141,16 @@ public:
             throwLastError("waiting for an editor");
         }
         open_.push_back(std::move(editor));
+    }
+
+    // The card may have come back since, and is in its way again.
+    void comesForward(std::uint64_t recording, bool isSnip) const {
+        const bool isOpen = std::ranges::any_of(open_, [&](const auto& each) {
+            return each->recording == recording && each->isSnip == isSnip && !each->shown && WaitForSingleObject(each->process.get(), 0) == WAIT_TIMEOUT;
+        });
+        if (isOpen) {
+            opened_(recording, isSnip);
+        }
     }
 
 private:
@@ -281,7 +293,9 @@ int runApp(const StartOrder& order, const Setup& setup) {
                        },
                    .draw =
                        [&setup, &editors](const StartOrder::Snip& snip) {
-                           if (!bringForward(Role::Editor, drawingName(setup, snip.taken), 0)) {
+                           if (bringForward(Role::Editor, drawingName(setup, snip.taken), 0)) {
+                               editors.comesForward(snip.taken, true);
+                           } else {
                                editors.add(snip.taken, true, setup.startSelf(wordsFor(snip)));
                            }
                        },

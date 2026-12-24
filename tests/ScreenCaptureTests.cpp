@@ -151,7 +151,8 @@ void followersComeAndGo(ScreenCapture& capture) {
 void findsThePointerTheSlowWay() {
     const snip::capture::Pointer pointer = snip::capture::pointerWithGdi({-100000, -100000, 100000, 100000});
     // While the PC is locked there is none.
-    CHECK(!pointer.visible || (pointer.shape && pointer.shape->width > 0 && pointer.shape->bytes.size() == pointer.shape->stride * pointer.shape->height));
+    CHECK(!pointer.visible || (pointer.shape && pointer.shape->width > 0 && pointer.shape->bytes.size() == pointer.shape->stride * pointer.shape->height *
+                                   (pointer.shape->kind == snip::capture::PointerShape::Kind::Monochrome ? 2 : 1)));
     CHECK(!pointer.visible || std::ranges::any_of(pointer.shape->bytes, [](std::byte part) { return part != std::byte{0}; }));
     CHECK(!snip::capture::pointerWithGdi({-100000, -100000, -99999, -99999}).visible);
 }

@@ -103,10 +103,10 @@ SnipView::Doors SnipSide::viewDoors() {
             .ask = [this](const SnipScene::Wish& wish, HWND owner) { ask(wish, owner); },
             .movePointer = [](Point to) { SetCursorPos(to.x, to.y); },
             .drawPointer =
-                [](Image& screen, const capture::Pointer& pointer) {
-                    recorder::PointerTracker tracker({0, 0, static_cast<int>(screen.width()), static_cast<int>(screen.height())});
+                [](Image& picture, const capture::Pointer& pointer) {
+                    recorder::PointerTracker tracker({0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())});
                     if (const auto place = tracker.placeOf(pointer); place.shape) {
-                        place.shape->draw(screen, place.left, place.top);
+                        place.shape->draw(picture, place.left, place.top);
                     }
                 }};
 }

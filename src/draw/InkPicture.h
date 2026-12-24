@@ -25,15 +25,15 @@ using StrokeOf = std::function<InkStroke(StrokeNumber stroke)>;
 [[nodiscard]] Image drawnOn(const Image& picture, const StrokeOf& strokeOf, const Sheet& sheet);
 // The whole picture with only what belongs to its ground, see groundOf().
 [[nodiscard]] Image groundPicture(const Image& picture, const StrokeOf& strokeOf, const Sheet& sheet);
-// How much room a mark takes on the picture. `right` is the right edge of that.
-[[nodiscard]] Rect boundsOf(const Mark& mark, const StrokeOf& strokeOf, int right, ui::Fonts& fonts);
+// How much room a mark takes on the picture. `whole` is all of that, from 0, 0.
+[[nodiscard]] Rect boundsOf(const Mark& mark, const StrokeOf& strokeOf, const Rect& whole, ui::Fonts& fonts);
 
-// Written words by themselves, as they are on the picture, and where. `right` is the edge of the
-// picture. The colors are multiplied by their alpha.
+// Written words by themselves, as they are on the picture, and where. The colors are multiplied by
+// their alpha.
 struct WrittenWords {
     Rect place;
     Image picture;
 };
-[[nodiscard]] WrittenWords writtenWords(const Words& words, int right);
+[[nodiscard]] WrittenWords writtenWords(const Words& words, const Rect& whole);
 
 }  // namespace snip::draw

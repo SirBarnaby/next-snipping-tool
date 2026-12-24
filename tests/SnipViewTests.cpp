@@ -66,11 +66,14 @@ struct Tested {
                                          },
                                      .movePointer = [this](Point to) { note([&] { moved.push_back(to); }); },
                                      .drawPointer =
-                                         [](Image& screen, const capture::Pointer& pointer) {
+                                         [](Image& picture, const capture::Pointer& pointer) {
                                              constexpr std::uint32_t Green = 0xFF00FF00;
-                                             std::memcpy(screen.row(static_cast<std::uint32_t>(pointer.corner.y)).data() +
-                                                             static_cast<std::size_t>(pointer.corner.x) * 4,
-                                                         &Green, sizeof Green);
+                                             const Rect whole{0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())};
+                                             if (whole.contains(pointer.corner)) {
+                                                 std::memcpy(picture.row(static_cast<std::uint32_t>(pointer.corner.y)).data() +
+                                                                 static_cast<std::size_t>(pointer.corner.x) * 4,
+                                                             &Green, sizeof Green);
+                                             }
                                          }},
                      SnipView::Known{.settings = settings, .folder = {}, .look = {}}, true);
     }
@@ -232,13 +235,18 @@ void takesTheSameAreaAgain(const graphics::Device& device) {
 }
 
 void takesThePointerIfAsked(const graphics::Device& device) {
+    capture::PointerShape dot;
+    dot.width = dot.height = 1;
+    const capture::Pointer pointer{.shape = std::make_shared<const capture::PointerShape>(dot), .corner = {200, 100}, .visible = true};
+    const Point at{Left.left + 200, Left.top + 100};
     for (const bool isWanted : {false, true}) {
         Settings settings;
         settings.pointerInSnips = isWanted;
         Tested tested(device, settings);
-        tested.pointers[0] = {.shape = std::make_shared<const capture::PointerShape>(), .corner = {200, 100}, .visible = true};
-        tested.key(Kind::Snip);
+        tested.pointers[0] = pointer;
+        tested.key(Kind::Prepare);
         tested.showBoth();
+        tested.key(Kind::Snip);
         CHECK(tested.until([&] { return tested.following() == 0; }));
         // Whoever chooses sees it too.
         const auto isGreen = [&] { return (pixelOf(tested.print(0), 200, 100) & 0xFF00) > 0x50 && (pixelOf(tested.print(0), 200, 100) & 0xFF00FF) == 0; };
@@ -246,7 +254,35 @@ void takesThePointerIfAsked(const graphics::Device& device) {
         tested.drag({Left.left + 150, Left.top + 50}, {Left.left + 300, Left.top + 150});
         CHECK(tested.until([&] { return tested.taken.size() == 1; }));
         CHECK((pixelOf(*tested.taken[0].picture, 50, 50) == 0xFF00FF00) == isWanted && isCutFrom(tested.taken[0]) != isWanted);
+        // A snip beside it, and over both screens
+        tested.key(Kind::Snip);
+        tested.showBoth();
+        tested.drag({Left.left + 201, Left.top + 50}, {Left.left + 300, Left.top + 150});
+        CHECK(tested.until([&] { return tested.taken.size() == 2; }) && isCutFrom(tested.taken[1]));
+
+        // C reads the color under the pointer, and not that of the pointer.
+        tested.key(Kind::Snip);
+        tested.showBoth();
+        tested.mouse(WM_MOUSEMOVE, at);
+        CHECK(test::waitFor(
+            [&] {
+                tested.key(Kind::Color);
+                return !tested.isOpen;
+            },
+            test::sleepBriefly));
+        CHECK(tested.wishes.back().number == static_cast<int>(colorAt(at.x, at.y) & 0xFFFFFF));
     }
+
+    // Without the keys held before, the picture comes after our own window. The pointer of that moment
+    // is ours, and not what the person had.
+    Settings settings;
+    settings.pointerInSnips = true;
+    Tested late(device, settings);
+    late.pointers[0] = pointer;
+    late.key(Kind::Snip);
+    late.showBoth();
+    late.drag({Left.left + 150, Left.top + 50}, {Left.left + 300, Left.top + 150});
+    CHECK(late.until([&] { return late.taken.size() == 1; }) && isCutFrom(late.taken[0]));
 }
 
 void copiesAColor(const graphics::Device& device) {

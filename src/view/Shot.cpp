@@ -35,6 +35,7 @@ public:
               while (!stop.stop_requested()) {
                   try {
                       const Time asked = now();
+                      const capture::Pointer pointer = capture::pointerWithGdi(area);  // before what takes long
                       const Image image = capture::readWithGdi(area);
                       auto picture = std::make_shared<capture::ScreenPicture>();
                       picture->texture = graphics::makeTexture(device, image.width(), image.height(), false);
@@ -42,7 +43,6 @@ public:
                                                         static_cast<UINT>(image.stride()), 0);
                       picture->screen = area;
                       picture->appeared = asked;
-                      const capture::Pointer pointer = capture::pointerWithGdi(area);
                       follower.take({.picture = std::move(picture), .pictureChanged = true, .changed = {}, .pointer = pointer});
                   } catch (const std::exception&) {
                       follower.lost(capture::Loss::Screen);
@@ -120,34 +120,49 @@ Shot::Shot(Token, const std::vector<Sight>& sights, Worker& reader, std::functio
 
 void Shot::fix() {
     for (const Part& part : parts_) {
-        part.picture->fix();
+        part.picture->fix(drawPointer_ ? [area = part.area] { return capture::pointerWithGdi(area); } : std::function<capture::Pointer()>{});
     }
 }
 
 void Shot::read(std::size_t screen) {
     const Part& part = parts_[screen];
     const auto picture = part.picture->picture();
-    Image read = readerFor(part.device).read(*picture, picture->whole());
-    std::shared_ptr<const capture::ScreenPicture> withPointer;
-    if (drawPointer_) {
-        const capture::Pointer pointer = part.picture->pointer();
-        withPointer = picture;
-        if (pointer.visible && pointer.shape) {
-            drawPointer_(read, pointer);
-            // Whoever chooses an area sees what will be in the snip.
-            auto drawn = std::make_shared<capture::ScreenPicture>(*picture);
-            drawn->texture = graphics::makeTexture(part.device, read.width(), read.height(), false);
-            part.device.context->UpdateSubresource(drawn->texture.Get(), 0, nullptr, read.pixels().data(), static_cast<UINT>(read.stride()), 0);
-            withPointer = std::move(drawn);
-        }
-    }
-    auto pixels = std::make_shared<const Image>(std::move(read));
+    auto pixels = std::make_shared<const Image>(readerFor(part.device).read(*picture, picture->whole()));
+    // Whoever chooses an area sees what will be in the snip.
+    auto withPointer = drawPointer_ ? this->withPointer(part, *pixels) : nullptr;
     {
         const std::scoped_lock lock(mutex_);
         parts_[screen].pixels = std::move(pixels);
         parts_[screen].withPointer = std::move(withPointer);
     }
     news_();
+}
+
+std::shared_ptr<const capture::ScreenPicture> Shot::withPointer(const Part& part, const Image& pixels) const {
+    const auto picture = part.picture->picture();
+    capture::Pointer pointer = part.picture->pointer();
+    if (!pointer.visible || !pointer.shape) {
+        return picture;
+    }
+    const Rect place = Rect{pointer.corner.x, pointer.corner.y, pointer.corner.x + static_cast<int>(pointer.shape->width),
+                            pointer.corner.y + static_cast<int>(pointer.shape->height)}
+                           .intersected(picture->whole());
+    if (place.empty()) {
+        return picture;
+    }
+    // Only that small place is brought back to the graphics chip. The rest is there already.
+    const std::size_t start = static_cast<std::size_t>(place.top) * pixels.stride() + static_cast<std::size_t>(place.left) * Image::BytesPerPixel;
+    Image under = Image::fromRows(static_cast<std::uint32_t>(place.width()), static_cast<std::uint32_t>(place.height()),
+                                  pixels.pixels().subspan(start), pixels.stride());
+    pointer.corner = {pointer.corner.x - place.left, pointer.corner.y - place.top};
+    drawPointer_(under, pointer);
+    auto drawn = std::make_shared<capture::ScreenPicture>(*picture);
+    drawn->texture = graphics::makeTexture(part.device, pixels.width(), pixels.height(), false);
+    part.device.context->CopyResource(drawn->texture.Get(), picture->texture.Get());
+    const D3D11_BOX box{static_cast<UINT>(place.left),  static_cast<UINT>(place.top),    0,
+                        static_cast<UINT>(place.right), static_cast<UINT>(place.bottom), 1};
+    part.device.context->UpdateSubresource(drawn->texture.Get(), 0, &box, under.pixels().data(), static_cast<UINT>(under.stride()), 0);
+    return drawn;
 }
 
 std::shared_ptr<const capture::ScreenPicture> Shot::picture(std::size_t screen) const {
@@ -198,6 +213,13 @@ Image Shot::cut(const Rect& area, std::span<const Point> line) const {
                 std::memcpy(to.data() + static_cast<std::size_t>(there.left + part.area.left - area.left) * Image::BytesPerPixel,
                             from.data() + static_cast<std::size_t>(there.left) * Image::BytesPerPixel,
                             static_cast<std::size_t>(there.width()) * Image::BytesPerPixel);
+            }
+        }
+        for (const Part& part : parts_) {
+            capture::Pointer pointer = drawPointer_ ? part.picture->pointer() : capture::Pointer{};
+            if (pointer.visible && pointer.shape) {
+                pointer.corner = {pointer.corner.x + part.area.left - area.left, pointer.corner.y + part.area.top - area.top};
+                drawPointer_(whole, pointer);
             }
         }
     }

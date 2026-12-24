@@ -156,6 +156,7 @@ void DrawWindow::bind() {
         takeKeys();
     });
     presenter.StrokesErased([this, takeKeys](const auto&, const auto& what) {
+        windowsErasedAt_ = snip::now();
         step([&] { drawing_.erase(numbersOf(what.Strokes())); });
         takeKeys();
     });
@@ -189,7 +190,8 @@ void DrawWindow::bind() {
             if (isDone) {
                 endWriting();
             }
-            key.Handled(isDone || (key.Key() == VirtualKey::S && isDown(VirtualKey::Control) &&
+            // AltGr counts as Ctrl and Alt, and writes a letter on many keyboards.
+            key.Handled(isDone || (key.Key() == VirtualKey::S && isDown(VirtualKey::Control) && !isDown(VirtualKey::Menu) &&
                                    press(key.Key(), true, isDown(VirtualKey::Shift))));
             return;
         }
@@ -202,7 +204,10 @@ void DrawWindow::bind() {
             fit();
         }
     });
-    room_.ViewChanged([this](const auto&, const auto&) { showCropFrame(); });
+    room_.ViewChanged([this](const auto&, const auto&) {
+        showCropFrame();
+        showMaking();  // the frame and the button keep their size on the screen
+    });
     room_.DirectManipulationStarted([this](const auto&, const auto&) { isFitted_ = false; });
     room_.PointerWheelChanged([this](const auto&, const auto&) { isFitted_ = isFitted_ && !isDown(VirtualKey::Control); });
 
@@ -235,7 +240,10 @@ void DrawWindow::run(Command command) {
     switch (command) {
         case Command::Undo: step([this] { drawing_.undo(); }); break;
         case Command::Redo: step([this] { drawing_.redo(); }); break;
-        case Command::Crop: step([this] { cropping_ = drawing_.now().crop; }); break;
+        case Command::Crop:
+            chooseBlur(std::nullopt);
+            step([this] { cropping_ = drawing_.now().crop; });
+            break;
         case Command::Done: step([this] { drawing_.cropTo(*std::exchange(cropping_, std::nullopt)); }); break;
         case Command::Cancel: step([this] { cropping_.reset(); }); break;
         case Command::Copy: life_.copy(now()); goOn(); break;
@@ -293,7 +301,10 @@ void DrawWindow::step(const std::function<void()>& change) {
     const bool wasCropping = cropping_.has_value();
     change();
     if (drawing_.now().marks != before.marks) {
-        chooseBlur(std::nullopt);
+        // Both speak of a mark by its place in the list, which is another one now.
+        making_.reset();
+        chosenBlur_.reset();
+        showMaking();
         showMarks();
     }
     showSheet();
@@ -349,8 +360,7 @@ StrokeOf DrawWindow::strokeOf() const {
 // Makes the sheet show what the drawing says.
 void DrawWindow::showMarks() {
     const Sheet& sheet = drawing_.now();
-    const int right = drawing_.picture().right;
-    const auto isGround = groundOf(sheet, [&](const Mark& mark) { return boundsOf(mark, strokeOf(), right, fonts_); });
+    const auto isGround = groundOf(sheet, [&](const Mark& mark) { return boundsOf(mark); });
     std::vector<Mark> ground;
     std::vector<StrokeNumber> strokes;
     std::vector<Words> words;
@@ -378,8 +388,9 @@ void DrawWindow::showMarks() {
     if (words != wordsShown_) {
         const auto children = part<xaml::Controls::Canvas>(content_, L"Written").Children();
         children.Clear();
+        wordsShown_.clear();  // if one can't be drawn, all of them are tried again next time
         for (const Words& each : words) {
-            const WrittenWords written = writtenWords(each, right);
+            const WrittenWords written = writtenWords(each, drawing_.picture());
             xaml::Media::Imaging::WriteableBitmap bitmap{nullptr};
             controls::copyInto(bitmap, written.picture);
             const xaml::Controls::Image image;
@@ -595,8 +606,9 @@ constexpr std::pair<DrawWindow::Tool, const wchar_t*> OwnPens[] = {
 };
 constexpr std::uint32_t FirstOwn = 100;  // as it is stored. Windows' own have small numbers
 
-// The place in the palette that comes nearest.
-int nearestTo(const xaml::Media::BrushCollection& palette, winrt::Windows::UI::Color wanted) {
+}  // namespace
+
+int DrawWindow::nearestTo(const winrt::Windows::Foundation::Collections::IVector<xaml::Media::Brush>& palette, winrt::Windows::UI::Color wanted) {
     int nearest = 0;
     int least = 3 * 256;
     for (std::uint32_t i = 0; i < palette.Size(); ++i) {
@@ -611,8 +623,6 @@ int nearestTo(const xaml::Media::BrushCollection& palette, winrt::Windows::UI::C
     }
     return nearest;
 }
-
-}  // namespace
 
 std::vector<std::pair<InkToolbarPenButton, std::wstring>> DrawWindow::pens() const {
     std::vector<std::pair<InkToolbarPenButton, std::wstring>> all;

@@ -647,6 +647,23 @@ int redIn(const Image& picture, const Rect& area) {
     return red;
 }
 
+// If something went wrong, its window would lie over all that comes next, or ask a question.
+void closeDrawing() {
+    HWND const window = seenWindow(L"SnippingControls");
+    if (!window) {
+        return;
+    }
+    say("        the window for drawing was still open\n");
+    DWORD id = 0;
+    GetWindowThreadProcessId(window, &id);
+    const snip::Handle process(OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, id));
+    if (process) {
+        TerminateProcess(process.get(), 0);
+        WaitForSingleObject(process.get(), 5000);
+    }
+    sleepFor(1000);
+}
+
 // An arrow, a box, words and a blur, with the mouse and the keyboard, and then the eraser.
 void drawsOnOne(const Journey& journey) {
     const auto before = journey.filesIn(journey.saved).size();
@@ -665,9 +682,9 @@ void drawsOnOne(const Journey& journey) {
     }
     const auto on = [&](int x, int y) { return Point{sheet->place.left + x * sheet->place.width() / 600, sheet->place.top + y * sheet->place.height() / 400}; };
     const auto choose = [&](const wchar_t* tool) {
-        const auto button = journey.reader.find(window, UIA_RadioButtonControlTypeId, tool, false);
+        const auto button = journey.reader.find(window, UIA_CustomControlTypeId, tool, false);
         if (!button) {
-            for (const auto& each : journey.reader.all(window, UIA_RadioButtonControlTypeId)) {
+            for (const auto& each : journey.reader.all(window, UIA_CustomControlTypeId)) {
                 say("        there is \"%ls\"\n", each.name.c_str());
             }
             throw Missing("a tool is missing");
@@ -681,7 +698,9 @@ void drawsOnOne(const Journey& journey) {
         return found && found->isOn;
     };
     for (const auto& [tool, words] : {std::pair{L"Ballpoint pen", "a line with the pen"}, std::pair{L"Arrow", "an arrow"}, std::pair{L"Blur", "a blur"}}) {
-        choose(tool);
+        if (std::wstring_view(tool) != L"Ballpoint pen") {  // it is chosen from the start, and a second click opens its colors
+            choose(tool);
+        }
         drag(on(60, 250), on(260, 340));
         sleepFor(400);
         const bool isDrawn = isOn(L"Undo") && !isOn(L"Redo");
@@ -737,12 +756,17 @@ void drawsOnOne(const Journey& journey) {
 
     choose(L"Eraser");
     clickAt(on(90, 200));  // the words, which Windows' own eraser doesn't know
-    clickAt(on(120, 60));  // and the arrow, which it does
+    sleepFor(300);
+    clickAt(on(120, 60));  // the arrow, which it takes only if it is moved over it
     sleepFor(500);
     const auto erased = save();
     expect(erased && redIn(*erased, {50, 170, 230, 230}) == 0, "the eraser takes the words");
     expect(erased && redIn(*erased, {30, 40, 210, 80}) == 0 && redIn(*erased, {250, 30, 430, 130}) > 1500, "and the arrow, and leaves the box");
-    for (int i = 0; i < 8; ++i) {
+    drag(on(340, 25), on(340, 60));  // over the edge of the box
+    sleepFor(500);
+    const auto rubbed = save();
+    expect(rubbed && redIn(*rubbed, {250, 30, 430, 130}) == 0, "rubbing over the box takes it too");
+    for (int i = 0; i < 10; ++i) {
         tapWith({VK_LCONTROL}, 'Z');
         sleepFor(120);
     }
@@ -833,7 +857,15 @@ int wmain(int argc, wchar_t** argv) {
             {"From the preview into File Explorer", [&] { dragsOutOfThePreview(journey); }},
             {"One of the recent snips", [&] { bringsOneBack(journey); }},
             {"The same area, and a color", [&] { pressesItsKeys(journey); }},
-            {"Drawing", [&] { drawsOnOne(journey); }},
+            {"Drawing", [&] {
+                 try {
+                     drawsOnOne(journey);
+                 } catch (const Missing&) {
+                     closeDrawing();
+                     throw;
+                 }
+                 closeDrawing();
+             }},
             {"What is written on a snip", [&] { readsOne(journey); }},
             {"The pointer", [&] { takesThePointer(journey); }},
             {"Beside Windows' own tool, in turns", [] { timesBoth(); }},

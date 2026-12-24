@@ -21,8 +21,9 @@ public:
     // on picture() stays the same.
     explicit SnipPicture(Ready ready) : ready_(std::move(ready)) {}
 
-    // S was pressed.
-    void fix();
+    // S was pressed. If there is no picture yet, the pointer may be another by the time there is one,
+    // since our own window comes in between. Then `pointerNow` says what it is, if anybody cares.
+    void fix(const std::function<capture::Pointer()>& pointerNow = {});
     // Null until it is ready.
     [[nodiscard]] std::shared_ptr<const capture::ScreenPicture> picture() const;
     // As it was then. It isn't in the picture.
@@ -40,6 +41,7 @@ private:
     mutable std::mutex mutex_;
     std::shared_ptr<const capture::ScreenPicture> newest_;
     capture::Pointer pointer_;
+    bool isPointerFixed_ = false;
     bool isWanted_ = false;
     bool isReady_ = false;
 };

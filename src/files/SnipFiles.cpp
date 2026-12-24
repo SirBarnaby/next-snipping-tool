@@ -128,8 +128,17 @@ void SnipFiles::findRecent() {
         if (stampOf(snip.ownFile) == 0) {
             snip.ownFile.clear();
         }
-        const bool isLeft = std::ranges::any_of(left_, [&](const Left& left) { return left.ownFile == snip.ownFile; });
-        if (snip.taken + Day < now || isLeft || (snip.ownFile.empty() && snip.saved.place.empty())) {
+        for (std::wstring& each : snip.versions) {
+            each = pathIn(ownFolder_, each);
+        }
+        std::erase_if(snip.versions, [](const std::wstring& each) { return stampOf(each) == 0; });
+        const auto left = std::ranges::find(left_, snip.ownFile, &Left::ownFile);
+        if (!snip.ownFile.empty() && left != left_.end()) {
+            left->place = snip.place;
+            left->versions = std::move(snip.versions);
+            continue;
+        }
+        if (snip.taken + Day < now || (snip.ownFile.empty() && snip.saved.place.empty())) {
             continue;
         }
         snip.number = firstFreeNumber();
@@ -418,6 +427,7 @@ void SnipFiles::deliverAgain(SnipNumber snip, Item& item) {
         events_.failed(snip, reasonFor(GetLastError(), ownFolder_));
         return;
     }
+    isDelivering_ = true;
     const std::uint64_t there = stampOf(item.saved.place);
     Written file;
     if (there == item.saved.stamp && there != 0) {
@@ -427,6 +437,7 @@ void SnipFiles::deliverAgain(SnipNumber snip, Item& item) {
         file = writeInto(folder, there == 0 ? item.stem : nextName(item.stem), endingOf(item.ownFile), *bytes,
                          item.fileTime, write_);
     }
+    isDelivering_ = false;
     // If it failed, it waits for that folder like any other. A file that is in use there keeps its
     // name, and this one gets its own beside it.
     tell(snip, item, file, folder);
@@ -450,12 +461,21 @@ void SnipFiles::move(SnipNumber snip, Folder folder) {
     });
 }
 
+std::optional<std::vector<std::byte>> SnipFiles::readSaved(const Saved& saved) {
+    if (saved.place.empty()) {
+        return std::nullopt;
+    }
+    isDelivering_ = true;  // so that the end of the program doesn't wait for it
+    auto bytes = stampOf(saved.place) == saved.stamp ? readWhole(saved.place) : std::nullopt;
+    isDelivering_ = false;
+    return bytes;
+}
+
 void SnipFiles::keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& saved) {
     hand([this, snip, recording, saved] {
-        const bool isSame = !saved.place.empty() && stampOf(saved.place) == saved.stamp;
-        const auto bytes = isSame ? readWhole(saved.place) : std::nullopt;
+        const auto bytes = readSaved(saved);
         if (!bytes) {
-            events_.refused(snip, isSame ? SaveFailure::FileInUse : SaveFailure::FolderGone, Version::Copied);
+            events_.refused(snip, SaveFailure::FolderGone, Version::Copied);
             return;
         }
         const std::wstring place = freePlace(stemOf(saved.place), endingOf(saved.place));
@@ -547,6 +567,11 @@ void SnipFiles::hand(std::function<void()> work) {
         work_.push_back(std::move(work));
         changed_.notify_all();
     }
+}
+
+bool SnipFiles::settle(std::chrono::milliseconds longest) {
+    std::unique_lock lock(mutex_);
+    return changed_.wait_for(lock, longest, [this] { return work_.empty() && !isBusy_; });
 }
 
 bool SnipFiles::finish(std::chrono::milliseconds longest) {
