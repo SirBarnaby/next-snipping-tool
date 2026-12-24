@@ -217,7 +217,7 @@ The pictures that `EditGif` makes have been looked at: 16 states in light and da
 10. "Finishing the GIF" and "Copied" over the picture, an error row, and the question at closing, also answered with a very quick Enter.
 11. The keyboard alone: Tab through everything, the line around what has the focus, and Tab from the strip to its ends.
 12. Narrator through all of it. Whether it says "6 of 8" twice in the strip, and whether it reads the whole question at closing (both unsure).
-13. Windows' text size at 150% and 225%: nothing cut off below the frames and in the row of times.
+13. Windows' text size at 150% and 225%, changed while the window is open. Opened with it, `EditorWindowTests` checks that every word is there as a whole, and `EditGif` draws it.
 14. The editor from the card: Edit, Edit again while it is open, closing with Save, and a full disk.
 
 ## Native look
@@ -489,7 +489,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
 - `WholeAppTests` goes through the real program, with its app, view, recorder and editor. Only the screen is made up: from the shortcut over the area and the card to the editor and the file in the folder, with a snip in the middle, Cancel and Undo, no folder, a window as the area, and Exit while it records.
-- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar dragged over the area, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It also compares how quickly a snip comes with a recording running and without. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, light and dark, at 100 and 150%, and a short one in high contrast, with `SnippingInPictures`, whose windows don't stay out of pictures.
+- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar dragged over the area, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It also compares how quickly a snip comes with a recording running and without. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, light and dark, at 100 and 150%, and a short one each in high contrast and with larger text, with `SnippingInPictures`, whose windows don't stay out of pictures.
 - `GifClipTests` opens GIFs from their files and saves them again, whole and broken off. Every pixel must come back.
 - `GifFrames` against `GifReader`, on our own GIFs and on hand-made ones with everything the format allows, and on about 1,000 damaged files.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.

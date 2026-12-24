@@ -10,6 +10,7 @@
 #include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -40,6 +41,12 @@ template <typename Type>
 
 [[nodiscard]] inline xaml::Visibility visibleIf(bool condition) noexcept {
     return condition ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+}
+
+// How large text of this size is in Windows' controls when the person has chosen another text size, from 100 to
+// 225 percent. Small text grows more than large text.
+[[nodiscard]] inline double enlarged(double size, int textPercent) noexcept {
+    return size + std::max(18 - std::exp(1.0) * std::log(size), 0.0) * (textPercent - 100) / 100;
 }
 
 // On a canvas, in its units.
