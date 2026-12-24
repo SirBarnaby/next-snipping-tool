@@ -130,6 +130,10 @@ std::optional<std::vector<std::byte>> readWhole(const std::wstring& path) {
     return bytes;
 }
 
+DWORD moveFile(const std::wstring& from, const std::wstring& to, DWORD how) {
+    return patiently([&]() -> DWORD { return MoveFileExW(from.c_str(), to.c_str(), how) ? ERROR_SUCCESS : GetLastError(); });
+}
+
 std::vector<std::wstring> filesIn(const std::wstring& folder, const std::wstring& pattern) {
     std::vector<std::wstring> names;
     WIN32_FIND_DATAW found{};

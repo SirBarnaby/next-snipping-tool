@@ -336,7 +336,7 @@ bool SnipFiles::keep(SnipNumber snip, Item& item, const Folder* folder, std::vec
 // Moves a finished file into our own folder.
 bool SnipFiles::takeIn(SnipNumber snip, Item& item, Version version, const std::wstring& file, const Folder* folder) {
     const DWORD error = putOwn(snip, item, version, endingOf(file), folder, [&](const std::wstring& place) -> DWORD {
-        return MoveFileExW(file.c_str(), place.c_str(), 0) ? ERROR_SUCCESS : GetLastError();
+        return moveFile(file, place);
     });
     if (error != ERROR_SUCCESS) {
         events_.refused(snip, reasonFor(error, ownFolder_), version);
@@ -371,7 +371,7 @@ DWORD SnipFiles::writeWords(const std::wstring& path, const std::wstring& words)
         DeleteFileW(unfinished.c_str());
         return error;
     }
-    return MoveFileExW(unfinished.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) ? ERROR_SUCCESS : GetLastError();
+    return moveFile(unfinished, path, MOVEFILE_REPLACE_EXISTING);
 }
 
 void SnipFiles::deliver(SnipNumber snip, Item& item, const Folder& folder) {
