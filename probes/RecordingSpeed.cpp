@@ -10,6 +10,7 @@
 // Shows nothing and reads nothing from the screen. For a minute it keeps the processor
 // busy and uses more than a gigabyte in the folder for temporary files, which it empties again.
 
+#include "Pace.h"
 #include "Photo.h"
 #include "Timing.h"
 
@@ -37,6 +38,7 @@
 #include <thread>
 #include <utility>
 
+using probe::Pace;
 using probe::Samples;
 using probe::setColor;
 using probe::ticks;
@@ -145,32 +147,6 @@ private:
     std::filesystem::path path_;
 };
 
-// Waits for even points in time. An ordinary sleep can be 15 ms late.
-class Pace {
-public:
-    Pace()
-        : timer_(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-                                        TIMER_ALL_ACCESS)) {
-        if (!timer_) {
-            snip::throwLastError("CreateWaitableTimerEx");
-        }
-    }
-    // Returns how much later than asked it is.
-    double waitUntil(double ms) const {
-        if (const double left = ms - toMs(ticks() - start_); left > 0) {
-            LARGE_INTEGER due{};
-            due.QuadPart = -static_cast<LONGLONG>(left * 10000);
-            SetWaitableTimer(timer_.get(), &due, 0, nullptr, nullptr, FALSE);
-            WaitForSingleObject(timer_.get(), INFINITE);
-        }
-        return toMs(ticks() - start_) - ms;
-    }
-
-private:
-    snip::Handle timer_;
-    std::int64_t start_ = ticks();
-};
-
 // As in the app.
 void workInTheBackground() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
 
@@ -218,13 +194,16 @@ void timeRecording(const Scene& scene, const std::filesystem::path& folder, Enco
     const std::string lateName = scene.name + ", picture made too late by";
     Samples giving(givingName.c_str());
     Samples late(lateName.c_str());
+    Image picture(Width, Height);
     const Pace pace;
     for (int frame = 0; frame < FrameCount; ++frame) {
         pace.waitUntil(frame * StepMs);
-        Image picture = pipeline.spareImage();
         scene.draw(frame, picture);
+        snip::recorder::Patch patch = pipeline.sparePatch();
+        patch.begin(snip::recorder::TileSet::all({.width = Width, .height = Height}));
+        patch.fill(picture);
         const std::int64_t start = ticks();
-        pipeline.add({.picture = std::move(picture), .pointer = {}, .start = Step * frame});
+        pipeline.add({.changed = std::move(patch), .pointer = {}, .start = Step * frame});
         giving.add(toMs(ticks() - start));
         late.add(std::max(pace.waitUntil(frame * StepMs) - StepMs, 0.0));
     }

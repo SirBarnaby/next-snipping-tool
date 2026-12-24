@@ -47,6 +47,9 @@ public:
     // They all come through `later`. The number is the recording's, by which its editor knows it too.
     struct Events {
         std::function<void()> changed;  // what the tray menu has to say
+        // Where the bar of the recording is on the desktop, so that nothing else goes there. Again
+        // whenever that changes, and empty once it is gone or can't be seen.
+        std::function<void(const Rect& place)> barMoved;
         // It is over and its GIF is being finished. One of the next two follows.
         std::function<void(std::uint64_t number, std::shared_ptr<const Image> still, const Rect& where, RecordingEnd reason)>
             stopped;
@@ -93,6 +96,10 @@ public:
     // The editor's process. Null if there is one already, which comes to the front, or if it can't
     // be started.
     [[nodiscard]] Handle openEditor(std::uint64_t number, const link::Message::Saved& saved);
+    // What the editor behind that window has made of it, while it waits for the answer to its message.
+    // Once the app has the GIF for good it calls the result, and Edit goes on from there. Null if there
+    // is nothing to take, and then Edit stays at the version before.
+    [[nodiscard]] std::function<void()> takeEdited(std::uint64_t number, HWND from, const link::Message::Edited& edited);
     // The app doesn't need it any more. While its editor is open it stays all the same.
     void release(std::uint64_t number);
     // Takes release() back, for a GIF that the editor has saved since. False if it is gone.
@@ -129,6 +136,7 @@ private:
     [[nodiscard]] bool isBusy() const;
 
     void showBar(std::uint64_t number, Entry& entry, const Wanted& wanted);
+    void endBar(Entry& entry);
     void pauseOrResume(std::uint64_t number, Time pressed);
     void cancel(std::uint64_t number, Time pressed);
     void over(std::uint64_t number, Entry& entry);
@@ -138,7 +146,7 @@ private:
     void repair(std::uint64_t number, std::filesystem::path file);
     void giveUp(std::uint64_t number, Entry& entry, NoGif what, const std::exception_ptr& why);
     void endSession(Entry& entry);
-    void inBackground(std::function<void()> work);
+    void inBackground(const std::function<void()>& work);
     void checkDone();
 
     Setup setup_;

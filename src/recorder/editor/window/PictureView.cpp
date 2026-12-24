@@ -76,6 +76,8 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
       cropFrame_(part<xaml::Controls::Canvas>(window, L"CropFrame")),
       maker_(PicturesKept, [this, later] { later([this] { showLatest(); }); }) {
     whole_ = putIntoControl(part<xaml::Controls::Border>(window, L"PicturePlace"));
+    // The keys are for the frames from the start. Before this moment nothing can take the focus.
+    whole_.Loaded([this](const auto&, const auto&) { focus(); });
     room_.SizeChanged([this](const auto&, const auto&) { fit(); });
     ground_.PointerPressed([this](const auto&, const auto& pointer) { press(pointer); });
     ground_.PointerMoved([this](const auto&, const auto& pointer) { move(pointer); });
@@ -202,6 +204,7 @@ std::optional<CropGrip> PictureView::gripUnder(Point at, bool isFinger) const {
 
 void PictureView::press(const xaml::Input::PointerRoutedEventArgs& pointer) {
     whole_.Focus(xaml::FocusState::Pointer);
+    pointer.Handled(true);  // or whatever is around it would want the focus too
     const auto point = pointer.GetCurrentPoint(room_);
     if (!place_ || point.Properties().IsRightButtonPressed() || point.Properties().IsMiddleButtonPressed()) {
         return;

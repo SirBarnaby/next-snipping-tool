@@ -68,11 +68,14 @@ struct Clip {
     // The painted part of those frames stays as it was in the frame before them. If the range
     // starts at the first frame, that one stays in the others.
     void freeze(FrameRange range, const Mask& mask);
+    // The painted part of every frame becomes what it is in that one.
+    void freezeAll(std::size_t stays, const Mask& mask);
 
     friend bool operator==(const Clip&, const Clip&) = default;
 
 private:
     void checkRange(FrameRange range) const;
+    void takeFrom(std::size_t source, FrameRange range, const Mask& mask);
 };
 
 }  // namespace snip::recorder

@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -15,7 +17,8 @@ namespace snip::recorder::editor {
 namespace {
 
 constexpr std::uint32_t Mark = 0x47494E53;  // "SNIG"
-constexpr std::uint32_t Version = 1;
+constexpr std::uint32_t EditedMark = 0x45494E53;  // "SNIE"
+constexpr std::uint32_t Version = 2;
 constexpr std::uint32_t NoShape = 0xFFFFFFFF;
 
 // More than a day of a whole large screen. A list that asks for more is damaged.
@@ -36,6 +39,7 @@ public:
             put(static_cast<std::uint32_t>(letter));
         }
     }
+    void put(const Writer& other) { out_.insert(out_.end(), other.out_.begin(), other.out_.end()); }
     void putCount(std::size_t count) { put(static_cast<std::uint32_t>(count)); }
     [[nodiscard]] std::vector<std::byte> done() { return std::move(out_); }
 
@@ -104,21 +108,57 @@ void putPicture(Writer& out, const StoredPicture& picture, const StoredPicture* 
     }
 }
 
+// The files that the places in a list are about.
+class TileFiles {
+public:
+    TileFiles(PictureStore& store, std::span<const std::byte> recorded, std::span<const std::byte> edited)
+        : store_(store), recorded_(recorded), edited_(edited) {}
+
+    [[nodiscard]] Tile at(std::uint64_t place, std::size_t pixels) {
+        if ((place & InEditedFile) == 0) {
+            const std::span<const std::byte> packed = after(recorded_, place);
+            // Whatever is there, unpacking takes no more than this. Only near the end of the file it
+            // has to be looked at.
+            require(packed.size() >= pixels * MostBytesPerPixel || packedSize(packed, pixels),
+                    "A tile that goes on after the end of the file");
+            return packed.data();
+        }
+        const auto [known, isNew] = copied_.try_emplace(place);
+        if (isNew) {
+            const std::span<const std::byte> packed = after(edited_, place & ~InEditedFile);
+            const std::optional<std::size_t> size = packedSize(packed, pixels);
+            require(size.has_value(), "A tile that goes on after the end of the file");
+            known->second = {.tile = store_.storeTile(packed.first(*size)), .pixels = pixels};
+        }
+        require(known->second.pixels == pixels, "A tile in a place of another size");
+        return known->second.tile;
+    }
+
+private:
+    struct Copied {
+        Tile tile = nullptr;
+        std::size_t pixels = 0;
+    };
+
+    static std::span<const std::byte> after(std::span<const std::byte> file, std::uint64_t place) {
+        require(place < file.size(), "A tile outside the file");
+        return file.subspan(static_cast<std::size_t>(place));
+    }
+
+    PictureStore& store_;
+    std::span<const std::byte> recorded_;
+    std::span<const std::byte> edited_;
+    std::unordered_map<std::uint64_t, Copied> copied_;
+};
+
 // Goes on from the tiles of the picture before.
-void getPicture(Reader& in, std::vector<Tile>& tiles, const PictureStore& store, std::span<const std::byte> file) {
+void getPicture(Reader& in, std::vector<Tile>& tiles, const PictureStore& store, TileFiles& files) {
     const std::size_t changes = in.getCount(BytesPerTile);
     for (std::size_t i = 0; i < changes; ++i) {
         const auto tile = in.get<std::uint32_t>();
         const auto place = in.get<std::uint64_t>();
         require(tile < tiles.size(), "A tile outside the picture");
-        require(place < file.size(), "A tile outside the file");
-        // Whatever is there, unpacking takes no more than this. Only near the end of the file it
-        // has to be looked at.
-        const std::span<const std::byte> packed = file.subspan(static_cast<std::size_t>(place));
-        const std::size_t pixels = store.pixelsInTile(tile);
-        require(packed.size() >= pixels * MostBytesPerPixel || holdsPixels(packed, pixels),
-                "A tile that goes on after the end of the file");
-        tiles[tile] = packed.data();
+        tiles[tile] = files.at(place, store.grid().pixelsIn(tile));
     }
     require(std::ranges::find(tiles, nullptr) == tiles.end(), "A picture with a hole");
 }
@@ -159,19 +199,77 @@ constexpr std::size_t BytesPerFrame = 2 * sizeof(std::uint32_t) + 3 * sizeof(std
 template <typename Shared>
 class Numbers {
 public:
+    Numbers() = default;
+    ~Numbers() = default;
+    Numbers(const Numbers&) = delete;
+    Numbers& operator=(const Numbers&) = delete;
+
     std::uint32_t of(const std::shared_ptr<const Shared>& each) {
         const auto [known, isNew] = numbers_.try_emplace(each.get(), static_cast<std::uint32_t>(all_.size()));
         if (isNew) {
-            all_.push_back(each.get());
+            all_.push_back(each);
         }
         return known->second;
     }
-    [[nodiscard]] const std::vector<const Shared*>& all() const noexcept { return all_; }
+    [[nodiscard]] const std::vector<std::shared_ptr<const Shared>>& all() const noexcept { return all_; }
 
 private:
     std::unordered_map<const Shared*, std::uint32_t> numbers_;
-    std::vector<const Shared*> all_;
+    std::vector<std::shared_ptr<const Shared>> all_;
 };
+
+struct SharedParts {
+    SharedParts() = default;
+    explicit SharedParts(const Clip& clip) {
+        for (const ClipFrame& frame : clip.frames) {
+            pictures.of(frame.picture);
+            if (frame.pointer.shape) {
+                shapes.of(frame.pointer.shape);
+            }
+        }
+    }
+    ~SharedParts() = default;
+    SharedParts(const SharedParts&) = delete;
+    SharedParts& operator=(const SharedParts&) = delete;
+
+    Numbers<StoredPicture> pictures;
+    Numbers<PointerShape> shapes;
+};
+
+// Whoever reads it knows already what is in `known`, which the rest of the clip is added to.
+void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& placeOf) {
+    const std::size_t knownPictures = known.pictures.all().size();
+    const std::size_t knownShapes = known.shapes.all().size();
+    Writer frames;
+    for (const ClipFrame& frame : clip.frames) {
+        frames.put(known.pictures.of(frame.picture));
+        frames.put(frame.pointer.shape ? known.shapes.of(frame.pointer.shape) : NoShape);
+        frames.put(static_cast<std::int32_t>(frame.pointer.left));
+        frames.put(static_cast<std::int32_t>(frame.pointer.top));
+        frames.put(static_cast<std::int32_t>(frame.delay.count()));
+    }
+
+    const std::size_t tiles = clip.store->grid().count();
+    const auto& pictures = known.pictures.all();
+    out.putCount(pictures.size() - knownPictures);
+    for (std::size_t i = knownPictures; i < pictures.size(); ++i) {
+        putPicture(out, *pictures[i], i == 0 ? nullptr : pictures[i - 1].get(), tiles, placeOf);
+    }
+    const auto& shapes = known.shapes.all();
+    out.putCount(shapes.size() - knownShapes);
+    for (std::size_t i = knownShapes; i < shapes.size(); ++i) {
+        putShape(out, *shapes[i]);
+    }
+    out.putCount(clip.frames.size());
+    out.put(frames);
+    out.put(clip.view.crop.left);
+    out.put(clip.view.crop.top);
+    out.put(clip.view.crop.right);
+    out.put(clip.view.crop.bottom);
+    out.put(clip.view.percent);
+    out.put(static_cast<std::uint8_t>(clip.view.showsPointer));
+    out.put(static_cast<std::uint8_t>(clip.playsBackAndForth));
+}
 
 View getView(Reader& in, const PictureStore& store) {
     View view;
@@ -186,48 +284,66 @@ View getView(Reader& in, const PictureStore& store) {
     return view;
 }
 
+Clip getClip(Reader& in, const std::shared_ptr<PictureStore>& store, const SharedParts& known, TileFiles files) {
+    std::vector<std::shared_ptr<const StoredPicture>> pictures = known.pictures.all();
+    std::vector<Tile> tiles(store->grid().count());
+    for (std::size_t i = 0; !pictures.empty() && i < tiles.size(); ++i) {
+        tiles[i] = pictures.back()->tile(i);
+    }
+    const std::size_t newPictures = in.getCount(sizeof(std::uint32_t));
+    require(std::uint64_t{newPictures} * tiles.size() <= MostTilePlaces, "More pictures than can be");
+    for (std::size_t i = 0; i < newPictures; ++i) {
+        getPicture(in, tiles, *store, files);
+        pictures.push_back(std::make_shared<const StoredPicture>(store->list(tiles)));
+    }
+    std::vector<std::shared_ptr<const PointerShape>> shapes = known.shapes.all();
+    for (std::size_t left = in.getCount(2 * sizeof(std::uint32_t)); left > 0; --left) {
+        shapes.push_back(getShape(in));
+    }
+
+    Clip clip;
+    clip.store = store;
+    clip.frames.resize(in.getCount(BytesPerFrame));
+    require(!clip.frames.empty(), "No frames");
+    std::int64_t length = 0;
+    for (ClipFrame& frame : clip.frames) {
+        const auto picture = in.get<std::uint32_t>();
+        const auto shape = in.get<std::uint32_t>();
+        require(picture < pictures.size() && (shape == NoShape || shape < shapes.size()), "A frame without its picture");
+        frame.picture = pictures[picture];
+        frame.pointer.shape = shape == NoShape ? nullptr : shapes[shape];
+        frame.pointer.left = in.get<std::int32_t>();
+        frame.pointer.top = in.get<std::int32_t>();
+        frame.delay = Hundredths{in.get<std::int32_t>()};
+        length += frame.delay.count();
+        // Twice, for playing back and forth.
+        require(frame.delay >= ShortestDelay && length <= std::numeric_limits<int>::max() / 2,
+                "A frame that shows for a time that can't be");
+    }
+    clip.view = getView(in, *store);
+    clip.playsBackAndForth = in.get<std::uint8_t>() != 0;
+    return clip;
+}
+
+void requireStart(Reader& in, std::uint32_t mark) {
+    require(in.get<std::uint32_t>() == mark, "Not a list of this kind");
+    require(in.get<std::uint32_t>() == Version, "A list of another version");
+}
+
+void requireEnd(Reader& in, std::uint32_t mark) {
+    require(in.get<std::uint32_t>() == mark && in.atEnd(), "The list doesn't end where it should");
+}
+
 }  // namespace
 
 std::vector<std::byte> packRecording(const Recording& recording, const PlaceOf& placeOf) {
-    const Clip& clip = recording.clip;
-    Numbers<StoredPicture> pictures;
-    Numbers<PointerShape> shapes;
-    Writer frames;
-    for (const ClipFrame& frame : clip.frames) {
-        frames.put(pictures.of(frame.picture));
-        frames.put(frame.pointer.shape ? shapes.of(frame.pointer.shape) : NoShape);
-        frames.put(static_cast<std::int32_t>(frame.pointer.left));
-        frames.put(static_cast<std::int32_t>(frame.pointer.top));
-        frames.put(static_cast<std::int32_t>(frame.delay.count()));
-    }
-
     Writer out;
     out.put(Mark);
     out.put(Version);
-    out.put(clip.store->width());
-    out.put(clip.store->height());
-    out.putCount(pictures.all().size());
-    const StoredPicture* before = nullptr;
-    for (const StoredPicture* const picture : pictures.all()) {
-        putPicture(out, *picture, before, PictureStore::tilesIn(clip.store->width(), clip.store->height()), placeOf);
-        before = picture;
-    }
-    out.putCount(shapes.all().size());
-    for (const PointerShape* const shape : shapes.all()) {
-        putShape(out, *shape);
-    }
-    out.putCount(clip.frames.size());
-    const std::vector<std::byte> packedFrames = frames.done();
-    for (const std::byte each : packedFrames) {
-        out.put(std::to_integer<std::uint8_t>(each));
-    }
-    out.put(clip.view.crop.left);
-    out.put(clip.view.crop.top);
-    out.put(clip.view.crop.right);
-    out.put(clip.view.crop.bottom);
-    out.put(clip.view.percent);
-    out.put(static_cast<std::uint8_t>(clip.view.showsPointer));
-    out.put(static_cast<std::uint8_t>(clip.playsBackAndForth));
+    out.put(recording.clip.store->width());
+    out.put(recording.clip.store->height());
+    SharedParts nothing;
+    putClip(out, recording.clip, nothing, placeOf);
     out.put(recording.gifBytes);
     out.put(recording.number);
     out.put(recording.saved.place);
@@ -239,53 +355,44 @@ std::vector<std::byte> packRecording(const Recording& recording, const PlaceOf& 
 Recording unpackRecording(std::span<const std::byte> list, std::span<const std::byte> pictures,
                           std::unique_ptr<BlockSource> blocks) {
     Reader in(list);
-    require(in.get<std::uint32_t>() == Mark, "Not a recording");
-    require(in.get<std::uint32_t>() == Version, "A recording of another version");
+    requireStart(in, Mark);
     const auto width = in.get<std::uint32_t>();
     const auto height = in.get<std::uint32_t>();
     require(width > 0 && width <= gif::LongestSide && height > 0 && height <= gif::LongestSide,
             "Pictures of a size that can't be");
 
     Recording recording;
-    Clip& clip = recording.clip;
-    const std::size_t pictureCount = in.getCount(sizeof(std::uint32_t));
-    std::vector<Tile> tiles(PictureStore::tilesIn(width, height));
-    require(std::uint64_t{pictureCount} * tiles.size() <= MostTilePlaces, "More pictures than can be");
-    clip.store = std::make_shared<PictureStore>(width, height, std::move(blocks));
-    std::vector<std::shared_ptr<const StoredPicture>> known;
-    for (std::size_t i = 0; i < pictureCount; ++i) {
-        getPicture(in, tiles, *clip.store, pictures);
-        known.push_back(std::make_shared<const StoredPicture>(clip.store->list(tiles)));
-    }
-
-    std::vector<std::shared_ptr<const PointerShape>> shapes(in.getCount(2 * sizeof(std::uint32_t)));
-    std::ranges::generate(shapes, [&] { return getShape(in); });
-
-    clip.frames.resize(in.getCount(BytesPerFrame));
-    require(!clip.frames.empty(), "No frames");
-    std::int64_t length = 0;
-    for (ClipFrame& frame : clip.frames) {
-        const auto picture = in.get<std::uint32_t>();
-        const auto shape = in.get<std::uint32_t>();
-        require(picture < known.size() && (shape == NoShape || shape < shapes.size()), "A frame without its picture");
-        frame.picture = known[picture];
-        frame.pointer.shape = shape == NoShape ? nullptr : shapes[shape];
-        frame.pointer.left = in.get<std::int32_t>();
-        frame.pointer.top = in.get<std::int32_t>();
-        frame.delay = Hundredths{in.get<std::int32_t>()};
-        length += frame.delay.count();
-        // Twice, for playing back and forth.
-        require(frame.delay >= ShortestDelay && length <= std::numeric_limits<int>::max() / 2,
-                "A frame that shows for a time that can't be");
-    }
-    clip.view = getView(in, *clip.store);
-    clip.playsBackAndForth = in.get<std::uint8_t>() != 0;
+    const auto store = std::make_shared<PictureStore>(width, height, std::move(blocks));
+    recording.clip = getClip(in, store, {}, TileFiles(*store, pictures, {}));
     recording.gifBytes = in.get<std::uint64_t>();
     recording.number = in.get<std::uint64_t>();
     recording.saved.place = in.getWords();
     recording.saved.stamp = in.get<std::uint64_t>();
-    require(in.get<std::uint32_t>() == Mark && in.atEnd(), "The list doesn't end where it should");
+    requireEnd(in, Mark);
     return recording;
+}
+
+std::vector<std::byte> packEdited(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes, const PlaceOf& placeOf) {
+    Writer out;
+    out.put(EditedMark);
+    out.put(Version);
+    SharedParts known(recorded);
+    putClip(out, edited, known, placeOf);
+    out.put(gifBytes);
+    out.put(EditedMark);
+    return out.done();
+}
+
+void unpackEdited(Recording& recording, std::span<const std::byte> list, std::span<const std::byte> recorded,
+                  std::span<const std::byte> edited) {
+    Reader in(list);
+    requireStart(in, EditedMark);
+    const std::shared_ptr<PictureStore>& store = recording.clip.store;
+    Clip clip = getClip(in, store, SharedParts(recording.clip), TileFiles(*store, recorded, edited));
+    const auto gifBytes = in.get<std::uint64_t>();
+    requireEnd(in, EditedMark);
+    recording.edited = std::move(clip);
+    recording.gifBytes = gifBytes;
 }
 
 }  // namespace snip::recorder::editor

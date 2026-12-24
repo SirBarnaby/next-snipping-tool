@@ -54,23 +54,18 @@ std::wstring editorName(std::uint64_t recording, const std::wstring& apart) {
     return apart + L"-" + std::to_wstring(recording);
 }
 
-bool showEditor(std::uint64_t recording, const std::wstring& apart, DWORD longestMs) {
-    for (const ULONGLONG end = GetTickCount64() + longestMs;; Sleep(20)) {
-        if (const HWND editor = link::Link::find(link::Role::Editor, editorName(recording, apart))) {
-            link::Link::letComeForward(editor);
-            if (link::Link::tell(editor, {.what = link::Message::What::ShowEditor, .recording = recording})) {
-                return true;
-            }
-        }
-        if (GetTickCount64() >= end) {
-            return false;
-        }
+bool showEditor(std::uint64_t recording, const std::wstring& apart) {
+    const HWND editor = link::Link::find(link::Role::Editor, editorName(recording, apart));
+    if (!editor) {
+        return false;
     }
+    link::Link::letComeForward(editor);
+    return link::Link::tell(editor, {.what = link::Message::What::ShowEditor, .recording = recording});
 }
 
-Handle openEditor(const Recording& recording, const std::filesystem::path& program,
+Handle openEditor(const Recording& recording, const SharedRecording* edited, const std::filesystem::path& program,
                   const std::vector<std::wstring>& words, const std::wstring& apart) {
-    return showEditor(recording.number, apart) ? Handle{} : startWith(share(recording), program, words);
+    return showEditor(recording.number, apart) ? Handle{} : startWith(share(recording), edited, program, words);
 }
 
 }  // namespace snip::recorder::editor

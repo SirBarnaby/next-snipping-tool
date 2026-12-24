@@ -5,6 +5,7 @@
 #include "recorder/editor/window/Markup.h"
 #include "text/Text.h"
 #include "win/Clock.h"
+#include "win/EvenIfItFails.h"
 
 #include <algorithm>
 #include <array>
@@ -78,14 +79,14 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
                .least = {640, 480},
                .unseen = setup.unseen}),
       content_(load(WindowMarkup)),
-      model_(setup.recording.clip),
+      model_(setup.recording.clip, setup.recording.edited),
       threads_(std::min(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), MostThreads),
-               workInTheBackground),
-      gif_(setup.recording.clip, setup.recording.gifBytes, setup.newFile, threads_,
-           [this] { inbox_.add([this] { showFinished(); }); }, FinishedGif::ShortestWait, workInTheBackground),
+               [this] { background_.join(); }),
+      gif_(setup.recording.latest(), setup.recording.gifBytes, setup.newFile, threads_,
+           [this] { inbox_.add([this] { showFinished(); }); }, FinishedGif::ShortestWait, [this] { background_.join(); }),
       life_(model_,
             {.recording = setup.recording.number,
-             .recorded = setup.recording.clip,
+             .recorded = setup.recording.latest(),
              .saved = setup.recording.saved,
              .later =
                  [this](std::function<void()> what) {
@@ -93,7 +94,8 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
                          what();
                          goOn();
                      });
-                 }},
+                 },
+             .offer = setup.offer},
             gif_, app, *this),
       question_(window_, std::wstring(text(Text::SaveChangesQuestion)),
                 [this](EditorLife::Answer answer) {
@@ -123,14 +125,13 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
 }
 
 EditorWindow::~EditorWindow() {
-    timer_.Stop();
-    progressTimer_.Stop();
-    frames_.revoke();
+    evenIfItFails([this] { timer_.Stop(); });
+    evenIfItFails([this] { progressTimer_.Stop(); });
+    evenIfItFails([this] { frames_.revoke(); });
 }
 
 void EditorWindow::run() {
     window_.show();
-    picture_.focus();
     window_.run();
 }
 
@@ -163,6 +164,8 @@ void EditorWindow::bindCommands() {
 
 void EditorWindow::bindKeys() {
     content_.KeyDown([this](const auto&, const auto& key) { hearKey(key); });
+    window_.onKey([this](const auto& key) { hearKey(key); });
+    strip_.onClickBeside([this] { picture_.focus(); });
     // The list has uses of its own for these, but here they mean something else.
     part<xaml::UIElement>(content_, L"Strip").PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
         const VirtualKey pressed = key.Key();
@@ -187,20 +190,10 @@ void EditorWindow::bindDelay() {
         delay.SelectAll();
     });
     // Before the box gets them, because it keeps some for itself.
-    delay.PreviewKeyDown([this, delay](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
-        const VirtualKey pressed = key.Key();
-        if (pressed == VirtualKey::Enter) {
-            takeDelay();
-            delay.SelectAll();
-        } else if (pressed == VirtualKey::Escape) {
-            delay.Text(delayShown_);
-            delay.SelectAll();
-        } else if (pressed == VirtualKey::Up || pressed == VirtualKey::Down) {
-            nudgeDelay(pressed == VirtualKey::Up ? 1 : -1);
-        } else {
-            return;
+    delay.PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
+        if (pressInDelay(key.Key())) {
+            key.Handled(true);
         }
-        key.Handled(true);
     });
     for (const auto& [name, label, by] :
          {std::tuple(L"Longer", Text::Longer, 1), std::tuple(L"Shorter", Text::Shorter, -1)}) {
@@ -240,7 +233,6 @@ void EditorWindow::bindSizes() {
 // What never changes.
 void EditorWindow::bindWords() {
     part<xaml::Controls::TextBlock>(content_, L"FinishedWords").Text(text(Text::FinishedGif));
-    part<xaml::Controls::TextBlock>(content_, L"NoteWords").Text(text(Text::ShowChangesNote));
     const auto close = part<xaml::Controls::Button>(content_, L"CloseProblem");
     AutomationProperties::SetName(close, text(Text::Close));
     window_.setTip(close, std::wstring(text(Text::Close)));
@@ -265,6 +257,10 @@ void EditorWindow::bindWindow() {
     window_.onClosing([this] {
         inbox_.add([this] { close(); });  // not from inside the message, because this may end the window
         return false;
+    });
+    window_.onWindowsEnds([this] {
+        takeWhatShows();
+        return life_.holdsUpWindows() ? std::wstring(text(Text::GifNotSavedYet)) : std::wstring{};
     });
     window_.onLookChanged([this](const WindowsLook&) { fitLook(); });
     content_.SizeChanged([this](const auto&, const auto&) { fitTimesRow(); });
@@ -292,11 +288,16 @@ void EditorWindow::settle() {
     strip_.settle();
 }
 
-void EditorWindow::close() {
+// What is only begun, but looks done to the person.
+void EditorWindow::takeWhatShows() {
     settle();
     if (model_.mode() == Mode::Cropping) {
-        run(Command::Done);  // what the frame shows is what the person sees as done
+        run(Command::Done);
     }
+}
+
+void EditorWindow::close() {
+    takeWhatShows();
     life_.close();
     goOn();
 }
@@ -335,6 +336,22 @@ bool EditorWindow::press(VirtualKey key, bool ctrl, bool shift) {
         case VirtualKey::End: change([&] { model_.select(last, shift); }); return true;
         case VirtualKey::Enter: return strip_.dropEnd(true);
         case VirtualKey::Escape: return strip_.dropEnd(false);
+        default: return false;
+    }
+}
+
+bool EditorWindow::pressInDelay(VirtualKey key) {
+    switch (key) {
+        case VirtualKey::Enter:
+            takeDelay();
+            picture_.focus();  // or Delete would be for the box, and not for the frame
+            return true;
+        case VirtualKey::Escape:
+            part<xaml::Controls::TextBox>(content_, L"Delay").Text(delayShown_);
+            picture_.focus();
+            return true;
+        case VirtualKey::Up:
+        case VirtualKey::Down: nudgeDelay(key == VirtualKey::Up ? 1 : -1); return true;
         default: return false;
     }
 }
@@ -456,10 +473,12 @@ void EditorWindow::showMode() {
     const Area& crop = model_.cropFrame();
     part<xaml::Controls::TextBlock>(content_, L"ModeWords")
         .Text(mode == Mode::Freezing
-                  ? winrt::hstring(text(Text::FreezeHelp))
+                  ? winrt::hstring(model_.freezesAll() ? std::wstring(text(Text::FreezeHelp))
+                                                       : text(Text::FreezeSome, {std::to_wstring(model_.selectedCount())}))
                   : winrt::hstring(text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())})));
-    const bool showsChanges = model_.look(Command::ShowChanges).isChecked && mode != Mode::Cropping;
-    part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(showsChanges));
+    part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(model_.look(Command::ShowChanges).isChecked));
+    part<xaml::Controls::TextBlock>(content_, L"NoteWords")
+        .Text(text(model_.comparedWith() || model_.isPlaying() ? Text::ShowChangesNote : Text::ShowChangesFirst));
 }
 
 void EditorWindow::showTimes() {
@@ -611,13 +630,23 @@ void EditorWindow::askToSave() {
 }
 
 void EditorWindow::hide() {
-    if (model_.isPlaying()) {
-        run(Command::Play);
-    }
+    stopPlaying();
     ShowWindow(window_.window(), SW_HIDE);
 }
 
+void EditorWindow::freeze() {
+    stopPlaying();
+    EnableWindow(window_.window(), FALSE);
+}
+
+void EditorWindow::stopPlaying() {
+    if (model_.isPlaying()) {
+        run(Command::Play);
+    }
+}
+
 void EditorWindow::show() {
+    EnableWindow(window_.window(), TRUE);
     window_.show();
     window_.bringForward();
     showProblem();
@@ -626,6 +655,7 @@ void EditorWindow::show() {
 void EditorWindow::end() { window_.close(); }
 
 void EditorWindow::tellAboutSaving() {
+    background_.hurry(life_.isBusy());
     window_.setTitle(titleWords(life_.place()));
     showButtons();
     showProblem();

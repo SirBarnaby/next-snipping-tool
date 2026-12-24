@@ -24,8 +24,10 @@ class FakeWindow final : public EditorLife::Window {
 public:
     void askToSave() override { ++asked; }
     void hide() override { isShown = false; }
+    void freeze() override { isFrozen = true; }
     void show() override {
         isShown = true;
+        isFrozen = false;
         ++shown;
     }
     void end() override { hasEnded = true; }
@@ -33,6 +35,7 @@ public:
     void tellCopied() override { ++copied; }
 
     bool isShown = true;
+    bool isFrozen = false;
     bool hasEnded = false;
     int asked = 0;
     int shown = 0;  // again
@@ -59,6 +62,10 @@ struct Editor {
     }
     void hear(What what, SaveFailure why = {}) {
         life.hear({.what = what, .recording = 42, .why = why, .saved = {.place = L"saved.gif", .stamp = 7}});
+    }
+    // The app couldn't even keep the file.
+    void lose(Task task, SaveFailure why) {
+        life.hear({.what = What::GifNotSaved, .recording = 42, .why = why, .isCopy = task == Task::Copy, .isLost = true});
     }
     void edit() { model.setDelay(*model.delay() + Hundredths{1}); }
     void closeAndSave() {
@@ -105,8 +112,88 @@ void savesHiddenAndEnds() {
     editor.closeAndSave();
     CHECK(!editor.window.isShown && !editor.window.hasEnded);
     CHECK(editor.untilSent(1) && editor.app.sent[0].what == What::SaveGif);
-    CHECK(editor.until([&] { return editor.window.hasEnded; }));  // without waiting for the answer
-    CHECK(editor.window.shown == 0 && editor.files->given + editor.files->deleted <= 1);
+    CHECK(!editor.window.hasEnded);  // the app may have no room for it
+    editor.hear(What::GifSaved);
+    CHECK(editor.window.hasEnded && editor.window.shown == 0);
+
+    // The folder is slow, but the app has the file.
+    Editor slow;
+    slow.edit();
+    slow.closeAndSave();
+    CHECK(slow.untilSent(1));
+    const Time sent = slow.clock.now;
+    CHECK(slow.until([&] { return slow.window.hasEnded; }) && slow.clock.now - sent < 4s && slow.window.shown == 0);
+
+    // It has the file and is closed, or tries again later.
+    Editor closed;
+    closed.edit();
+    closed.closeAndSave();
+    CHECK(closed.untilSent(1));
+    closed.app.there = false;
+    CHECK(closed.until([&] { return closed.window.hasEnded; }) && closed.window.shown == 0 && closed.app.started == 0);
+    Editor later;
+    later.edit();
+    later.closeAndSave();
+    CHECK(later.untilSent(1));
+    later.hear(What::GifNotSaved, SaveFailure::NetworkGone);
+    CHECK(later.window.hasEnded && later.window.shown == 0);
+}
+
+// The process may not end as long as the changes are only there.
+void staysWhenTheAppHasNoRoom() {
+    Editor editor;
+    editor.edit();
+    editor.closeAndSave();
+    CHECK(editor.untilSent(1));
+    editor.lose(Task::Save, SaveFailure::DiskFull);
+    CHECK(!editor.window.hasEnded && !editor.window.isShown);
+    CHECK(editor.untilSent(2) && editor.app.sent[1].what == What::GifNotSaved && editor.app.sent[1].why == SaveFailure::DiskFull);
+    editor.hear(What::ShowEditor);
+    CHECK(editor.window.isShown && editor.model.hasUnsavedChanges() && editor.life.problem()->why == SaveFailure::DiskFull);
+    editor.closeAndSave();
+    CHECK(editor.untilSent(3) && editor.app.sent[2].what == What::SaveGif);
+    editor.hear(What::GifSaved);
+    CHECK(editor.window.hasEnded);
+}
+
+void holdsUpWindowsWhileChangesWouldBeLost() {
+    Editor editor;
+    CHECK(!editor.life.holdsUpWindows());
+    editor.edit();
+    CHECK(editor.life.holdsUpWindows());
+    editor.life.close();
+    CHECK(editor.window.asked == 1 && editor.life.holdsUpWindows());  // the question is still open
+    editor.life.answered(Answer::Save);
+    CHECK(editor.window.isShown && editor.window.isFrozen && !editor.window.hasEnded);  // or Windows wouldn't wait
+    CHECK(editor.life.holdsUpWindows());  // it asks once more
+    CHECK(editor.untilSent(1) && editor.life.holdsUpWindows());
+    editor.hear(What::GifSaved);
+    CHECK(editor.window.hasEnded && !editor.life.holdsUpWindows());
+
+    // It is being saved, but not there yet.
+    Editor saving;
+    saving.edit();
+    saving.life.save();
+    CHECK(saving.life.holdsUpWindows());
+    saving.life.close();
+    CHECK(saving.window.asked == 0 && saving.window.isShown && saving.window.isFrozen);
+    CHECK(saving.untilSent(1));
+    saving.lose(Task::Save, SaveFailure::DiskFull);
+    // The window is still in view, so it says that itself, and can be used again.
+    CHECK(saving.window.isShown && !saving.window.isFrozen && saving.window.shown == 1 && saving.app.sent.size() == 1);
+    CHECK(saving.life.problem()->why == SaveFailure::DiskFull && saving.life.holdsUpWindows());
+
+    // The person has thought better of it, and later closes the window as usual.
+    Editor stays;
+    stays.edit();
+    CHECK(stays.life.holdsUpWindows());
+    stays.life.close();
+    stays.life.answered(Answer::Cancel);
+    stays.closeAndSave();
+    CHECK(!stays.window.isShown && !stays.window.isFrozen);
+    CHECK(!stays.life.holdsUpWindows());  // nobody sees it any more
+    stays.life.windowsEnds();
+    CHECK(stays.window.hasEnded);
 }
 
 void asksNothingWhileTheClipIsBeingSaved() {
@@ -154,10 +241,10 @@ void comesBackIfACopyFails() {
     Editor refused;
     refused.life.copy();
     CHECK(refused.untilSent(1));
-    refused.hear(What::GifNotSaved);  // the app has no such GIF any more, so the editor writes it
+    refused.lose(Task::Copy, SaveFailure::FolderGone);  // the app has no such GIF any more, so the editor writes it
     refused.life.close();
     CHECK(refused.untilSent(2));
-    refused.hear(What::GifNotSaved, SaveFailure::NoPermission);
+    refused.lose(Task::Copy, SaveFailure::NoPermission);
     CHECK(refused.window.isShown && refused.life.problem()->task == Task::Copy);
 }
 
@@ -310,6 +397,8 @@ int main() {
     closesAtOnceWithoutChanges();
     asksAboutChanges();
     savesHiddenAndEnds();
+    staysWhenTheAppHasNoRoom();
+    holdsUpWindowsWhileChangesWouldBeLost();
     asksNothingWhileTheClipIsBeingSaved();
     waitsForACopy();
     comesBackIfACopyFails();

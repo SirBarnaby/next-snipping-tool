@@ -16,9 +16,8 @@ StartOrder readStartOrder(std::span<const std::wstring> words) {
                 order.as = StartOrder::As::Editor;
                 order.recording = recording;
                 ++i;
-                if (i + 2 < words.size()) {
-                    order.pictures = words[++i];
-                    order.list = words[++i];
+                for (std::optional<std::uint64_t> handle; i + 1 < words.size() && (handle = readNumber(words[i + 1])); ++i) {
+                    order.handles.push_back(*handle);
                 }
             }
         } else if (words[i] == DrawWord && i + 2 < words.size()) {

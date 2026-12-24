@@ -49,6 +49,9 @@ public:
         return found;
     }
     [[nodiscard]] Microsoft::WRL::ComPtr<IUIAutomationElement> findNow(const std::wstring& name, CONTROLTYPEID type) const {
+        if (!root_) {
+            return nullptr;  // there is no such window, and the constructor has said so
+        }
         VARIANT words{};
         words.vt = VT_BSTR;
         words.bstrVal = SysAllocString(name.c_str());
@@ -103,23 +106,26 @@ public:
     }
 
     // Does something, and says whether Narrator would have read out these words after it.
-    bool hearsAfter(const std::wstring& words, const std::function<bool()>& act) const {
+    bool hearsAfter(const std::wstring& words, const std::function<bool()>& act) const { return hearsAllAfter({words}, act); }
+    // The same for several, which may come so fast that nobody could listen for them one by one.
+    bool hearsAllAfter(const std::vector<std::wstring>& words, const std::function<bool()>& act) const {
         Microsoft::WRL::ComPtr<IUIAutomation5> automation;
         const auto ears = Microsoft::WRL::Make<Ears>();
         if (FAILED(automation_.As(&automation)) ||
             FAILED(automation->AddNotificationEventHandler(root_.Get(), TreeScope_Subtree, nullptr, ears.Get()))) {
             return false;
         }
-        const bool heard = act() && waitFor([&] { return ears->has(words); }, sleepBriefly, PatienceMs);
+        const auto hasAll = [&] { return std::ranges::all_of(words, [&](const std::wstring& each) { return ears->has(each); }); };
+        const bool heard = act() && waitFor(hasAll, sleepBriefly, PatienceMs);
         automation->RemoveNotificationEventHandler(root_.Get(), ears.Get());
         if (!heard) {
-            std::fprintf(stderr, "instead of \"%ls\" it heard: %ls\n", words.c_str(), ears->all().c_str());
+            std::fprintf(stderr, "instead of \"%ls\" it heard: %ls\n", words.back().c_str(), ears->all().c_str());
         }
         return heard;
     }
 
 private:
-    static constexpr DWORD PatienceMs = 10000;  // the PC may be busy
+    static constexpr DWORD PatienceMs = Patience;
 
     // Hears what an app wants to be read out by itself.
     class Ears : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,

@@ -41,7 +41,10 @@ Names namesOf(Command command, bool isPlaying) {
 
 }  // namespace
 
-EditorModel::EditorModel(Clip recorded) : history_(recorded), saved_(std::move(recorded)) {}
+EditorModel::EditorModel(const Clip& recorded, const std::optional<Clip>& edited)
+    : history_(recorded), saved_(edited.value_or(recorded)) {
+    history_.change(saved_);
+}
 
 CommandLook EditorModel::look(Command command) const {
     const Names names = namesOf(command, isPlaying());
@@ -63,8 +66,8 @@ bool EditorModel::isOn(Command command) const {
         case Command::Redo: return usual ? history_.canRedo() : strokesUndone_ > 0;
         case Command::Delete: return usual && selectedCount() < frames;
         case Command::Crop:
-        case Command::Resize:
-        case Command::Freeze: return usual;
+        case Command::Resize: return usual;
+        case Command::Freeze: return usual && frames > 1;
         case Command::ShowPointer:
             return usual && std::ranges::any_of(clip().frames, [](const ClipFrame& frame) {
                        return frame.pointer.shape != nullptr;
@@ -85,9 +88,10 @@ bool EditorModel::isOn(Command command) const {
 
 bool EditorModel::isChecked(Command command) const {
     switch (command) {
-        case Command::ShowPointer: return clip().view.showsPointer;
-        case Command::ShowChanges: return showsChanges_;
-        case Command::PlayBackAndForth: return clip().playsBackAndForth;
+        // One that can't be used now isn't on either, or it would look as if it did something.
+        case Command::ShowPointer: return clip().view.showsPointer && isOn(command);
+        case Command::ShowChanges: return showsChanges_ && isOn(command);
+        case Command::PlayBackAndForth: return clip().playsBackAndForth && isOn(command);
         case Command::Crop: return mode_ == Mode::Cropping;
         case Command::Freeze: return mode_ == Mode::Freezing;
         default: return false;
@@ -139,6 +143,10 @@ void EditorModel::run(Command command, Time now) {
             break;
         case Command::ShowChanges:
             showsChanges_ = !showsChanges_;
+            // Everything in the first frame is new, so whoever turns it on there would see nothing.
+            if (showsChanges_ && !isPlaying() && selection_ == std::vector{FrameRange{}}) {
+                select(1);
+            }
             break;
         case Command::DeleteEveryOther: {
             const std::size_t stays = current_ / 2;
@@ -374,6 +382,10 @@ void EditorModel::endStroke(bool counts) {
     }
     const Clip before = clip();
     change([&](Clip& clip) {
+        if (freezesAll()) {
+            clip.freezeAll(current_, *painted);
+            return;
+        }
         for (const FrameRange& range : selection_) {
             clip.freeze(range, *painted);
         }

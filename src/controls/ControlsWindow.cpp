@@ -82,12 +82,23 @@ ControlsWindow::ControlsWindow(const Options& options)
                 LR"(<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                           Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>)")
                 .as<xaml::Controls::Grid>();
+    // Windows puts a scrolling area around all controls, which takes the focus after every click that
+    // none of them wants. Its keys come from here then. It would use some for itself, so this is before.
+    root_.PreviewKeyDown([this](const auto& root, const xaml::Input::KeyRoutedEventArgs& key) {
+        if (keyPressed_ && key.OriginalSource() == root) {
+            keyPressed_(key);
+        }
+    });
     applyLook();
     source_.Content(root_);
     fitContent();
 }
 
 ControlsWindow::~ControlsWindow() {
+    // Whoever has made this window may be half gone by now, and closing the controls lets messages in.
+    if (window_) {
+        SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
+    }
     evenIfItFails([this] { source_.Close(); });
     if (window_) {
         DestroyWindow(window_);

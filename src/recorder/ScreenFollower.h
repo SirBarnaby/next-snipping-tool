@@ -1,13 +1,14 @@
 #pragma once
 
 #include "capture/ScreenCapture.h"
-#include "core/Image.h"
 #include "core/Rect.h"
 #include "recorder/PointerTracker.h"
 #include "recorder/Recorder.h"
+#include "recorder/Tiles.h"
 
 #include <functional>
 #include <memory>
+#include <span>
 
 namespace snip::recorder {
 
@@ -18,8 +19,8 @@ namespace snip::recorder {
 // Tells a recorder what the capture says about one part of a screen.
 class ScreenFollower final : public capture::Follower {
 public:
-    // Brings a part of a picture into memory. It gets an image to use again.
-    using ReadPart = std::function<Image(const capture::ScreenPicture& picture, const Rect& part, Image reuse)>;
+    // Brings tiles of a part of a picture into memory. The upper left one begins where the part does.
+    using ReadPart = std::function<void(const capture::ScreenPicture& picture, const Rect& part, Patch& tiles)>;
 
     // `screen` is where the screen is on the desktop. If it gets another place or size, that ends
     // the recording. `isLocked` says whether the PC is locked. The recorder may still be reading
@@ -32,6 +33,8 @@ public:
     [[nodiscard]] Time nextLook(Time now) noexcept override { return recorder_.nextLook(now); }
 
 private:
+    [[nodiscard]] TileSet changedTiles(std::span<const Rect> changed) const;
+
     Recorder& recorder_;
     Rect screen_;
     Rect part_;

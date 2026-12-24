@@ -24,7 +24,8 @@ public:
 
         virtual void askToSave() = 0;  // the answer goes to answered()
         virtual void hide() = 0;
-        virtual void show() = 0;  // and to the front, also when it shows already
+        virtual void freeze() = 0;  // stays in view, but nothing can be done in it any more
+        virtual void show() = 0;    // and to the front, also when it shows already
         virtual void end() = 0;
         virtual void tellAboutSaving() = 0;  // problem() or isBusy() may say something else
         virtual void tellCopied() = 0;
@@ -50,7 +51,11 @@ public:
     // ---- The app ----
 
     void hear(const link::Message& message);
-    // Windows shuts down, and nothing may hold it up.
+    // Windows wants to shut down. True if changes would be lost that the person can see, or are
+    // still being saved. Windows waits then, but only for a window in view, so it stays there
+    // until the app has everything. An editor without a window holds nothing up.
+    [[nodiscard]] bool holdsUpWindows();
+    // Windows shuts down, whatever is lost.
     void windowsEnds();
 
     // Goes on with what is waiting. Call it again at the time it returns, if any.
@@ -86,6 +91,7 @@ private:
     Window& window_;
     SaveDesk desk_;
     State state_ = State::Shown;
+    bool windowsWaits_ = false;
     std::optional<Problem> problem_;
 };
 

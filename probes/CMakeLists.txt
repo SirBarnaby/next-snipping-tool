@@ -3,6 +3,7 @@
 function(snip_add_probe name)
   add_executable(${name} ${name}.cpp)
   target_link_libraries(${name} PRIVATE snip_options powrprof user32 wtsapi32 ${ARGN})
+  snip_bring_checker(${name})
 endfunction()
 
 # Safe on a desktop in use: shows nothing, presses nothing, keeps no picture.
@@ -44,12 +45,25 @@ snip_add_probe(ShortcutTest snip_keys dwmapi)
 # Shows nothing. Keeps the processor busy for a minute with made-up pictures.
 snip_add_probe(RecordingSpeed snip_recorder)
 
+# What a recording costs while it runs, with a made-up screen on the graphics chip
+snip_add_probe(RecordingCost snip_recorder d3d11 dxgi ole32)
+
 # Records the screen for twelve seconds and saves nothing of what it saw. Shows a small moving
 # window meanwhile.
-snip_add_probe(RecordScreen snip_recorder gdi32 shell32)
+snip_add_probe(RecordScreen snip_recorder dwmapi gdi32 shell32)
 
 # Shows nothing. Reads and plays a long GIF, which it makes in the folder for temporary files.
 snip_add_probe(PlayGif snip_recorder)
+
+# Makes GIFs as a person does, with real keys and a real mouse. Refuses to start where somebody works.
+snip_add_probe(GifJourney snip_recorder snip_files snip_link dwmapi gdi32 ole32 oleaut32 uiautomationcore windowscodecs)
+
+# The app with its windows in every picture of the screen, only for GifJourney to keep pictures of
+# them. Never give it to anyone.
+add_executable(SnippingInPictures WIN32 ../src/app/Main.cpp InPictures.cpp ${PROJECT_BINARY_DIR}/App.rc)
+target_link_libraries(SnippingInPictures PRIVATE snip_app snip_editor)
+snip_use_controls(SnippingInPictures)
+snip_bring_checker(SnippingInPictures)
 
 # Takes snips as a person does, with real keys and a real mouse, and times them beside Windows' own
 # tool. Refuses to start where somebody works.

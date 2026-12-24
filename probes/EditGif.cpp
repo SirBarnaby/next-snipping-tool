@@ -335,7 +335,6 @@ void measureLarge() {
     }
     const Clip video = recordVideo(1920, 1080, 300, std::make_unique<FileBlocks>(pictures.path));
     EditorModel model(video);
-    model.selectAll();
     freeze(model, 400, 500, 1400, 200, "freeze a wide line in 300 frames of video");
     freezeOften(model, 20);
 }

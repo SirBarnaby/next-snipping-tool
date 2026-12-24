@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, gif-recorder]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -79,3 +79,67 @@ jobs:
         with:
           name: shortcuts
           path: shortcuts.txt
+
+  # From Win+Shift+G to the saved GIF, with real keys and a real mouse.
+  journey:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    continue-on-error: true  # until the journey has shown that it finds mistakes and makes none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build
+        id: build
+        run: .\Build.ps1 -SkipTests
+
+      - name: Make a GIF
+        timeout-minutes: 10
+        run: |
+          build\probes\Release\GifJourney.exe journey build\Release\Snipping.exe
+          exit $LASTEXITCODE
+
+      # The app is never in pictures of the screen. This one is, and exists only for these.
+      - name: Make a GIF and take pictures on the way
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          build\probes\Release\GifJourney.exe journey build\probes\Release\SnippingInPictures.exe pictures
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: journey
+          path: journey
+
+      # For whoever can read the log but not download files: base64 of a zip.
+      - name: The same as text
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          Compress-Archive -Path journey\* -DestinationPath journey.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\journey.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+
+  # Microsoft's address checker finds what reads or writes where it may not.
+  addresses:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    continue-on-error: true  # until all tests have run under it once
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Configure
+        run: cmake -S . -B build-checked -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=ON
+
+      - name: Build
+        id: build
+        run: cmake --build build-checked --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build-checked -C Release --output-on-failure --no-tests=error --parallel 2
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: addresses
+          path: build-checked/Testing/Temporary/LastTest.log

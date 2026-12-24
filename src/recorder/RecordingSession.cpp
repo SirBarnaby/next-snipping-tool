@@ -1,12 +1,12 @@
 #include "recorder/RecordingSession.h"
 
-#include "recorder/Background.h"
-
 #include <algorithm>
 #include <exception>
+#include <stdexcept>
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace snip::recorder {
 namespace {
@@ -37,26 +37,36 @@ RecordingSession::OwnGif::~OwnGif() {
     }
 }
 
-ScreenSource sourceFrom(capture::ScreenCapture& capture, graphics::Device device) {
-    const capture::Screen screen = capture.screen();
-    return {.screen = screen,
-            .follow = [&capture](capture::Follower& follower) -> std::shared_ptr<void> {
-                return std::make_shared<capture::ScreenCapture::Following>(capture.follow(follower));
+void readTiles(capture::PictureReader& reader, const capture::ScreenPicture& picture, const Rect& part, Patch& tiles) {
+    std::vector<Rect> areas;
+    for (const Area& each : tiles.tiles().areas()) {
+        areas.push_back(asRect(each).moved(part.left, part.top));
+    }
+    reader.read(picture, areas, [&](const Rect& area, const std::byte* rows, std::size_t stride) {
+        tiles.fill(asArea(area.moved(-part.left, -part.top)), rows, stride);
+    });
+}
+
+ScreenSource sourceFrom(const capture::Screens::One& screen) {
+    return {.screen = screen.screen,
+            .follow = [capture = screen.capture](capture::Follower& follower) -> std::shared_ptr<void> {
+                if (!capture) {
+                    throw std::runtime_error("a turned screen can't be recorded yet");
+                }
+                return std::make_shared<capture::ScreenCapture::Following>(capture->follow(follower));
             },
             // Only one thread reads.
-            .read = [reader = std::make_shared<capture::PictureReader>(std::move(device))](
-                        const capture::ScreenPicture& picture, const Rect& part, Image reuse) {
-                return reader->read(picture, part, std::move(reuse));
-            },
+            .read = [reader = std::make_shared<capture::PictureReader>(screen.device)](
+                        const capture::ScreenPicture& picture, const Rect& part, Patch& tiles) { readTiles(*reader, picture, part, tiles); },
             .isLocked = isPcLocked,
-            .isThere = [screen] { return isStillThere(screen); }};
+            .isThere = [there = screen.screen] { return isStillThere(there); }};
 }
 
 RecordingSession::RecordingSession(ScreenSource source, const Request& request, Events events)
     : source_(std::move(source)),
       events_(std::make_shared<const Events>(std::move(events))),
       window_([this](NoticeWindow::Notice notice) { hear(notice); }),
-      threads_(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), workInTheBackground),
+      threads_(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), [this] { background_.join(); }),
       gif_(request.folder) {
     const Rect part = partOfPicture(request.area, source_.screen.area);
     auto store = std::make_shared<PictureStore>(static_cast<std::uint32_t>(part.width()),
@@ -68,10 +78,11 @@ RecordingSession::RecordingSession(ScreenSource source, const Request& request, 
                         .step = request.step,
                         .redraw = source_.screen.redraw,
                         .now = [this] { return Recorder::Moment{.time = now(), .asleep = sleepClock_.asleep()}; },
-                        .prepareWriting = workInTheBackground},
+                        .prepareWriting = [this] { background_.join(); }},
         *gif_.file, threads_,
         Events{.ended =
                    [this](RecordingEnd reason) {
+                       background_.hurry(true);
                        report([this, events = events_, reason] {
                            leaveScreen();
                            events->ended(reason);
@@ -91,10 +102,9 @@ RecordingSession::RecordingSession(ScreenSource source, const Request& request, 
                    }});
     follower_ = std::make_unique<ScreenFollower>(
         *recorder_, part, source_.screen.area,
-        [this](const capture::ScreenPicture& picture, const Rect& what, Image reuse) {
-            Image image = source_.read(picture, what, std::move(reuse));
-            keepFirst(image);
-            return image;
+        [this](const capture::ScreenPicture& picture, const Rect& what, Patch& tiles) {
+            source_.read(picture, what, tiles);
+            keepFirst(tiles);
         },
         source_.isLocked);
     watchScreen();
@@ -129,6 +139,7 @@ void RecordingSession::resume() {
 }
 
 void RecordingSession::stop(Time pressed) {
+    background_.hurry(true);  // from now on somebody waits for the GIF
     recorder_->stop(pressed);
     leaveScreen();
 }
@@ -145,11 +156,15 @@ void RecordingSession::cancel(Time pressed) {
 void RecordingSession::takeBackCancel() {
     if (recorder_->isCanceled()) {
         gif_.file->goWithTheApp(false);
+        background_.hurry(true);
         recorder_->takeBackCancel();
     }
 }
 
-Recorder::Rescue RecordingSession::rescue(std::chrono::milliseconds longest) { return recorder_->rescue(longest); }
+Recorder::Rescue RecordingSession::rescue(std::chrono::milliseconds longest) {
+    background_.hurry(true);
+    return recorder_->rescue(longest);
+}
 
 void RecordingSession::hear(NoticeWindow::Notice notice) {
     using Notice = NoticeWindow::Notice;
@@ -180,14 +195,10 @@ void RecordingSession::report(std::function<void()> tell) {
 }
 
 // For the card, which shows it before the GIF is ready, and also after Cancel.
-void RecordingSession::keepFirst(const Image& image) {
+void RecordingSession::keepFirst(const Patch& tiles) {
     const std::scoped_lock lock(mutex_);
     if (!still_) {
-        Image solid = image;
-        for (std::size_t i = Image::BytesPerPixel - 1; i < solid.pixels().size(); i += Image::BytesPerPixel) {
-            solid.pixels()[i] = std::byte{0xFF};  // the screen's alpha means nothing
-        }
-        still_ = std::make_shared<const Image>(std::move(solid));
+        still_ = std::make_shared<const Image>(tiles.toImage());  // the first one is always whole
     }
 }
 

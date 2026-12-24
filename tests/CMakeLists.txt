@@ -1,12 +1,18 @@
 # One executable per subject. A test fails by returning a non-zero exit code.
+# Only for a test that hangs. On a busy PC some need several times as long as usual.
+set(SNIP_LONGEST_TEST 300)
+if(SNIP_CHECK_ADDRESSES)
+  set(SNIP_LONGEST_TEST 900)  # the checker makes everything slower
+endif()
 function(snip_add_test name)
   add_executable(${name} ${name}.cpp)
   target_link_libraries(${name} PRIVATE snip_core ${ARGN})
   if(MSVC)
     target_sources(${name} PRIVATE QuietFailures.cpp)
   endif()
+  snip_bring_checker(${name})
   add_test(NAME ${name} COMMAND ${name})
-  set_tests_properties(${name} PROPERTIES TIMEOUT 60)
+  set_tests_properties(${name} PROPERTIES TIMEOUT ${SNIP_LONGEST_TEST})
 endfunction()
 
 snip_add_test(ImageTests)
@@ -40,6 +46,7 @@ if(MSVC)
   snip_add_test(WindowsLookTests snip_settings)
   snip_add_test(ControlsWindowTests powrprof user32 wtsapi32)
   snip_use_controls(ControlsWindowTests)
+  snip_add_test(MovingClipTests dwmapi gdi32 user32)
   snip_add_test(ClipboardTests snip_clipboard)
   set_tests_properties(ClipboardTests PROPERTIES SKIP_RETURN_CODE 77)
   snip_add_test(LinkTests snip_link)

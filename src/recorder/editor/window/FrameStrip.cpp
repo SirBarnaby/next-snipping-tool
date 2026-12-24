@@ -86,6 +86,15 @@ void FrameStrip::bindList() {
             showEnds();
             wantPicturesSoon();
         });
+        // If nobody takes such a click, the list gives the focus to the first thing in it, which is
+        // the start of the GIF. The next arrow key would cut off a frame.
+        const auto ground = xaml::Media::VisualTreeHelper::GetChild(scroller_, 0).as<xaml::UIElement>();
+        ground.PointerPressed([this](const auto&, const auto& pointer) {
+            pointer.Handled(true);
+            if (clickedBeside_) {
+                clickedBeside_();
+            }
+        });
         refresh();
     });
     list_.SizeChanged([this](const auto&, const xaml::SizeChangedEventArgs& change) {

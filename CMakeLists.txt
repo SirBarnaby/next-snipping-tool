@@ -33,6 +33,35 @@ else()
     $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>)
 endif()
 
+# Everything with Microsoft's address checker, which finds memory that is used wrongly while the tests
+# run. Needs its part of the Build Tools ("C++ AddressSanitizer").
+option(SNIP_CHECK_ADDRESSES "Build with Microsoft's address checker" OFF)
+if(MSVC AND SNIP_CHECK_ADDRESSES)
+  get_filename_component(SNIP_COMPILER_FOLDER "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  set(SNIP_CHECKER "${SNIP_COMPILER_FOLDER}/clang_rt.asan_dynamic-x86_64.dll")
+  if(NOT EXISTS "${SNIP_CHECKER}")
+    message(FATAL_ERROR "The address checker isn't there: ${SNIP_CHECKER}")
+  endif()
+  # It can't be together with these two, which CMake sets by itself for Debug.
+  string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+  foreach(kind EXE SHARED)
+    foreach(config DEBUG RELWITHDEBINFO)
+      string(REGEX REPLACE "/INCREMENTAL(:YES)?" "/INCREMENTAL:NO" CMAKE_${kind}_LINKER_FLAGS_${config}
+        "${CMAKE_${kind}_LINKER_FLAGS_${config}}")
+    endforeach()
+  endforeach()
+  target_compile_options(snip_options INTERFACE /fsanitize=address /Zi)
+  target_link_options(snip_options INTERFACE /DEBUG /INCREMENTAL:NO)
+  # Every program needs this beside it, also those that a test starts.
+  function(snip_bring_checker target)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SNIP_CHECKER}" "$<TARGET_FILE_DIR:${target}>")
+  endfunction()
+else()
+  function(snip_bring_checker)
+  endfunction()
+endif()
+
 add_library(snip_core STATIC
   src/core/Card.cpp
   src/core/Choosing.cpp
@@ -181,6 +210,7 @@ if(MSVC)
   configure_file(src/app/App.rc.in App.rc @ONLY)
   add_executable(Snipping WIN32 src/app/Main.cpp ${CMAKE_CURRENT_BINARY_DIR}/App.rc)
   target_link_libraries(Snipping PRIVATE snip_app snip_editor)
+  snip_bring_checker(Snipping)
   snip_use_controls(Snipping)
 endif()
 

@@ -36,6 +36,7 @@ Text whatHappened(Recordings::NoGif what) {
 
 Recordings::Events recorderEvents(std::function<App&()> app) {
     return {.changed = [app] { app().recorderChanged(); },
+            .barMoved = [app](const Rect& place) { app().setRecordingBar(place); },
             .stopped =
                 [app](std::uint64_t number, std::shared_ptr<const Image> still, const Rect& where, RecordingEnd reason) {
                     (void)app().gifStopped(number, std::move(still), where, whyItEnded(reason));
@@ -61,6 +62,10 @@ App::Doors::Recorder recorderDoors(std::function<Recordings*()> recordings,
             .openEditor =
                 [recordings, opened = std::move(opened)](std::uint64_t number, const SavedFile& saved) {
                     opened(number, recordings()->openEditor(number, saved));
+                },
+            .takeEdited =
+                [recordings](std::uint64_t number, HWND from, const link::Message::Edited& edited) {
+                    return recordings()->takeEdited(number, from, edited);
                 },
             .release = [recordings](std::uint64_t number) { recordings()->release(number); },
             .keep = [recordings](std::uint64_t number) { return recordings()->keep(number); },

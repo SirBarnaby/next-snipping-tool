@@ -72,7 +72,7 @@ void keepsTheSameTileOnce() {
     const auto afterOther = store.bytesUsed();
     CHECK(afterOther - afterOne < 64 * 64 * 4 + 1);
     std::size_t changed = 0;
-    for (std::size_t i = 0; i < PictureStore::tilesIn(store.width(), store.height()); ++i) {
+    for (std::size_t i = 0; i < store.grid().count(); ++i) {
         changed += first.tile(i) != second.tile(i) ? 1U : 0U;
     }
     CHECK(changed == 1);

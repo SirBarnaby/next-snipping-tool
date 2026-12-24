@@ -323,7 +323,7 @@ void freezesStrokeByStroke() {
     // Cancel takes back only what was painted since.
     model.run(Command::ShowPointer, Now);
     model.run(Command::Freeze, Now);
-    CHECK(!isOn(model, Command::Undo));
+    CHECK(!isOn(model, Command::Undo) && !model.freezesAll());
     model.beginStroke({30, 20});
     model.endStroke(true);
     model.run(Command::Done, Now);
@@ -333,12 +333,82 @@ void freezesStrokeByStroke() {
 void showsWhatChanged() {
     EditorModel model(recorded(3));
     CHECK(!model.comparedWith());
+    model.run(Command::ShowChanges, Now);  // nothing is before the first, so it goes on to the second
+    CHECK(model.look(Command::ShowChanges).isChecked && model.comparedWith() == 0U && isSelected(model, 1, 1));
+    model.select(0);
+    CHECK(!model.comparedWith());
     model.run(Command::ShowChanges, Now);
-    CHECK(model.look(Command::ShowChanges).isChecked);
-    CHECK(!model.comparedWith());  // there is nothing before the first
+    CHECK(model.current() == 0);  // turned off it stays where it is
     model.select(2);
-    CHECK(model.comparedWith() == 1U);
+    model.run(Command::ShowChanges, Now);
+    CHECK(model.comparedWith() == 1U && model.current() == 2);
     CHECK(!isOn(model, Command::Undo) && !model.hasUnsavedChanges());  // it only shows
+
+    EditorModel playing(recorded(3));
+    playing.run(Command::Play, Now);
+    playing.run(Command::ShowChanges, Now);
+    CHECK(playing.isPlaying() && playing.current() == 0);
+}
+
+// Nobody who has only opened the editor and paints means a single frame.
+void freezesTheWholeGifFromOneFrame() {
+    const auto colorsAt = [](const EditorModel& model, std::uint32_t x) {
+        std::vector<Rgb> colors;
+        for (std::size_t i = 0; i < model.clip().frames.size(); ++i) {
+            colors.push_back(colorOf(model, i, x, 5));
+        }
+        return colors;
+    };
+    const auto paintAt = [](EditorModel& model, double x) {
+        model.beginStroke({x, 5});
+        model.endStroke(true);
+    };
+    EditorModel model(recorded(4));
+    model.setBrushSize(10);
+    model.run(Command::Freeze, Now);
+    CHECK(model.current() == 0 && model.freezesAll());
+    paintAt(model, 5);
+    CHECK(colorsAt(model, 5) == std::vector<Rgb>({1, 1, 1, 1}) && colorsAt(model, 50) == std::vector<Rgb>({1, 2, 3, 4}));
+
+    model.select(2);  // from any other frame it is what that one shows, also in those before it
+    paintAt(model, 50);
+    CHECK(colorsAt(model, 50) == std::vector<Rgb>({3, 3, 3, 3}) && colorsAt(model, 5) == std::vector<Rgb>({1, 1, 1, 1}));
+    model.run(Command::Undo, Now);
+    CHECK(colorsAt(model, 50) == std::vector<Rgb>({1, 2, 3, 4}) && isOn(model, Command::Undo));
+
+    model.select(1);
+    model.select(2, true);
+    CHECK(!model.freezesAll());
+    paintAt(model, 80);  // several keep what was there before them
+    CHECK(colorsAt(model, 80) == std::vector<Rgb>({1, 1, 1, 4}));
+    model.selectAll();
+    paintAt(model, 100);
+    CHECK(colorsAt(model, 100) == std::vector<Rgb>({1, 1, 1, 1}));
+    model.run(Command::Cancel, Now);
+    CHECK(!model.hasUnsavedChanges() && !isOn(model, Command::Undo));
+}
+
+// A button that can't be used and still looks chosen would say that it does something.
+void showsNothingAsChosenThatIsOff() {
+    Clip clip = recorded(3);
+    for (ClipFrame& frame : clip.frames) {
+        frame.pointer = {};
+    }
+    EditorModel model(clip);
+    CHECK(model.clip().view.showsPointer);
+    CHECK(!isOn(model, Command::ShowPointer) && !model.look(Command::ShowPointer).isChecked);
+
+    EditorModel shorter(recorded(3));
+    CHECK(shorter.look(Command::ShowPointer).isChecked);
+    shorter.run(Command::PlayBackAndForth, Now);
+    shorter.run(Command::ShowChanges, Now);
+    shorter.run(Command::Delete, Now);
+    CHECK(!shorter.look(Command::PlayBackAndForth).isChecked && shorter.look(Command::ShowChanges).isChecked);
+    shorter.run(Command::Delete, Now);
+    CHECK(!shorter.look(Command::ShowChanges).isChecked && !shorter.comparedWith());
+    shorter.run(Command::Undo, Now);
+    shorter.run(Command::Undo, Now);
+    CHECK(shorter.look(Command::PlayBackAndForth).isChecked && shorter.look(Command::ShowChanges).isChecked);
 }
 
 void knowsWhatIsNotSaved() {
@@ -357,16 +427,35 @@ void knowsWhatIsNotSaved() {
     CHECK(!model.hasUnsavedChanges());
 }
 
+// The second time a GIF is edited.
+void goesOnFromWhatWasSaved() {
+    const Clip start = recorded(5);
+    Clip edited = start;
+    edited.remove({.first = 1, .count = 2});
+    edited.view.percent = 50;
+    EditorModel model(start, edited);
+    CHECK(model.clip() == edited && !model.hasUnsavedChanges() && !isOn(model, Command::Redo));
+    CHECK(isSelected(model, 0, 1) && colorsOf(model) == std::vector<Rgb>({1, 4, 5}));
+    model.run(Command::Delete, Now);
+    model.run(Command::Undo, Now);
+    CHECK(!model.hasUnsavedChanges());
+    model.run(Command::Undo, Now);  // everything that was recorded is still there
+    CHECK(model.clip() == start && model.hasUnsavedChanges() && !isOn(model, Command::Undo));
+    model.run(Command::Redo, Now);
+    CHECK(model.clip() == edited && !model.hasUnsavedChanges());
+
+    const EditorModel undone(start, start);
+    CHECK(!undone.hasUnsavedChanges() && !isOn(undone, Command::Undo));
+}
+
 void staysCalmWithOneFrame() {
     EditorModel model(recorded(1));
     for (const Command off : {Command::Delete, Command::DeleteEveryOther, Command::PlayBackAndForth, Command::Play,
-                              Command::NextFrame, Command::PreviousFrame, Command::ShowChanges, Command::Undo}) {
+                              Command::NextFrame, Command::PreviousFrame, Command::ShowChanges, Command::Undo, Command::Freeze}) {
         CHECK(!isOn(model, off));
         model.run(off, Now);
     }
-    model.run(Command::Freeze, Now);
-    model.beginStroke({10, 10});
-    model.endStroke(true);  // there is no frame before it to take anything from
+    CHECK(model.mode() == Mode::Usual);
     CHECK(!isOn(model, Command::Undo) && !model.hasUnsavedChanges());
 }
 
@@ -431,6 +520,9 @@ int main() {
     freezesStrokeByStroke();
     showsWhatChanged();
     knowsWhatIsNotSaved();
+    freezesTheWholeGifFromOneFrame();
+    showsNothingAsChosenThatIsOff();
+    goesOnFromWhatWasSaved();
     staysCalmWithOneFrame();
     standsAnyOrder();
     return checkResult();

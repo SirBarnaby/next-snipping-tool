@@ -12,6 +12,10 @@ namespace snip {
 // on build 19045, see docs/stage0.md).
 void keepOutOfPictures(HWND window);
 
+// The same for a window whose whole picture comes from the graphics chip. It needs no such style, and
+// must never be hidden, only cloaked.
+void markOutOfPictures(HWND window);
+
 // Whether Windows really leaves it out. Only then may it cover the screen before the picture
 // is taken.
 [[nodiscard]] bool isOutOfPictures(HWND window) noexcept;

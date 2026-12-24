@@ -423,6 +423,9 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     known.versions.push_back(ownFile);
     if (version != Version::Copied) {
         known.unchangedFile = ownFile;
+        if (const auto keepEdited = std::exchange(known.keepEdited, nullptr)) {
+            keepEdited();
+        }
     }
     if (toBringBack_ == snip) {
         toBringBack_.reset();
@@ -519,6 +522,7 @@ void App::refused(SnipNumber snip, SaveFailure why, files::SnipFiles::Version ve
     const bool isCopy = version == files::SnipFiles::Version::Copied;
     if (!isCopy) {
         saving_.takenBack(snip);
+        known_[snip].keepEdited = nullptr;
     }
     if (toBringBack_ == snip) {
         // It was changed or taken away since the menu opened, or its folder can't be reached.
@@ -761,7 +765,12 @@ bool App::heard(const link::Message& message, HWND from) {
             if (message.recording == 0 || message.file.empty()) {
                 return false;
             }
-            inbox_.add([this, message, from] { saveFromEditor(message, from); });
+            // Its handles are only sure to be there while it waits.
+            inbox_.add([this, message, from,
+                        keepEdited = message.isSnip ? nullptr
+                                                    : doors_.recorder.takeEdited(message.recording, from, message.edited)] {
+                saveFromEditor(message, from, keepEdited);
+            });
             return true;
         case What::CopyGif:
             if (message.recording == 0) {
@@ -798,9 +807,10 @@ std::wstring App::stemFor(Known& known, const files::Moment& now) {
     return known.stem;
 }
 
-void App::saveFromEditor(const link::Message& message, HWND from) {
+void App::saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited) {
     const SnipNumber snip = numberFor(message);
     Known& known = known_[snip];
+    known.keepEdited = std::move(keepEdited);
     ask(known, from);
     known.isDeleted = false;
     if (known.isReleased) {

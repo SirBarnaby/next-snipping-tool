@@ -4,16 +4,20 @@
 
 #include <windows.h>
 
+#include <cstddef>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 // What several tests on Windows need: patience, places of their own, and themselves once more.
 namespace snip::test {
 
 // Until something holds. `meanwhile` is done in between, and may say that there is no point in
-// going on. False if it doesn't hold in time.
+// going on. False if it doesn't hold in time, which is long, because the PC may be busy. It costs
+// nothing if all is well.
+inline constexpr DWORD Patience = 60000;
 template <typename Holds, typename Meanwhile>
-bool waitFor(Holds holds, Meanwhile meanwhile, DWORD longestMs = 10000) {
+bool waitFor(Holds holds, Meanwhile meanwhile, DWORD longestMs = Patience) {
     const ULONGLONG end = GetTickCount64() + longestMs;
     while (!holds()) {
         if (GetTickCount64() > end || !meanwhile()) {
@@ -80,6 +84,24 @@ private:
 
     std::wstring name_;
 };
+
+// All that is in a file, without being in the way of whoever replaces or deletes it meanwhile. Empty
+// if there is none.
+inline std::vector<std::byte> contentsOf(const std::filesystem::path& path) {
+    const Handle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    LARGE_INTEGER size{};
+    if (!file || file.get() == INVALID_HANDLE_VALUE || !GetFileSizeEx(file.get(), &size)) {
+        return {};
+    }
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size.QuadPart));
+    DWORD read = 0;
+    if (!ReadFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr)) {
+        read = 0;
+    }
+    bytes.resize(read);
+    return bytes;
+}
 
 inline std::wstring thisProgram() {
     wchar_t name[1024]{};

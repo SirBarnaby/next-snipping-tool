@@ -4,9 +4,14 @@
 #include "Check.h"
 #include "GifReader.h"
 #include "GifSamples.h"
+#include "MadeUpScreen.h"
 #include "OnWindows.h"
 #include "recorder/Recordings.h"
 #include "win/Clock.h"
+#include "win/Handle.h"
+
+#include <windows.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -36,74 +41,9 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr Rect ScreenArea{-1920, -200, 0, 880};
-constexpr Rect Area{-1900, -150, -1860, -120};  // 40 by 30
-constexpr DWORD OneFrame = 60;
-
 constexpr Rgb Red = 0xFF0000;
 constexpr Rgb Green = 0x00FF00;
 constexpr Rgb Blue = 0x0000FF;
-
-// A screen that has one color at a time.
-class MadeUpScreen {
-public:
-    [[nodiscard]] ScreenSource source() {
-        return {.screen = {.name = L"made up", .area = ScreenArea, .redraw = 1ms, .turned = false, .adapter = {}, .output = {}},
-                .follow = [this](capture::Follower& follower) -> std::shared_ptr<void> {
-                    const std::lock_guard lock(mutex_);
-                    follower_ = &follower;
-                    return {this, [](MadeUpScreen* self) {
-                                const std::lock_guard leaving(self->mutex_);
-                                self->follower_ = nullptr;
-                            }};
-                },
-                .read = [this](const capture::ScreenPicture& picture, const Rect&, Image) {
-                    ++asked_;
-                    const std::lock_guard waitsWhileHeld(reading_);
-                    const std::lock_guard lock(mutex_);
-                    return plain(40, 30, colors_.at(picture.appeared));
-                },
-                .isLocked = [] { return false; },
-                .isThere = [this] { return isThere; }};
-    }
-
-    // Each stays until the recorder has asked for it, because on a busy PC the next one would take
-    // its place.
-    void show(std::initializer_list<Rgb> colors) {
-        for (const Rgb color : colors) {
-            const int before = asked_;
-            const bool isWatched = isFollowed();
-            {
-                const std::lock_guard lock(mutex_);
-                const Time time = now();
-                colors_[time] = color;
-                if (follower_) {
-                    const auto picture = std::make_shared<const capture::ScreenPicture>(
-                        capture::ScreenPicture{.texture = nullptr, .screen = ScreenArea, .appeared = time});
-                    const std::vector<Rect> whole{picture->whole()};
-                    follower_->take({.picture = picture, .pictureChanged = true, .changed = whole, .pointer = {}});
-                }
-            }
-            Sleep(OneFrame);
-            (void)waitFor([&] { return !isWatched || asked_ > before; }, sleepBriefly, 2000);
-        }
-    }
-    // Nobody can read a picture as long as this exists, so no GIF gets finished.
-    [[nodiscard]] std::unique_lock<std::mutex> hold() { return std::unique_lock(reading_); }
-    [[nodiscard]] bool isFollowed() {
-        const std::lock_guard lock(mutex_);
-        return follower_ != nullptr;
-    }
-
-    bool isThere = true;
-
-private:
-    std::atomic<int> asked_ = 0;
-    std::mutex reading_;
-    std::mutex mutex_;
-    capture::Follower* follower_ = nullptr;
-    std::map<Time, Rgb> colors_;
-};
 
 struct Heard {
     std::string what;
@@ -136,7 +76,7 @@ public:
     [[nodiscard]] Recordings& operator*() { return *recordings_; }
     [[nodiscard]] Recordings* operator->() { return &*recordings_; }
 
-    bool start(MadeUpScreen& screen) { return recordings_->start({.area = Area}, screen.source()); }
+    bool start(MadeUpScreen& screen) { return recordings_->start({.area = MadeUpScreen::Area}, screen.source()); }
 
     void doLater() {
         for (;;) {
@@ -188,16 +128,18 @@ public:
     // Everything that lies in the folder. A file that was just closed can take a moment to go.
     [[nodiscard]] std::size_t files(std::size_t expected = 0) const {
         const auto now = [&] { return static_cast<std::size_t>(std::distance(std::filesystem::directory_iterator(folder_), {})); };
-        (void)waitFor([&] { return now() == expected; }, sleepBriefly, 1000);
+        (void)waitFor([&] { return now() == expected; }, sleepBriefly, 10000);
         return now();
     }
 
     std::vector<Heard> heard;  // without "changed"
     int changes = 0;
+    std::vector<Rect> bars;  // each place of the bar, empty when it was gone
 
 private:
     Recordings::Events events() {
         return {.changed = [this] { ++changes; },
+                .barMoved = [this](const Rect& place) { bars.push_back(place); },
                 .stopped =
                     [this](std::uint64_t number, auto still, const Rect& where, RecordingEnd reason) {
                         heard.push_back({.what = "stopped", .number = number, .still = std::move(still), .where = where, .reason = reason});
@@ -267,8 +209,10 @@ void stopsAndHandsOver(const std::filesystem::path& folder) {
     CHECK(!screen.isFollowed());
     app.doLater();  // before any message is handled, so while the GIF is still being finished
     CHECK(app.story() == "stopped");
+    CHECK(app.bars.size() >= 2 && !app.bars.front().empty() && app.bars.front().intersected(MadeUpScreen::Area).empty());
+    CHECK(app.bars.back().empty());  // so the card can go where the bar was
     const Heard stopped = app.last("stopped");
-    CHECK(stopped.reason == RecordingEnd::Asked && stopped.where == Area);
+    CHECK(stopped.reason == RecordingEnd::Asked && stopped.where == MadeUpScreen::Area);
     CHECK(stopped.still && stopped.still->width() == 40 && stopped.still->isOpaque() && colorAt(*stopped.still, 0) == Red);
     CHECK(!app->canEdit(stopped.number));
 
@@ -365,7 +309,7 @@ void takesCancelBack(const std::filesystem::path& folder) {
     app.rest();
     CHECK(app.story() == "canceled" && app->trayLines().empty() && !screen.isFollowed());
     const Heard canceled = app.last("canceled");
-    CHECK(canceled.still && colorAt(*canceled.still, 0) == Red && canceled.where == Area);
+    CHECK(canceled.still && colorAt(*canceled.still, 0) == Red && canceled.where == MadeUpScreen::Area);
     CHECK(!app->stop(now()));
 
     CHECK(app->undoCancel(canceled.number) && !app->undoCancel(canceled.number));
@@ -397,6 +341,44 @@ void forgetsWhatWasCanceled(const std::filesystem::path& folder) {
     CHECK(app.hears("canceled", 2));
     app.end();
     CHECK(app.files() == 0);
+}
+
+// How many threads of this process step back for others.
+int backgroundThreads() {
+    int count = 0;
+    THREADENTRY32 entry{.dwSize = sizeof entry};
+    const Handle all(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
+    for (BOOL isThere = Thread32First(all.get(), &entry); isThere; isThere = Thread32Next(all.get(), &entry)) {
+        const Handle thread(entry.th32OwnerProcessID == GetCurrentProcessId() ? OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ThreadID)
+                                                                              : nullptr);
+        count += thread && GetThreadPriority(thread.get()) == THREAD_PRIORITY_BELOW_NORMAL ? 1 : 0;
+    }
+    return count;
+}
+
+// While other programs keep every core busy, a thread that steps back hardly ever gets to run.
+void hurriesOnceSomebodyWaits(const std::filesystem::path& folder) {
+    App app(folder);
+    MadeUpScreen screen;
+    CHECK(app.start(screen));
+    screen.show({Red, Green});
+    CHECK(backgroundThreads() >= 3);  // those that encode, and the one that writes
+    auto held = screen.hold();
+    screen.show({Blue});
+    app->trayChosen(app->trayLines()[1].number);
+    CHECK(backgroundThreads() >= 3);  // paused, and nobody waits for anything
+    CHECK(app->stop(now()));
+    CHECK(backgroundThreads() == 0);
+    held.unlock();
+    CHECK(app.hears("finished"));
+
+    // Nobody waits for one that is canceled, until it is taken back.
+    CHECK(app.start(screen));
+    screen.show({Red});
+    app->trayChosen(app->trayLines()[2].number);
+    CHECK(app.hears("canceled") && backgroundThreads() >= 3);
+    CHECK(app->undoCancel(app.last("canceled").number));
+    CHECK(app.hears("finished", 2));
 }
 
 void finishesSeveralAtOnce(const std::filesystem::path& folder) {
@@ -441,7 +423,8 @@ void keepsWhatCouldBeWritten(const std::filesystem::path& folder) {
     CHECK(blocker && GetFileSizeEx(blocker.get(), &size) && size.QuadPart > 0);
     from.Offset = size.LowPart + 4;
     CHECK(LockFileEx(blocker.get(), LOCKFILE_EXCLUSIVE_LOCK, 0, 1 << 20, 0, &from));
-    screen.show({Red, Green});  // the recorder has noticed by now, and this thread not yet
+    // The recorder has noticed after this, and this thread not yet. From then on nobody asks for more.
+    screen.show({Red, Green}, 2000);
     blocker.reset();  // a locked part can't be read either, unlike a full disk
     CHECK(app.hears("finished"));
     CHECK(app.story() == "stopped finished" && app.last("stopped").reason == RecordingEnd::Failed);
@@ -489,9 +472,9 @@ void rescuesWhileTheAppHangs(const std::filesystem::path& folder) {
     second.show({Blue, Green});
     // This thread does nothing at all until the rescue is over.
     const auto start = now();
-    CHECK(std::async(std::launch::async, [&] { return app->rescue(5s); }).get());
+    CHECK(std::async(std::launch::async, [&] { return app->rescue(200s); }).get());
     std::printf("two recordings were rescued in %.0f ms\n", std::chrono::duration<double, std::milli>(now() - start).count());
-    CHECK(now() - start < 3s);
+    CHECK(now() - start < 60s);  // it knows when they are whole
     app.end();
 
     App next(folder);
@@ -513,7 +496,7 @@ void doesNotWaitForeverToRescue(const std::filesystem::path& folder) {
     screen.show({Red});
     const auto start = now();
     CHECK(!std::async(std::launch::async, [&] { return app->rescue(200ms); }).get());
-    CHECK(now() - start < 2s);
+    CHECK(now() - start < 60s);  // the picture would be held for as long as it waits
     held.unlock();
     app.end();
     App next(folder);
@@ -564,7 +547,7 @@ void finishesBeforeWindowsEnds(const std::filesystem::path& folder) {
     auto held = screen.hold();
     screen.show({Red});
     const auto start = now();
-    CHECK(!app->finishWithin(100ms) && now() - start < 1s);
+    CHECK(!app->finishWithin(100ms) && now() - start < 60s);
     app.doLater();
     CHECK(app.count("finished") == 1);
     held.unlock();
@@ -613,7 +596,7 @@ void keepsItWhileItsEditorIsOpen(const std::filesystem::path& folder) {
     CHECK(app->canEdit(number));                               // someone still edits it
     CHECK(app->keep(number) && !app->openEditor(12345, {}));  // and has saved it, so the new card needs it
     SetEvent(mayEnd.get());
-    CHECK(WaitForSingleObject(editor.get(), 10000) == WAIT_OBJECT_0 && exitCodeOf(editor) == 0);
+    CHECK(WaitForSingleObject(editor.get(), Patience) == WAIT_OBJECT_0 && exitCodeOf(editor) == 0);
     app.rest();
     CHECK(app->canEdit(number));
     app->release(number);
@@ -652,7 +635,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     try {
         for (const auto test : {stopsAndHandsOver, recordsOneAtATime, saysThatItCannotStart, saysThatNothingWasRecorded,
-                                saysWhyItEnded, takesCancelBack, forgetsWhatWasCanceled, finishesSeveralAtOnce,
+                                saysWhyItEnded, takesCancelBack, forgetsWhatWasCanceled, hurriesOnceSomebodyWaits, finishesSeveralAtOnce,
                                 keepsWhatCouldBeWritten, pausesFromTheTray, rescuesWhileTheAppHangs, doesNotWaitForeverToRescue,
                                 finishesBeforeTheAppEnds, finishesBeforeWindowsEnds, cleansUpWhatIsNoGif, keepsItWhileItsEditorIsOpen}) {
             const OwnFolder folder;

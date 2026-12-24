@@ -119,7 +119,7 @@ struct Tested {
         mouse(WM_LBUTTONUP, to);
     }
     template <typename Holds>
-    bool until(Holds holds, DWORD longestMs = 5000) {
+    bool until(Holds holds, DWORD longestMs = test::Patience) {
         return test::waitFor(
             [&] {
                 const std::scoped_lock lock(mutex_);

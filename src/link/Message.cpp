@@ -7,7 +7,7 @@ namespace snip::link {
 namespace {
 
 // Changes whenever the meaning of a message does.
-constexpr std::uint32_t Version = 0x534E0006;
+constexpr std::uint32_t Version = 0x534E0007;
 constexpr std::size_t LongestFile = 32768;  // as long as a path can be in Windows
 
 struct Header {
@@ -15,6 +15,8 @@ struct Header {
     std::uint32_t what;
     std::uint64_t recording;
     std::uint64_t stamp;
+    std::uint64_t editedPictures;
+    std::uint64_t editedList;
     std::uint32_t why;
     std::uint32_t fileLetters;
     std::uint32_t placeLetters;
@@ -30,6 +32,8 @@ std::vector<std::byte> pack(const Message& message) {
                         .what = static_cast<std::uint32_t>(message.what),
                         .recording = message.recording,
                         .stamp = message.saved.stamp,
+                        .editedPictures = message.edited.pictures,
+                        .editedList = message.edited.list,
                         .why = static_cast<std::uint32_t>(message.why),
                         .fileLetters = static_cast<std::uint32_t>(message.file.size()),
                         .placeLetters = static_cast<std::uint32_t>(message.saved.place.size()),
@@ -65,7 +69,8 @@ std::optional<Message> unpack(std::span<const std::byte> bytes) {
                    .isCopy = header.isCopy == 1,
                    .isLost = header.isLost == 1,
                    .file = both.substr(0, header.fileLetters),
-                   .saved = {.place = both.substr(header.fileLetters), .stamp = header.stamp}};
+                   .saved = {.place = both.substr(header.fileLetters), .stamp = header.stamp},
+                   .edited = {.pictures = header.editedPictures, .list = header.editedList}};
 }
 
 }  // namespace snip::link

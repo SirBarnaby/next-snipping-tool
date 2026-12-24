@@ -3,6 +3,7 @@
 #include "app/Inbox.h"
 #include "controls/ControlsWindow.h"
 #include "controls/SaveQuestion.h"
+#include "recorder/Background.h"
 #include "recorder/editor/EditorLife.h"
 #include "recorder/editor/EditorModel.h"
 #include "recorder/editor/EditorWords.h"
@@ -13,6 +14,7 @@
 #include "recorder/gif/EncodingThreads.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -27,6 +29,7 @@ public:
     struct Setup {
         Recording recording;
         FinishedGif::NewFile newFile;
+        std::function<SaveDesk::Offer(const Clip& clip, std::uint64_t gifBytes)> offer = {};  // see SaveDesk
         bool unseen = false;  // for tests, see ControlsWindow
     };
 
@@ -45,6 +48,8 @@ public:
 
     // A key, if the control that has the focus has no use for it. Says whether it was used.
     bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
+    // The same for the box with the time, before it gets the key itself.
+    bool pressInDelay(winrt::Windows::System::VirtualKey key);
     void run(Command command);
     void close();
 
@@ -65,6 +70,7 @@ private:
     // ---- EditorLife::Window ----
     void askToSave() override;
     void hide() override;
+    void freeze() override;
     void show() override;
     void end() override;
     void tellAboutSaving() override;
@@ -83,6 +89,8 @@ private:
     void change(const std::function<void()>& how);
     // What was begun but not finished counts before anything else is done.
     void settle();
+    void takeWhatShows();
+    void stopPlaying();
 
     void refresh();
     void showButtons();
@@ -110,6 +118,7 @@ private:
     xaml::Controls::Grid content_;
     app::Inbox inbox_;
     EditorModel model_;
+    BackgroundThreads background_;
     gif::EncodingThreads threads_;
     FinishedGif gif_;
     EditorLife life_;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -17,7 +18,7 @@ void packPixels(std::span<const std::byte> pixels, std::vector<std::byte>& out);
 void unpackPixels(const std::byte* packed, std::span<std::byte> pixels);
 inline constexpr std::size_t MostBytesPerPixel = 4;
 
-// Whether so many pixels can be unpacked from there without reading past the end.
-[[nodiscard]] bool holdsPixels(std::span<const std::byte> packed, std::size_t pixels) noexcept;
+// How many bytes so many pixels take there. Nothing if they go on after the end.
+[[nodiscard]] std::optional<std::size_t> packedSize(std::span<const std::byte> packed, std::size_t pixels) noexcept;
 
 }  // namespace snip::recorder

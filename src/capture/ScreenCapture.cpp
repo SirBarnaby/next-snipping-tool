@@ -132,7 +132,8 @@ void ScreenCapture::capture(Duplication& duplication, const std::stop_token& sto
                 auto picture = freePicture();
                 device_.context->CopyResource(picture->texture.Get(), loan->picture.Get());
                 picture->appeared = loan->appeared;
-                keep(std::move(picture), changesKnown ? std::span<const Rect>(loan->changed) : std::span(&whole, 1));
+                const bool saysWhere = changesKnown && !loan->changed.empty();
+                keep(std::move(picture), saysWhere ? std::span<const Rect>(loan->changed) : std::span(&whole, 1));
                 changesKnown = true;
             }
         }

@@ -56,6 +56,16 @@ struct Message {
     using Saved = SavedFile;
     Saved saved;  // the GIF as the app saved it
 
+    // With SaveGif: what the editor has made of the recording, so that the next one goes on from
+    // there. Two handles of its process as numbers, which are good until it has the answer. 0 if
+    // there are none.
+    struct Edited {
+        std::uint64_t pictures = 0;
+        std::uint64_t list = 0;
+
+        friend bool operator==(const Edited&, const Edited&) = default;
+    } edited;
+
     friend bool operator==(const Message&, const Message&) = default;
 };
 

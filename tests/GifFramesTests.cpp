@@ -59,12 +59,13 @@ bool readsAlike(const std::filesystem::path& path, const Bytes& file) {
     write(path, file);
     const Gif expected = readGif(file);
     GifFrames frames(path);
-    if (frames.delays().size() != expected.frames.size()) {
+    GifFrames fromMemory(file);
+    if (frames.delays().size() != expected.frames.size() || fromMemory.delays() != frames.delays()) {
         return false;
     }
     for (std::size_t i = 0; i < expected.frames.size(); ++i) {
         const std::uint32_t delay = expected.frames[i].delay;
-        if (!same(frames.picture(i), expected.frames[i].picture) ||
+        if (!same(frames.picture(i), expected.frames[i].picture) || !same(fromMemory.picture(i), expected.frames[i].picture) ||
             frames.delays()[i] != Hundredths(static_cast<int>(delay < 2 ? 10 : delay))) {
             return false;
         }
@@ -211,7 +212,7 @@ void playsOverAndOver(const OwnFolder& folder) {
         PlayingGif playing(folder / L"play.gif", [&](auto picture) { seen.add(std::move(picture)); });
         CHECK(waitFor([&] { return seen.count() >= 10; }, sleepBriefly));
         playing.pause();
-        Sleep(60);  // one may have been on its way
+        Sleep(300);  // one may have been on its way
         const std::size_t paused = seen.count();
         Sleep(200);
         CHECK(seen.count() == paused);
@@ -268,6 +269,10 @@ void playsWhateverHappens(const OwnFolder& folder) {
             const std::lock_guard lock(mutex);
             kept.push_back(std::move(picture));
         });
+        CHECK(waitFor([&] {
+            const std::lock_guard lock(mutex);
+            return !kept.empty();
+        }, sleepBriefly));
         Sleep(300);
     }
     CHECK(!kept.empty() && kept.size() <= 3);

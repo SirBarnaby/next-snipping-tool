@@ -195,23 +195,24 @@ private:
     std::vector<std::unique_ptr<Open>> open_;
 };
 
-void record(const Rect& area, capture::Screens& screens, App& app, recorder::Recordings& recordings) {
+// The screen that all of the area is on. Nothing if it has gone meanwhile.
+std::optional<recorder::ScreenSource> sourceAt(const Rect& area, capture::Screens& screens) {
     const auto all = screens.known();
     const auto found = std::ranges::find_if(all, [&](const auto& each) { return each.screen.area.intersected(area) == area; });
-    if (found == all.end() || !found->capture) {
+    return found == all.end() ? std::nullopt : std::optional(recorder::sourceFrom(*found));
+}
+
+void record(const Rect& area, std::optional<recorder::ScreenSource> screen, App& app, recorder::Recordings& recordings) {
+    if (!screen) {
         app.gifFailed(0, noGifCard(Text::CouldNotRecord, std::nullopt));
         return;
     }
-    recorder::ScreenSource source = recorder::sourceFrom(*found->capture, found->device);
-    source.follow = [capture = found->capture, follow = std::move(source.follow)](capture::Follower& follower) {
-        return follow(follower);  // which needs the capture for as long as this is there
-    };
     const Settings& settings = app.settings();
     (void)recordings.start({.area = area,
                             .showsPointer = settings.gifPointer,
                             .framesPerSecond = settings.gifFramesPerSecond,
                             .stopShortcut = settings.gifKeys.isOn ? keysOf(settings.gifKeys) : std::wstring{}},
-                           std::move(source));
+                           *std::move(screen));
 }
 
 int runApp(const StartOrder& order, const Setup& setup) {
@@ -254,18 +255,20 @@ int runApp(const StartOrder& order, const Setup& setup) {
                     [&app](std::uint64_t recording, bool wasSnip, bool crashed) {
                         app->later([&app, recording, wasSnip, crashed] { app->editorEnded(recording, crashed, wasSnip); });
                     });
+    // The same keys start a recording and stop it.
+    const auto pressGifKeys = [&recordings, &snips] {
+        if (!recordings->stop(now()) && snips) {
+            snips->startRecording();
+        }
+    };
     std::vector<Shortcuts::Action> actions;
     if (!setup.places.isTest) {  // nor may a test take the keys of the person at the PC
         actions = {{&Settings::pinKeys, [&app] { app->pinLast(); }},
                    {&Settings::saveKeys, [&app] { app->saveLast(); }},
-                   // The same keys start a recording and stop it.
-                   {&Settings::gifKeys, [&recordings, &snips] {
-                        if (!recordings->stop(now()) && snips) {
-                            snips->startRecording();
-                        }
-                    }}};
+                   {&Settings::gifKeys, pressGifKeys}};
     }
     Shortcuts shortcuts(std::move(actions), setup.places.registry);
+    clipboard::Board* board = nullptr;  // for a test, which looks into it
     app = std::make_unique<App>(
         setup.places,
         App::Doors{.pickFolder = []() -> std::optional<Folder> {
@@ -306,10 +309,12 @@ int runApp(const StartOrder& order, const Setup& setup) {
                            const ComHere com;
                            return reader::textIn(picture);
                        },
-                   .makeClipboard = [&setup](App::Doors::Copied copied) -> std::unique_ptr<clipboard::Board> {
+                   .makeClipboard = [&setup, &board](App::Doors::Copied copied) -> std::unique_ptr<clipboard::Board> {
                        // A test must not touch what the person at the PC has copied.
                        if (setup.places.isTest) {
-                           return std::make_unique<clipboard::MemoryBoard>(std::move(copied));
+                           auto made = std::make_unique<clipboard::MemoryBoard>(std::move(copied));
+                           board = made.get();
+                           return made;
                        }
                        return std::make_unique<clipboard::Clipboard>(std::move(copied));
                    },
@@ -362,11 +367,18 @@ int runApp(const StartOrder& order, const Setup& setup) {
                         .closing = [&app, &recordings] { recordings->finishAll([&app] { app->close(); }); },
                         .screenOff = [&app](bool isOff) { app->setScreenOff(isOff); }},
         setup.places.apart);
-    if (!setup.places.isTest) {  // a test must not listen to the keys of the person at the PC
-        snips = std::make_unique<SnipSide>(*app, screens,
-                                           SnipSide::Doors{.record = [&](const Rect& area) { record(area, screens, *app, *recordings); },
-                                                           .openSettings = [&settings] { settings.open(); },
-                                                           .hangs = [&handOver] { handOver.begin(); }});
+    const Stage* const stage = setup.stage.get();
+    if (!setup.places.isTest || stage) {
+        const auto record = [&, stage](const Rect& area) {
+            app::record(area, stage ? stage->source() : sourceAt(area, screens), *app, *recordings);
+        };
+        snips = std::make_unique<SnipSide>(
+            *app, stage ? stage->findSights : [&screens] { return view::sightsOf(screens.look()); },
+            SnipSide::Doors{.record = record, .openSettings = [&settings] { settings.open(); }, .hangs = [&handOver] { handOver.begin(); }},
+            setup.places.isTest);
+    }
+    if (stage) {
+        stage->ready({.app = *app, .snips = *snips, .recordings = *recordings, .board = *board, .pressGifKeys = pressGifKeys});
     }
     if (!order.folder.empty()) {
         app->chooseFolder(folderAt(order.folder));

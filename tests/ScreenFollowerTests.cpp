@@ -27,6 +27,7 @@ using snip::capture::Pointer;
 using snip::capture::ScreenPicture;
 using snip::recorder::Clip;
 using snip::recorder::partOfPicture;
+using snip::recorder::Patch;
 using snip::recorder::PictureStore;
 using snip::recorder::Recorder;
 using snip::recorder::RecordingEnd;
@@ -62,10 +63,10 @@ struct Desk {
                     .kept = [this](Clip clip, const std::exception_ptr&) { result.clip = std::move(clip); },
                     .written = [this](const std::exception_ptr&) { written.set_value(); }}),
           follower(recorder, partOfPicture(Area, Screen), Screen,
-                   [this](const ScreenPicture& picture, const Rect& part, Image) {
+                   [this](const ScreenPicture& picture, const Rect& part, Patch& tiles) {
                        CHECK(part == Part);
                        ++reads;
-                       return plain(40, 30, static_cast<Rgb>((picture.appeared - Start) / 1ms));
+                       tiles.fill(plain(40, 30, static_cast<Rgb>((picture.appeared - Start) / 1ms)));
                    },
                    [this] { return isLocked.load(); }) {}
 
@@ -78,7 +79,7 @@ struct Desk {
         const bool concernsUs = !isLocked && std::ranges::any_of(areas, [](const Rect& each) { return !each.intersected(Part).empty(); });
         follower.take({.picture = picture, .pictureChanged = !areas.empty(), .changed = areas, .pointer = pointer});
         // Lets the recorder catch up, so that no look takes the place of another.
-        for (int i = 0; i < 5 || (i < 100 && concernsUs && recorder.effort().frames == before); ++i) {
+        for (int i = 0; i < 5 || (i < 60000 && concernsUs && !result.ended && recorder.effort().frames == before); ++i) {
             std::this_thread::sleep_for(1ms);
         }
     }
@@ -219,13 +220,13 @@ void canGoBeforeTheRecorder() {
     int reads = 0;
     auto follower = std::make_unique<ScreenFollower>(
         recorder, Part, Screen,
-        [&, text = std::vector<int>(1000, 7)](const ScreenPicture&, const Rect& part, Image) {
+        [&, text = std::vector<int>(1000, 7)](const ScreenPicture&, const Rect& part, Patch& tiles) {
             if (++reads == 1) {
                 reading.set_value();
                 go.get_future().wait();
             }
             CHECK(part == Part && text.size() == 1000 && text.back() == 7);
-            return plain(40, 30, 1);
+            tiles.fill(plain(40, 30, 1));
         },
         [] { return false; });
     const auto show = [&] {

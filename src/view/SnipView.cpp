@@ -112,8 +112,8 @@ public:
         require(cloak(window_.get(), true), "DWMWA_CLOAK");
         // It stays shown from now on, because that is the only way it is left out of pictures for
         // good. Measured on build 19045, see docs/stage0.md.
-        if (!isUnseen && !SetWindowDisplayAffinity(window_.get(), WDA_EXCLUDEFROMCAPTURE)) {
-            throwLastError("SetWindowDisplayAffinity");
+        if (!isUnseen) {
+            markOutOfPictures(window_.get());
         }
         layers.emplace(sight.device, window_.get(), area_);
         if (!isUnseen) {

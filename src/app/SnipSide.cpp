@@ -38,8 +38,12 @@ bool hasBlack(const Image& picture) {
 
 }  // namespace
 
-SnipSide::SnipSide(App& app, capture::Screens& screens, Doors doors) : app_(app), doors_(std::move(doors)), state_(app.trayState()) {
-    view_ = std::make_unique<SnipView>([&screens] { return view::sightsOf(screens.look()); }, viewDoors(), known());
+SnipSide::SnipSide(App& app, SnipView::FindSights findSights, Doors doors, bool isTest)
+    : app_(app), doors_(std::move(doors)), state_(app.trayState()), isTest_(isTest) {
+    view_ = std::make_unique<SnipView>(std::move(findSights), viewDoors(), known(), isTest);
+    if (isTest) {
+        return;  // the keys belong to the person at the PC
+    }
     keys_ = std::make_unique<keys::KeyListener>(
         [this](KeyAction action, std::uint32_t number) {
             // This is Windows waiting for a key, so nothing is done here.
@@ -101,7 +105,12 @@ SnipView::Doors SnipSide::viewDoors() {
             .record = [this](const Rect& area) { app_.later([this, area] { doors_.record(area); }); },
             .wished = [this](const SnipScene::Wish& wish) { app_.later([this, wish] { doWish(wish); }); },
             .ask = [this](const SnipScene::Wish& wish, HWND owner) { ask(wish, owner); },
-            .movePointer = [](Point to) { SetCursorPos(to.x, to.y); },
+            .movePointer =
+                [this](Point to) {
+                    if (!isTest_) {
+                        SetCursorPos(to.x, to.y);
+                    }
+                },
             .drawPointer =
                 [](Image& picture, const capture::Pointer& pointer) {
                     recorder::PointerTracker tracker({0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())});
@@ -124,14 +133,16 @@ void SnipSide::appChanged() {
         const std::scoped_lock lock(mutex_);
         state_ = app_.trayState();
     }
-    keys_->setShortcut(app_.settings().takeKeys);
+    if (keys_) {
+        keys_->setShortcut(app_.settings().takeKeys);
+    }
     view_->know(known());
 }
 
 void SnipSide::setAway(bool away) {
     if (away) {
         view_->close();
-    } else {
+    } else if (keys_) {
         keys_->startAgain();  // Windows may have ended it meanwhile, without a word
     }
 }

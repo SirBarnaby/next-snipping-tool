@@ -47,10 +47,11 @@ void RecordingPipeline::add(CapturedFrame frame) {
             captured_.push_back(std::move(frame));
         } else {
             CapturedFrame& newest = captured_.back();
-            if (!frame.picture) {
-                frame.picture = std::move(newest.picture);
-            } else if (newest.picture) {
-                spare_.push_back(std::move(*newest.picture));
+            if (!frame.changed) {
+                frame.changed = std::move(newest.changed);
+            } else if (newest.changed) {
+                frame.changed->addOlder(*newest.changed);
+                spare_.push_back(std::move(*newest.changed));
             }
             newest = std::move(frame);
         }
@@ -63,16 +64,14 @@ bool RecordingPipeline::hasRoom() {
     return captured_.size() < MostWaiting;
 }
 
-Image RecordingPipeline::spareImage() {
-    {
-        const std::lock_guard lock(mutex_);
-        if (!spare_.empty()) {
-            Image image = std::move(spare_.back());
-            spare_.pop_back();
-            return image;
-        }
+Patch RecordingPipeline::sparePatch() {
+    const std::lock_guard lock(mutex_);
+    if (spare_.empty()) {
+        return {};
     }
-    return {clip_.store->width(), clip_.store->height()};
+    Patch patch = std::move(spare_.back());
+    spare_.pop_back();
+    return patch;
 }
 
 bool RecordingPipeline::isEmpty() {
@@ -139,9 +138,9 @@ std::optional<CapturedFrame> RecordingPipeline::nextCaptured(const std::stop_tok
 void RecordingPipeline::keep(CapturedFrame captured) {
     std::vector<ClipFrame>& frames = clip_.frames;  // only this thread changes it
     ClipFrame frame{.picture = {}, .pointer = std::move(captured.pointer)};
-    if (captured.picture) {
+    if (captured.changed) {
         const auto start = std::chrono::steady_clock::now();
-        frame.picture = std::make_shared<const StoredPicture>(clip_.store->add(*captured.picture));
+        frame.picture = std::make_shared<const StoredPicture>(clip_.store->add(*captured.changed));
         if (events_.stored) {
             events_.stored(std::chrono::steady_clock::now() - start);
         }
@@ -150,8 +149,8 @@ void RecordingPipeline::keep(CapturedFrame captured) {
     }
     {
         const std::lock_guard lock(mutex_);
-        if (captured.picture && spare_.size() < MostSpare) {
-            spare_.push_back(std::move(*captured.picture));
+        if (captured.changed && spare_.size() < MostSpare) {
+            spare_.push_back(std::move(*captured.changed));
         }
         if (!frames.empty()) {
             ClipFrame& last = frames.back();

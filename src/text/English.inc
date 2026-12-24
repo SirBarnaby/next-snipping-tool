@@ -141,8 +141,10 @@ SNIP_TEXT(Longer, L"Longer")
 SNIP_TEXT(Shorter, L"Shorter")
 SNIP_TEXT(DragToTrim, L"Drag to trim")
 SNIP_TEXT(FreezeHelp, L"Paint over what should stay still.")
+SNIP_TEXT(FreezeSome, L"Paint over what should stay still in the {0} chosen frames.")
 SNIP_TEXT(BrushSize, L"Brush size")
 SNIP_TEXT(ShowChangesNote, L"Green marks what stays the same. The green isn't in the GIF.")
+SNIP_TEXT(ShowChangesFirst, L"Everything in the first frame is new, so nothing is green.")
 SNIP_TEXT(FinishedGif, L"Finished GIF")
 
 // Frame editor: for Narrator, where the words on the screen say too little
@@ -163,6 +165,8 @@ SNIP_TEXT(RightKey, L"Right arrow")
 
 // Frame editor: closing and saving
 SNIP_TEXT(SaveChangesQuestion, L"Do you want to save changes to this GIF?")
+// Windows shows this one while it waits to shut down
+SNIP_TEXT(GifNotSavedYet, L"Your GIF isn't saved yet.")
 SNIP_TEXT(CouldNotCopyGif, L"Couldn't copy the GIF.")
 SNIP_TEXT(CouldNotFreeze, L"Couldn't freeze this part.")
 

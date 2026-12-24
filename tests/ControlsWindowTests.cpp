@@ -1,18 +1,21 @@
 // Uses a real window with Windows' own controls that never reaches the screen.
 
 #include "Check.h"
+#include "KeysAndPresses.h"
 #include "OnWindows.h"
 #include "controls/ControlsWindow.h"
 
 #include "../probes/Desktop.h"
 
 #include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <vector>
 
 using namespace snip;
 using namespace snip::controls;
@@ -56,6 +59,34 @@ void holdsControls() {
 
     window.setContent(xaml::Controls::Button());  // takes the place of the first
     CHECK(window.root().Children().Size() == 1);
+}
+
+// After a click on nothing, no control has the keyboard, and the window hears of the keys itself.
+void hearsKeysThatNoControlGets() {
+    ControlsWindow window(unseen());
+    xaml::Controls::Button button;
+    int forButton = 0;
+    std::vector<winrt::Windows::System::VirtualKey> forWindow;
+    button.KeyDown([&](const auto&, const auto&) { ++forButton; });
+    window.onKey([&](const xaml::Input::KeyRoutedEventArgs& key) {
+        forWindow.push_back(key.Key());
+        key.Handled(true);
+    });
+    window.setContent(button);
+    window.show();
+    SetFocus(window.window());
+    CHECK(waitFor(window, [&] { return button.Focus(xaml::FocusState::Keyboard) && button.FocusState() == xaml::FocusState::Keyboard; }));
+    test::pressKey(window.window(), VK_RIGHT);
+    CHECK(waitFor(window, [&] { return forButton == 1; }));
+    CHECK(forWindow.empty());
+
+    test::clickOnNothing(button);
+    for (const int key : {VK_RIGHT, VK_DELETE, VK_SPACE}) {
+        test::pressKey(window.window(), static_cast<WORD>(key));
+    }
+    CHECK(waitFor(window, [&] { return forWindow.size() == 3; }));
+    using enum winrt::Windows::System::VirtualKey;
+    CHECK((forWindow == std::vector{Right, Delete, Space}) && forButton == 1);
 }
 
 // Whether Windows goes on drawing after its first try. It once stopped there, and every window had
@@ -151,6 +182,7 @@ int main() {
     try {
         const Controls controls;
         holdsControls();
+        hearsKeysThatNoControlGets();
         keepsDrawing();
         asksBeforeClosing();
         letsWindowsWait();

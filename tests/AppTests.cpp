@@ -123,6 +123,10 @@ struct Tested {
                                                 [this](std::uint64_t recording, const SavedFile&) {
                                                     opened.push_back(L"editor " + std::to_wstring(recording));
                                                 },
+                                            .takeEdited =
+                                                [this](std::uint64_t recording, HWND, const link::Message::Edited& edited) {
+                                                    return [this, recording, list = edited.list] { edits[recording] = list; };
+                                                },
                                             .release = [this](std::uint64_t recording) { released.push_back(recording); },
                                             .keep = [this](std::uint64_t recording) { return std::erase(released, recording) > 0; },
                                             .undoCancel = [this](std::uint64_t recording) { undone.push_back(recording); },
@@ -174,6 +178,7 @@ struct Tested {
     std::optional<Settings> used;  // those with the shortcuts in use
     clipboard::MemoryBoard* board = nullptr;
     std::set<std::uint64_t> gone;  // recordings that can't be edited
+    std::map<std::uint64_t, std::uint64_t> edits;  // what was kept for the next editor of a recording
     std::vector<std::uint64_t> released;
     std::vector<std::uint64_t> undone;
     std::vector<std::uint64_t> forgotten;
@@ -326,11 +331,13 @@ void savesWhatTheEditorHandsOver() {
         CHECK(tested.opened.back() == L"editor 42");
 
         // It was never saved, so it goes where Save on the card would put it.
-        CHECK(editor.link.send(editor.app, {.what = What::SaveGif, .recording = 42, .file = place.gif("second")}));
+        CHECK(editor.link.send(editor.app, {.what = What::SaveGif, .recording = 42, .file = place.gif("second"), .edited = {1, 1}}));
+        CHECK(tested.edits.empty());  // not before the GIF is safe
         CHECK(tested.waitFor([&] { return editor.heard.size() == 1; }));
         CHECK(editor.heard[0].what == What::GifSaved && editor.heard[0].recording == 42);
         saved = editor.heard[0].saved;
         CHECK(fs::path(saved.place).parent_path() == place.at(L"Screenshots").path && wordsIn(saved.place) == "second");
+        CHECK(tested.edits.at(42) == 1);  // Edit goes on from there
         CHECK(!tested.app.saving().chosen());
 
         // The person moves it on the card. The editor doesn't know, and need not.
@@ -1405,9 +1412,13 @@ void copiesTheGifThatIsMeant() {
     send({.what = What::CopyGif});
     CHECK(dragged() == "as recorded");
 
-    send({.what = What::SaveGif, .file = place.gif("saved")});
+    send({.what = What::SaveGif, .file = place.gif("saved"), .edited = {1, 1}});
     const Message::Saved saved = editor.heard.back().saved;
-    send({.what = What::CopyGif, .file = place.gif("shorter again"), .saved = saved});
+    CHECK(tested.edits.at(42) == 1);
+    send({.what = What::CopyGif, .file = place.gif("shorter again"), .saved = saved, .edited = {1, 2}});
+    CHECK(tested.edits.at(42) == 1);  // the GIF in the folder is still the one before
+    send({.what = What::SaveGif, .file = place.at(L"nothing").path + L"\\gone.gif", .saved = saved, .edited = {1, 3}});
+    CHECK(editor.heard.back().isLost && tested.edits.at(42) == 1);  // there was no such GIF
     CHECK(dragged() == "shorter again");
     send({.what = What::CopyGif, .saved = saved});
     CHECK(dragged() == "saved" && wordsIn(saved.place) == "saved");
@@ -1428,8 +1439,9 @@ void saysThatALateSaveFailed() {
     const std::wstring path = editor.heard[0].saved.place;
     {
         const Handle open(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
-        CHECK(editor.link.send(editor.app, {.what = What::SaveGif, .recording = 42, .file = place.gif("third")}));
+        CHECK(editor.link.send(editor.app, {.what = What::SaveGif, .recording = 42, .file = place.gif("third"), .edited = {1, 3}}));
         CHECK(tested.waitFor([&] { return editor.heard.size() == 2; }) && editor.heard[1].what == What::GifNotSaved);
+        CHECK(tested.edits.at(42) == 3);  // the app has it and tries again, so Edit has to show it
         CHECK(tested.shown().starts_with(L"Couldn't save to Screenshots. / Another app is using this file."));
     }
     tested.app.setAway(true);

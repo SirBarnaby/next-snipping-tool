@@ -16,6 +16,7 @@ constexpr SaveDesk::Time AfterRefusal = 1s;
 constexpr int MostRefusals = 3;
 constexpr SaveDesk::Time ToStart = 10s;
 constexpr SaveDesk::Time ToAnswer = 60s;  // a long GIF on a slow network folder
+constexpr SaveDesk::Time ToRefuse = 3s;   // it only moves a file on the same disk
 
 What messageFor(SaveDesk::Task task) noexcept {
     switch (task) {
@@ -66,12 +67,12 @@ bool SaveDesk::isSaving(const Clip& clip) const {
 
 bool SaveDesk::isAllHandedOver() const noexcept {
     return jobs_.empty() ||
-           (jobs_.size() == 1 && jobs_.front().task == Task::Save && jobs_.front().state == State::Waiting);
+           (jobs_.size() == 1 && jobs_.front().task == Task::Save && jobs_.front().isKept);
 }
 
 void SaveDesk::leaveWhatIsFinished() noexcept {
     if (!jobs_.empty() && jobs_.front().task == Task::Save && jobs_.front().file) {
-        std::exchange(jobs_.front().file, nullptr)->giveAway();
+        jobs_.front().file->giveAway();
     }
 }
 
@@ -108,6 +109,7 @@ void SaveDesk::take(const FinishedGif::Result& result) {
     Job& job = jobs_.front();
     job.file = result.file;
     job.path = job.file->close();
+    job.bytes = result.bytes;
     job.state = State::Reaching;
 }
 
@@ -118,7 +120,9 @@ std::optional<SaveDesk::Time> SaveDesk::goOn(Time now) {
     Job& job = jobs_.front();
     if (job.state == State::Reaching && now >= job.next) {
         reach(job, now);
-    } else if (job.state == State::Waiting && (now >= job.gaveUpAt || !app_.isThere())) {
+    } else if (job.state == State::Waiting && !job.isKept) {
+        job.isKept = now >= job.takenAt + ToRefuse || !app_.isThere();  // and then an editor without a window ends
+    } else if (job.state == State::Waiting && (now >= job.takenAt + ToAnswer || !app_.isThere())) {
         // It may still answer, late, and then it is saved after all.
         if (job.task == Task::Save && app_.isThere()) {
             refused_ = job.clip;
@@ -143,18 +147,22 @@ void SaveDesk::reach(Job& job, Time now) {
         job.next = now + BetweenLooks;
         return;
     }
+    // Together with the GIF, so the app never has one without the other. A copy is for the clipboard
+    // only, and what was saved stays as it is.
+    const Offer offer = job.task == Task::Save && setup_.offer ? setup_.offer(job.clip, job.bytes) : Offer{};
     const link::Message message{.what = messageFor(job.task),
                                 .recording = setup_.recording,
                                 .why = job.why.value_or(SaveFailure{}),
                                 .file = job.path,
-                                .saved = setup_.saved};
+                                .saved = setup_.saved,
+                                .edited = offer.edited};
     if (app_.send(message)) {
         if (job.task == Task::Complain) {  // there is no answer to that
             end();
             return;
         }
         if (job.file) {
-            std::exchange(job.file, nullptr)->giveAway();
+            job.file->giveAway();
         }
         if (job.task == Task::Save) {
             // The old GIF may be gone from now on, whatever the answer is.
@@ -162,7 +170,7 @@ void SaveDesk::reach(Job& job, Time now) {
             gif_.recordedIsReplaced();
         }
         job.state = State::Waiting;
-        job.gaveUpAt = now + ToAnswer;
+        job.takenAt = now;
     } else if (++job.refusals == MostRefusals) {
         end(Failure::Reaching);
     } else {
@@ -187,22 +195,33 @@ void SaveDesk::hear(const link::Message& message) {
         return;
     }
     Job& job = jobs_.front();
-    if (message.what == What::GifNotSaved && job.path.empty()) {
-        // It was to copy a GIF that it had, but somebody has moved or changed that file.
-        appHas_.reset();
-        gif_.recordedIsReplaced();
-        begin(job);
-    } else if (message.what == What::GifNotSaved) {
-        if (job.task == Task::Save) {
-            refused_ = job.clip;
+    if (message.what == What::GifNotSaved) {
+        if (message.isCopy == (job.task == Task::Copy)) {  // or it is about one from before
+            hearNo(job, message);
         }
-        // If it was only the clipboard, `why` says nothing.
-        end(Failure::Saving, message.isCopy && !message.isLost ? std::nullopt : std::optional(message.why));
     } else if (saved && job.task == Task::Save) {
         appHasNow(job.clip, message.saved);
         end();
     } else if (message.what == What::GifCopied && job.task == Task::Copy) {
         end();
+    }
+}
+
+void SaveDesk::hearNo(Job& job, const link::Message& message) {
+    if (message.isLost && job.path.empty()) {
+        // It was to copy a GIF that it had, but somebody has moved or changed that file.
+        appHas_.reset();
+        gif_.recordedIsReplaced();
+        begin(job);
+    } else if (message.isLost) {
+        // The changes are only here, and so is the file, which nobody needs like this.
+        job.file->takeBack();
+        end(Failure::Writing, message.why);
+    } else if (job.task == Task::Copy) {
+        end(Failure::Saving);  // another program had the clipboard
+    } else {
+        refused_ = job.clip;
+        end(Failure::Saving, message.why);
     }
 }
 

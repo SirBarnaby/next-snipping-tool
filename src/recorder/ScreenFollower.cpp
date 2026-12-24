@@ -1,6 +1,6 @@
 #include "recorder/ScreenFollower.h"
 
-#include <algorithm>
+#include <cstdint>
 #include <exception>
 #include <optional>
 #include <stdexcept>
@@ -40,19 +40,30 @@ void ScreenFollower::take(const capture::Frame& frame) noexcept {
     }
     try {
         std::optional<Time> appeared;
-        Recorder::ReadPicture read;
-        if (frame.pictureChanged && std::ranges::any_of(frame.changed, [this](const Rect& where) {
-                return !where.intersected(part_).empty();
-            })) {
-            appeared = frame.picture->appeared;
-            read = [read = read_, part = part_, picture = frame.picture](Image reuse) {
-                return (*read)(*picture, part, std::move(reuse));
-            };
+        Recorder::News news;
+        if (frame.pictureChanged) {
+            news.tiles = changedTiles(frame.changed);
         }
-        recorder_.look(appeared, pointers_.placeOf(frame.pointer), std::move(read));
+        if (!news.tiles.empty()) {
+            appeared = frame.picture->appeared;
+            news.read = [read = read_, part = part_, picture = frame.picture](Patch& tiles) { (*read)(*picture, part, tiles); };
+        }
+        recorder_.look(appeared, pointers_.placeOf(frame.pointer), std::move(news));
     } catch (...) {  // no memory
         recorder_.fail(std::current_exception());
     }
+}
+
+// In the recorded area.
+TileSet ScreenFollower::changedTiles(std::span<const Rect> changed) const {
+    TileSet tiles({.width = static_cast<std::uint32_t>(part_.width()), .height = static_cast<std::uint32_t>(part_.height())});
+    for (const Rect& each : changed) {
+        const Rect inside = each.intersected(part_);
+        if (!inside.empty()) {
+            tiles.add(asArea(inside.moved(-part_.left, -part_.top)));
+        }
+    }
+    return tiles;
 }
 
 void ScreenFollower::lost(capture::Loss loss) noexcept {

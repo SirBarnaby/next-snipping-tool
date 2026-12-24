@@ -24,6 +24,8 @@ public:
     // Nothing is written any more. Returns where it is.
     [[nodiscard]] virtual std::wstring close() = 0;
     virtual void giveAway() noexcept = 0;
+    // Whoever it was given to couldn't take it, and it is still where it was.
+    virtual void takeBack() noexcept = 0;
 };
 
 // The GIF of a clip that is being edited. It is really written, in the background and a moment

@@ -59,6 +59,7 @@ struct Files {
         void replaceStart(std::span<const std::byte> bytes) override { memory.replaceStart(bytes); }
         std::wstring close() override { return L"somewhere"; }
         void giveAway() noexcept override {}
+        void takeBack() noexcept override {}
 
         MemorySink memory;
 

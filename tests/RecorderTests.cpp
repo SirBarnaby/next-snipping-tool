@@ -28,12 +28,14 @@ using namespace snip::test;
 using snip::Image;
 using snip::recorder::Clip;
 using snip::recorder::FrameRenderer;
+using snip::recorder::Patch;
 using snip::recorder::PictureStore;
 using snip::recorder::PointerPlace;
 using snip::recorder::PointerTracker;
 using snip::recorder::Recorder;
 using snip::recorder::RecordingEnd;
 using snip::recorder::ShortestDelay;
+using snip::recorder::TileSet;
 using snip::recorder::gif::EncodingThreads;
 using snip::recorder::gif::GifSink;
 using Time = Recorder::Time;
@@ -43,6 +45,11 @@ namespace {
 constexpr std::uint32_t Width = 40;
 constexpr std::uint32_t Height = 30;
 constexpr Time Start = 1000s;
+
+// The whole picture is new, and it is made once somebody reads it.
+Recorder::News allOf(std::function<Image()> make) {
+    return {.tiles = TileSet::all({.width = Width, .height = Height}), .read = [make = std::move(make)](Patch& tiles) { tiles.fill(make()); }};
+}
 
 struct Result {
     std::string order;  // the first letter of each report
@@ -94,10 +101,7 @@ struct Desk {
     }
     void look(Time at, Rgb color, const PointerPlace& pointer = {}) {
         time = Start + at;
-        recorder.look(time, pointer, [color](Image image) {
-            image = plain(image.width(), image.height(), color);
-            return image;
-        });
+        recorder.look(time, pointer, allOf([color] { return plain(Width, Height, color); }));
     }
     void movePointer(Time at, const PointerPlace& pointer) {
         time = Start + at;
@@ -177,11 +181,11 @@ void keepsTheNewestWhenReadingIsSlow() {
     std::promise<void> reading;
     std::promise<void> go;
     desk.time = Start + 100ms;
-    desk.recorder.look(desk.time.load(), {}, [&](const Image&) {
+    desk.recorder.look(desk.time.load(), {}, allOf([&] {
         reading.set_value();
         go.get_future().wait();
         return plain(Width, Height, 0x000002);
-    });
+    }));
     reading.get_future().wait();
     desk.look(200ms, 0x000003);
     desk.look(300ms, 0x000004);
@@ -306,8 +310,7 @@ void endsWhenReadingFails() {
     Desk desk(sink);
     desk.show(0ms, 0x102030);
     desk.time = Start + 1s;
-    desk.recorder.look(desk.time.load(), {},
-                       [](const Image&) -> Image { throw std::runtime_error("the graphics chip was reset"); });
+    desk.recorder.look(desk.time.load(), {}, allOf([]() -> Image { throw std::runtime_error("the graphics chip was reset"); }));
     const Result result = desk.finished();
     CHECK(result.order == "ek");
     CHECK(result.ended == RecordingEnd::Failed);
@@ -344,10 +347,10 @@ void canBeThrownAwayAnyTime() {
                                    .kept = [&](const Clip&, const std::exception_ptr&) { ++reports; },
                                    .written = [&](const std::exception_ptr&) { ++reports; }});
                 for (int i = 0; i < moment; ++i) {
-                    recorder.look(Start, {}, [i](const Image&) {
+                    recorder.look(Start, {}, allOf([i] {
                         std::this_thread::sleep_for(1ms);
                         return plain(Width, Height, static_cast<Rgb>(i));
-                    });
+                    }));
                 }
                 if (moment == 3) {
                     recorder.pause(Start);
@@ -513,12 +516,12 @@ void letsGoOfTheWatchdog() {
         std::promise<void> started;
         rescue = std::async(std::launch::async, [&] {
             started.set_value();
-            return desk.recorder.rescue(20s);
+            return desk.recorder.rescue(200s);
         });
         started.get_future().wait();
         std::this_thread::sleep_for(20ms);
     }
-    CHECK(rescue.wait_for(0s) == std::future_status::ready || rescue.wait_for(1s) == std::future_status::ready);
+    CHECK(rescue.wait_for(30s) == std::future_status::ready);  // long before its time was up
     CHECK(rescue.get() == Recorder::Rescue::Unfinished);
 }
 

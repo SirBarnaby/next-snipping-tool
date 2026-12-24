@@ -1,9 +1,10 @@
 #pragma once
 
 #include "capture/ScreenCapture.h"
+#include "capture/Screens.h"
 #include "core/Image.h"
 #include "core/Rect.h"
-#include "graphics/Device.h"
+#include "recorder/Background.h"
 #include "recorder/Hundredths.h"
 #include "recorder/KeepAwake.h"
 #include "recorder/NoticeWindow.h"
@@ -33,8 +34,10 @@ struct ScreenSource {
     std::function<bool()> isLocked;  // the PC
     std::function<bool()> isThere;   // the screen, with the same size and in the same place
 };
-// The device must be the one that the capture uses. The capture has to outlive the source.
-[[nodiscard]] ScreenSource sourceFrom(capture::ScreenCapture& capture, graphics::Device device);
+// Reads tiles of a part of a picture from the graphics chip, and nothing between them.
+void readTiles(capture::PictureReader& reader, const capture::ScreenPicture& picture, const Rect& part, Patch& tiles);
+// A real one. Following a turned screen throws std::runtime_error, because that can't be recorded yet.
+[[nodiscard]] ScreenSource sourceFrom(const capture::Screens::One& screen);
 
 // Records a part of the screen, from when it is made until it is stopped or something else ends
 // it. While nobody records there is none, and so no thread, timer or memory of the recorder.
@@ -106,7 +109,7 @@ private:
     void leaveScreen() noexcept;
     void hear(NoticeWindow::Notice notice);
     void report(std::function<void()> tell);
-    void keepFirst(const Image& image);
+    void keepFirst(const Patch& tiles);
 
     const ScreenSource source_;  // with the screen as it was at the start
     std::shared_ptr<const Events> events_;
@@ -119,6 +122,7 @@ private:
     // They go from the last to the first: nothing comes from the screen any more, then the
     // recorder ends, and after it what its threads use.
     NoticeWindow window_;
+    BackgroundThreads background_;
     gif::EncodingThreads threads_;
     OwnGif gif_;
     std::unique_ptr<ScreenFollower> follower_;

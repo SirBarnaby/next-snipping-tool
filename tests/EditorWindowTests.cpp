@@ -4,6 +4,7 @@
 
 #include "Check.h"
 #include "EditorSamples.h"
+#include "KeysAndPresses.h"
 #include "Narrator.h"
 #include "OnWindows.h"
 #include "recorder/FrameRenderer.h"
@@ -13,8 +14,11 @@
 
 #include <winrt/Windows.UI.Xaml.Automation.Provider.h>
 
+#include <dbghelp.h>
+
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <map>
@@ -66,11 +70,11 @@ struct Editor {
 
     // Lets the window go on until something holds. False if it doesn't in time, or the window has
     // been closed.
-    bool until(const std::function<bool()>& holds, std::chrono::milliseconds longest = 10s) {
+    bool until(const std::function<bool()>& holds, std::chrono::milliseconds longest = 60s) {
         return test::waitFor(holds, [this] { return window.step(10); }, static_cast<DWORD>(longest.count()));
     }
     bool asNarrator(const std::function<bool(const Reader&)>& act) {
-        return test::asNarrator(window.window().window(), [this](const auto& holds) { until(holds, 20s); }, act);
+        return test::asNarrator(window.window().window(), [this](const auto& holds) { until(holds, 200s); }, act);
     }
     bool shows(Rgb color) {
         return until([&] { return colorAt(*window.picture().shown(), 0) == color; });
@@ -194,20 +198,19 @@ void saysWhatHappens() {
         CHECK(reader.hearsAfter(L"Frame 2 of 5, 0.04 seconds", press(L"Delete frame")));
         CHECK(reader.hearsAfter(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", press(L"Crop")));
         CHECK(reader.press(L"Cancel"));
-        CHECK(reader.hearsAfter(L"Finishing the GIF", press(L"Save")));
-        CHECK(reader.hearsAfter(L"Couldn't save the changes.\nTry again.", [] { return true; }));
+        CHECK(reader.hearsAllAfter({L"Finishing the GIF", L"Couldn't save the changes.\nTry again."}, press(L"Save")));
         return true;
     }));
     editor.app.takes = true;
     CHECK(editor.asNarrator([&](const Reader& reader) {
-        return reader.hearsAfter(L"Copied", [&] {
-            const bool isPressed = reader.press(L"Copy");
-            for (int i = 0; i < 20; ++i) {  // the app's answer only counts once it was asked
+        // The app's answer only counts once it was asked, so it says that again and again.
+        const std::jthread app([&editor](const std::stop_token& stop) {
+            while (!stop.stop_requested()) {
                 std::this_thread::sleep_for(20ms);
                 editor.hear(What::GifCopied);
             }
-            return isPressed;
         });
+        return reader.hearsAfter(L"Copied", [&] { return reader.press(L"Copy"); });
     }));
 }
 
@@ -303,6 +306,119 @@ void showsTheFocusOnlyToTheKeyboard() {
     CHECK(picture.FocusState() == FocusState::Keyboard);
 }
 
+// With keys as Windows sends them, and before anybody has clicked on anything. The focus stays within
+// this program, since its window isn't the one in front.
+void takesKeysAsSoonAsItIsOpen() {
+    Editor editor(recordedFrames(4));
+    const HWND window = editor.window.window().window();
+    SetFocus(window);
+    // The controls take keys once they are loaded, which is sooner than anybody can press one.
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto picture = part<xaml::Controls::Border>(content, L"PicturePlace").Child().as<xaml::Controls::Control>();
+    CHECK(editor.until([&] { return picture.FocusState() != xaml::FocusState::Unfocused; }));
+    pressKey(window, VK_DELETE);
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }, 5s));
+    pressKey(window, VK_RIGHT);
+    CHECK(editor.until([&] { return editor.model().current() == 1; }, 5s));
+}
+
+// Beside the buttons, on the picture, or wherever else there is nothing to click on.
+void takesKeysAfterAClickOnNothing() {
+    Editor editor(recordedFrames(4));
+    const HWND window = editor.window.window().window();
+    SetFocus(window);
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto picture = part<xaml::Controls::Border>(content, L"PicturePlace").Child().as<xaml::Controls::Control>();
+    CHECK(editor.until([&] { return picture.FocusState() != xaml::FocusState::Unfocused; }));
+    clickOnNothing(content);
+    pressKey(window, VK_DELETE);
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }, 5s));
+    clickOnNothing(content);
+    pressKey(window, 'Z', {VK_CONTROL});
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 4; }, 5s));
+    clickOnNothing(content);
+    pressKey(window, VK_END);  // which a scrolling area would use for itself
+    CHECK(editor.until([&] { return editor.model().current() == 3; }, 5s));
+    clickOnNothing(content);
+    pressKey(window, VK_SPACE);  // and this is for no button
+    CHECK(editor.until([&] { return editor.model().isPlaying(); }, 5s));
+    clickOnNothing(content);
+    pressKey(window, VK_SPACE);
+    CHECK(editor.until([&] { return !editor.model().isPlaying(); }, 5s));
+    CHECK(editor.model().clip().frames.size() == 4);
+
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Freeze part of the picture"); }));
+    editor.model().beginStroke({2, 2});
+    editor.model().endStroke(true);
+    CHECK(editor.model().look(Command::Undo).isOn);
+    clickOnNothing(content);
+    pressKey(window, 'Z', {VK_CONTROL});
+    CHECK(editor.until([&] { return !editor.model().look(Command::Undo).isOn; }, 5s));
+    clickOnNothing(content);
+    pressKey(window, VK_ESCAPE);
+    CHECK(editor.until([&] { return editor.model().mode() == Mode::Usual; }, 5s));
+}
+
+// The end of a short GIF leaves room in the strip, and a click there must not get to the list.
+void knowsWhatIsBesideTheFrames() {
+    using xaml::Media::VisualTreeHelper;
+    Editor editor(recordedFrames(4));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto list = part<xaml::Controls::ListView>(content, L"Strip");
+    CHECK(editor.until([&] { return list.ContainerFromIndex(3) != nullptr; }));
+    const auto scroller = snip::controls::findInside<xaml::Controls::ScrollViewer>(list);
+    const auto ground = VisualTreeHelper::GetChild(scroller, 0);
+    const auto place = list.TransformToVisual(nullptr).TransformPoint({static_cast<float>(list.ActualWidth()) - 40, 40});
+    bool isOnGround = false;
+    for (const auto& each : VisualTreeHelper::FindElementsInHostCoordinates(place, content)) {
+        isOnGround = isOnGround || each == ground;
+        CHECK(!each.try_as<xaml::Controls::ListViewItem>() && !each.try_as<xaml::Controls::Primitives::Thumb>());
+    }
+    CHECK(isOnGround);
+}
+
+// Enter and Esc end typing, and then the keys are for the frames again.
+void givesTheKeysBackAfterATime() {
+    Editor editor(recordedFrames(4));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto delay = part<xaml::Controls::TextBox>(content, L"Delay");
+    const auto isIn = [&] { return delay.FocusState() != xaml::FocusState::Unfocused; };
+    // Windows' controls take it once they have been laid out.
+    const auto goIn = [&] { return editor.until([&] { return delay.Focus(xaml::FocusState::Programmatic) && isIn(); }); };
+    editor.model().select(1);
+    CHECK(goIn());
+    CHECK(!editor.window.press(VirtualKey::Delete, false, false));  // it is for the words in the box
+    delay.Text(L"0.7");
+    CHECK(editor.window.pressInDelay(VirtualKey::Enter) && !isIn() && delay.Text() == L"0.70");
+    CHECK(editor.model().clip().frames[1].delay == Hundredths{70});
+    CHECK(editor.window.press(VirtualKey::Delete, false, false) && editor.model().clip().frames.size() == 3);
+
+    CHECK(goIn());
+    delay.Text(L"5");
+    CHECK(editor.window.pressInDelay(VirtualKey::Escape) && !isIn() && delay.Text() == L"0.04");
+    CHECK(editor.model().clip().frames[1].delay == Hundredths{4});
+    CHECK(goIn());
+    CHECK(editor.window.pressInDelay(VirtualKey::Up) && isIn() && delay.Text() == L"0.05");
+    CHECK(!editor.window.pressInDelay(VirtualKey::Number1));
+}
+
+void saysWhatIsMeant() {
+    Editor editor(recordedFrames(4));
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Show changes"); }));
+    CHECK(editor.model().current() == 1);
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Green marks what stays the same. The green isn't in the GIF.", UIA_TextControlTypeId) &&
+               reader.press(L"Previous frame") &&
+               reader.has(L"Everything in the first frame is new, so nothing is green.", UIA_TextControlTypeId) &&
+               reader.toggle(L"Show changes") && reader.press(L"Freeze part of the picture") &&
+               reader.has(L"Paint over what should stay still.", UIA_TextControlTypeId);
+    }));
+    CHECK(editor.model().current() == 0 && editor.window.press(VirtualKey::Right, false, true));
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Paint over what should stay still in the 2 chosen frames.", UIA_TextControlTypeId);
+    }));
+}
+
 void cropsAndFreezes() {
     Editor editor(recordedFrames(4));
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Crop"); }));
@@ -328,9 +444,13 @@ void cropsAndFreezes() {
     }));
     editor.model().beginStroke({2, 2});
     editor.model().endStroke(true);
-    CHECK(colorAt(FrameRenderer(editor.model().clip()).render(editor.model().clip().frames[1]), 0) == 1);
+    const auto colorIn = [&](std::size_t frame) {
+        const Clip& clip = editor.model().clip();
+        return colorAt(FrameRenderer(clip).render(clip.frames[frame]), 0);
+    };
+    CHECK(colorIn(0) == 2 && colorIn(1) == 2 && colorIn(3) == 2);  // what the second frame shows, in all
     CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().mode() == Mode::Usual);
-    CHECK(colorAt(FrameRenderer(editor.model().clip()).render(editor.model().clip().frames[1]), 0) == 2);
+    CHECK(colorIn(0) == 1 && colorIn(3) == 4);
 }
 
 void trimsWithTheKeyboard() {
@@ -414,8 +534,10 @@ void dropsChangesIfTold() {
 void savesAtTheEnd() {
     Editor editor(recordedFrames(4));
     closeAndAnswer(editor, L"Save");
+    CHECK(editor.until([&] { return editor.app.sent.size() == 1; }) && editor.app.sent[0].what == What::SaveGif);
+    editor.hear(What::GifSaved);
     editor.until([] { return false; }, 5s);
-    CHECK(editor.window.window().window() == nullptr && editor.app.sent.size() == 1 && editor.app.sent[0].what == What::SaveGif);
+    CHECK(editor.window.window().window() == nullptr && editor.app.sent.size() == 1);
 }
 
 void savesAndSaysWhatWentWrong() {
@@ -463,6 +585,11 @@ const std::map<std::string, void (*)()> Tests{
     {"fitsWhateverTheSize", fitsWhateverTheSize},
     {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
     {"showsTheFocusOnlyToTheKeyboard", showsTheFocusOnlyToTheKeyboard},
+    {"takesKeysAsSoonAsItIsOpen", takesKeysAsSoonAsItIsOpen},
+    {"takesKeysAfterAClickOnNothing", takesKeysAfterAClickOnNothing},
+    {"knowsWhatIsBesideTheFrames", knowsWhatIsBesideTheFrames},
+    {"givesTheKeysBackAfterATime", givesTheKeysBackAfterATime},
+    {"saysWhatIsMeant", saysWhatIsMeant},
     {"cropsAndFreezes", cropsAndFreezes},
     {"trimsWithTheKeyboard", trimsWithTheKeyboard},
     {"playsTheClip", playsTheClip},
@@ -473,11 +600,23 @@ const std::map<std::string, void (*)()> Tests{
     {"savesAndSaysWhatWentWrong", savesAndSaysWhatWentWrong},
 };
 
+// Where every thread of a process is, for a debugger. It goes into the folder for temporary files.
+void keepDump(HANDLE process, const std::string& name) {
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / ("EditorWindowTests " + name + ".dmp");
+    const snip::Handle dump(CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    const bool isKept = MiniDumpWriteDump(process, GetProcessId(process), dump.get(),
+                                          static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory),
+                                          nullptr, nullptr, nullptr) != FALSE;
+    std::fprintf(stderr, isKept ? "a dump of it is in \"%s\"\n" : "\"%s\" couldn't be written\n", file.filename().string().c_str());
+}
+
 // Each in a process of its own, as in the app: Windows' controls don't take a second window well
 // once the first one was closed.
 bool passesApart(const std::string& name) {
     const snip::Handle process = startAgain(thisProgram(), std::wstring(name.begin(), name.end()), 0);
-    if (WaitForSingleObject(process.get(), 45'000) != WAIT_OBJECT_0) {
+    if (WaitForSingleObject(process.get(), 200'000) != WAIT_OBJECT_0) {
+        std::fprintf(stderr, "%s took too long\n", name.c_str());
+        keepDump(process.get(), name);
         TerminateProcess(process.get(), 1);
         WaitForSingleObject(process.get(), INFINITE);
     }

@@ -2,6 +2,7 @@
 // itself, so the mouse stays where it is.
 
 #include "Check.h"
+#include "capture/Screen.h"
 #include "recorder/ForbiddenWindows.h"
 #include "recorder/RecorderBar.h"
 #include "win/Com.h"
@@ -49,7 +50,8 @@ struct Desk {
                   if (goesOnClick) {
                       bar.reset();
                   }
-              }})) {
+              },
+              .moved = [this](const Rect& place) { places.push_back(place); }})) {
         bar->changeLook({});  // not as this PC is set
     }
 
@@ -68,6 +70,7 @@ struct Desk {
     snip::ui::Fonts fonts;
     RecorderBar::Facts facts{.length = Hundredths{340}, .bytes = 13'926};
     std::vector<Click> clicks;
+    std::vector<Rect> places;  // where the bar has said that it is
     bool goesOnClick = false;
     std::unique_ptr<RecorderBar> bar;
 };
@@ -123,6 +126,32 @@ void standsBelowTheArea() {
 
     const Desk full(Screen);
     CHECK(windowsNamed(L"SnipRecordingLine").size() == 4);  // only those of the first one
+}
+
+// So that nothing else of ours goes there.
+void saysWhereItIs() {
+    const auto placeNow = [](const Desk& desk) {
+        RECT place{};
+        GetWindowRect(desk.bar->window(), &place);
+        return snip::capture::toRect(place);
+    };
+    const Desk desk;
+    CHECK(!desk.places.empty() && desk.places.back() == placeNow(desk));
+    const std::size_t before = desk.places.size();
+    desk.bar->update();
+    CHECK(desk.places.size() == before);  // only news
+    desk.bar->changeLook({.textPercent = 200});
+    CHECK(desk.places.size() == before + 1 && desk.places.back() == placeNow(desk));
+
+    // Over a whole screen it goes after a moment, and comes back for a pause.
+    Desk full(Screen);
+    CHECK(full.places.back() == placeNow(full));
+    Sleep(2100);
+    full.bar->update();
+    CHECK(full.places.back().empty());
+    full.facts.paused = true;
+    full.bar->update();
+    CHECK(full.places.back() == placeNow(full));
 }
 
 void tellsWhichButton() {
@@ -279,6 +308,23 @@ void leavesNarratorBehind() {
     CHECK(!desk.bar && desk.clicks.size() == 1);
 }
 
+// Narrator can ask at any moment, also while the bar is being made and while it goes.
+void standsQuestionsAtAnyMoment() {
+    std::atomic<HWND> window = nullptr;
+    const std::jthread asking([&](const std::stop_token& stop) {
+        while (!stop.stop_requested()) {
+            DWORD_PTR answer = 0;
+            SendMessageTimeoutW(window, WM_GETOBJECT, 0, UiaRootObjectId, SMTO_NORMAL, 50, &answer);
+        }
+    });
+    for (int i = 0; i < 100; ++i) {
+        const Desk desk;
+        window = desk.bar->window();
+        desk.bar->update();
+    }
+    window = nullptr;
+}
+
 // Whatever is on the desktop now, the question has an answer. Areas off every screen have none.
 void asksAboutForbiddenWindows() {
     const auto start = snip::now();
@@ -292,12 +338,14 @@ void asksAboutForbiddenWindows() {
 int main() {
     staysOutOfTheWay();
     standsBelowTheArea();
+    saysWhereItIs();
     tellsWhichButton();
     canGoInAClick();
     followsTheRecording();
     drawsItself();
     speaksToNarrator();
     leavesNarratorBehind();
+    standsQuestionsAtAnyMoment();
     asksAboutForbiddenWindows();
     return checkResult();
 }

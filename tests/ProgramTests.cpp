@@ -64,7 +64,7 @@ bool waitFor(Holds holds) {
 }
 
 bool endsWell(const Handle& process) {
-    if (!process || WaitForSingleObject(process.get(), 10000) != WAIT_OBJECT_0) {
+    if (!process || WaitForSingleObject(process.get(), test::Patience) != WAIT_OBJECT_0) {
         std::fputs(process ? "a process doesn't end\n" : "a process didn't start\n", stderr);
         return false;
     }
