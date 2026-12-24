@@ -106,7 +106,8 @@ public:
             description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
             description.lpszClassName = L"ProbePaper";
             RegisterClassW(&description);
-            window_ = CreateWindowExW(WS_EX_TOOLWINDOW, description.lpszClassName, L"Paper", WS_POPUP, 0, 0, width, height, nullptr,
+            // Above everything that this machine has open. What we show comes after it, and lies above it.
+            window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, description.lpszClassName, L"Paper", WS_POPUP, 0, 0, width, height, nullptr,
                                       nullptr, description.hInstance, nullptr);
             SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
             ShowWindow(window_, SW_SHOW);
@@ -144,24 +145,46 @@ private:
     std::thread thread_;
 };
 
-// Whether a snip shows exactly this part of the paper. The pointer isn't in it, nor anything of ours.
-bool isCutFrom(const Image& snip, const Rect& area) {
+std::uint32_t pixelOf(const Image& image, int x, int y) {
+    std::uint32_t color = 0;
+    std::memcpy(&color, image.row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * 4, sizeof color);
+    return color & 0xFFFFFF;
+}
+
+// Whether a snip has the right size and in each place the right color. If not, says where and which.
+bool isLike(const Image& snip, const Rect& area, const char* what, const std::function<std::uint32_t(int x, int y)>& wanted) {
     if (static_cast<int>(snip.width()) != area.width() || static_cast<int>(snip.height()) != area.height()) {
         say("        it is %u x %u, and not %d x %d\n", snip.width(), snip.height(), area.width(), area.height());
         return false;
     }
     int wrong = 0;
+    Rect where{area.right, area.bottom, area.left, area.top};
     for (int y = 0; y < area.height(); ++y) {
         for (int x = 0; x < area.width(); ++x) {
-            std::uint32_t color = 0;
-            std::memcpy(&color, snip.row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * 4, sizeof color);
-            wrong += color == colorAt(area.left + x, area.top + y) ? 0 : 1;
+            const std::uint32_t found = pixelOf(snip, x, y);
+            const std::uint32_t right = wanted(area.left + x, area.top + y) & 0xFFFFFF;
+            if (found == right) {
+                continue;
+            }
+            const Point at{area.left + x, area.top + y};
+            if (wrong % 10007 == 0 && wrong < 50000) {
+                say("        at %d, %d %s has %06X, and the snip has %06X\n", at.x, at.y, what, right, found);
+            }
+            where = {std::min(where.left, at.x), std::min(where.top, at.y), std::max(where.right, at.x + 1), std::max(where.bottom, at.y + 1)};
+            ++wrong;
         }
     }
     if (wrong > 0) {
-        say("        %d of %d pixels are others\n", wrong, area.width() * area.height());
+        say("        %d of %d pixels are not as in %s, all within %d, %d to %d, %d\n", wrong, area.width() * area.height(), what, where.left,
+            where.top, where.right, where.bottom);
     }
     return wrong == 0;
+}
+// The paper says where each pixel comes from. The pointer isn't in a snip, nor anything of ours.
+bool isCutFrom(const Image& snip, const Rect& area) { return isLike(snip, area, "the paper", colorAt); }
+// The screen as Windows itself gave it out right before. This knows nothing about the paper.
+bool isAsItWas(const Image& snip, const Rect& area, const Image& screen) {
+    return isLike(snip, area, "the screen", [&](int x, int y) { return pixelOf(screen, x, y); });
 }
 
 // ---- The journey ----
@@ -261,11 +284,19 @@ std::optional<Image> pictureOnTheClipboard() {
 
 void takesOne(const Journey& journey) {
     const Rect area{300, 300, 700, 520};
+    glideTo({100, 100});  // Windows' picture of the screen has the pointer in it, and a snip hasn't
+    const Image screen = pictureOfTheScreen();
+    bool isCovered = true;
+    for (const Point at : {Point{20, 20}, Point{500, 400}, Point{960, 540}, Point{1500, 300}, Point{1900, 900}}) {
+        isCovered = isCovered && pixelOf(screen, at.x, at.y) == (colorAt(at.x, at.y) & 0xFFFFFF);
+    }
+    expect(isCovered, "the paper covers the screen");
     journey.take(area);
     expect(waitUntil([] { return seenWindow(L"SnippingPreview") != nullptr; }, 3000), "the preview comes");
     sleepFor(500);
     const auto pasted = pictureOnTheClipboard();
-    expect(pasted && isCutFrom(*pasted, area), "the snip is on the clipboard, pixel by pixel");
+    expect(pasted && isAsItWas(*pasted, area, screen), "the snip on the clipboard has the colors that were on the screen");
+    expect(pasted && isCutFrom(*pasted, area), "and each pixel comes from its place");
     expect(journey.filesIn(journey.saved).empty(), "and in no folder, because none was chosen");
 }
 
@@ -347,7 +378,8 @@ void pinsOne(const Journey& journey) {
     } else {
         expect(false, "a snip over a pin is saved");
     }
-    glideTo({middle.x + 200, middle.y + 100});
+    // Where neither the preview nor anything else lies over it
+    glideTo({moved.left + 30, moved.top + 30});
     for (int i = 0; i < 2; ++i) {
         sendMouse(MOUSEEVENTF_LEFTDOWN);
         sendMouse(MOUSEEVENTF_LEFTUP);
@@ -359,7 +391,7 @@ void pinsOne(const Journey& journey) {
 void dragsOutOfThePreview(const Journey& journey) {
     ShellExecuteW(nullptr, L"open", journey.elsewhere.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     HWND const explorer = journey.window(L"CabinetWClass", "File Explorer doesn't open", 20000);
-    SetWindowPos(explorer, HWND_TOP, 100, 100, 900, 600, SWP_SHOWWINDOW);
+    SetWindowPos(explorer, HWND_TOPMOST, 100, 100, 900, 600, SWP_SHOWWINDOW);  // above the paper
     sleepFor(1500);
     journey.take({1100, 200, 1400, 400});
     HWND const card = journey.window(L"SnippingPreview", "the preview doesn't come");
@@ -384,7 +416,7 @@ struct Speed {
 };
 Speed timeOne(const std::function<bool()>& isThere) {
     HDC const screen = GetDC(nullptr);
-    const Point place{150, 900};
+    const Point place{150, 600};  // nothing of either tool ever lies there
     const auto brightness = [&] { return GetGValue(GetPixel(screen, place.x, place.y)); };
     const int bright = brightness();
     key(VK_LWIN, true);
@@ -450,6 +482,19 @@ void timesBoth() {
     expect(own[own.size() / 2].dimmed > 0 && own[own.size() / 2].dimmed < theirs[theirs.size() / 2].dimmed, "ours is quicker than Windows' own");
 }
 
+// Such a machine starts with a very small one, on which our windows would lie over each other.
+void useAUsualScreen() {
+    DEVMODEW mode{};
+    mode.dmSize = sizeof mode;
+    mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+    mode.dmPelsWidth = 1920;
+    mode.dmPelsHeight = 1080;
+    if (const LONG result = ChangeDisplaySettingsW(&mode, 0); result != DISP_CHANGE_SUCCESSFUL) {
+        say("Windows doesn't change the screen: %ld\n", result);
+    }
+    sleepFor(2000);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -468,6 +513,7 @@ int wmain(int argc, wchar_t** argv) {
     const fs::path folder = fs::absolute(argv[1]);
     fs::create_directories(folder);
     fopen_s(&report, (folder / L"journey.txt").string().c_str(), "w");
+    useAUsualScreen();
     {
         const Paper paper;
         const Journey journey(folder, fs::absolute(argv[2]));
