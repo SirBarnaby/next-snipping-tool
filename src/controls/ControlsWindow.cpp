@@ -25,6 +25,11 @@ int scaledFor(HWND window, int size) {
 Controls::Controls() {
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     manager_ = xaml::Hosting::WindowsXamlManager::InitializeForCurrentThread();
+    // In high contrast Windows would put a box in the color of the window behind all words, also behind those
+    // on something highlighted. Our colors are all Windows' own, which go together without it.
+    if (const auto program = xaml::Application::Current()) {
+        program.HighContrastAdjustment(xaml::ApplicationHighContrastAdjustment::None);
+    }
 }
 
 Controls::~Controls() {

@@ -219,6 +219,71 @@ void startsAtZeroWithoutTheFirstLook() {
 }
 
 // Undo has to give exactly what Stop would have given.
+// Windows asks for an administrator, for example. Nothing of that is in the GIF, and what changed meanwhile
+// comes with the next picture, also if that is only said to be new somewhere else.
+void goesOnWhenTheScreenIsTaken() {
+    using News = Recorder::News;
+    const TileSet none({.width = Width, .height = Height});
+    MemorySink sink;
+    Desk desk(sink);
+    const PointerPlace pointer{.shape = whiteSquare(1), .left = 5, .top = 5};
+    const auto look = [&](Time at, News news) {
+        desk.time = Start + at;
+        desk.recorder.look(desk.time.load(), {}, std::move(news));
+    };
+    const auto waitUntilLeftOut = [&](int frames) {
+        while (desk.recorder.effort().leftOut < frames) {
+            std::this_thread::sleep_for(1ms);
+        }
+    };
+    const auto cannot = [](Patch&) { throw Recorder::NotShown(); };
+    std::atomic<std::size_t> asked = 0;  // how many tiles
+    const auto showing = [&](Rgb color) {
+        return News{.tiles = none, .read = [&asked, color](Patch& tiles) {
+                        asked = tiles.tiles().count();
+                        tiles.fill(plain(Width, Height, color));
+                    }};
+    };
+    // Right at the start. The pointer alone is no frame, as long as there is no picture.
+    look(0ms, {.tiles = none, .read = cannot});
+    waitUntilLeftOut(1);
+    desk.movePointer(50ms, pointer);
+    waitUntilLeftOut(2);
+    look(100ms, showing(0x000001));
+    desk.waitForMoreThan(0);
+    CHECK(asked.exchange(0) == TileSet::all(none.grid()).count());
+
+    // In the middle, while the next picture waits already.
+    std::promise<void> reading;
+    std::promise<void> go;
+    look(200ms, {.tiles = TileSet::all(none.grid()), .read = [&](Patch&) {
+                     reading.set_value();
+                     go.get_future().wait();
+                     throw Recorder::NotShown();
+                 }});
+    reading.get_future().wait();
+    look(300ms, showing(0x000002));
+    go.set_value();
+    desk.waitForMoreThan(1);
+    CHECK(asked == TileSet::all(none.grid()).count());
+    desk.recorder.stop(Start + 400ms);
+    const Result result = desk.finished();
+    CHECK(!result.ended && !result.keepingFailed && !result.writingFailed);
+    // As always, the GIF starts with the first frame that there is.
+    CHECK(delaysOf(result.clip) == std::vector<int>({30, 10}) && colorOf(result.clip, 0) == 1 && colorOf(result.clip, 1) == 2);
+    CHECK(!result.clip.frames[0].pointer.shape && desk.recorder.effort().leftOut == 3);
+}
+
+// Nothing of the person's desktop was ever there.
+void endsWithoutAFrameIfTheScreenStaysTaken() {
+    MemorySink sink;
+    Desk desk(sink);
+    desk.recorder.look(desk.time.load(), {}, {.tiles = TileSet::all({.width = Width, .height = Height}), .read = [](Patch&) { throw Recorder::NotShown(); }});
+    desk.recorder.stop(Start + 100ms);
+    const Result result = desk.finished();
+    CHECK(result.clip.frames.empty() && !result.keepingFailed && !result.writingFailed && sink.file.empty());
+}
+
 void finishesACanceledRecording() {
     const auto record = [](bool cancels) {
         MemorySink sink;
@@ -593,6 +658,8 @@ int main() {
     waitsForTheLastLook();
     keepsTheNewestWhenReadingIsSlow();
     startsAtZeroWithoutTheFirstLook();
+    goesOnWhenTheScreenIsTaken();
+    endsWithoutAFrameIfTheScreenStaysTaken();
     finishesACanceledRecording();
     saysWhyItEndedByItself();
     leavesSleepOut();

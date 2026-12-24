@@ -4,6 +4,7 @@
 #include "recorder/Clip.h"
 #include "recorder/Mask.h"
 
+#include <array>
 #include <cstddef>
 
 // Where things are in the editor's window, and what is where the pointer is. In no unit of their
@@ -17,6 +18,12 @@ struct Box {
     double height = 0;
 };
 
+// A line along the inner side of a box.
+struct BoxLine {
+    Box box;
+    double thickness = 0;
+};
+
 // The large picture in the room it has: at its real size, or smaller if there is too little room.
 class PicturePlace {
 public:
@@ -28,11 +35,15 @@ public:
 
     [[nodiscard]] Mask::Point toRecorded(double x, double y) const noexcept;
     [[nodiscard]] Box ofRecorded(const Area& area) const noexcept;
+    // Around that, from the inside: white, the accent color and black, so that one of them shows on any
+    // picture. White and black are one pixel of the screen at every scaling, and all begin on a whole one.
+    [[nodiscard]] std::array<BoxLine, 3> linesAround(const Area& area) const noexcept;
     // How large a recorded pixel shows.
     [[nodiscard]] double scale() const noexcept { return box_.width / crop_.width(); }
 
 private:
     Area crop_;
+    double pixel_;
     Extent pixels_;
     Box box_;
 };

@@ -10,6 +10,7 @@
 #include "clipboard/Clipboard.h"
 #include "clipboard/MemoryBoard.h"
 #include "controls/WindowClass.h"
+#include "core/OwnFiles.h"
 #include "draw/DrawWindow.h"
 #include "reader/TextReader.h"
 #include "files/Disk.h"
@@ -38,7 +39,6 @@ using link::Message;
 using link::Role;
 using view::SnipView;
 
-constexpr wchar_t RecordingsFolder[] = L"Recordings";  // the editor puts its GIFs there too
 constexpr DWORD LongestStartMs = 5000;  // for another process of ours that is only just starting
 
 struct Ole {
@@ -447,9 +447,9 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         // Into the app's own folder. It moves the file from there and gives it its name.
         .write = [&setup](const Image& drawn) -> draw::DrawLife::Written {
             const std::wstring& folder = setup.places.ownFolder;
-            const std::wstring stem = L"Drawing " + std::to_wstring(GetCurrentProcessId());
+            const std::wstring stem = std::wstring(DrawingName) + std::to_wstring(GetCurrentProcessId());
             const files::Written file =
-                files::writeInto(folder, stem, L".png", files::toPng(drawn), files::Moment::now().fileTime, files::writeNew);
+                files::writeInto(folder, stem, std::wstring(DrawingEnding), files::toPng(drawn), files::Moment::now().fileTime, files::writeNew);
             if (file.error != ERROR_SUCCESS) {
                 return files::reasonFor(file.error, folder);
             }

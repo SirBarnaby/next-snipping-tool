@@ -29,8 +29,14 @@ public:
     using Time = RecordingControl::Time;
     using Moment = RecordingControl::Moment;
 
-    // Brings these tiles of the recorded area into memory. They have room already.
+    // Brings these tiles of the recorded area into memory. They have room already. Can throw NotShown.
     using ReadPicture = std::function<void(Patch& tiles)>;
+    // The screen shows something else for a moment, as while Windows asks for an administrator. Nothing of
+    // that is recorded, and the picture before it shows for longer.
+    class NotShown final : public std::exception {
+    public:
+        [[nodiscard]] const char* what() const noexcept override { return "the desktop isn't shown"; }
+    };
     // What is new in the recorded area.
     struct News {
         TileSet tiles;  // that may be different since the look before
@@ -60,7 +66,7 @@ public:
     struct Effort {
         int frames = 0;  // handed on to be kept
         int read = 0;    // those with a picture
-        int leftOut = 0;  // because a newer one came before there was time for it
+        int leftOut = 0;  // because a newer one came before there was time for it, or see NotShown
         Time reading{0};  // all together
         Time longestRead{0};
     };
@@ -117,7 +123,7 @@ private:
     void finish();
     void readPictures(const std::stop_token& stop);
     void hand(Waiting next);
-    [[nodiscard]] Patch readNow(News news);
+    [[nodiscard]] std::optional<Patch> readNow(News news);  // nothing if it isn't shown
 
     std::function<Moment()> now_;
     Events events_;
@@ -134,6 +140,7 @@ private:
     Effort effort_;
 
     RecordingPipeline pipeline_;
+    bool hasPicture_ = false;  // the pipeline. Only for the thread that reads
     std::jthread reader_;  // last, so that it ends before the rest goes
 };
 

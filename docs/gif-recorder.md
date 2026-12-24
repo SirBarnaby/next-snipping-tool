@@ -39,6 +39,7 @@ Rules:
 
 - Every key goes to the recorded app, also Esc. Only the app's own shortcuts are taken. The tray menu has Stop, Pause and Cancel, so the keyboard reaches them.
 - Only Cancel throws a recording away, and the card that says "Recording canceled" has Undo, which finishes it as Stop would. Anything else that ends a recording (sleep, lock, screen change, full disk, a crash) counts as Stop, and the preview says why. If it ended while the PC was locked or asleep, the card appears once the person is back, and its 10 seconds start then.
+- While Windows asks for an administrator the screen shows something else. Nothing of that gets into the GIF: the frame before it shows for longer, and the recording goes on afterwards.
 - If the PC goes to sleep while the GIF is still being finished, finishing goes on after it wakes, and nothing is lost.
 - A recording keeps the display and the PC awake while it runs, not while it is paused. An admin prompt doesn't end it: the last picture stays until frames come again.
 - The GIF ends at the moment Stop is pressed, not when the click is over.
@@ -119,7 +120,7 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Show changes: unchanged parts are painted green, as in GifCam. Turned on at the first frame it goes on to the second, because everything in the first one is new. Back there, the words over the picture say so.
 - Frames are chosen as files are in File Explorer: a click, Shift for all up to there, Ctrl for single ones. Every edit counts for all that are chosen, but see Freeze.
 - Freeze: paint over a part, and it stays still. Useful for a blinking clock or a message that popped up. With one frame chosen, as when the editor opens, that is meant for the whole GIF, and what stays is the picture that shows. With several chosen it is for those, they keep the picture from before them, and the words above say how many they are. Each stroke counts as soon as the button is let go, and can be undone.
-- Blur: drag over a part, and nobody can find out any more what was there. It has the name and the look of the blur in snips, and counts for the same frames as Freeze. See below.
+- Blur: drag over a part, and nobody can find out any more what was there. The line around it while dragging is white, the accent color and black, so it shows on any picture. It has the name and the look of the blur in snips, and counts for the same frames as Freeze. See below.
 - Crop shows the whole picture with a frame around the part that stays, and ends with Done or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Undo and redo for everything.
 - The keys are for the frames wherever somebody has clicked, also on the picture or beside the buttons. Only while a time is typed they are for the box.
@@ -216,7 +217,7 @@ The pictures that `EditGif` makes have been looked at: 16 states in light and da
 10. "Finishing the GIF" and "Copied" over the picture, an error row, and the question at closing, also answered with a very quick Enter.
 11. The keyboard alone: Tab through everything, the line around what has the focus, and Tab from the strip to its ends.
 12. Narrator through all of it. Whether it says "6 of 8" twice in the strip, and whether it reads the whole question at closing (both unsure).
-13. Windows' text size at 150% and 225%: nothing cut off below the frames and in the row of times.
+13. Windows' text size at 150% and 225%, changed while the window is open. Opened with it, `EditorWindowTests` checks that every word is there as a whole, and `EditGif` draws it.
 14. The editor from the card: Edit, Edit again while it is open, closing with Save, and a full disk.
 
 ## Native look
@@ -488,7 +489,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
 - `WholeAppTests` goes through the real program, with its app, view, recorder and editor. Only the screen is made up: from the shortcut over the area and the card to the editor and the file in the folder, with a snip in the middle, Cancel and Undo, no folder, a window as the area, and Exit while it records.
-- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar dragged over the area, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It also compares how quickly a snip comes with a recording running and without. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, light and dark, at 100 and 150%, and a short one in high contrast, with `SnippingInPictures`, whose windows don't stay out of pictures.
+- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar dragged over the area, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It also compares how quickly a snip comes with a recording running and without. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, light and dark, at 100 and 150%, and a short one each in high contrast and with larger text, with `SnippingInPictures`, whose windows don't stay out of pictures.
 - `GifClipTests` opens GIFs from their files and saves them again, whole and broken off. Every pixel must come back.
 - `GifFrames` against `GifReader`, on our own GIFs and on hand-made ones with everything the format allows, and on about 1,000 damaged files.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.
