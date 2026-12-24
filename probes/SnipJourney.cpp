@@ -12,6 +12,7 @@
 
 #include "Eyes.h"
 #include "Hands.h"
+#include "SnipSpeed.h"
 
 #include "core/StartOrder.h"
 #include "files/Disk.h"
@@ -416,51 +417,6 @@ void dragsOutOfThePreview(const Journey& journey) {
 
 // ---- Beside Windows' own tool ----
 
-// From S to a window that can be seen, and to a screen that is dimmed.
-struct Speed {
-    double window = 0;
-    double dimmed = 0;
-};
-// `isSeen` if pictures of the screen show it. Ours is missing from them, so that it is never in a snip.
-// It comes with the screen dimmed already, so that is there with the next picture Windows shows.
-Speed timeOne(const std::function<bool()>& isThere, bool isSeen) {
-    HDC const screen = GetDC(nullptr);
-    const Point place{150, 600};  // nothing of either tool ever lies there
-    const auto brightness = [&] { return GetGValue(GetPixel(screen, place.x, place.y)); };
-    const int bright = brightness();
-    key(VK_LWIN, true);
-    key(VK_LSHIFT, true);
-    sleepFor(100);
-    INPUT input{};
-    input.type = INPUT_KEYBOARD;
-    input.ki.wVk = 'S';
-    input.ki.wScan = static_cast<WORD>(MapVirtualKeyW('S', MAPVK_VK_TO_VSC));
-    const Time began = snip::now();
-    const auto since = [&] { return std::chrono::duration<double, std::milli>(snip::now() - began).count(); };
-    SendInput(1, &input, sizeof input);
-    Speed speed;
-    while (since() < 5000 && (speed.window == 0 || speed.dimmed == 0)) {
-        if (speed.window == 0 && isThere()) {
-            speed.window = since();
-        }
-        if (!isSeen && speed.window != 0) {
-            DwmFlush();
-            speed.dimmed = since();
-        }
-        if (speed.dimmed == 0 && brightness() < bright * 6 / 10) {
-            speed.dimmed = since();
-        }
-    }
-    key('S', false);
-    key(VK_LSHIFT, false);
-    key(VK_LWIN, false);
-    ReleaseDC(nullptr, screen);
-    sleepFor(600);
-    tap(VK_ESCAPE);
-    sleepFor(1200);
-    return speed;
-}
-
 // A menu opens where the pointer is. Pictures of the screen have it, though not our view behind it.
 Reader::Part lineIn(const Journey& journey, const wchar_t* begins) {
     std::optional<Reader::Part> line;
@@ -787,7 +743,6 @@ void timesBoth() {
     const Settings ours = store.load();
     Settings windows = ours;
     windows.takeKeys.isOn = false;
-    const auto isOursThere = [] { return seenWindow(L"SnippingView") != nullptr; };
     const auto isWindowsThere = [] {
         HWND const window = FindWindowW(L"Windows.UI.Core.CoreWindow", L"Screen Snipping");
         DWORD cloaked = 1;
@@ -799,21 +754,13 @@ void timesBoth() {
         for (const bool isOurs : {true, false}) {
             isOurs ? store.save(ours, windows) : store.save(windows, ours);
             sleepFor(600);
-            speeds[isOurs ? 0 : 1].push_back(timeOne(isOurs ? std::function<bool()>(isOursThere) : isWindowsThere, !isOurs));
+            speeds[isOurs ? 0 : 1].push_back(timeOne(isOurs ? std::function<bool()>(isOurViewThere) : isWindowsThere, !isOurs));
         }
     }
     store.save(ours, windows);
-    const auto tell = [](const char* whose, std::vector<Speed> all) {
-        for (const auto& [what, which] : {std::pair{"window there", &Speed::window}, std::pair{"screen dimmed", &Speed::dimmed}}) {
-            std::ranges::sort(all, {}, which);
-            say("        %-14s %-14s first quarter %.0f ms, middle %.0f ms, slowest %.0f ms\n", whose, what, all[all.size() / 4].*which,
-                all[all.size() / 2].*which, all.back().*which);
-        }
-        return all;
-    };
-    const auto own = tell("ours", speeds[0]);
-    const auto theirs = tell("Windows'", speeds[1]);
-    expect(own[own.size() / 2].dimmed > 0 && own[own.size() / 2].dimmed < theirs[theirs.size() / 2].dimmed, "ours is quicker than Windows' own");
+    const Speed own = tellSpeed(say, "ours", speeds[0]);
+    const Speed theirs = tellSpeed(say, "Windows'", speeds[1]);
+    expect(own.dimmed > 0 && own.dimmed < theirs.dimmed, "ours is quicker than Windows' own");
 }
 
 // Such a machine starts with a very small one, on which our windows would lie over each other.

@@ -17,6 +17,7 @@
 #include "Eyes.h"
 #include "Hands.h"
 #include "MovingClip.h"
+#include "SnipSpeed.h"
 
 #include "core/StartOrder.h"
 #include "files/Png.h"
@@ -644,6 +645,30 @@ void dragsTheBar(Journey& journey) {
     }
 }
 
+// In turns, so that both have the same machine.
+void slowsNoSnip(Journey& journey) {
+    std::vector<Speed> without;
+    std::vector<Speed> meanwhile;
+    for (int round = 0; round < 3; ++round) {
+        for (int i = 0; i < 4; ++i) {
+            without.push_back(timeOne(isOurViewThere, false));
+        }
+        journey.beginRecording(journey.clipPlace());
+        sleepFor(1000);
+        for (int i = 0; i < 4; ++i) {
+            meanwhile.push_back(timeOne(isOurViewThere, false));
+        }
+        expect(seenWindow(L"SnipRecordingBar") != nullptr, "the recording goes on");
+        journey.stopWithKeys();
+        (void)needed(journey.newFile(L".gif", 30000), "no GIF was saved");
+        sleepFor(1500);
+    }
+    const Speed alone = tellSpeed(say, "no recording", without);
+    const Speed both = tellSpeed(say, "recording", meanwhile);
+    constexpr double OneFrame = 1000.0 / 60;
+    expect(alone.dimmed > 0 && both.dimmed <= alone.dimmed + OneFrame, "a recording that runs doesn't slow a snip by a frame of the screen");
+}
+
 // The card comes where the bar is. Both have to stay in reach.
 void keepsTheCardOffTheBar(Journey& journey) {
     const Rect clip = journey.clipPlace();
@@ -743,6 +768,62 @@ void checkFrozen(GifFrames& gif, const Rect& painted) {
     // A GIF has few colors, so the same color can come out a little different.
     say("        from the first frame the painted part differs by %.1f at most, and the part beside it by %.1f\n", inPainted, elsewhere);
     expect(inPainted < 6 && elsewhere > inPainted * 2, "what was painted is the same in every frame");
+}
+
+// Lists of Windows' controls can have a window of their own.
+std::optional<Reader::Part> inAnyList(const Editor& editor, const std::wstring& begins) {
+    std::optional<Reader::Part> found;
+    waitUntil([&] {
+        std::vector<HWND> windows{editor.window};
+        for (HWND list = nullptr; (list = FindWindowExW(nullptr, list, L"Xaml_WindowedPopupClass", nullptr)) != nullptr;) {
+            windows.push_back(list);
+        }
+        for (const HWND window : windows) {
+            for (const CONTROLTYPEID kind : {UIA_MenuItemControlTypeId, UIA_ButtonControlTypeId}) {
+                if (const auto parts = editor.journey.reader.all(window, kind, begins); !found && !parts.empty()) {
+                    found = parts.front();
+                }
+            }
+        }
+        return found.has_value();
+    }, 4000);
+    return found;
+}
+
+// "Speed" in the "..." menu, which opens a list of its own.
+void playsSlower(const Editor& editor) {
+    // "Finished GIF, 540 by 350 pixels, 2.35 seconds, 4.1 MB", without the size, which comes later
+    const auto finished = [&] {
+        const auto part = editor.journey.reader.find(editor.window, UIA_GroupControlTypeId, L"Finished GIF, ", false);
+        const std::wstring words = part ? part->name : L"";
+        return words.substr(0, words.rfind(L','));
+    };
+    const std::wstring before = finished();
+    const int frames = editor.count();
+    const auto more = inAnyList(editor, L"More");
+    if (!expect(more.has_value(), "there is a button for more commands")) {
+        return;
+    }
+    clickAt(middleOf(more->place));
+    const auto speed = inAnyList(editor, L"Speed");
+    if (!expect(speed.has_value(), "Speed is among them")) {
+        editor.journey.picture(L"more commands");
+        tap(VK_ESCAPE);
+        return;
+    }
+    clickAt(middleOf(speed->place));
+    const auto half = inAnyList(editor, L"50 percent");
+    editor.journey.picture(L"the list of speeds");
+    if (!expect(half.has_value(), "it opens the list of speeds")) {
+        tap(VK_ESCAPE, 2);
+        return;
+    }
+    say("        %ls, then %ls\n", before.c_str(), half->name.c_str());
+    clickAt(middleOf(half->place));
+    expect(waitUntil([&] { return finished() != before; }, 3000) && editor.count() == frames, "at 50 percent it is longer, with as many frames");
+    say("        %ls\n", finished().c_str());
+    tapWith({VK_LCONTROL}, 'Z');
+    expect(waitUntil([&] { return finished() == before; }, 3000), "Ctrl+Z makes it as quick as before");
 }
 
 void editsWithTheMouse(Journey& journey) {
@@ -866,6 +947,8 @@ void editsWithTheMouse(Journey& journey) {
     editor.click(L"Show changes");
 
     tap(VK_HOME);
+    playsSlower(editor);
+
     const std::wstring before = editor.position();
     editor.click(L"Play");
     sleepFor(700);
@@ -1112,6 +1195,39 @@ void setDark(bool isDark) {
     sleepFor(1000);
 }
 
+// Windows' own theme "High Contrast Black", until this goes.
+class HighContrast {
+public:
+    HighContrast() {
+        before_.cbSize = sizeof before_;
+        SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof before_, &before_, 0);
+        scheme_ = before_.lpszDefaultScheme ? before_.lpszDefaultScheme : L"";
+        std::wstring black = L"High Contrast Black";
+        set(before_.dwFlags | HCF_HIGHCONTRASTON, black);
+    }
+    ~HighContrast() {
+        set(before_.dwFlags & ~static_cast<DWORD>(HCF_HIGHCONTRASTON), scheme_);
+        expect(!isOn(), "the usual theme is back");
+    }
+    HighContrast(const HighContrast&) = delete;
+    HighContrast& operator=(const HighContrast&) = delete;
+
+    [[nodiscard]] static bool isOn() {
+        HIGHCONTRASTW now{.cbSize = sizeof now};
+        return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof now, &now, 0) && (now.dwFlags & HCF_HIGHCONTRASTON) != 0;
+    }
+
+private:
+    static void set(DWORD flags, std::wstring& scheme) {
+        HIGHCONTRASTW wanted{.cbSize = sizeof wanted, .dwFlags = flags, .lpszDefaultScheme = scheme.data()};
+        SystemParametersInfoW(SPI_SETHIGHCONTRAST, sizeof wanted, &wanted, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+        sleepFor(5000);  // Windows changes every window
+    }
+
+    HIGHCONTRASTW before_{};
+    std::wstring scheme_;
+};
+
 snip::Handle startProgram(const fs::path& program, const std::wstring& words) {
     std::wstring line = L"\"" + program.wstring() + L"\" " + words;
     STARTUPINFOW how{.cb = sizeof how};
@@ -1131,7 +1247,8 @@ void end(snip::Handle& process) {
     }
 }
 
-void goAllTheWay(Journey& journey) {
+// In a short round only the bar, the line, the card and the editor are looked at.
+void goAllTheWay(Journey& journey, bool isShort = false) {
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     std::error_code ignored;
@@ -1149,10 +1266,19 @@ void goAllTheWay(Journey& journey) {
     }
     sleepFor(1500);
     journey.step("Record, and Stop on the bar", [&] { recordsWithTheMouse(journey); });
+    if (isShort) {
+        journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
+        end(journey.app);
+        end(journey.clip);
+        return;
+    }
     journey.step("Pause, Resume, and Stop with the keys", [&] { pausesAndGoesOn(journey); });
     journey.step("Cancel, and Undo", [&] { cancelsAndTakesItBack(journey); });
     journey.step("A snip while it records", [&] { takesASnipMeanwhile(journey); });
     journey.step("Drag the bar", [&] { dragsTheBar(journey); });
+    if (!journey.keepsPictures) {
+        journey.step("Snips, with and without a recording", [&] { slowsNoSnip(journey); });
+    }
     journey.step("A card where the bar is", [&] { keepsTheCardOffTheBar(journey); });
     journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
     journey.step("Edit again", [&] { editsAgain(journey); });
@@ -1272,6 +1398,14 @@ int wmain(int argc, wchar_t** argv) {
         if (!journey.keepsPictures) {
             goAllTheWay(journey);
         } else {
+            {
+                const HighContrast theme;
+                if (expect(HighContrast::isOn(), "the high contrast theme is on")) {
+                    journey.look = L"high contrast 100";
+                    say("---- %ls\n", journey.look.c_str());
+                    goAllTheWay(journey, true);
+                }
+            }
             for (const int percent : {100, 150}) {
                 if (!setScaling(percent) && percent != 100) {
                     say("this machine doesn't let the scaling be changed to %d %%\n", percent);
