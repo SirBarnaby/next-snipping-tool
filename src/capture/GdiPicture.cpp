@@ -35,24 +35,16 @@ std::vector<std::uint32_t> drawnOver(HDC desktop, HCURSOR pointer, int side, COL
     return {pixels, pixels + static_cast<std::size_t>(side) * static_cast<std::size_t>(side)};
 }
 
-}  // namespace
-
-Pointer pointerWithGdi(const Rect& screen) {
-    CURSORINFO now{};
-    now.cbSize = sizeof now;
-    if (!GetCursorInfo(&now) || (now.flags & CURSOR_SHOWING) == 0 || !screen.contains({now.ptScreenPos.x, now.ptScreenPos.y})) {
-        return {};
-    }
+// Null if Windows doesn't tell.
+std::shared_ptr<const PointerShape> shapeOf(HCURSOR pointer) {
     ICONINFO about{};
-    if (!GetIconInfo(now.hCursor, &about)) {
-        return {};
+    if (!GetIconInfo(pointer, &about)) {
+        return nullptr;
     }
     const Owned<HBITMAP, DeleteObject> mask(about.hbmMask);
     const Owned<HBITMAP, DeleteObject> colors(about.hbmColor);
     BITMAP size{};
     GetObjectW(mask.get(), sizeof size, &size);
-    const Point corner{now.ptScreenPos.x - static_cast<int>(about.xHotspot) - screen.left,
-                       now.ptScreenPos.y - static_cast<int>(about.yHotspot) - screen.top};
     auto shape = std::make_shared<PointerShape>();
     shape->hotspot = {static_cast<int>(about.xHotspot), static_cast<int>(about.yHotspot)};
     if (!colors) {
@@ -63,16 +55,16 @@ Pointer pointerWithGdi(const Rect& screen) {
         shape->stride = static_cast<std::size_t>(size.bmWidthBytes);
         shape->bytes.resize(shape->stride * static_cast<std::size_t>(size.bmHeight));
         if (GetBitmapBits(mask.get(), static_cast<LONG>(shape->bytes.size()), shape->bytes.data()) != static_cast<LONG>(shape->bytes.size())) {
-            return {};
+            return nullptr;
         }
-        return {.shape = std::move(shape), .corner = corner, .visible = true};
+        return shape;
     }
     const int side = std::max<int>(size.bmWidth, size.bmHeight);
     const std::unique_ptr<HDC, ScreenDcReleaser> desktop(GetDC(nullptr));
-    const auto black = drawnOver(desktop.get(), now.hCursor, side, RGB(0, 0, 0));
-    const auto white = drawnOver(desktop.get(), now.hCursor, side, RGB(255, 255, 255));
+    const auto black = drawnOver(desktop.get(), pointer, side, RGB(0, 0, 0));
+    const auto white = drawnOver(desktop.get(), pointer, side, RGB(255, 255, 255));
     if (black.empty() || white.empty()) {
-        return {};
+        return nullptr;
     }
     // What differs between the two shines through.
     shape->width = shape->height = static_cast<std::uint32_t>(side);
@@ -87,8 +79,40 @@ Pointer pointerWithGdi(const Rect& screen) {
         }
         std::memcpy(shape->bytes.data() + i * 4, &pixel, sizeof pixel);
     }
-    return {.shape = std::move(shape), .corner = corner, .visible = true};
+    return shape;
 }
+
+}  // namespace
+
+Pointer GdiPointer::operator()(const Rect& screen, bool withShape) {
+    CURSORINFO about{};
+    about.cbSize = sizeof about;
+    if (!GetCursorInfo(&about) || (about.flags & CURSOR_SHOWING) == 0 || !screen.contains({about.ptScreenPos.x, about.ptScreenPos.y})) {
+        return {};
+    }
+    if (!withShape) {
+        return {.shape = {}, .corner = {}, .visible = true};
+    }
+    // The ordinary arrow keeps its handle even when somebody makes it larger.
+    constexpr Time GoodFor = std::chrono::seconds(1);
+    const Time time = now();
+    if (!shape_ || about.hCursor != known_ || time - readAt_ > GoodFor) {
+        auto shape = shapeOf(about.hCursor);
+        if (!shape_ || !shape || *shape != *shape_) {
+            shape_ = std::move(shape);
+        }
+        known_ = about.hCursor;
+        readAt_ = time;
+    }
+    if (!shape_) {
+        return {};
+    }
+    return {.shape = shape_,
+            .corner = {about.ptScreenPos.x - shape_->hotspot.x - screen.left, about.ptScreenPos.y - shape_->hotspot.y - screen.top},
+            .visible = true};
+}
+
+Pointer pointerWithGdi(const Rect& screen) { return GdiPointer()(screen); }
 
 Image readWithGdi(const Rect& area) {
     const int width = area.width();
@@ -103,8 +127,12 @@ Image readWithGdi(const Rect& area) {
     }
     GdiFlush();
     const std::size_t stride = static_cast<std::size_t>(width) * Image::BytesPerPixel;
-    return Image::fromRows(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
-                           {static_cast<const std::byte*>(bitmap.pixels), stride * static_cast<std::size_t>(height)}, stride);
+    Image image = Image::fromRows(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
+                                  {static_cast<const std::byte*>(bitmap.pixels), stride * static_cast<std::size_t>(height)}, stride);
+    for (std::size_t i = Image::BytesPerPixel - 1; i < image.pixels().size(); i += Image::BytesPerPixel) {
+        image.pixels()[i] = std::byte{0xFF};  // GDI leaves nothing there
+    }
+    return image;
 }
 
 }  // namespace snip::capture

@@ -13,10 +13,14 @@
 
 #include "Journey.h"
 
+#include "core/Settings.h"
+#include "settings/SettingsStore.h"
 #include "theme/Look.h"
 #include "win/Dpi.h"
 
 #include <cstdlib>
+#include <cwchar>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -68,21 +72,6 @@ void sayWhere(const char* what, const Rect& place) {
 }
 bool isIn(const Rect& place, const Rect& room) { return !place.empty() && place.intersected(room) == place; }
 bool isAbout(int a, int b) { return std::abs(a - b) <= 2; }
-
-// The view has a window on each screen, and the toolbar is in one of them.
-std::optional<Reader::Part> onTheToolbar(const Journey& journey, const wchar_t* button) {
-    std::optional<Reader::Part> result;
-    waitUntil([&] {
-        for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingView", nullptr)) != nullptr;) {
-            if (const auto parts = journey.reader.all(window, UIA_ButtonControlTypeId, button); !parts.empty()) {
-                result = parts.front();
-                return true;
-            }
-        }
-        return false;
-    }, 4000);
-    return result;
-}
 
 void startOn(const Journey& journey, const Screen& screen) {
     glideTo({screen.middle().x, screen.middle().y + 100});
@@ -170,13 +159,69 @@ void snipsAWindow(const Journey& journey) {
     const bool isSaved = journey.waitForFiles(before + 1, journey.saved) == before + 1;
     const auto picture = isSaved ? journey.pictureIn(journey.filesIn(journey.saved).back()) : std::nullopt;
     expect(picture && isCutFrom(*picture, place), "a window snip on the second screen is that window, pixel by pixel");
-    // The next ones are drawn again.
-    startOn(journey, second);
-    if (const auto rectangle = onTheToolbar(journey, L"Rectangular snip")) {
-        clickAt(middleOf(rectangle->place));
+}
+
+// The pointer is in the middle of the area when the keys are pressed. Some screens have none of their own,
+// and Windows draws it into the picture there.
+void leavesOutThePointer(const Journey& journey) {
+    const auto screens = bothScreens();
+    const snip::SettingsStore store(L"Software\\Snipping");
+    const snip::Settings without = store.load();
+    snip::Settings with = without;
+    with.pointerInSnips = true;
+    const Rect place{700, 500, 1000, 740};
+    for (const bool isWanted : {false, true}) {
+        if (isWanted) {
+            store.save(with, without);
+            sleepFor(800);
+        }
+        for (const Screen& screen : screens) {
+            const Rect area = screen.inside(place);
+            const Point at = middleOf(area);
+            glideTo(at);
+            sleepFor(500);
+            const auto before = journey.filesIn(journey.saved).size();
+            tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+            (void)journey.window(L"SnippingView", "the view doesn't come");
+            drag({area.left, area.top}, {area.right, area.bottom});
+            const bool isSaved = journey.waitForFiles(before + 1, journey.saved) == before + 1;
+            const auto picture = isSaved ? journey.pictureIn(journey.filesIn(journey.saved).back()) : std::nullopt;
+            int beside = 0;
+            int elsewhere = 0;
+            for (int y = 0; picture && y < area.height(); ++y) {
+                for (int x = 0; x < area.width(); ++x) {
+                    const bool isOther = pixelOf(*picture, x, y) != (colorAt(area.left + x, area.top + y) & 0xFFFFFF);
+                    const bool isNear = std::abs(area.left + x - at.x) < 50 && std::abs(area.top + y - at.y) < 50;
+                    (isNear ? beside : elsewhere) += isOther ? 1 : 0;
+                }
+            }
+            say("        %ls: %d other pixels at the pointer, %d elsewhere\n", screen.name.c_str(), beside, elsewhere);
+            if (isWanted) {
+                expect(picture && elsewhere == 0 && beside > 40, "turned on, the pointer is in the snip, and only where it was");
+            } else {
+                expect(picture && elsewhere == 0 && beside == 0, "the pointer isn't in the snip");
+            }
+            // And C reads what is under it.
+            glideTo(at);
+            sleepFor(300);
+            tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+            (void)journey.window(L"SnippingView", "the view doesn't come");
+            sleepFor(700);
+            const Point here = pointerNow();
+            tap('C');
+            const bool isClosed = waitUntil([] { return seenWindow(L"SnippingView") == nullptr; }, 3000);
+            sleepFor(300);
+            wchar_t wanted[8]{};
+            std::swprintf(wanted, std::size(wanted), L"#%06X", colorAt(here.x, here.y) & 0xFFFFFF);
+            const std::wstring words = wordsOnClipboard();
+            say("        the clipboard has \"%ls\", and there is %ls\n", words.c_str(), wanted);
+            if (!expect(isClosed && words == wanted, "C copies the color under the pointer, and not that of the pointer")) {
+                tap(VK_ESCAPE);
+            }
+        }
     }
-    tap(VK_ESCAPE);
-    sleepFor(700);
+    store.save(without, with);
+    sleepFor(800);
 }
 
 // Where the picture of a pin lies, without the line around it.
@@ -296,6 +341,7 @@ int wmain(int argc, wchar_t** argv) {
                 {{"A snip on each screen", snipsOnEach},
                  {"Across both screens, and all of the second", snipsAcross},
                  {"A window on the second screen", snipsAWindow},
+                 {"The mouse pointer", leavesOutThePointer},
                  {"A pin from one screen to the other, and a screen that goes and comes back", movesAPin}},
                 5);
 }

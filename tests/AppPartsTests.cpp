@@ -4,6 +4,7 @@
 #include "OnWindows.h"
 #include "app/Inbox.h"
 #include "app/Menu.h"
+#include "app/Shell.h"
 #include "app/Shortcuts.h"
 #include "app/SmallPictures.h"
 #include "app/TrayIcon.h"
@@ -189,6 +190,24 @@ void makesSmallPictures() {
     CHECK(!all.has(1) && all.has(60));  // a long series doesn't fill the memory
 }
 
+void closesWindowsOfWindows() {
+    // As empty as one can be. It has no loop of its own, because Windows would show it then.
+    struct {
+        DLGTEMPLATE about{.style = WS_POPUP | WS_CAPTION | WS_SYSMENU, .dwExtendedStyle = 0, .cdit = 0, .x = 0, .y = 0, .cx = 10, .cy = 10};
+        WORD menuClassAndTitle[3]{};
+    } empty;
+    const auto handle = [](HWND dialog, UINT message, WPARAM wide, LPARAM) -> INT_PTR {
+        if (message == WM_COMMAND && LOWORD(wide) == IDCANCEL) {
+            DestroyWindow(dialog);
+        }
+        return message == WM_COMMAND ? TRUE : FALSE;
+    };
+    HWND const dialog = CreateDialogIndirectParamW(GetModuleHandleW(nullptr), &empty.about, nullptr, handle, 0);
+    CHECK(dialog && !IsWindowVisible(dialog));
+    std::thread(cancelDialogs).join();
+    CHECK(waitFor([&] { return !IsWindow(dialog); }));
+}
+
 }  // namespace
 
 int main() {
@@ -201,5 +220,6 @@ int main() {
     keepsTheAmpersand();
     opensAMenuInAMenu();
     makesSmallPictures();
+    closesWindowsOfWindows();
     return snip::test::checkResult();
 }

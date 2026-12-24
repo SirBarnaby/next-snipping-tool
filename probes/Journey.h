@@ -15,6 +15,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -90,6 +91,9 @@ public:
                     self->paint(window);
                     return 0;
                 }
+                if (message == WM_KEYDOWN && self) {
+                    ++self->keys_;
+                }
                 if (message == WM_WINDOWPOSCHANGED) {
                     InvalidateRect(window, nullptr, FALSE);  // each pixel says something else now
                 }
@@ -125,6 +129,8 @@ public:
     Paper(const Paper&) = delete;
     Paper& operator=(const Paper&) = delete;
 
+    // How many keys have reached it so far. It is the program underneath, for whoever uses the keyboard.
+    [[nodiscard]] int keys() const noexcept { return keys_; }
     // After a screen has come or gone, when Windows may have moved it.
     void coverAll() const {
         const Rect place = allScreens();
@@ -153,6 +159,7 @@ private:
         EndPaint(window, &about);
     }
 
+    std::atomic<int> keys_ = 0;
     Image image_;
     Rect painted_;
     HWND window_ = nullptr;
@@ -312,6 +319,18 @@ inline std::optional<Image> pictureOnTheClipboard() {
     return picture;
 }
 
+inline std::wstring wordsOnClipboard() {
+    std::wstring words;
+    if (OpenClipboard(nullptr)) {
+        if (HANDLE const data = GetClipboardData(CF_UNICODETEXT)) {
+            words = static_cast<const wchar_t*>(GlobalLock(data));
+            GlobalUnlock(data);
+        }
+        CloseClipboard();
+    }
+    return words;
+}
+
 // A menu opens where the pointer is. Pictures of the screen have it, though not our view behind it.
 inline Reader::Part lineIn(const Journey& journey, const wchar_t* begins) {
     std::optional<Reader::Part> line;
@@ -328,6 +347,30 @@ inline Reader::Part lineIn(const Journey& journey, const wchar_t* begins) {
         throw Missing("a line of a menu is missing");
     }
     return *line;
+}
+
+// The view has a window on each screen, and the toolbar is in one of them.
+inline std::optional<Reader::Part> onTheToolbar(const Journey& journey, const wchar_t* button) {
+    std::optional<Reader::Part> result;
+    waitUntil([&] {
+        for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingView", nullptr)) != nullptr;) {
+            if (const auto parts = journey.reader.all(window, UIA_ButtonControlTypeId, button); !parts.empty()) {
+                result = parts.front();
+                return true;
+            }
+        }
+        return false;
+    }, 4000);
+    return result;
+}
+
+inline void clickOnTheToolbar(const Journey& journey, const wchar_t* button) {
+    const auto part = onTheToolbar(journey, button);
+    if (!part) {
+        say("        there is no button \"%ls\"\n", button);
+        throw Missing("a button of the toolbar is missing");
+    }
+    clickAt(middleOf(part->place));
 }
 
 inline void useAUsualScreen() {

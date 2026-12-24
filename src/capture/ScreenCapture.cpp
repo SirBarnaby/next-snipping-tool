@@ -38,10 +38,14 @@ Loss lossOf(HRESULT code, const graphics::Device& device) {
     return reset ? Loss::Graphics : Loss::Screen;
 }
 
+// For what Windows tells a redraw or two late.
+Time patienceFor(Time redraw) { return std::max<Time>(2 * redraw, 50ms); }
+
 }  // namespace
 
-ScreenCapture::ScreenCapture(graphics::Device device, Screen screen)
-    : device_(std::move(device)), screen_(std::move(screen)) {
+ScreenCapture::ScreenCapture(graphics::Device device, Screen screen, FindPointer findPointer)
+    : device_(std::move(device)), screen_(std::move(screen)), findPointer_(findPointer ? std::move(findPointer) : GdiPointer()),
+      drawn_(patienceFor(screen_.redraw)) {
     thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
@@ -58,6 +62,7 @@ void ScreenCapture::leave(const Entry* entry) noexcept {
     const std::scoped_lock lock(mutex_);
     followers_.remove_if([entry](const Entry& known) { return &known == entry; });
     followersChanged_ = true;
+    wereAllGone_ = wereAllGone_ || followers_.empty();
     changed_.notify_all();
 }
 
@@ -74,6 +79,7 @@ void ScreenCapture::run(const std::stop_token& stop) {
             std::unique_lock lock(mutex_);
             latest_.reset();
             pictures_.clear();
+            doubtful_.reset();
             changed_.wait(lock, stop, [this] { return !followers_.empty(); });
         }
         if (stop.stop_requested()) {
@@ -117,30 +123,35 @@ void ScreenCapture::capture(Duplication& duplication, const std::stop_token& sto
     (void)freePicture();
     // If none comes at all, GDI is asked, so that a snip never waits for something to move. Not
     // too early, because GDI takes longer than the slowest pictures do.
-    const Time patience = now() + std::max<Time>(2 * screen_.redraw, 50ms);
+    const Time patience = now() + patienceFor(screen_.redraw);
     const Rect whole = wholeScreen();
     bool changesKnown = false;  // from the second picture of the duplication on
 
     while (waitForLook(stop)) {
-        if (const auto loan = duplication.next()) {
-            if (loan->pointerChanged) {
-                const std::scoped_lock lock(mutex_);
-                pointer_ = duplication.pointer();
-                std::ranges::for_each(followers_, [](Entry& entry) { entry.pointerChanged = true; });
-            }
-            if (loan->picture) {
-                auto picture = freePicture();
-                if (screen_.turn == Turn::None) {
-                    device_.context->CopyResource(picture->texture.Get(), loan->picture.Get());
-                } else {
-                    turner_->turn(loan->picture.Get(), screen_.turn, picture->texture.Get());
-                }
-                picture->appeared = loan->appeared;
-                const bool saysWhere = changesKnown && !loan->changed.empty();
-                keep(std::move(picture), saysWhere ? std::span<const Rect>(loan->changed) : std::span(&whole, 1));
-                changesKnown = true;
-            }
+        auto loan = duplication.next();
+        if (loan && loan->pointerChanged && !drawn_.isInPicture()) {
+            const std::scoped_lock lock(mutex_);
+            pointer_ = duplication.pointer();
+            std::ranges::for_each(followers_, [](Entry& entry) { entry.pointerChanged = true; });
         }
+        lookForPointer(duplication.pointer().visible);
+        if (loan && loan->picture) {
+            auto picture = freePicture();
+            if (screen_.turn == Turn::None) {
+                device_.context->CopyResource(picture->texture.Get(), loan->picture.Get());
+            } else {
+                turner_->turn(loan->picture.Get(), screen_.turn, picture->texture.Get());
+            }
+            picture->appeared = loan->appeared;
+            picture->hasPointer = drawn_.isInPicture();
+            if (drawn_.isInDoubt()) {
+                doubtful_ = picture;
+            }
+            const bool saysWhere = changesKnown && !loan->changed.empty() && !std::exchange(namesAll_, false);
+            keep(std::move(picture), saysWhere ? std::span<const Rect>(loan->changed) : std::span(&whole, 1));
+            changesKnown = true;
+        }
+        loan.reset();  // Windows gets it back before anybody waits for the next one
         if (!latest_ && now() >= patience) {
             const Time asked = now();
             const Image image = readWithGdi(screen_.area);
@@ -155,6 +166,44 @@ void ScreenCapture::capture(Duplication& duplication, const std::stop_token& sto
     }
 }
 
+void ScreenCapture::lookForPointer(bool isVisible) {
+    const bool wasInPicture = drawn_.isInPicture();
+    Pointer here = isVisible && !wasInPicture ? Pointer{} : findPointer_(screen_.area, wasInPicture);
+    drawn_.look(here.visible, isVisible, now());
+    if (!wasInPicture && drawn_.isInPicture()) {
+        here = findPointer_(screen_.area, true);
+    }
+    if (!drawn_.isInDoubt()) {
+        if (doubtful_ && drawn_.isInPicture()) {
+            doubtful_->hasPointer = true;
+        }
+        // From now on the pixels come another way, so nobody should rely on what they had.
+        namesAll_ = namesAll_ || (!wasInPicture && drawn_.isInPicture() && !doubtful_);
+    }
+    if (drawn_.isInPicture()) {
+        const std::scoped_lock lock(mutex_);
+        const bool isOther = pointer_ != here;
+        pointer_ = here;
+        for (Entry& entry : followers_) {
+            entry.pointerChanged = entry.pointerChanged || isOther;
+            if (!wasInPicture && doubtful_) {
+                entry.changed.add(wholeScreen());
+            }
+        }
+    }
+    if (!drawn_.isInDoubt()) {
+        doubtful_.reset();
+    }
+}
+
+void ScreenCapture::forgetPointer() {
+    if (drawn_.isInPicture()) {
+        pointer_ = {};  // it wasn't the duplication that has told it
+    }
+    drawn_.letGo();
+    doubtful_.reset();
+}
+
 bool ScreenCapture::waitForLook(const std::stop_token& stop) {
     std::unique_lock lock(mutex_);
     // Someone waits for the first picture, so each millisecond counts. Later it is enough to see
@@ -162,11 +211,14 @@ bool ScreenCapture::waitForLook(const std::stop_token& stop) {
     const Time step = latest_ ? std::clamp<Time>(screen_.redraw / 4, 1ms, 3ms) : Time(1ms);
     for (bool waited = false;; waited = true) {
         followersChanged_ = false;
+        if (std::exchange(wereAllGone_, false)) {
+            forgetPointer();
+        }
         bool someoneNew = false;
         bool someoneLooks = false;
         Time nextDue = Time::max();
         for (Entry& entry : followers_) {
-            if (latest_ && entry.looked && (entry.pictureChanged || entry.pointerChanged) && entry.due <= now()) {
+            if (latest_ && !drawn_.isInDoubt() && entry.looked && (entry.pictureChanged || entry.pointerChanged) && entry.due <= now()) {
                 handTo(entry);
             }
             someoneNew = someoneNew || !entry.looked;
@@ -244,6 +296,7 @@ std::shared_ptr<ScreenPicture> ScreenCapture::freePicture() {
         free->screen = screen_.area;
         pictures_.push_back(free);
     }
+    free->hasPointer = false;
     return free;
 }
 

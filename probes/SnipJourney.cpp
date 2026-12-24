@@ -210,18 +210,6 @@ void bringsOneBack(const Journey& journey) {
     expect(journey.filesIn(journey.saved).size() == before, "and nothing new is saved");
 }
 
-std::wstring wordsOnClipboard() {
-    std::wstring words;
-    if (OpenClipboard(nullptr)) {
-        if (HANDLE const data = GetClipboardData(CF_UNICODETEXT)) {
-            words = static_cast<const wchar_t*>(GlobalLock(data));
-            GlobalUnlock(data);
-        }
-        CloseClipboard();
-    }
-    return words;
-}
-
 // R takes the last area again, and C copies the color under the pointer.
 void pressesItsKeys(const Journey& journey) {
     const Rect area{420, 330, 640, 470};

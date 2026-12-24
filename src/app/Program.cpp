@@ -366,7 +366,11 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                 app->doWaiting();
                                 app->finish();
                             },
-                        .closing = [&app, &recordings] { recordings->finishAll([&app] { app->close(); }); },
+                        .closing =
+                            [&app, &recordings] {
+                                cancelDialogs();
+                                recordings->finishAll([&app] { app->close(); });
+                            },
                         .screenOff = [&app](bool isOff) { app->setScreenOff(isOff); }},
         setup.places.apart);
     const Stage* const stage = setup.stage.get();
