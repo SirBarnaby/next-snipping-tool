@@ -67,30 +67,8 @@ std::span<std::byte> HeapBlocks::newBlock() {
 
 PictureStore::PictureStore(std::uint32_t width, std::uint32_t height,
                            std::unique_ptr<BlockSource> blocks)
-    : width_(width),
-      height_(height),
+    : grid_{.width = width, .height = height},
       blocks_(std::move(blocks)) {}
-
-std::uint32_t PictureStore::across() const noexcept { return (width_ - 1) / TileSide + 1; }
-std::uint32_t PictureStore::down() const noexcept { return (height_ - 1) / TileSide + 1; }
-
-std::size_t PictureStore::tilesIn(std::uint32_t width, std::uint32_t height) noexcept {
-    return (std::size_t{width - 1} / TileSide + 1) * (std::size_t{height - 1} / TileSide + 1);
-}
-
-std::size_t PictureStore::pixelsInTile(std::size_t tile) const noexcept {
-    const Area area = areaOf(tile);
-    return std::size_t{area.width()} * area.height();
-}
-
-Area PictureStore::areaOf(std::size_t tile) const noexcept {
-    const auto left = static_cast<std::uint32_t>(tile % across()) * TileSide;
-    const auto top = static_cast<std::uint32_t>(tile / across()) * TileSide;
-    return {.left = left,
-            .top = top,
-            .right = std::min(left + TileSide, width_),
-            .bottom = std::min(top + TileSide, height_)};
-}
 
 std::span<std::byte> PictureStore::pixelsOf(TilePixels& pixels, const Area& tile) {
     return std::span(pixels).first(std::size_t{tile.width()} * tile.height() * Image::BytesPerPixel);
@@ -118,32 +96,40 @@ Tile PictureStore::storeTile(std::span<const std::byte> bytes) {
     return place.data();
 }
 
-StoredPicture PictureStore::add(const Image& image) {
-    if (image.width() != width_ || image.height() != height_) {
+StoredPicture PictureStore::add(const Patch& patch) {
+    if (patch.tiles().grid() != grid_) {
         throw std::invalid_argument("Every picture of a recording has the same size");
     }
     if (latest_.empty()) {
-        latest_.resize(tilesIn(width_, height_));
-        latestTiles_.resize(latest_.size());
+        if (patch.tiles().count() != grid_.count()) {
+            throw std::invalid_argument("The first picture has to be a whole one");
+        }
+        latest_.resize(grid_.count());
+        latestTiles_.resize(grid_.count());
     }
     for (std::size_t i = 0; i < latest_.size(); ++i) {
-        const Area tile = areaOf(i);
-        const auto pixels = pixelsOf(latest_[i], tile);
         Tile& stored = latestTiles_[i];
-        for (std::uint32_t y = tile.top; y < tile.bottom; ++y) {
-            const auto now = rowOf(image.pixels(), area(), tile, y);
-            const auto before = rowOf(pixels, tile, tile, y);
+        if (patch.tiles().has(i)) {
+            const auto now = patch.pixelsOf(i);
+            const auto before = std::span(latest_[i]).first(now.size());
             if (std::memcmp(now.data(), before.data(), now.size()) != 0) {
                 std::memcpy(before.data(), now.data(), now.size());
                 stored = nullptr;
             }
         }
         if (stored == nullptr) {  // new, changed, or there was no room for it last time
-            packPixels(pixels, packed_);
+            packPixels(std::span(latest_[i]).first(grid_.pixelsIn(i) * Image::BytesPerPixel), packed_);
             stored = storeTile(packed_);
         }
     }
     return list(latestTiles_);
+}
+
+StoredPicture PictureStore::add(const Image& image) {
+    Patch whole;
+    whole.begin(TileSet::all(grid_));
+    whole.fill(image);
+    return add(whole);
 }
 
 StoredPicture PictureStore::list(std::span<const Tile> tiles) {
@@ -183,7 +169,7 @@ void PictureStore::combinePart(NewParts& parts, std::size_t number, const TileLi
     std::vector<TileLists::Part> results;
     for (std::size_t i = 0; i < TileLists::PartSize && source.tiles[i]; ++i) {
         const std::size_t place = number * TileLists::PartSize + i;
-        const Area painted = overlap(areaOf(place), mask.area());
+        const Area painted = overlap(grid_.areaOf(place), mask.area());
         const std::size_t count = painted.empty() ? 0 : mask.countIn(painted);
         if (count == 0) {
             continue;
@@ -194,7 +180,7 @@ void PictureStore::combinePart(NewParts& parts, std::size_t number, const TileLi
             }
         }
         NewTiles tiles;
-        if (count != pixelsInTile(place)) {
+        if (count != grid_.pixelsIn(place)) {
             for (const TileLists::Part& each : results) {
                 tiles.try_emplace(each.tiles[i], each.tiles[i]);
             }
@@ -215,7 +201,7 @@ void PictureStore::combinePart(NewParts& parts, std::size_t number, const TileLi
 
 // Everything that is at one place in one of the pictures.
 void PictureStore::combineTile(NewTiles& tiles, std::size_t place, Tile source, const Mask& mask) {
-    const Area tile = areaOf(place);
+    const Area tile = grid_.areaOf(place);
     const Area painted = overlap(tile, mask.area());
     TilePixels buffer;
     const auto others = pixelsOf(buffer, tile);
@@ -262,9 +248,9 @@ Area PictureStore::read(const StoredPicture& picture, const Area& part, Image& i
                         const StoredPicture* before, const Area& stale) const {
     TilePixels buffer;
     Area written;
-    const std::size_t tiles = tilesIn(width_, height_);
+    const std::size_t tiles = grid_.count();
     for (std::size_t i = 0; i < tiles; ++i) {
-        const Area tile = areaOf(i);
+        const Area tile = grid_.areaOf(i);
         const Area wanted = overlap(tile, part);
         const bool isThere = before != nullptr && before->tile(i) == picture.tile(i) &&
                              overlap(tile, stale).empty();

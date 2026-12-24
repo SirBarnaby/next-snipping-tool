@@ -6,6 +6,7 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace snip::recorder {
 namespace {
@@ -36,6 +37,16 @@ RecordingSession::OwnGif::~OwnGif() {
     }
 }
 
+void readTiles(capture::PictureReader& reader, const capture::ScreenPicture& picture, const Rect& part, Patch& tiles) {
+    std::vector<Rect> areas;
+    for (const Area& each : tiles.tiles().areas()) {
+        areas.push_back(asRect(each).moved(part.left, part.top));
+    }
+    reader.read(picture, areas, [&](const Rect& area, const std::byte* rows, std::size_t stride) {
+        tiles.fill(asArea(area.moved(-part.left, -part.top)), rows, stride);
+    });
+}
+
 ScreenSource sourceFrom(const capture::Screens::One& screen) {
     return {.screen = screen.screen,
             .follow = [capture = screen.capture](capture::Follower& follower) -> std::shared_ptr<void> {
@@ -46,9 +57,7 @@ ScreenSource sourceFrom(const capture::Screens::One& screen) {
             },
             // Only one thread reads.
             .read = [reader = std::make_shared<capture::PictureReader>(screen.device)](
-                        const capture::ScreenPicture& picture, const Rect& part, Image reuse) {
-                return reader->read(picture, part, std::move(reuse));
-            },
+                        const capture::ScreenPicture& picture, const Rect& part, Patch& tiles) { readTiles(*reader, picture, part, tiles); },
             .isLocked = isPcLocked,
             .isThere = [there = screen.screen] { return isStillThere(there); }};
 }
@@ -93,10 +102,9 @@ RecordingSession::RecordingSession(ScreenSource source, const Request& request, 
                    }});
     follower_ = std::make_unique<ScreenFollower>(
         *recorder_, part, source_.screen.area,
-        [this](const capture::ScreenPicture& picture, const Rect& what, Image reuse) {
-            Image image = source_.read(picture, what, std::move(reuse));
-            keepFirst(image);
-            return image;
+        [this](const capture::ScreenPicture& picture, const Rect& what, Patch& tiles) {
+            source_.read(picture, what, tiles);
+            keepFirst(tiles);
         },
         source_.isLocked);
     watchScreen();
@@ -187,14 +195,10 @@ void RecordingSession::report(std::function<void()> tell) {
 }
 
 // For the card, which shows it before the GIF is ready, and also after Cancel.
-void RecordingSession::keepFirst(const Image& image) {
+void RecordingSession::keepFirst(const Patch& tiles) {
     const std::scoped_lock lock(mutex_);
     if (!still_) {
-        Image solid = image;
-        for (std::size_t i = Image::BytesPerPixel - 1; i < solid.pixels().size(); i += Image::BytesPerPixel) {
-            solid.pixels()[i] = std::byte{0xFF};  // the screen's alpha means nothing
-        }
-        still_ = std::make_shared<const Image>(std::move(solid));
+        still_ = std::make_shared<const Image>(tiles.toImage());  // the first one is always whole
     }
 }
 

@@ -19,6 +19,7 @@ add_library(snip_recorder STATIC
   RecordingPipeline.cpp
   Resizer.cpp
   TileLists.cpp
+  Tiles.cpp
   editor/EditorLife.cpp
   editor/EditorModel.cpp
   editor/FinishedGif.cpp

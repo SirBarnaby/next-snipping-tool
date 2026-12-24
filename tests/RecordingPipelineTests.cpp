@@ -66,7 +66,7 @@ struct Recorder {
         pipeline.add(std::move(frame));
     }
     void addPicture(const Image& image, int start) {
-        add({.picture = image, .pointer = {}, .start = Hundredths{start}});
+        add({.changed = patchOf(image), .pointer = {}, .start = Hundredths{start}});
     }
     Result stop(int length) {
         pipeline.stop(Hundredths{length});
@@ -106,11 +106,11 @@ void writesWhatWasCaptured() {
     const auto arrow = whiteSquare(3);
     int start = 0;
     for (std::uint32_t i = 0; i < 40; ++i) {
-        CapturedFrame frame{.picture = {}, .pointer = {.shape = arrow}, .start = Hundredths{start}};
+        CapturedFrame frame{.changed = {}, .pointer = {.shape = arrow}, .start = Hundredths{start}};
         frame.pointer.left = static_cast<int>(i) * 2;
         frame.pointer.top = 35;
         if (i % 3 == 0) {
-            frame.picture = squareAt(i * 3);
+            frame.changed = patchOf(squareAt(i * 3));
         }
         recorder.add(std::move(frame));
         start += 2 + static_cast<int>(i % 4);
@@ -181,12 +181,12 @@ void leavesFramesOutWhenKeepingIsSlow() {
     MemorySink sink;
     Recorder recorder(sink, std::make_unique<SlowRoom>(go.get_future().share()));
     for (std::uint32_t i = 0; i < 30; ++i) {
-        recorder.pipeline.add({.picture = squareAt(i * 4),
+        recorder.pipeline.add({.changed = patchOf(squareAt(i * 4)),
                                .pointer = {},
                                .start = Hundredths{static_cast<int>(i) * 3}});
     }
     // Only the pointer moved, but the newest picture must not be lost.
-    recorder.pipeline.add({.picture = {}, .pointer = {.shape = {}, .left = 1}, .start = Hundredths{88}});
+    recorder.pipeline.add({.changed = {}, .pointer = {.shape = {}, .left = 1}, .start = Hundredths{88}});
     go.set_value();
     const Result result = recorder.stop(90);
     CHECK(result.clip.frames.size() >= 8 && result.clip.frames.size() <= 9);
@@ -201,7 +201,7 @@ void keepsNoFrameWithoutAChange() {
     Recorder recorder(sink);
     const auto arrow = whiteSquare(3);
     for (int i = 0; i < 12; ++i) {
-        recorder.add({.picture = squareAt(i < 6 ? 0 : 50),
+        recorder.add({.changed = patchOf(squareAt(i < 6 ? 0 : 50)),
                       .pointer = {.shape = arrow, .left = i / 3 * 10, .top = 0},
                       .start = Hundredths{i * 4}});
     }
@@ -258,7 +258,7 @@ void finishesTheFileWhenMemoryIsFull() {
     Recorder recorder(sink, std::make_unique<LittleRoom>(300'000));
     for (int i = 0; !recorder.pipeline.hasFailed(); ++i) {
         recorder.pipeline.add(
-            {.picture = paint(Width, Height, [&](auto, auto) { return random.below(4) * 0x112233; }),
+            {.changed = patchOf(paint(Width, Height, [&](auto, auto) { return random.below(4) * 0x112233; })),
              .pointer = {},
              .start = Hundredths{i * 2}});
         std::this_thread::sleep_for(1ms);
@@ -286,7 +286,7 @@ void reportsAlsoWithoutMemory() {
                                         kept.set_value(failure);
                                     },
                                 .written = [](const std::exception_ptr&) {}});
-    pipeline.add({.picture = squareAt(0), .pointer = {}, .start = Hundredths{0}});
+    pipeline.add({.changed = patchOf(squareAt(0)), .pointer = {}, .start = Hundredths{0}});
     pipeline.stop(Hundredths{10});
     const std::exception_ptr failure = kept.get_future().get();
     CHECK(throws<std::bad_alloc>([&] { std::rethrow_exception(failure); }));
@@ -325,7 +325,7 @@ void canBeThrownAway() {
                                        {.kept = [&](auto&&, auto&&) { reported = true; },
                                         .written = [&](auto&&) { reported = true; }});
             for (std::uint32_t i = 0; i < 8; ++i) {
-                pipeline.add({.picture = squareAt(i),
+                pipeline.add({.changed = patchOf(squareAt(i)),
                               .pointer = {},
                               .start = Hundredths{static_cast<int>(i) * 2}});
             }

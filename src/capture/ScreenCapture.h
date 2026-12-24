@@ -27,7 +27,9 @@ class Duplication;
 struct Frame {
     std::shared_ptr<const ScreenPicture> picture;
     bool pictureChanged = false;    // if not, only the pointer did
-    std::span<const Rect> changed;  // where, since your last frame, in pixels of the screen
+    // Where, since your last frame, in pixels of the screen. If Windows doesn't say where, it is
+    // the whole screen.
+    std::span<const Rect> changed;
     const Pointer& pointer;
 };
 

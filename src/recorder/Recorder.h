@@ -1,12 +1,12 @@
 #pragma once
 
-#include "core/Image.h"
 #include "recorder/Clip.h"
 #include "recorder/Hundredths.h"
 #include "recorder/PictureStore.h"
 #include "recorder/Pointer.h"
 #include "recorder/RecordingControl.h"
 #include "recorder/RecordingPipeline.h"
+#include "recorder/Tiles.h"
 #include "recorder/gif/EncodingThreads.h"
 #include "recorder/gif/GifEncoder.h"
 
@@ -29,8 +29,13 @@ public:
     using Time = RecordingControl::Time;
     using Moment = RecordingControl::Moment;
 
-    // Brings the picture of the recorded area into memory. It gets an image to use again.
-    using ReadPicture = std::function<Image(Image reuse)>;
+    // Brings these tiles of the recorded area into memory. They have room already.
+    using ReadPicture = std::function<void(Patch& tiles)>;
+    // What is new in the recorded area.
+    struct News {
+        TileSet tiles;  // that may be different since the look before
+        ReadPicture read;
+    };
 
     struct Setup {
         std::shared_ptr<PictureStore> store;  // has the size of the recorded area
@@ -75,8 +80,9 @@ public:
     Recorder& operator=(const Recorder&) = delete;
 
     // One look at the screen. `appeared` is when the recorded area began to look like this, or
-    // nothing if only something else changed. Quick, whatever `read` takes.
-    void look(std::optional<Time> appeared, const PointerPlace& pointer, ReadPicture read);
+    // nothing if only something else changed, and then there are no news. Quick, whatever reading
+    // takes. The first picture is always read as a whole.
+    void look(std::optional<Time> appeared, const PointerPlace& pointer, News news);
     [[nodiscard]] Time nextLook(Time now);
     void lose();
 
@@ -103,7 +109,7 @@ public:
 private:
     struct Waiting {
         RecordingControl::Shot shot;
-        ReadPicture read;  // empty if only the pointer is different
+        News news;  // nothing to read if only the pointer is different
     };
 
     template <typename Decision>
@@ -111,7 +117,7 @@ private:
     void finish();
     void readPictures(const std::stop_token& stop);
     void hand(Waiting next);
-    [[nodiscard]] Image readNow(const ReadPicture& picture);
+    [[nodiscard]] Patch readNow(News news);
 
     std::function<Moment()> now_;
     Events events_;
@@ -120,6 +126,7 @@ private:
     std::condition_variable_any changed_;
     RecordingControl control_;
     std::optional<Waiting> waiting_;
+    TileSet missed_;  // changed in looks that nothing was made of. At first that is everything
     bool finishes_ = false;  // nothing comes after what is waiting
     std::optional<bool> isWhole_;  // the GIF, once the pipeline is done with it
     int rescuers_ = 0;

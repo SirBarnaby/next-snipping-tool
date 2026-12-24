@@ -4,6 +4,7 @@
 #include "recorder/Area.h"
 #include "recorder/Mask.h"
 #include "recorder/TileLists.h"
+#include "recorder/Tiles.h"
 
 #include <array>
 #include <cstddef>
@@ -50,8 +51,12 @@ public:
     PictureStore(std::uint32_t width, std::uint32_t height,
                  std::unique_ptr<BlockSource> blocks = std::make_unique<HeapBlocks>());
 
-    // Throws std::invalid_argument for a picture of another size, and whatever the block
-    // source throws. The store can still be read after that.
+    // The picture before with these tiles in it, some of which may be the same as before. The first
+    // patch has to be a whole picture. Throws std::invalid_argument if it isn't, or if it is for a
+    // picture of another size, and whatever the block source throws. The store can still be read
+    // after that.
+    [[nodiscard]] StoredPicture add(const Patch& patch);
+    // A whole picture.
     [[nodiscard]] StoredPicture add(const Image& image);
 
     // A picture of tiles that were packed before, all of them, as when a recording is handed over.
@@ -70,24 +75,17 @@ public:
     Area read(const StoredPicture& picture, const Area& part, Image& image,
               const StoredPicture* before = nullptr, const Area& stale = {}) const;
 
-    [[nodiscard]] std::uint32_t width() const noexcept { return width_; }
-    [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
-    [[nodiscard]] Area area() const noexcept { return {.right = width_, .bottom = height_}; }
+    [[nodiscard]] std::uint32_t width() const noexcept { return grid_.width; }
+    [[nodiscard]] std::uint32_t height() const noexcept { return grid_.height; }
+    [[nodiscard]] Area area() const noexcept { return {.right = grid_.width, .bottom = grid_.height}; }
     [[nodiscard]] std::uint64_t bytesUsed() const noexcept { return bytesUsed_; }
     [[nodiscard]] const BlockSource& blocks() const noexcept { return *blocks_; }
 
-    // How a picture is cut into tiles.
-    [[nodiscard]] static std::size_t tilesIn(std::uint32_t width, std::uint32_t height) noexcept;
-    [[nodiscard]] std::size_t pixelsInTile(std::size_t tile) const noexcept;
+    [[nodiscard]] const TileGrid& grid() const noexcept { return grid_; }
 
 private:
-    static constexpr std::uint32_t TileSide = 64;
+    using TilePixels = std::array<std::byte, TileGrid::MostBytes>;
 
-    using TilePixels = std::array<std::byte, std::size_t{TileSide} * TileSide * Image::BytesPerPixel>;
-
-    [[nodiscard]] std::uint32_t across() const noexcept;
-    [[nodiscard]] std::uint32_t down() const noexcept;
-    [[nodiscard]] Area areaOf(std::size_t tile) const noexcept;
     static std::span<std::byte> pixelsOf(TilePixels& pixels, const Area& tile);
 
     // What something in the old pictures becomes in the new ones.
@@ -96,8 +94,7 @@ private:
     void combinePart(NewParts& parts, std::size_t number, const TileLists::Part& source, const Mask& mask);
     void combineTile(NewTiles& tiles, std::size_t place, Tile source, const Mask& mask);
 
-    std::uint32_t width_;
-    std::uint32_t height_;
+    TileGrid grid_;
     std::unique_ptr<BlockSource> blocks_;
     std::span<std::byte> free_;
     std::uint64_t bytesUsed_ = 0;

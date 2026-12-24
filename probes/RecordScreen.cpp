@@ -24,6 +24,7 @@
 #include "recorder/NoticeWindow.h"
 #include "recorder/Recorder.h"
 #include "recorder/RecorderBar.h"
+#include "recorder/RecordingSession.h"
 #include "recorder/ScreenFollower.h"
 #include "recorder/gif/EncodingThreads.h"
 #include "recorder/gif/GifEncoder.h"
@@ -67,6 +68,7 @@ using snip::capture::ScreenPicture;
 using snip::recorder::Clip;
 using snip::recorder::FrameRenderer;
 using snip::recorder::Hundredths;
+using snip::recorder::Patch;
 using snip::recorder::PictureStore;
 using snip::recorder::Recorder;
 using snip::recorder::RecorderBar;
@@ -546,15 +548,14 @@ void record(const Desk& desk) {
                       {.ended = [&](RecordingEnd reason) { endedBy = reason; },
                        .kept = [&](Clip clip, const std::exception_ptr&) { kept.set_value(std::move(clip)); },
                        .written = [&](const std::exception_ptr&) { written.set_value(snip::now()); }});
-    ScreenFollower follower(recorder, part, whole, [&](const ScreenPicture& picture, const Rect& where, Image reuse) {
+    ScreenFollower follower(recorder, part, whole, [&](const ScreenPicture& picture, const Rect& where, Patch& tiles) {
         const Time start = snip::now();
-        Image image = desk.read(picture, where, std::move(reuse));
+        desk.read(picture, where, tiles);
         const Time end = snip::now();
         reading.add(ms(end - start));
         if (!firstPicture) {
             firstPicture = end;
         }
-        return image;
     }, desk.isLocked);
 
     Load load;
@@ -631,11 +632,10 @@ public:
                 .follow = [this](snip::capture::Follower& follower) -> std::shared_ptr<void> {
                     return std::make_shared<std::jthread>([this, &follower](const std::stop_token& stop) { run(follower, stop); });
                 },
-                .read = [this](const ScreenPicture& picture, const Rect&, Image reuse) {
+                .read = [this](const ScreenPicture& picture, const Rect&, Patch& tiles) {
                     const std::lock_guard lock(mutex_);
                     const auto found = std::ranges::find(pictures_, picture.appeared, [](const auto& each) { return each.first; });
-                    reuse = found == pictures_.end() ? pictures_.back().second : found->second;
-                    return reuse;
+                    tiles.fill(found == pictures_.end() ? pictures_.back().second : found->second);
                 },
                 .pointer = [this] { return std::optional(pointerAt(snip::now())); },
                 .isLocked = [] { return false; },
@@ -711,8 +711,8 @@ int main(int argc, char** argv) {
                         return std::make_shared<ScreenCapture::Following>(capture.follow(follower));
                     },
                     // What the screen shows is nobody's business here.
-                    .read = [](const ScreenPicture&, const Rect& where, Image) {
-                        return Image(static_cast<std::uint32_t>(where.width()), static_cast<std::uint32_t>(where.height()));
+                    .read = [](const ScreenPicture&, const Rect& where, Patch& tiles) {
+                        tiles.fill(Image(static_cast<std::uint32_t>(where.width()), static_cast<std::uint32_t>(where.height())));
                     },
                     .pointer = PointerWatch::askWindows,
                     .isLocked = snip::recorder::isPcLocked,
@@ -749,7 +749,7 @@ int main(int argc, char** argv) {
                     .follow = [&](snip::capture::Follower& follower) -> std::shared_ptr<void> {
                         return std::make_shared<ScreenCapture::Following>(capture.follow(follower));
                     },
-                    .read = [&](const ScreenPicture& picture, const Rect& where, Image reuse) { return reader.read(picture, where, std::move(reuse)); },
+                    .read = [&](const ScreenPicture& picture, const Rect& where, Patch& tiles) { snip::recorder::readTiles(reader, picture, where, tiles); },
                     .pointer = PointerWatch::askWindows,
                     .isLocked = snip::recorder::isPcLocked,
                     .showsBar = true});

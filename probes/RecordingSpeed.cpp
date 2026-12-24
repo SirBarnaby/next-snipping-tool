@@ -194,13 +194,16 @@ void timeRecording(const Scene& scene, const std::filesystem::path& folder, Enco
     const std::string lateName = scene.name + ", picture made too late by";
     Samples giving(givingName.c_str());
     Samples late(lateName.c_str());
+    Image picture(Width, Height);
     const Pace pace;
     for (int frame = 0; frame < FrameCount; ++frame) {
         pace.waitUntil(frame * StepMs);
-        Image picture = pipeline.spareImage();
         scene.draw(frame, picture);
+        snip::recorder::Patch patch = pipeline.sparePatch();
+        patch.begin(snip::recorder::TileSet::all({.width = Width, .height = Height}));
+        patch.fill(picture);
         const std::int64_t start = ticks();
-        pipeline.add({.picture = std::move(picture), .pointer = {}, .start = Step * frame});
+        pipeline.add({.changed = std::move(patch), .pointer = {}, .start = Step * frame});
         giving.add(toMs(ticks() - start));
         late.add(std::max(pace.waitUntil(frame * StepMs) - StepMs, 0.0));
     }

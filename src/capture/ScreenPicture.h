@@ -8,6 +8,10 @@
 
 #include <dxgi1_2.h>
 
+#include <cstddef>
+#include <functional>
+#include <span>
+
 namespace snip::capture {
 
 // A whole screen at one moment, on the graphics chip. It never changes, so it can be kept as
@@ -32,12 +36,19 @@ class PictureReader {
 public:
     explicit PictureReader(graphics::Device device);
 
-    // `area` is in pixels of the picture and must lie in it. `reuse` saves getting memory anew
-    // if it has the right size. Returns when the graphics chip is done, and holds up nobody else.
-    [[nodiscard]] Image read(const ScreenPicture& picture, const Rect& area, Image reuse = {});
+    // `area` is in pixels of the picture and must lie in it. Returns when the graphics chip is
+    // done, and holds up nobody else.
+    [[nodiscard]] Image read(const ScreenPicture& picture, const Rect& area);
+    // Several areas at once, and nothing between them. `take` gets the rows of each, which are good
+    // only until it returns.
+    using Take = std::function<void(const Rect& area, const std::byte* rows, std::size_t stride)>;
+    void read(const ScreenPicture& picture, std::span<const Rect> areas, const Take& take);
 
 private:
     void makeRoom(UINT width, UINT height);
+    // Tells the graphics chip to copy them to where they can be read, and returns at once.
+    [[nodiscard]] Rect askFor(const ScreenPicture& picture, std::span<const Rect> areas);
+    void waitAndTake(std::span<const Rect> areas, const Rect& all, const Take& take);
 
     graphics::Device device_;
     ComPtr<IDXGIDevice2> queue_;

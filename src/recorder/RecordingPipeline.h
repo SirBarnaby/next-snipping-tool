@@ -1,10 +1,10 @@
 #pragma once
 
-#include "core/Image.h"
 #include "recorder/Clip.h"
 #include "recorder/Hundredths.h"
 #include "recorder/PictureStore.h"
 #include "recorder/Pointer.h"
+#include "recorder/Tiles.h"
 #include "recorder/gif/EncodingThreads.h"
 #include "recorder/gif/GifEncoder.h"
 
@@ -24,7 +24,7 @@
 namespace snip::recorder {
 
 struct CapturedFrame {
-    std::optional<Image> picture;  // nothing if only the pointer is different
+    std::optional<Patch> changed;  // since the frame before. Nothing if only the pointer is different
     PointerPlace pointer;
     Hundredths start{0};  // from the start of the GIF
 };
@@ -58,14 +58,15 @@ public:
                       gif::EncodingThreads& threads, RecordingEvents events,
                       const std::function<void()>& prepareWriting = {});
 
-    // The first frame needs a picture. If too many frames wait to be kept, this one takes the
-    // place of the newest of them, so what the screen shows last is always in the GIF.
+    // The first frame needs a whole picture. If too many frames wait to be kept, this one takes the
+    // place of the newest of them, with everything that had changed in that one too. So what the
+    // screen shows last is always in the GIF.
     void add(CapturedFrame frame);
     // Whether the next frame gets a place of its own.
     [[nodiscard]] bool hasRoom();
 
-    // An image to capture into, used before if there is one. That saves getting memory anew.
-    [[nodiscard]] Image spareImage();
+    // One to capture into, used before if there is one. That saves getting memory anew.
+    [[nodiscard]] Patch sparePatch();
 
     // No frames come after this. `length` is how long the GIF is.
     void stop(Hundredths length);
@@ -100,7 +101,7 @@ private:
     std::mutex mutex_;  // for everything below
     std::condition_variable_any changed_;
     std::deque<CapturedFrame> captured_;
-    std::vector<Image> spare_;
+    std::vector<Patch> spare_;
     std::optional<Hundredths> length_;  // since the recording was stopped
     bool allKept_ = false;
     Clip clip_;

@@ -68,9 +68,9 @@ public:
         return {.screen = {.name = L"made up", .area = Screen, .redraw = 13ms, .turned = false, .adapter = {}, .output = {}},
                 .follow = [this](capture::Follower& follower) { return add(follower); },
                 .read = [this, reader = std::make_shared<capture::PictureReader>(device_)](const capture::ScreenPicture& picture,
-                                                                                           const Rect& part, Image reuse) {
+                                                                                           const Rect& part, recorder::Patch& tiles) {
                     ++read_;
-                    return reader->read(picture, part, std::move(reuse));
+                    recorder::readTiles(*reader, picture, part, tiles);
                 },
                 .isLocked = [] { return false; },
                 .isThere = [] { return true; }};

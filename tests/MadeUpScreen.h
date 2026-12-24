@@ -38,11 +38,11 @@ public:
                                 self->follower_ = nullptr;
                             }};
                 },
-                .read = [this](const capture::ScreenPicture& picture, const Rect&, Image) {
+                .read = [this](const capture::ScreenPicture& picture, const Rect&, recorder::Patch& tiles) {
                     ++asked_;
                     const std::lock_guard waitsWhileHeld(reading_);
                     const std::lock_guard lock(mutex_);
-                    return plain(40, 30, colors_.at(picture.appeared));
+                    tiles.fill(plain(40, 30, colors_.at(picture.appeared)));
                 },
                 .isLocked = [] { return false; },
                 .isThere = [this] { return isThere; }};

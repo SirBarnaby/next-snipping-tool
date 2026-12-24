@@ -158,7 +158,7 @@ void getPicture(Reader& in, std::vector<Tile>& tiles, const PictureStore& store,
         const auto tile = in.get<std::uint32_t>();
         const auto place = in.get<std::uint64_t>();
         require(tile < tiles.size(), "A tile outside the picture");
-        tiles[tile] = files.at(place, store.pixelsInTile(tile));
+        tiles[tile] = files.at(place, store.grid().pixelsIn(tile));
     }
     require(std::ranges::find(tiles, nullptr) == tiles.end(), "A picture with a hole");
 }
@@ -242,7 +242,7 @@ void putClip(Writer& out, const Clip& clip, SharedParts known, const PlaceOf& pl
         frames.put(static_cast<std::int32_t>(frame.delay.count()));
     }
 
-    const std::size_t tiles = PictureStore::tilesIn(clip.store->width(), clip.store->height());
+    const std::size_t tiles = clip.store->grid().count();
     const auto& pictures = known.pictures.all();
     out.putCount(pictures.size() - knownPictures);
     for (std::size_t i = knownPictures; i < pictures.size(); ++i) {
@@ -279,7 +279,7 @@ View getView(Reader& in, const PictureStore& store) {
 
 Clip getClip(Reader& in, const std::shared_ptr<PictureStore>& store, const SharedParts& known, TileFiles files) {
     std::vector<std::shared_ptr<const StoredPicture>> pictures = known.pictures.all();
-    std::vector<Tile> tiles(PictureStore::tilesIn(store->width(), store->height()));
+    std::vector<Tile> tiles(store->grid().count());
     for (std::size_t i = 0; !pictures.empty() && i < tiles.size(); ++i) {
         tiles[i] = pictures.back()->tile(i);
     }

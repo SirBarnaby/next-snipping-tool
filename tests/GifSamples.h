@@ -75,6 +75,14 @@ Image paint(std::uint32_t width, std::uint32_t height, ColorOf&& colorOf) {
     return image;
 }
 
+// All of a picture, as if all of it had changed.
+inline recorder::Patch patchOf(const Image& image) {
+    recorder::Patch patch;
+    patch.begin(recorder::TileSet::all({.width = image.width(), .height = image.height()}));
+    patch.fill(image);
+    return patch;
+}
+
 inline Image plain(std::uint32_t width, std::uint32_t height, Rgb color) {
     return paint(width, height, [color](auto, auto) { return color; });
 }

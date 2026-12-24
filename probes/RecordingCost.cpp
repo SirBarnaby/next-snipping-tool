@@ -150,7 +150,7 @@ public:
                     return std::make_shared<std::jthread>([this, &follower](const std::stop_token& stop) { run(follower, stop); });
                 },
                 .read = [reader = std::make_shared<snip::capture::PictureReader>(device_)](
-                            const ScreenPicture& picture, const Rect& part, Image reuse) { return reader->read(picture, part, std::move(reuse)); },
+                            const ScreenPicture& picture, const Rect& part, Patch& tiles) { readTiles(*reader, picture, part, tiles); },
                 .isLocked = [] { return false; },
                 .isThere = [] { return true; }};
     }

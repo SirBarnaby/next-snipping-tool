@@ -34,6 +34,8 @@ struct ScreenSource {
     std::function<bool()> isLocked;  // the PC
     std::function<bool()> isThere;   // the screen, with the same size and in the same place
 };
+// Reads tiles of a part of a picture from the graphics chip, and nothing between them.
+void readTiles(capture::PictureReader& reader, const capture::ScreenPicture& picture, const Rect& part, Patch& tiles);
 // A real one. Following a turned screen throws std::runtime_error, because that can't be recorded yet.
 [[nodiscard]] ScreenSource sourceFrom(const capture::Screens::One& screen);
 
@@ -107,7 +109,7 @@ private:
     void leaveScreen() noexcept;
     void hear(NoticeWindow::Notice notice);
     void report(std::function<void()> tell);
-    void keepFirst(const Image& image);
+    void keepFirst(const Patch& tiles);
 
     const ScreenSource source_;  // with the screen as it was at the start
     std::shared_ptr<const Events> events_;

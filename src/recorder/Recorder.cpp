@@ -9,6 +9,7 @@ Recorder::Recorder(Setup setup, gif::GifSink& sink, gif::EncodingThreads& thread
     : now_(std::move(setup.now)),
       events_(std::move(events)),
       control_(setup.step, setup.redraw, now_().time),
+      missed_(TileSet::all(setup.store->grid())),
       pipeline_(std::move(setup.store), setup.showsPointer, sink, threads,
                 {.kept = events_.kept,
                  .written =
@@ -64,22 +65,26 @@ void Recorder::finish() {
     changed_.notify_all();
 }
 
-void Recorder::look(std::optional<Time> appeared, const PointerPlace& pointer, ReadPicture read) {
+void Recorder::look(std::optional<Time> appeared, const PointerPlace& pointer, News news) {
     decide([&](RecordingControl& control) {
         std::optional<RecordingControl::Shot> shot = control.look(now_(), appeared, pointer);
         if (!shot) {
+            missed_.add(news.tiles);
             return;
-        }
-        if (!shot->withPicture) {
-            read = nullptr;
         }
         if (waiting_) {
             ++effort_.leftOut;
-            if (!read) {
-                read = std::move(waiting_->read);  // the newest picture must not be lost
-            }
         }
-        waiting_ = {.shot = *std::move(shot), .read = std::move(read)};
+        if (!shot->withPicture) {
+            news = waiting_ ? std::move(waiting_->news) : News{};  // the newest picture must not be lost
+        } else {
+            // This picture has everything of those before it that nobody has read.
+            if (waiting_) {
+                news.tiles.add(waiting_->news.tiles);
+            }
+            news.tiles.add(std::exchange(missed_, {}));
+        }
+        waiting_ = {.shot = *std::move(shot), .news = std::move(news)};
         changed_.notify_all();
     });
 }
@@ -191,9 +196,9 @@ void Recorder::readPictures(const std::stop_token& stop) {
 }
 
 void Recorder::hand(Waiting next) {
-    CapturedFrame frame{.picture = {}, .pointer = std::move(next.shot.pointer), .start = next.shot.start};
-    if (next.read) {
-        frame.picture = readNow(next.read);
+    CapturedFrame frame{.changed = {}, .pointer = std::move(next.shot.pointer), .start = next.shot.start};
+    if (next.news.read) {
+        frame.changed = readNow(std::move(next.news));
     }
     const bool takesThePlaceOfAnother = !pipeline_.hasRoom();
     pipeline_.add(std::move(frame));
@@ -202,15 +207,17 @@ void Recorder::hand(Waiting next) {
     effort_.leftOut += takesThePlaceOfAnother ? 1 : 0;
 }
 
-Image Recorder::readNow(const ReadPicture& picture) {
+Patch Recorder::readNow(News news) {
     const Time start = now_().time;
-    Image image = picture(pipeline_.spareImage());
+    Patch patch = pipeline_.sparePatch();
+    patch.begin(std::move(news.tiles));
+    news.read(patch);
     const Time took = now_().time - start;
     const std::scoped_lock lock(mutex_);
     ++effort_.read;
     effort_.reading += took;
     effort_.longestRead = std::max(effort_.longestRead, took);
-    return image;
+    return patch;
 }
 
 }  // namespace snip::recorder
