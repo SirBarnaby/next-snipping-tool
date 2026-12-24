@@ -1346,6 +1346,7 @@ void goAllTheWay(Journey& journey, bool isShort = false) {
     journey.step("Record, and Stop on the bar", [&] { recordsWithTheMouse(journey); });
     if (isShort) {
         journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
+        journey.step("Hide a part", [&] { hidesAPart(journey); });
         end(journey.app);
         end(journey.clip);
         return;
