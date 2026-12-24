@@ -40,6 +40,15 @@ int PreviewPress::offset() const noexcept {
     return kind_ == Kind::Swipe ? std::max(0, now_.x - start_.x) : 0;
 }
 
+std::optional<PreviewLeaving> previewLeaving(PreviewStay::Time since, PreviewStay::Time now, int width) noexcept {
+    const double part = static_cast<double>((now - since).count()) / static_cast<double>(PreviewLeaving::Lasts.count());
+    if (part >= 1) {
+        return std::nullopt;
+    }
+    const double done = std::max(part, 0.0);
+    return PreviewLeaving{.offset = static_cast<int>(done * done * width), .opacity = static_cast<std::uint8_t>(255 * (1 - done * done))};
+}
+
 Rect placePreview(const Rect& workArea, int width, int height, int fromEdge, const Rect& other) noexcept {
     const int right = workArea.right - fromEdge;
     const int bottom = workArea.bottom - fromEdge;

@@ -19,6 +19,7 @@ namespace {
 
 constexpr wchar_t WindowClass[] = L"SnippingPreview";
 constexpr UINT_PTR TimeUp = 1;
+constexpr UINT_PTR Slide = 2;
 constexpr UINT PressMessage = WM_APP;  // a button, by Narrator
 
 PreviewStay::Time now() noexcept {
@@ -73,6 +74,7 @@ PreviewWindow::~PreviewWindow() {
 }
 
 void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const Rect& snipped) {
+    endSliding();
     // Its time starts again only if there is something new to read or to see.
     const bool isNews = picture || !stay_.isOpen() || card.lines != card_.lines || card.staysOpen != card_.staysOpen;
     if (!isNews && card == card_) {
@@ -133,12 +135,50 @@ void PreviewWindow::setPicture(std::shared_ptr<const Image> picture) {
     InvalidateRect(window_, &place, FALSE);
 }
 
-void PreviewWindow::hide() {
+void PreviewWindow::goAtOnce() {
+    endSliding();
     stay_.close();
     refresh();
     // What was snipped is nobody's business any more, and takes memory.
     picture_.reset();
     bitmap_.Reset();
+}
+
+void PreviewWindow::hide() {
+    if (slidesSince_) {
+        return;
+    }
+    if (!look_.animations || !stay_.isVisible()) {
+        goAtOnce();
+        return;
+    }
+    RECT there{};
+    GetWindowRect(window_, &there);
+    stay_.close();
+    KillTimer(window_, TimeUp);
+    slidesFrom_ = there.left - place_.left;
+    slidesSince_ = now();
+    // Clicks go through it from here on, since there is nothing left to press.
+    SetWindowLongPtrW(window_, GWL_EXSTYLE, GetWindowLongPtrW(window_, GWL_EXSTYLE) | WS_EX_TRANSPARENT);
+    SetTimer(window_, Slide, USER_TIMER_MINIMUM, nullptr);
+}
+
+void PreviewWindow::slideAway() {
+    if (const auto step = previewLeaving(*slidesSince_, now(), layout_.size.width)) {
+        SetLayeredWindowAttributes(window_, 0, step->opacity, LWA_ALPHA);
+        moveTo(slidesFrom_ + step->offset);
+    } else {
+        goAtOnce();
+    }
+}
+
+void PreviewWindow::endSliding() {
+    if (std::exchange(slidesSince_, std::nullopt)) {
+        KillTimer(window_, Slide);
+        ShowWindow(window_, SW_HIDE);  // before it is solid again
+        SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
+        SetWindowLongPtrW(window_, GWL_EXSTYLE, GetWindowLongPtrW(window_, GWL_EXSTYLE) & ~static_cast<LONG_PTR>(WS_EX_TRANSPARENT));
+    }
 }
 
 void PreviewWindow::close() {
@@ -147,6 +187,9 @@ void PreviewWindow::close() {
 }
 
 void PreviewWindow::setSnipping(bool snipping) {
+    if (snipping && slidesSince_) {
+        goAtOnce();
+    }
     stay_.setSnipping(now(), snipping);
     refresh();
 }
@@ -231,7 +274,7 @@ void PreviewWindow::refresh() {
         RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_NOERASE);
         ShowWindow(window_, SW_SHOWNOACTIVATE);
         UpdateWindow(window_);
-    } else {
+    } else if (!slidesSince_) {
         ShowWindow(window_, SW_HIDE);
     }
     if (const auto left = stay_.left(now())) {
@@ -404,6 +447,12 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             pressedButton_.reset();
             return 0;
         case WM_TIMER:
+            if (wide == Slide) {
+                if (slidesSince_) {
+                    slideAway();
+                }
+                return 0;
+            }
             KillTimer(window_, TimeUp);
             if (const auto left = stay_.left(now()); left && *left == PreviewStay::Time{}) {
                 close();

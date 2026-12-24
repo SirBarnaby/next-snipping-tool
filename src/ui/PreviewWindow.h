@@ -56,7 +56,7 @@ public:
     void setGif(std::wstring name, bool standsStill);
     // It goes on. That is no news, so it changes nothing about how long the card stays.
     void setPicture(std::shared_ptr<const Image> picture);
-    // Without telling anyone.
+    // Without telling anyone. It slides away, unless Windows is set to move nothing.
     void hide();
 
     void setSnipping(bool snipping);
@@ -79,6 +79,9 @@ private:
     [[nodiscard]] bool draw(HDC device);
     void moveTo(int offset) const;
     void close();
+    void slideAway();   // one step of it
+    void endSliding();  // whether it was over or not
+    void goAtOnce();
 
     void pointerMoved(Point at);
     void pointerPressed(Point at);
@@ -106,6 +109,8 @@ private:
     Rect keepClearOf_;
 
     PreviewStay stay_;
+    std::optional<PreviewStay::Time> slidesSince_;
+    int slidesFrom_ = 0;  // to the right of its place, after a swipe
     Pointed pointed_;
     bool isOnClose_ = false;
     bool isOnPlay_ = false;

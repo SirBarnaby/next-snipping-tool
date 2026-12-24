@@ -3,6 +3,7 @@
 #include "core/Rect.h"
 
 #include <chrono>
+#include <cstdint>
 #include <optional>
 
 namespace snip {
@@ -64,6 +65,15 @@ private:
     int slack_;  // a hand is never quite still
     Kind kind_ = Kind::Click;
 };
+
+// How a preview goes: to the right, faster and faster, and fading, as Windows' own notifications do.
+struct PreviewLeaving {
+    static constexpr PreviewStay::Time Lasts{167};
+    int offset = 0;             // from where it stood
+    std::uint8_t opacity = 255;
+};
+// `since` is when it began. Nothing once it is over.
+[[nodiscard]] std::optional<PreviewLeaving> previewLeaving(PreviewStay::Time since, PreviewStay::Time now, int width) noexcept;
 
 // Lower right in the part of the screen that the taskbar leaves free. If `other` is in the way, it
 // goes above that, or beside it where there is no room above.
