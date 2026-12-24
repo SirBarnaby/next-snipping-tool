@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture/DrawnPointer.h"
 #include "capture/Loss.h"
 #include "capture/Pointer.h"
 #include "capture/Screen.h"
@@ -10,6 +11,7 @@
 #include "win/Clock.h"
 
 #include <condition_variable>
+#include <functional>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -77,8 +79,12 @@ public:
         const Entry* entry_;
     };
 
-    // The device must be on the screen's own adapter.
-    ScreenCapture(graphics::Device device, Screen screen);
+    // Where the pointer is on this screen, whatever the duplication says about it. What it looks like
+    // takes a moment, so that is only asked if it is needed.
+    using FindPointer = std::function<Pointer(const Rect& screen, bool withShape)>;
+
+    // The device must be on the screen's own adapter. Without `findPointer` it is GdiPointer.
+    ScreenCapture(graphics::Device device, Screen screen, FindPointer findPointer = {});
 
     // Whoever comes while others follow gets the current picture at once.
     [[nodiscard]] Following follow(Follower& follower);
@@ -101,6 +107,10 @@ private:
     void run(const std::stop_token& stop);
     void capture(Duplication& duplication, const std::stop_token& stop);
     void lookAtScreenAgain();
+    // Whether the pointer is in the pictures themselves, see DrawnPointer. After each look, and before
+    // what came with it is kept.
+    void lookForPointer(bool isVisible);
+    void forgetPointer();  // with the lock held, once nobody follows
     // Hands out what is new and waits until it is time to look at the screen again. False if
     // nobody follows any more.
     [[nodiscard]] bool waitForLook(const std::stop_token& stop);
@@ -114,11 +124,16 @@ private:
     Screen screen_;
     std::vector<std::shared_ptr<ScreenPicture>> pictures_;  // used again once nobody keeps them
     std::optional<graphics::Turner> turner_;                // only for a turned screen
+    FindPointer findPointer_;
+    DrawnPointer drawn_;
+    std::shared_ptr<ScreenPicture> doubtful_;  // the newest one, if nobody has got it yet for that reason
+    bool namesAll_ = false;                    // the next picture names the whole screen as changed
 
     mutable std::mutex mutex_;  // for everything below, and for changing the screen
     std::condition_variable_any changed_;
     std::list<Entry> followers_;  // each stays where it is in memory
     bool followersChanged_ = false;
+    bool wereAllGone_ = false;  // for a moment at least, since the thread has looked
     std::shared_ptr<const ScreenPicture> latest_;
     Pointer pointer_;
 

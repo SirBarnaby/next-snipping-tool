@@ -15,6 +15,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -64,7 +65,7 @@ struct Missing : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// ---- A sheet of paper over the whole screen, on which each pixel says where it is ----
+// ---- A sheet of paper over all screens, on which each pixel says where it is ----
 
 inline std::uint32_t colorAt(int x, int y) {
     // Bright everywhere, so that a dimmed place can be told from one that isn't.
@@ -72,26 +73,29 @@ inline std::uint32_t colorAt(int x, int y) {
            0x80 | static_cast<std::uint32_t>((x & 7) | (y & 15) << 3);
 }
 
+inline Rect allScreens() {
+    const Point corner{GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)};
+    return {corner.x, corner.y, corner.x + GetSystemMetrics(SM_CXVIRTUALSCREEN), corner.y + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+}
+
 class Paper {
 public:
-    Paper() {
+    // Over all screens, or a sheet of its own on top of that.
+    explicit Paper(const Rect& place = allScreens()) {
         std::promise<void> ready;
-        thread_ = std::thread([this, &ready] {
-            const int width = GetSystemMetrics(SM_CXSCREEN);
-            const int height = GetSystemMetrics(SM_CYSCREEN);
-            image_ = Image(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
-            for (int y = 0; y < height; ++y) {
-                for (int x = 0; x < width; ++x) {
-                    const std::uint32_t color = colorAt(x, y);
-                    std::memcpy(image_.row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * 4, &color, sizeof color);
-                }
-            }
+        thread_ = std::thread([this, place, &ready] {
             WNDCLASSW description{};
             description.lpfnWndProc = [](HWND window, UINT message, WPARAM wide, LPARAM data) -> LRESULT {
                 auto* const self = reinterpret_cast<Paper*>(GetWindowLongPtrW(window, GWLP_USERDATA));
                 if (message == WM_PAINT && self) {
                     self->paint(window);
                     return 0;
+                }
+                if (message == WM_KEYDOWN && self) {
+                    ++self->keys_;
+                }
+                if (message == WM_WINDOWPOSCHANGED) {
+                    InvalidateRect(window, nullptr, FALSE);  // each pixel says something else now
                 }
                 return DefWindowProcW(window, message, wide, data);
             };
@@ -100,8 +104,10 @@ public:
             description.lpszClassName = L"ProbePaper";
             RegisterClassW(&description);
             // Above everything that this machine has open. What we show comes after it, and lies above it.
-            window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, description.lpszClassName, L"Paper", WS_POPUP, 0, 0, width, height, nullptr,
+            window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, description.lpszClassName, L"Paper", WS_POPUP, place.left, place.top, place.width(),
+                                      place.height(), nullptr,
                                       nullptr, description.hInstance, nullptr);
+            SetWindowPos(window_, nullptr, place.left, place.top, place.width(), place.height(), SWP_NOZORDER);  // larger than one screen
             SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
             ShowWindow(window_, SW_SHOW);
             SetForegroundWindow(window_);
@@ -123,8 +129,29 @@ public:
     Paper(const Paper&) = delete;
     Paper& operator=(const Paper&) = delete;
 
+    // How many keys have reached it so far. It is the program underneath, for whoever uses the keyboard.
+    [[nodiscard]] int keys() const noexcept { return keys_; }
+    // After a screen has come or gone, when Windows may have moved it.
+    void coverAll() const {
+        const Rect place = allScreens();
+        // It stays below whatever lies above it, such as a pin.
+        SetWindowPos(window_, nullptr, place.left, place.top, place.width(), place.height(), SWP_NOACTIVATE | SWP_NOZORDER);
+        sleepFor(1000);
+    }
+
 private:
-    void paint(HWND window) const {
+    void paint(HWND window) {
+        const Rect place = placeOf(window);
+        if (place != painted_) {
+            painted_ = place;
+            image_ = Image(static_cast<std::uint32_t>(place.width()), static_cast<std::uint32_t>(place.height()));
+            for (int y = 0; y < place.height(); ++y) {
+                for (int x = 0; x < place.width(); ++x) {
+                    const std::uint32_t color = colorAt(place.left + x, place.top + y);
+                    std::memcpy(image_.row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * 4, &color, sizeof color);
+                }
+            }
+        }
         PAINTSTRUCT about{};
         HDC const device = BeginPaint(window, &about);
         BITMAPINFO format{};
@@ -133,9 +160,26 @@ private:
         EndPaint(window, &about);
     }
 
+    std::atomic<int> keys_ = 0;
     Image image_;
+    Rect painted_;
     HWND window_ = nullptr;
     std::thread thread_;
+};
+
+// The paper is always on top, so it would lie over any ordinary window. It is away as long as this lives.
+class WithoutPaper {
+public:
+    WithoutPaper() { ShowWindow(paper_, SW_HIDE); }
+    ~WithoutPaper() {
+        ShowWindow(paper_, SW_SHOWNA);
+        sleepFor(500);
+    }
+    WithoutPaper(const WithoutPaper&) = delete;
+    WithoutPaper& operator=(const WithoutPaper&) = delete;
+
+private:
+    HWND paper_ = FindWindowW(L"ProbePaper", nullptr);
 };
 
 inline std::uint32_t pixelOf(const Image& image, int x, int y) {
@@ -182,8 +226,8 @@ inline bool isAsItWas(const Image& snip, const Rect& area, const Image& screen) 
 
 class Journey {
 public:
-    Journey(const fs::path& its, fs::path program)
-        : results(its), saved(its / L"Client work"), elsewhere(its / L"Elsewhere"), program_(std::move(program)) {
+    Journey(const fs::path& its, fs::path program, const Paper& under)
+        : results(its), saved(its / L"Client work"), elsewhere(its / L"Elsewhere"), paper(under), program_(std::move(program)) {
         fs::create_directories(saved);
         fs::create_directories(elsewhere);
     }
@@ -236,6 +280,7 @@ public:
     fs::path results;
     fs::path saved;
     fs::path elsewhere;
+    const Paper& paper;
     Reader reader;
 
 private:
@@ -275,6 +320,18 @@ inline std::optional<Image> pictureOnTheClipboard() {
     return picture;
 }
 
+inline std::wstring wordsOnClipboard() {
+    std::wstring words;
+    if (OpenClipboard(nullptr)) {
+        if (HANDLE const data = GetClipboardData(CF_UNICODETEXT)) {
+            words = static_cast<const wchar_t*>(GlobalLock(data));
+            GlobalUnlock(data);
+        }
+        CloseClipboard();
+    }
+    return words;
+}
+
 // A menu opens where the pointer is. Pictures of the screen have it, though not our view behind it.
 inline Reader::Part lineIn(const Journey& journey, const wchar_t* begins) {
     std::optional<Reader::Part> line;
@@ -291,6 +348,30 @@ inline Reader::Part lineIn(const Journey& journey, const wchar_t* begins) {
         throw Missing("a line of a menu is missing");
     }
     return *line;
+}
+
+// The view has a window on each screen, and the toolbar is in one of them.
+inline std::optional<Reader::Part> onTheToolbar(const Journey& journey, const wchar_t* button) {
+    std::optional<Reader::Part> result;
+    waitUntil([&] {
+        for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingView", nullptr)) != nullptr;) {
+            if (const auto parts = journey.reader.all(window, UIA_ButtonControlTypeId, button); !parts.empty()) {
+                result = parts.front();
+                return true;
+            }
+        }
+        return false;
+    }, 4000);
+    return result;
+}
+
+inline void clickOnTheToolbar(const Journey& journey, const wchar_t* button) {
+    const auto part = onTheToolbar(journey, button);
+    if (!part) {
+        say("        there is no button \"%ls\"\n", button);
+        throw Missing("a button of the toolbar is missing");
+    }
+    clickAt(middleOf(part->place));
 }
 
 inline void useAUsualScreen() {
@@ -329,7 +410,7 @@ inline int play(int argc, wchar_t** argv, const std::vector<Step>& steps, std::s
     useAUsualScreen();
     {
         const Paper paper;
-        const Journey journey(folder, fs::absolute(argv[2]));
+        const Journey journey(folder, fs::absolute(argv[2]), paper);
         say("the screen has %d x %d\n", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
         journey.start();
         expect(waitUntil([] { return Link::find(Role::App) != nullptr; }, 20000), "the program starts");

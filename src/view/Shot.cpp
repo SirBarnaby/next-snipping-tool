@@ -110,7 +110,7 @@ std::shared_ptr<Shot> Shot::begin(const std::vector<Sight>& sights, Worker& read
 Shot::Shot(Token, const std::vector<Sight>& sights, Worker& reader, std::function<void()> news, DrawPointer drawPointer)
     : reader_(reader), news_(std::move(news)), drawPointer_(std::move(drawPointer)) {
     for (const Sight& sight : sights) {
-        parts_.push_back({.area = sight.area, .device = sight.device, .picture = {}, .pixels = {}, .withPointer = {}, .following = {}});
+        parts_.push_back({.area = sight.area, .device = sight.device, .picture = {}, .pixels = {}, .readApart = sight.readApart, .shown = {}, .following = {}});
     }
 }
 
@@ -120,24 +120,46 @@ void Shot::fix() {
     }
 }
 
+Image Shot::pixelsOf(const Part& part, const capture::ScreenPicture& picture) {
+    capture::PictureReader& reader = readerFor(part.device);
+    if (picture.hasPointer) {
+        try {
+            return part.readApart ? part.readApart(part.area) : reader.read(picture, picture.whole());
+        } catch (const std::exception&) {
+            // The PC was locked just now, or Windows asks for an administrator. A snip with the pointer in it
+            // is better than none.
+            capture::ScreenPicture asItCame = picture;
+            asItCame.hasPointer = false;
+            return reader.read(asItCame, picture.whole());
+        }
+    }
+    return reader.read(picture, picture.whole());
+}
+
 void Shot::read(std::size_t screen) {
     const Part& part = parts_[screen];
     const auto picture = part.picture->picture();
-    auto pixels = std::make_shared<const Image>(readerFor(part.device).read(*picture, picture->whole()));
-    // Whoever chooses an area sees what will be in the snip.
-    auto withPointer = drawPointer_ ? this->withPointer(part, *pixels) : nullptr;
+    auto pixels = std::make_shared<const Image>(pixelsOf(part, *picture));
+    auto shown = isShownAsItCame(*picture) ? nullptr : toShow(part, *pixels);
     {
         const std::scoped_lock lock(mutex_);
         parts_[screen].pixels = std::move(pixels);
-        parts_[screen].withPointer = std::move(withPointer);
+        parts_[screen].shown = std::move(shown);
     }
     news_();
 }
 
-std::shared_ptr<const capture::ScreenPicture> Shot::withPointer(const Part& part, const Image& pixels) const {
-    const auto picture = part.picture->picture();
+std::shared_ptr<const capture::ScreenPicture> Shot::toShow(const Part& part, const Image& pixels) const {
+    std::shared_ptr<const capture::ScreenPicture> picture = part.picture->picture();
+    if (picture->hasPointer) {
+        auto without = std::make_shared<capture::ScreenPicture>(*picture);
+        without->texture = graphics::makeTexture(part.device, pixels.width(), pixels.height(), false);
+        part.device.context->UpdateSubresource(without->texture.Get(), 0, nullptr, pixels.pixels().data(), static_cast<UINT>(pixels.stride()), 0);
+        without->hasPointer = false;
+        picture = std::move(without);
+    }
     capture::Pointer pointer = part.picture->pointer();
-    if (!pointer.visible || !pointer.shape) {
+    if (!drawPointer_ || !pointer.visible || !pointer.shape) {
         return picture;
     }
     const Rect place = Rect{pointer.corner.x, pointer.corner.y, pointer.corner.x + static_cast<int>(pointer.shape->width),
@@ -162,11 +184,12 @@ std::shared_ptr<const capture::ScreenPicture> Shot::withPointer(const Part& part
 }
 
 std::shared_ptr<const capture::ScreenPicture> Shot::picture(std::size_t screen) const {
-    if (drawPointer_) {
-        const std::scoped_lock lock(mutex_);
-        return parts_[screen].withPointer;
+    auto asItCame = parts_[screen].picture->picture();
+    if (!asItCame || isShownAsItCame(*asItCame)) {
+        return asItCame;
     }
-    return parts_[screen].picture->picture();
+    const std::scoped_lock lock(mutex_);
+    return parts_[screen].shown;
 }
 
 std::shared_ptr<const Image> Shot::pixels(std::size_t screen) const {

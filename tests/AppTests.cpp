@@ -269,8 +269,21 @@ void theFolderIsGoneInTheMiddle() {
     }
 }
 
+// Handles what comes as a menu or a window of Windows' own does while it is open. The app's loop stands
+// still meanwhile.
+bool windowsOwnLoop() {
+    MsgWaitForMultipleObjectsEx(0, nullptr, 10, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return true;
+}
+
 void waitingSnipsGoWhereTheyBelong() {
-    // Somebody moves the folder in the middle of a series, and puts it back. Nobody does anything else.
+    // Somebody moves the folder in the middle of a series. While the window for choosing another one is
+    // open, it comes back.
     const Place place(L"back");
     Tested tested(place);
     tested.app.chooseFolder(place.at(L"Client work"));
@@ -280,9 +293,36 @@ void waitingSnipsGoWhereTheyBelong() {
     }
     CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 3; }));
     CHECK(tested.shown().starts_with(L"Couldn't save to Client work."));
-    moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
-    CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 0; }, 20000));
-    CHECK(tested.shown() == L"3 saved to Client work [Stop saving] [Pin] [Draw] [Move]" && place.count(L"Client work") == 3);
+    constexpr wchar_t Saved[] = L"3 saved to Client work [Stop saving] [Pin] [Draw] [Move]";
+    tested.whilePicking = [&] {
+        moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
+        CHECK(test::waitFor([&] { return tested.app.saving().waiting() == 0; }, windowsOwnLoop, 20000));
+        CHECK(tested.shown() == Saved && place.count(L"Client work") == 3);
+    };
+    tested.picked = place.at(L"Receipts");
+    tested.app.pressed(Button::ChooseFolder);
+    // There is nothing left that could go into the other one.
+    CHECK(tested.shown() == Saved && place.count(L"Receipts") == 0 && tested.app.saving().chosen() == place.at(L"Client work"));
+}
+
+void goesOnUnderAWindowOfWindows() {
+    const Place place(L"meanwhile");
+    Tested tested(place);
+    (void)tested.app.gifStopped(7, std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
+    CHECK(tested.shown() != L"Finishing the GIF");
+    tested.whilePicking = [&] {
+        CHECK(test::waitFor([&] { return tested.shown().starts_with(L"Finishing the GIF"); }, windowsOwnLoop));
+        // And what is changed in the settings counts at once, also the second time.
+        const SettingsStore other(place.places().registry);
+        Settings off;
+        off.explorerMenu = false;
+        other.save(off, {});
+        CHECK(test::waitFor([&] { return tested.inExplorer == std::vector{true, false}; }, windowsOwnLoop));
+        other.save({}, off);
+        CHECK(test::waitFor([&] { return tested.inExplorer == std::vector{true, false, true}; }, windowsOwnLoop));
+    };
+    tested.app.pressed(Button::Move);
+    CHECK(tested.inExplorer.size() == 3);
 }
 
 void waitingSnipsGoElsewhereWhenAsked() {
@@ -1749,6 +1789,7 @@ int main() {
     aSeriesAndThePrivateSnip();
     theFolderIsGoneInTheMiddle();
     waitingSnipsGoWhereTheyBelong();
+    goesOnUnderAWindowOfWindows();
     waitingSnipsGoElsewhereWhenAsked();
     followsTheSettings();
     savesWhatTheEditorHandsOver();

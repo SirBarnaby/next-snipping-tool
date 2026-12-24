@@ -38,9 +38,15 @@ Rect PinShape::area() const noexcept {
 void PinShape::moveTo(Point corner) noexcept {
     left_ = corner.x;
     top_ = corner.y;
+    before_.reset();
 }
 
 void PinShape::moveBy(int right, int down) noexcept {
+    shift(right, down);
+    before_.reset();
+}
+
+void PinShape::shift(int right, int down) noexcept {
     left_ += right;
     top_ += down;
 }
@@ -66,6 +72,7 @@ void PinShape::zoomBy(int steps, Point at) noexcept {
     const double ratio = zoom() / before;
     left_ = at.x - (at.x - left_) * ratio;
     top_ = at.y - (at.y - top_) * ratio;
+    before_.reset();
 }
 
 void PinShape::toRealSize(Point at) noexcept {
@@ -103,7 +110,53 @@ void PinShape::keepOn(std::span<const Rect> screens) noexcept {
             nearest = {right, down};
         }
     }
-    moveBy(nearest.x, nearest.y);
+    shift(nearest.x, nearest.y);
+}
+
+std::int64_t PinShape::shownOn(std::span<const Rect> screens) const noexcept {
+    std::int64_t pixels = 0;
+    for (const Rect& screen : screens) {
+        const Rect part = area().intersected(screen);
+        pixels += std::int64_t{part.width()} * part.height();
+    }
+    return pixels;
+}
+
+void PinShape::bringOnto(const Rect& screen) noexcept {
+    const Rect now = area();
+    const auto start = [](int from, int length, int first, int last) { return std::max(first, std::min(from, last - length)); };
+    shift(start(now.left, now.width(), screen.left, screen.right) - now.left, start(now.top, now.height(), screen.top, screen.bottom) - now.top);
+}
+
+void PinShape::follow(std::span<const Rect> before, std::span<const Rect> now) noexcept {
+    if (now.empty()) {
+        return;  // for a moment, while they are changing
+    }
+    if (before_) {
+        PinShape there = *this;
+        there.left_ = before_->left;
+        there.top_ = before_->top;
+        if (there.shownOn(now) >= before_->shown) {
+            *this = there;
+            before_.reset();
+            return;
+        }
+    }
+    const std::int64_t shown = shownOn(before);
+    if (shownOn(now) >= shown) {
+        return;  // whoever has put it over an edge finds it there
+    }
+    if (!before_) {
+        before_ = Before{.left = left_, .top = top_, .shown = shown};
+    }
+    const Rect mine = area();
+    const auto distance = [&](const Rect& screen) {
+        const auto apart = [](int start, int end, int from, int to) { return std::int64_t{std::max({0, from - end, start - to})}; };
+        const std::int64_t across = apart(mine.left, mine.right, screen.left, screen.right);
+        const std::int64_t along = apart(mine.top, mine.bottom, screen.top, screen.bottom);
+        return across * across + along * along;
+    };
+    bringOnto(*std::ranges::min_element(now, {}, distance));
 }
 
 }  // namespace snip

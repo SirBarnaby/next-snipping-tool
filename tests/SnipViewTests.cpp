@@ -91,6 +91,12 @@ struct Tested {
         auto picture = std::make_shared<capture::ScreenPicture>();
         picture->texture = graphics::makeTexture(device, image.width(), image.height(), false);
         picture->screen = area;
+        if (drawnAt && area.contains(*drawnAt)) {
+            // As on a screen without a pointer of its own
+            const std::uint32_t red = 0xFFFF0000;
+            std::memcpy(image.row(static_cast<std::uint32_t>(drawnAt->y - area.top)).data() + static_cast<std::size_t>(drawnAt->x - area.left) * 4, &red, sizeof red);
+            picture->hasPointer = true;
+        }
         device.context->UpdateSubresource(picture->texture.Get(), 0, nullptr, image.pixels().data(), static_cast<UINT>(image.stride()), 0);
         const std::scoped_lock lock(mutex);
         if (followers[screen]) {
@@ -150,6 +156,8 @@ struct Tested {
     std::mutex mutex;  // for the followers
     capture::Follower* followers[2]{};
     capture::Pointer pointers[2];
+    std::optional<Point> drawnAt;  // Windows has drawn the pointer into the picture there
+    bool isLocked = false;         // so it can't be read without it any more
     bool isReady = false;
     bool isOpen = false;
     bool isHearing = false;
@@ -172,6 +180,20 @@ private:
                                 const std::scoped_lock leaving(mutex);
                                 followers[number] = nullptr;
                             }};
+                },
+                .readApart = [this, area](const Rect& place) {
+                    CHECK(place == area);
+                    if (isLocked) {
+                        throw std::runtime_error("the PC is locked");
+                    }
+                    Image image(static_cast<std::uint32_t>(area.width()), static_cast<std::uint32_t>(area.height()));
+                    auto* pixels = reinterpret_cast<std::uint32_t*>(image.pixels().data());
+                    for (int y = 0; y < area.height(); ++y) {
+                        for (int x = 0; x < area.width(); ++x) {
+                            *pixels++ = colorAt(area.left + x, area.top + y);
+                        }
+                    }
+                    return image;
                 }};
     }
     std::mutex mutex_;  // for what was heard
@@ -283,6 +305,57 @@ void takesThePointerIfAsked(const graphics::Device& device) {
     late.showBoth();
     late.drag({Left.left + 150, Left.top + 50}, {Left.left + 300, Left.top + 150});
     CHECK(late.until([&] { return late.taken.size() == 1; }) && isCutFrom(late.taken[0]));
+}
+
+// Windows has drawn the pointer into the picture. It is in the snip only if it is wanted, and then once.
+void leavesOutAPointerThatIsDrawn(const graphics::Device& device) {
+    capture::PointerShape dot;
+    dot.width = dot.height = 1;
+    const Point at{Left.left + 200, Left.top + 100};
+    for (const bool isWanted : {false, true}) {
+        Settings settings;
+        settings.pointerInSnips = isWanted;
+        Tested tested(device, settings);
+        tested.pointers[0] = {.shape = std::make_shared<const capture::PointerShape>(dot), .corner = {200, 100}, .visible = true};
+        tested.drawnAt = at;
+        tested.key(Kind::Prepare);
+        tested.showBoth();
+        tested.key(Kind::Snip);
+        const auto isRed = [&] {
+            const std::uint32_t color = pixelOf(tested.print(0), 200, 100);
+            return (color & 0xFF0000) > 0x500000 && (color & 0xFFFF) == 0;
+        };
+        const auto isGreen = [&] { return (pixelOf(tested.print(0), 200, 100) & 0xFF00) > 0x50 && (pixelOf(tested.print(0), 200, 100) & 0xFF00FF) == 0; };
+        CHECK(!isWanted || test::waitFor(isGreen, test::sleepBriefly));
+        CHECK(!isRed());
+        tested.drag({Left.left + 150, Left.top + 50}, {Left.left + 300, Left.top + 150});
+        CHECK(tested.until([&] { return tested.taken.size() == 1; }));
+        CHECK((pixelOf(*tested.taken[0].picture, 50, 50) == 0xFF00FF00) == isWanted && isCutFrom(tested.taken[0]) != isWanted);
+        // C reads what is under it.
+        tested.key(Kind::Snip);
+        tested.showBoth();
+        tested.mouse(WM_MOUSEMOVE, at);
+        CHECK(test::waitFor(
+            [&] {
+                tested.key(Kind::Color);
+                return !tested.isOpen;
+            },
+            test::sleepBriefly));
+        CHECK(tested.wishes.back().number == static_cast<int>(colorAt(at.x, at.y) & 0xFFFFFF));
+    }
+}
+
+void keepsTheSnipEvenWithAPointerInIt(const graphics::Device& device) {
+    Tested tested(device);
+    tested.drawnAt = Point{Left.left + 200, Left.top + 100};
+    tested.isLocked = true;
+    tested.key(Kind::Prepare);
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    tested.drag({Left.left + 150, Left.top + 50}, {Left.left + 300, Left.top + 150});
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }));
+    CHECK(tested.taken.size() == 1 && pixelOf(*tested.taken[0].picture, 50, 50) == 0xFFFF0000 &&
+          pixelOf(*tested.taken[0].picture, 51, 50) == colorAt(Left.left + 201, Left.top + 100));
 }
 
 void copiesAColor(const graphics::Device& device) {
@@ -605,6 +678,8 @@ int main() {
         const auto device = graphics::createDevice(screens.front().adapter.Get());
         takesWhatIsDragged(device);
         takesTheSameAreaAgain(device);
+        leavesOutAPointerThatIsDrawn(device);
+        keepsTheSnipEvenWithAPointerInIt(device);
         copiesAColor(device);
         takesThePointerIfAsked(device);
         waitsForItsPictures(device);

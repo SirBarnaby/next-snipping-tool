@@ -75,15 +75,33 @@ bool endsWith(const Journey& journey, const fs::path& folder, const std::vector<
     return isRight;
 }
 
-// In Windows' own window for that, which has the keyboard.
-void chooseThere(const Journey& journey, const fs::path& folder) {
-    (void)journey.window(L"#32770", "the window for choosing a folder doesn't open", 15000);
+// Windows' own window for that. Other programs may have a window of the same kind open.
+HWND windowForAFolder() {
+    DWORD ours = 0;
+    GetWindowThreadProcessId(Link::find(Role::App), &ours);
+    for (HWND next = nullptr; (next = FindWindowExW(nullptr, next, L"#32770", nullptr)) != nullptr;) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(next, &process);
+        if (process == ours && IsWindowVisible(next) && GetDlgItem(next, IDOK)) {
+            return next;
+        }
+    }
+    return nullptr;
+}
+
+void chooseThere(const fs::path& folder) {
+    const WithoutPaper withoutPaper;
+    HWND window = nullptr;
+    if (!waitUntil([&] { return (window = windowForAFolder()) != nullptr; }, 15000)) {
+        throw Missing("the window for choosing a folder doesn't open");
+    }
     sleepFor(1500);
-    write(folder.wstring());
-    sleepFor(500);
-    tap(VK_RETURN);
-    if (!waitUntil([] { return seenWindow(L"#32770") == nullptr; }, 5000)) {
-        tap(VK_ESCAPE, 2);
+    write(folder.wstring());  // the keyboard is there already
+    sleepFor(1000);
+    // With the Enter key it often only opens the folder, or stays as it is when that is open already.
+    clickAt(middleOf(placeOf(GetDlgItem(window, IDOK))));
+    if (!waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }, 10000)) {
+        tap(VK_ESCAPE, 3);
         throw Missing("the window for choosing a folder doesn't take it");
     }
 }
@@ -125,7 +143,7 @@ void leavesWithAClick(const Journey& journey) {
     expect(journey.waitForFiles(8, journey.saved) == 8 && endsWith(journey, journey.saved, last), "Save puts that one there");
     expectCard(journey, L"Saved to Client work", "and the card says so");
     clickOnTheCard(journey, L"Move");
-    chooseThere(journey, journey.elsewhere);
+    chooseThere(journey.elsewhere);
     expect(journey.waitForFiles(1, journey.elsewhere) == 1 && endsWith(journey, journey.elsewhere, last), "Move takes it to another folder");
     expect(journey.filesIn(journey.saved).size() == 7, "and out of the one before");
     expectCard(journey, L"Saved to Elsewhere", "and the card says where it is now");
@@ -160,7 +178,7 @@ void goesElsewhere(const Journey& journey) {
     auto areas = takeSome(journey, 2);
     expectCard(journey, L"Couldn't save to Client work. / The folder was moved or deleted. / 2 not saved yet", "the folder is gone again");
     clickOnTheCard(journey, L"Choose a folder");
-    chooseThere(journey, journey.elsewhere);
+    chooseThere(journey.elsewhere);
     expect(journey.waitForFiles(there + 2, journey.elsewhere) == there + 2, "both go into the folder that is chosen on the card");
     areas.push_back(takeSome(journey, 1).front());
     expect(journey.waitForFiles(there + 3, journey.elsewhere) == there + 3, "and so does the next one");
@@ -193,6 +211,26 @@ void crashesMeanwhile(const Journey& journey) {
     expect(journey.waitForFiles(before + 3, journey.saved) == before + 3, "the series goes on where it was");
 }
 
+// Somebody updates or removes the program while its window for choosing a folder is open.
+void endsUnderAWindow(const Journey& journey) {
+    const auto before = journey.filesIn(journey.saved).size();
+    saveInto(journey, journey.saved);
+    (void)takeSome(journey, 1);
+    expect(journey.waitForFiles(before + 1, journey.saved) == before + 1, "one more is saved");
+    clickOnTheCard(journey, L"Move");
+    if (!expect(waitUntil([] { return windowForAFolder() != nullptr; }, 15000), "the window for choosing a folder opens")) {
+        return;
+    }
+    sleepFor(1500);
+    journey.start(snip::EndWord);
+    expect(waitUntil([] { return Link::find(Role::App) == nullptr; }, 10000), "setup can end the program all the same");
+    expect(journey.filesIn(journey.saved).size() == before + 1, "and the snip stays where it was");
+    sleepFor(1000);
+    journey.start();
+    expect(waitUntil([] { return Link::find(Role::App) != nullptr; }, 20000), "it starts again");
+    sleepFor(1000);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -200,6 +238,7 @@ int wmain(int argc, wchar_t** argv) {
                 {{"Leaving a series", leavesWithAClick},
                  {"The folder is moved away and comes back", losesItsFolder},
                  {"The folder is gone, and another is chosen", goesElsewhere},
-                 {"The program crashes while snips wait", crashesMeanwhile}},
-                15);
+                 {"The program crashes while snips wait", crashesMeanwhile},
+                 {"Setup comes while a folder is being chosen", endsUnderAWindow}},
+                16);
 }

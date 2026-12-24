@@ -31,6 +31,7 @@ struct OutputFrame {
     std::vector<RECT> dirty;
     std::vector<DXGI_OUTDUPL_MOVE_RECT> moves;
     std::optional<POINT> pointer;  // as people see the screen
+    bool isPointerVisible = true;
 };
 
 // What both of the next two have to answer, and nobody asks.
@@ -87,7 +88,7 @@ public:
         }
         if (lent_.pointer) {
             info->LastMouseUpdateTime = time;
-            info->PointerPosition = {.Position = *lent_.pointer, .Visible = TRUE};
+            info->PointerPosition = {.Position = *lent_.pointer, .Visible = lent_.isPointerVisible};
         }
         return surface_.CopyTo(resource);
     }

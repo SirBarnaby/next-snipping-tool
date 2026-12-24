@@ -23,6 +23,8 @@ struct Sight {
     graphics::Device device;
     // Until what it returns is gone.
     std::function<std::shared_ptr<void>(capture::Follower& follower)> follow;
+    // For a picture that has the mouse pointer in it, see PictureReader.
+    capture::PictureReader::ReadApart readApart = {};
 };
 [[nodiscard]] std::vector<Sight> sightsOf(const std::vector<capture::Screens::One>& screens);
 
@@ -67,11 +69,16 @@ private:
         graphics::Device device;
         std::unique_ptr<SnipPicture> picture;
         std::shared_ptr<const Image> pixels;
-        std::shared_ptr<const capture::ScreenPicture> withPointer;  // only if it is wanted
+        capture::PictureReader::ReadApart readApart;
+        std::shared_ptr<const capture::ScreenPicture> shown;  // only if that isn't the picture as it came
         std::shared_ptr<void> following;  // goes first, because it calls the picture
     };
     void read(std::size_t screen);
-    [[nodiscard]] std::shared_ptr<const capture::ScreenPicture> withPointer(const Part& part, const Image& pixels) const;
+    [[nodiscard]] static Image pixelsOf(const Part& part, const capture::ScreenPicture& picture);
+    // What people see while they choose an area: what will be in the snip, with the pointer if it is wanted
+    // and without one that Windows has drawn into the picture.
+    [[nodiscard]] bool isShownAsItCame(const capture::ScreenPicture& picture) const noexcept { return !drawPointer_ && !picture.hasPointer; }
+    [[nodiscard]] std::shared_ptr<const capture::ScreenPicture> toShow(const Part& part, const Image& pixels) const;
 
     Worker& reader_;
     std::function<void()> news_;

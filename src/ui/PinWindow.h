@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace snip::ui {
 
@@ -67,6 +68,7 @@ private:
     bool plays_;
     Rect snipped_;
     PinShape shape_;
+    std::vector<Rect> screens_;  // as they were last
     WindowsLook look_;
     bool isDrawn_ = false;               // as shape_ says
     Owned<HWND, DestroyWindow> owner_;  // takes the pin with it
