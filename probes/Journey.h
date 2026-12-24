@@ -235,6 +235,11 @@ public:
     void start(const std::wstring& words = snip::QuietWord) const {
         ShellExecuteW(nullptr, L"open", program_.c_str(), words.c_str(), nullptr, SW_SHOWNORMAL);
     }
+    // As from the menu of File Explorer.
+    void saveInto(const fs::path& folder) const {
+        start(std::wstring(snip::FolderWord) + L" \"" + folder.wstring() + L"\"");
+        sleepFor(1000);
+    }
     [[nodiscard]] HWND window(const wchar_t* kind, const char* what, int longestMs = 8000) const {
         HWND found = nullptr;
         if (!waitUntil([&] { return (found = seenWindow(kind)) != nullptr; }, longestMs)) {
