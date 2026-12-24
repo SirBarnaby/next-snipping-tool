@@ -187,9 +187,7 @@ void DrawWindow::bindTools() {
     making.PointerExited([](const auto&, const auto&) { controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow); });
 
     if (const auto button = buttonOf(Tool::Text).try_as<InkToolbarPenButton>()) {
-        const auto changed = [this](const auto&, const auto&) { showWriting(); };
-        button.RegisterPropertyChangedCallback(InkToolbarPenButton::SelectedBrushProperty(), changed);
-        button.RegisterPropertyChangedCallback(InkToolbarPenButton::SelectedStrokeWidthProperty(), changed);
+        button.RegisterPropertyChangedCallback(InkToolbarPenButton::SelectedStrokeWidthProperty(), [this](const auto&, const auto&) { showWriting(); });
     }
 
     // Windows' eraser knows only its own strokes. This says where it is, on a thread of Windows' own.
@@ -247,11 +245,8 @@ void DrawWindow::choose(Tool tool) {
 }
 
 std::pair<std::uint32_t, int> DrawWindow::penOf(Tool tool) const {
-    const auto pen = buttonOf(tool).as<InkToolbarPenButton>();
-    const auto brush = pen.SelectedBrush() ? pen.SelectedBrush().try_as<xaml::Media::SolidColorBrush>() : nullptr;
-    const auto color = brush ? brush.Color() : toColor(0);
-    return {static_cast<std::uint32_t>(color.R) << 16 | static_cast<std::uint32_t>(color.G) << 8 | color.B,
-            std::max(1, static_cast<int>(std::lround(pen.SelectedStrokeWidth())))};
+    const auto pen = std::ranges::find(pens_, buttonOf(tool), &Pen::button);
+    return pen == pens_.end() ? std::pair{0U, 1} : std::pair{pen->color, std::max(1, static_cast<int>(std::lround(pen->button.SelectedStrokeWidth())))};
 }
 
 template <typename Kind>
@@ -427,6 +422,10 @@ void DrawWindow::beginWriting(const Words& words, std::optional<Words> instead) 
         pen.SelectedStrokeWidth(words.size);
         if (pen.Palette()) {
             pen.SelectedBrushIndex(nearestTo(pen.Palette(), toColor(words.color)));
+        }
+        if (const auto known = std::ranges::find(pens_, buttonOf(Tool::Text), &Pen::button); known != pens_.end()) {
+            known->color = words.color;
+            known->isNew = true;
         }
     }
     const auto box = xaml::Markup::XamlReader::Load(WritingMarkup).as<xaml::Controls::TextBox>();

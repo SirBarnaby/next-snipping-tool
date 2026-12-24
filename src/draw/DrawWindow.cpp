@@ -125,6 +125,7 @@ DrawWindow::DrawWindow(Setup setup)
 
 DrawWindow::~DrawWindow() {
     *isErasing_ = false;
+    *isThere_ = false;
     evenIfItFails([this] { timer_.Stop(); });
 }
 
@@ -622,6 +623,24 @@ constexpr std::pair<DrawWindow::Tool, const wchar_t*> OwnPens[] = {
     {DrawWindow::Tool::Text, L"Text"},
 };
 constexpr std::uint32_t FirstOwn = 100;  // as it is stored. Windows' own have small numbers
+constexpr wchar_t ColorName[] = L"Ink";    // after the name of the pen: 0xRRGGBB
+
+// What opens with a second click on a pen, for its color and width
+xaml::UIElement menuOf(const InkToolbarPenButton& pen) {
+    if (const auto own = pen.try_as<xaml::Controls::InkToolbarCustomPenButton>()) {
+        return own.ConfigurationContent();
+    }
+    const auto menu = xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(pen);
+    const auto flyout = menu ? menu.try_as<xaml::Controls::Flyout>() : nullptr;
+    return flyout ? flyout.Content() : nullptr;
+}
+// In there, and not on the width
+bool isAmongColors(xaml::DependencyObject each) {
+    while (each && !each.try_as<xaml::Controls::GridView>()) {
+        each = xaml::Media::VisualTreeHelper::GetParent(each);
+    }
+    return each != nullptr;
+}
 
 }  // namespace
 
@@ -641,23 +660,39 @@ int DrawWindow::nearestTo(const winrt::Windows::Foundation::Collections::IVector
     return nearest;
 }
 
-std::vector<std::pair<InkToolbarPenButton, std::wstring>> DrawWindow::pens() const {
-    std::vector<std::pair<InkToolbarPenButton, std::wstring>> all;
+void DrawWindow::findPens() {
     for (const auto& [tool, name] : WindowsPens) {
         if (const auto pen = tools_.GetToolButton(tool).try_as<InkToolbarPenButton>()) {
-            all.emplace_back(pen, name);
+            pens_.push_back({.button = pen, .name = name});
         }
     }
     for (const auto& [tool, name] : OwnPens) {
         if (const auto pen = buttonOf(tool).try_as<InkToolbarPenButton>()) {
-            all.emplace_back(pen, name);
+            pens_.push_back({.button = pen, .name = name});
         }
     }
-    return all;
+}
+
+// Once its menu opens in high contrast, Windows shows other colors there, chooses the first of them, and
+// says so as if a person had done it. From then on only what is really pressed in the menu counts.
+void DrawWindow::colorChanged(std::size_t pen, bool isByHand) {
+    Pen& changed = pens_[pen];
+    wasInHighContrast_ = wasInHighContrast_ || window_.look().highContrast;
+    const auto brush = changed.button.SelectedBrush() ? changed.button.SelectedBrush().try_as<xaml::Media::SolidColorBrush>() : nullptr;
+    if (brush && (isByHand || !wasInHighContrast_)) {
+        const auto color = brush.Color();
+        const auto now = static_cast<std::uint32_t>(color.R) << 16 | static_cast<std::uint32_t>(color.G) << 8 | color.B;
+        changed.isNew = changed.isNew || now != changed.color;
+        changed.color = now;
+    }
+    showWriting();
 }
 
 void DrawWindow::loadPen() {
-    isPenLoaded_ = true;
+    if (!pens_.empty()) {
+        return;
+    }
+    findPens();
     // Ours have the colors of Windows' own pen, and begin with red, which is seen on nearly everything.
     const auto windowsPen = tools_.GetToolButton(InkToolbarTool::BallpointPen).try_as<InkToolbarPenButton>();
     for (const auto& [tool, name] : OwnPens) {
@@ -678,15 +713,41 @@ void DrawWindow::loadPen() {
     }
 
     const auto read = [this](const std::wstring& name) { return readUserNumber(setup_.registry.c_str(), name.c_str()); };
-    for (const auto& [pen, name] : pens()) {
-        const auto color = read(name + L"Color");
+    for (std::size_t i = 0; i < pens_.size(); ++i) {
+        const InkToolbarPenButton pen = pens_[i].button;
+        const std::wstring name = pens_[i].name;
+        const auto color = read(name + ColorName);
+        const auto place = read(name + L"Color");  // in the list, as it was stored at first
         const auto width = read(name + L"Width");
         const auto colors = pen.Palette() ? pen.Palette().Size() : 0;
-        if (color && *color < colors) {
-            pen.SelectedBrushIndex(static_cast<int>(*color));
+        if (color && colors > 0) {
+            pen.SelectedBrushIndex(nearestTo(pen.Palette(), toColor(*color)));
+        } else if (place && *place < colors) {
+            pen.SelectedBrushIndex(static_cast<int>(*place));
         }
         if (width && *width >= pen.MinStrokeWidth() && *width <= pen.MaxStrokeWidth()) {
             pen.SelectedStrokeWidth(*width);
+        }
+        colorChanged(i, true);
+        if (color) {
+            pens_[i].color = *color & 0xFFFFFF;  // also one that isn't in the list right now
+        }
+        pens_[i].isNew = false;
+        pen.RegisterPropertyChangedCallback(InkToolbarPenButton::SelectedBrushProperty(), [this, i](const auto&, const auto&) { colorChanged(i, false); });
+        if (const auto menu = menuOf(pen)) {
+            // Also when the list of colors has dealt with it already. It is told a moment later.
+            const auto pressed = [this, i, isThere = isThere_, here = content_.Dispatcher()](const auto&, const xaml::RoutedEventArgs& what) {
+                const auto source = what.OriginalSource().try_as<xaml::DependencyObject>();
+                if (source && isAmongColors(source)) {
+                    here.RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::Low, [this, i, isThere] {
+                        if (*isThere) {
+                            colorChanged(i, true);
+                        }
+                    });
+                }
+            };
+            menu.AddHandler(xaml::UIElement::TappedEvent(), winrt::box_value(xaml::Input::TappedEventHandler(pressed)), true);
+            menu.AddHandler(xaml::UIElement::KeyUpEvent(), winrt::box_value(xaml::Input::KeyEventHandler(pressed)), true);
         }
     }
     const auto last = read(L"Tool");
@@ -704,15 +765,17 @@ void DrawWindow::loadPen() {
 }
 
 void DrawWindow::savePen() const {
-    if (!isPenLoaded_) {
+    if (pens_.empty()) {
         return;  // it was closed at once
     }
     const auto write = [this](const std::wstring& name, std::uint32_t value) {
         RegSetKeyValueW(HKEY_CURRENT_USER, setup_.registry.c_str(), name.c_str(), REG_DWORD, &value, sizeof value);
     };
-    for (const auto& [pen, name] : pens()) {
-        write(name + L"Color", static_cast<std::uint32_t>(pen.SelectedBrushIndex()));
-        write(name + L"Width", static_cast<std::uint32_t>(std::lround(pen.SelectedStrokeWidth())));
+    for (const Pen& pen : pens_) {
+        if (pen.isNew) {
+            write(pen.name + ColorName, pen.color);
+        }
+        write(pen.name + L"Width", static_cast<std::uint32_t>(std::lround(pen.button.SelectedStrokeWidth())));
     }
     if (tool_) {
         write(L"Tool", FirstOwn + static_cast<std::uint32_t>(*tool_));
