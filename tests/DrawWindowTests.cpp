@@ -2,6 +2,7 @@
 // person would draw is put there as strokes. Its registry place is its own and is removed again.
 
 #include "Check.h"
+#include "KeysAndPresses.h"
 #include "OnWindows.h"
 #include "controls/Parts.h"
 #include "draw/DrawWindow.h"
@@ -153,6 +154,41 @@ void takesTheKeysAtOnce() {
     CHECK(test::waitFor([&] { return focused() == L"Room"; }, [&] { tested.handle(); return true; }));
 }
 
+// Until its tools have come, which takes Windows a moment.
+void waitForTools(Tested& tested) {
+    const auto tools = controls::findInside<xaml::Controls::InkToolbar>(tested.window.window().root());
+    CHECK(test::waitFor([&] { return tools.GetToolButton(xaml::Controls::InkToolbarTool::BallpointPen) != nullptr; },
+                        [&] {
+                            tested.handle();
+                            return true;
+                        }));
+    tested.handle();
+}
+
+void hearsItsKeysAfterAClickOnNothing() {
+    Tested tested;
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.draw(line(50));
+    test::clickOnNothing(window.window().root());
+    const auto press = [&](WORD key, std::initializer_list<int> held, auto holds) {
+        test::pressKey(window.window().window(), key, held);
+        return test::waitFor(holds, [&] {
+            tested.handle();
+            return true;
+        }, 3000);
+    };
+    CHECK(press('Z', {VK_CONTROL}, [&] { return window.shownStrokes() == 0; }));
+    CHECK(press('Y', {VK_CONTROL}, [&] { return window.shownStrokes() == 1; }));
+    window.choose(DrawWindow::Tool::Blur);
+    window.drag({100, 20}, {180, 80});
+    window.drag({120, 40}, {120, 40});
+    test::clickOnNothing(window.window().root());
+    CHECK(press(VK_DELETE, {}, [&] { return blurredPlaces(window.drawing().now()).empty(); }));
+    BYTE none[256]{};
+    SetKeyboardState(none);
+}
+
 void undoesStrokes() {
     Tested tested;
     DrawWindow& window = tested.window;
@@ -173,17 +209,6 @@ void undoesStrokes() {
     window.run(Command::Undo);
     window.run(Command::Undo);
     CHECK(window.shownStrokes() == 0 && !window.isOn(Command::Undo) && !window.isOn(Command::Save));
-}
-
-// Until its tools have come, which takes Windows a moment.
-void waitForTools(Tested& tested) {
-    const auto tools = controls::findInside<xaml::Controls::InkToolbar>(tested.window.window().root());
-    CHECK(test::waitFor([&] { return tools.GetToolButton(xaml::Controls::InkToolbarTool::BallpointPen) != nullptr; },
-                        [&] {
-                            tested.handle();
-                            return true;
-                        }));
-    tested.handle();
 }
 
 int redIn(const Image& image, const Rect& area) {
@@ -570,6 +595,7 @@ int main() {
         }
         drawsIntoThePicture();
         takesTheKeysAtOnce();
+        hearsItsKeysAfterAClickOnNothing();
         undoesStrokes();
         tellsNarratorAboutItsTools();
         drawsArrowsAndBoxes();

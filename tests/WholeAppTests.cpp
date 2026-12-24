@@ -371,12 +371,16 @@ void recordsEditsAndSaves(const graphics::Device& chip) {
     program.click(Button::Draw);
     HWND window = nullptr;
     CHECK(program.until([&] { return (window = editorWindow(GetCurrentProcessId())) != nullptr; }));
+    // The card is about this GIF, and would lie over the window in which it is edited.
+    const auto hasCard = [&] { return program.on([](const auto& all) { return all.app.preview().isVisible(); }); };
+    CHECK(program.until([&] { return !hasCard(); }) && program.card().has_value());
     CHECK(asNarrator(window, [&](const auto& holds) { program.until(holds, 200000); }, [](const Reader& reader) {
         return reader.press(L"Delete frame") && reader.press(L"Save");
     }));
     CHECK(program.until([&] { return (colorsOf(file) == Colors{Red, Green, Blue, Red}); }) && program.saved().size() == 1);
+    CHECK(!hasCard());  // saving it is no reason to come back
     PostMessageW(window, WM_CLOSE, 0, 0);
-    CHECK(program.until([&] { return !IsWindow(window); }));
+    CHECK(program.until([&] { return !IsWindow(window); }) && program.until(hasCard) && program.offers(Button::Draw));
 
     // The card goes with the choice of another area, so the next one isn't counted with this.
     program.record(Area);

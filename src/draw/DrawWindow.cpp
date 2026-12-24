@@ -148,17 +148,10 @@ void DrawWindow::bind() {
     const bool hasPen = (GetSystemMetrics(SM_DIGITIZER) & (NID_INTEGRATED_PEN | NID_EXTERNAL_PEN)) != 0;
     presenter.InputDeviceTypes(hasPen ? CoreInputDeviceTypes::Mouse | CoreInputDeviceTypes::Pen
                                       : CoreInputDeviceTypes::Mouse | CoreInputDeviceTypes::Pen | CoreInputDeviceTypes::Touch);
-    // Ink takes the mouse, but not the keyboard, which would otherwise stay with the tool that was
-    // chosen last, or with nothing.
-    const auto takeKeys = [this] { room_.Focus(xaml::FocusState::Pointer); };
-    presenter.StrokesCollected([this, takeKeys](const auto&, const auto& what) {
-        step([&] { takeStrokes(what.Strokes()); });
-        takeKeys();
-    });
-    presenter.StrokesErased([this, takeKeys](const auto&, const auto& what) {
+    presenter.StrokesCollected([this](const auto&, const auto& what) { step([&] { takeStrokes(what.Strokes()); }); });
+    presenter.StrokesErased([this](const auto&, const auto& what) {
         windowsErasedAt_ = snip::now();
         step([&] { drawing_.erase(numbersOf(what.Strokes())); });
-        takeKeys();
     });
     tools_.EraseAllClicked([this](const auto&, const auto&) { step([this] { drawing_.eraseAll(); }); });
 
@@ -180,25 +173,8 @@ void DrawWindow::bind() {
 
     // Before the controls get them, since a scrolling area takes the arrow keys for itself. Only a
     // button keeps its Enter.
-    content_.PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
-        const auto focused = content_.XamlRoot() ? xaml::Input::FocusManager::GetFocusedElement(content_.XamlRoot()) : nullptr;
-        const bool isForButton =
-            key.Key() == VirtualKey::Enter && focused && focused.try_as<xaml::Controls::Primitives::ButtonBase>();
-        if (writing_ && focused && focused.try_as<xaml::Controls::TextBox>()) {
-            // Everything else belongs to the words.
-            const bool isDone = key.Key() == VirtualKey::Escape;
-            if (isDone) {
-                endWriting();
-            }
-            // AltGr counts as Ctrl and Alt, and writes a letter on many keyboards.
-            key.Handled(isDone || (key.Key() == VirtualKey::S && isDown(VirtualKey::Control) && !isDown(VirtualKey::Menu) &&
-                                   press(key.Key(), true, isDown(VirtualKey::Shift))));
-            return;
-        }
-        if (!isForButton && !isDown(VirtualKey::Menu)) {
-            key.Handled(press(key.Key(), isDown(VirtualKey::Control), isDown(VirtualKey::Shift)));
-        }
-    });
+    content_.PreviewKeyDown([this](const auto&, const auto& key) { hearKey(key); });
+    window_.onKey([this](const auto& key) { hearKey(key); });
     room_.SizeChanged([this](const auto&, const auto&) {
         if (isFitted_) {
             fit();
@@ -230,6 +206,26 @@ void DrawWindow::bind() {
             fit();
         }
     });
+}
+
+void DrawWindow::hearKey(const xaml::Input::KeyRoutedEventArgs& key) {
+    const auto focused = content_.XamlRoot() ? xaml::Input::FocusManager::GetFocusedElement(content_.XamlRoot()) : nullptr;
+    const bool isForButton =
+        key.Key() == VirtualKey::Enter && focused && focused.try_as<xaml::Controls::Primitives::ButtonBase>();
+    if (writing_ && focused && focused.try_as<xaml::Controls::TextBox>()) {
+        // Everything else belongs to the words.
+        const bool isDone = key.Key() == VirtualKey::Escape;
+        if (isDone) {
+            endWriting();
+        }
+        // AltGr counts as Ctrl and Alt, and writes a letter on many keyboards.
+        key.Handled(isDone || (key.Key() == VirtualKey::S && isDown(VirtualKey::Control) && !isDown(VirtualKey::Menu) &&
+                               press(key.Key(), true, isDown(VirtualKey::Shift))));
+        return;
+    }
+    if (!isForButton && !isDown(VirtualKey::Menu)) {
+        key.Handled(press(key.Key(), isDown(VirtualKey::Control), isDown(VirtualKey::Shift)));
+    }
 }
 
 void DrawWindow::run(Command command) {

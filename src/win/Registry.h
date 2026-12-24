@@ -35,8 +35,8 @@ class RegistryWatch {
 public:
     explicit RegistryWatch(std::vector<std::wstring> places);
 
-    // Set after a change. Call listenAgain() then, and read afterwards, so that no change slips
-    // through in between.
+    // Set after a change. Call listenAgain() then, and read afterwards. What changes in between is
+    // read then, or sets it once more, or both.
     [[nodiscard]] HANDLE changed() const noexcept { return changed_.get(); }
     void listenAgain();
 

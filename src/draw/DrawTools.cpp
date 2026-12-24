@@ -143,9 +143,6 @@ void DrawWindow::bindTools() {
     input.PointerReleased([this](const auto&, const auto&) {
         letGo();
         showPointer();
-        if (!writing_) {
-            room_.Focus(xaml::FocusState::Pointer);
-        }
     });
     input.PointerLost([this](const auto&, const auto&) {
         making_.reset();

@@ -406,6 +406,19 @@ void asksWithAMenu(const graphics::Device& device) {
     CHECK(tested.moved.size() == 1);
     tested.mouse(WM_RBUTTONUP, {6500, 900});
     CHECK(!tested.isOpen && tested.taken.empty());
+
+    // For a GIF it is for a GIF again, and the next one after that isn't.
+    tested.view->open(SnipView::Purpose::Recording);
+    CHECK(tested.until([&] { return tested.isOpen; }));
+    tested.view->openLater(std::chrono::milliseconds(150));
+    CHECK(tested.until([&] { return !tested.isOpen; }) && tested.until([&] { return tested.isOpen; }));
+    tested.drag({6100, 200}, {6400, 350});
+    CHECK(tested.until([&] { return tested.recorded.size() == 1; }) && tested.taken.empty());
+    tested.view->openLater(std::chrono::milliseconds(50));
+    CHECK(tested.until([&] { return tested.isOpen; }));
+    tested.showBoth();
+    tested.drag({6100, 200}, {6400, 350});
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }) && tested.recorded.size() == 1);
 }
 
 void letsTheScreenShineThrough(const graphics::Device& device) {
