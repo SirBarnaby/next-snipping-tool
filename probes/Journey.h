@@ -77,12 +77,14 @@ public:
     Paper() {
         std::promise<void> ready;
         thread_ = std::thread([this, &ready] {
-            const int width = GetSystemMetrics(SM_CXSCREEN);
-            const int height = GetSystemMetrics(SM_CYSCREEN);
+            const int left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            const int top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
             image_ = Image(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
             for (int y = 0; y < height; ++y) {
                 for (int x = 0; x < width; ++x) {
-                    const std::uint32_t color = colorAt(x, y);
+                    const std::uint32_t color = colorAt(left + x, top + y);
                     std::memcpy(image_.row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * 4, &color, sizeof color);
                 }
             }
@@ -100,7 +102,7 @@ public:
             description.lpszClassName = L"ProbePaper";
             RegisterClassW(&description);
             // Above everything that this machine has open. What we show comes after it, and lies above it.
-            window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, description.lpszClassName, L"Paper", WS_POPUP, 0, 0, width, height, nullptr,
+            window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, description.lpszClassName, L"Paper", WS_POPUP, left, top, width, height, nullptr,
                                       nullptr, description.hInstance, nullptr);
             SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
             ShowWindow(window_, SW_SHOW);

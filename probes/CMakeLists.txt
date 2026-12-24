@@ -71,3 +71,4 @@ snip_add_probe(SnipJourney snip_files snip_link snip_settings dwmapi gdi32 ole32
 
 # A series into a folder, with everything that can come between.
 snip_add_probe(SeriesJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
+snip_add_probe(ScreensJourney snip_files snip_link dwmapi shcore gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
