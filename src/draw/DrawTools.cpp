@@ -7,8 +7,10 @@
 #include "text/Text.h"
 #include "theme/Look.h"
 
+#include <winrt/Windows.Devices.Input.h>
 #include <winrt/Windows.Foundation.Numerics.h>
 #include <winrt/Windows.UI.Input.h>
+#include <winrt/Windows.UI.h>
 
 #include <algorithm>
 #include <chrono>
@@ -78,41 +80,59 @@ bool isNear(const InkStroke& stroke, Point at) {
 }  // namespace
 
 void DrawWindow::addTools() {
-    const auto add = [this](Tool tool, const xaml::Controls::InkToolbarToolButton& button, const wchar_t* glyph, Text words) {
-        const xaml::Controls::FontIcon icon;
-        icon.Glyph(glyph);
+    // The way Windows writes its own icons there, so that they grow with the text as those do.
+    const auto add = [this](Tool tool, const xaml::Controls::InkToolbarToolButton& button, const wchar_t* glyph, double size, Text words) {
+        const xaml::Controls::TextBlock icon;
+        icon.Text(glyph);
+        icon.FontFamily(xaml::Media::FontFamily(look::font::Icons));
+        icon.FontSize(size);
+        icon.LineHeight(size);
+        icon.LineStackingStrategy(xaml::LineStackingStrategy::BlockLineHeight);
+        icon.TextLineBounds(xaml::TextLineBounds::Tight);
+        icon.HighContrastAdjustment(xaml::ElementHighContrastAdjustment::None);
+        AutomationProperties::SetAccessibilityView(icon, xaml::Automation::Peers::AccessibilityView::Raw);
         button.Content(icon);
         AutomationProperties::SetName(button, winrt::hstring(text(words)));
         window_.setTip(button, std::wstring(text(words)));
         own_[static_cast<std::size_t>(tool)] = button;
         tools_.Children().Append(button);
     };
-    const auto pen = [] {
+    // Windows sorts them by their kind, and puts pens before the eraser. So the blur is a pen too, only
+    // without colors and widths.
+    const auto pen = [](bool hasMenu) {
         const xaml::Controls::InkToolbarCustomPenButton button;
         button.CustomPen(winrt::make<ShapePen>());
-        button.ConfigurationContent(xaml::Controls::InkToolbarPenConfigurationControl());
+        if (hasMenu) {
+            button.ConfigurationContent(xaml::Controls::InkToolbarPenConfigurationControl());
+        }
         return button;
     };
-    add(Tool::Arrow, pen(), L"\uE72A", Text::ArrowTool);
+    // Their pictures are 16 high then, like those of Windows' own.
+    add(Tool::Arrow, pen(true), L"\uE72A", 20, Text::ArrowTool);
     xaml::Media::RotateTransform up;
     up.Angle(-45);
-    const auto arrow = buttonOf(Tool::Arrow).Content().as<xaml::Controls::FontIcon>();
+    const auto arrow = buttonOf(Tool::Arrow).Content().as<xaml::Controls::TextBlock>();
     arrow.RenderTransformOrigin({0.5f, 0.5f});
     arrow.RenderTransform(up);
-    add(Tool::Box, pen(), L"\uE739", Text::BoxTool);
-    add(Tool::Text, pen(), L"\uE8D2", Text::TextTool);
-    add(Tool::Blur, xaml::Controls::InkToolbarCustomToolButton(), L"\uEB42", Text::BlurTool);
+    add(Tool::Box, pen(true), L"\uE739", 16, Text::BoxTool);
+    add(Tool::Text, pen(true), L"\uE8D2", 20, Text::TextTool);
+    add(Tool::Blur, pen(false), L"\uEB42", 16, Text::BlurTool);
 }
 
 void DrawWindow::bindTools() {
     const auto making = part<xaml::Controls::Canvas>(content_, L"Making");
     line_.IsHitTestVisible(false);
-    frame_.IsHitTestVisible(false);
     const auto brush = [resources = xaml::Application::Current().Resources()](const wchar_t* name) {
         return resources.Lookup(winrt::box_value(name)).as<xaml::Media::Brush>();
     };
-    frame_.Stroke(brush(L"SystemControlHighlightAccentBrush"));
-    removeBlur_.Background(brush(L"SystemControlHighlightAccentBrush"));
+    const auto accent = brush(L"SystemControlHighlightAccentBrush");
+    const std::array<xaml::Media::Brush, 3> strokes{xaml::Media::SolidColorBrush(toColor(0x000000)), accent,
+                                                    xaml::Media::SolidColorBrush(toColor(0xFFFFFF))};
+    for (std::size_t i = 0; i < frame_.size(); ++i) {
+        frame_[i].Stroke(strokes[i]);
+        frame_[i].IsHitTestVisible(false);
+    }
+    removeBlur_.Background(accent);
     removeBlur_.Foreground(brush(L"SystemControlHighlightAltChromeWhiteBrush"));  // white, but for high contrast
     const xaml::Controls::FontIcon icon;
     icon.Glyph(L"\uE711");
@@ -122,37 +142,52 @@ void DrawWindow::bindTools() {
     AutomationProperties::SetName(removeBlur_, winrt::hstring(text(Text::RemoveBlur)));
     window_.setTip(removeBlur_, std::wstring(text(Text::RemoveBlur)));
     removeBlur_.Click([this](const auto&, const auto&) { removeBlur(); });
-    for (const xaml::UIElement& each : {xaml::UIElement(line_), xaml::UIElement(frame_), xaml::UIElement(removeBlur_)}) {
+    for (const xaml::UIElement& each : {xaml::UIElement(line_), xaml::UIElement(frame_[0]), xaml::UIElement(frame_[1]),
+                                        xaml::UIElement(frame_[2]), xaml::UIElement(removeBlur_)}) {
         each.Visibility(xaml::Visibility::Collapsed);
         making.Children().Append(each);
     }
 
     tools_.ActiveToolChanged([this](const auto&, const auto&) { useTool(); });
-    const auto input = ink_.InkPresenter().UnprocessedInput();
-    const auto placeIn = [](const winrt::Windows::UI::Core::PointerEventArgs& pointer) {
-        const auto at = pointer.CurrentPoint().Position();
-        return Point{static_cast<int>(std::lround(at.X)), static_cast<int>(std::lround(at.Y))};
+    // While one of our tools is chosen, this lies over the ink and takes the pointer. The ink would do it
+    // too, but no program can say what the pointer looks like there.
+    const bool hasPen = hasPenToDrawWith();
+    place(making, 0, 0, setup_.picture.width(), setup_.picture.height());
+    if (hasPen) {
+        making.ManipulationMode(xaml::Input::ManipulationModes::System);  // a finger moves the sheet
+    }
+    const auto at = [making](const xaml::Input::PointerRoutedEventArgs& pointer) {
+        const auto position = pointer.GetCurrentPoint(making).Position();
+        return Point{static_cast<int>(std::lround(position.X)), static_cast<int>(std::lround(position.Y))};
     };
-    input.PointerPressed([this, placeIn](const auto&, const auto& pointer) {
-        showPointer();
-        if (!pointer.CurrentPoint().Properties().IsRightButtonPressed()) {
-            press(placeIn(pointer));
+    making.PointerPressed([this, making, at, hasPen](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+        const bool isFinger = pointer.Pointer().PointerDeviceType() == winrt::Windows::Devices::Input::PointerDeviceType::Touch;
+        if (!tool_ || pointer.GetCurrentPoint(making).Properties().IsRightButtonPressed() || (isFinger && hasPen)) {
+            return;
         }
+        (void)making.CancelDirectManipulations();  // a pen would move the sheet too
+        making.CapturePointer(pointer.Pointer());
+        room_.Focus(xaml::FocusState::Programmatic);  // the keys are for the sheet now
+        press(at(pointer));
+        pointer.Handled(true);
     });
-    input.PointerMoved([this, placeIn](const auto&, const auto& pointer) {
-        showPointer();
-        moveTo(placeIn(pointer), isDown(VirtualKey::Shift));
+    making.PointerMoved([this, making, at](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+        if (pointer.OriginalSource() == making) {
+            showPointer();
+        } else if (!writing_) {
+            controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow);  // over the button of a blur
+        }
+        moveTo(at(pointer), isDown(VirtualKey::Shift));
     });
-    input.PointerReleased([this](const auto&, const auto&) {
-        letGo();
-        showPointer();
+    making.PointerReleased([this, making](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+        letGo();  // before the capture goes, which would be the end of it
+        making.ReleasePointerCapture(pointer.Pointer());
     });
-    input.PointerLost([this](const auto&, const auto&) {
+    making.PointerCaptureLost([this](const auto&, const auto&) {
         making_.reset();
         showMaking();
     });
-    input.PointerHovered([this](const auto&, const auto&) { showPointer(); });
-    input.PointerExited([](const auto&, const auto&) { controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow); });
+    making.PointerExited([](const auto&, const auto&) { controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow); });
 
     if (const auto button = buttonOf(Tool::Text).try_as<InkToolbarPenButton>()) {
         const auto changed = [this](const auto&, const auto&) { showWriting(); };
@@ -162,6 +197,10 @@ void DrawWindow::bindTools() {
 
     // Windows' eraser knows only its own strokes. This says where it is, on a thread of Windows' own.
     using winrt::Windows::UI::Input::Inking::Core::CoreInkIndependentInputSource;
+    const auto placeIn = [](const winrt::Windows::UI::Core::PointerEventArgs& pointer) {
+        const auto place = pointer.CurrentPoint().Position();
+        return Point{static_cast<int>(std::lround(place.X)), static_cast<int>(std::lround(place.Y))};
+    };
     eraserInput_ = CoreInkIndependentInputSource::Create(ink_.InkPresenter());
     const auto pass = [this, placeIn, isErasing = isErasing_, here = content_.Dispatcher()](bool isPress) {
         return [this, placeIn, isErasing, here, isPress](const auto&, const winrt::Windows::UI::Core::PointerEventArgs& pointer) {
@@ -180,7 +219,11 @@ void DrawWindow::bindTools() {
 
 void DrawWindow::showPointer() const {
     using winrt::Windows::UI::Core::CoreCursorType;
-    controls::showCursor(tool_ == Tool::Text ? CoreCursorType::IBeam : tool_ ? CoreCursorType::Cross : CoreCursorType::Arrow);
+    if (tool_ && tool_ != Tool::Text) {
+        controls::showCross(window_.look().accent);
+    } else {
+        controls::showCursor(tool_ ? CoreCursorType::IBeam : CoreCursorType::Arrow);
+    }
 }
 
 void DrawWindow::useTool() {
@@ -193,6 +236,9 @@ void DrawWindow::useTool() {
     tool_ = found == own_.end() ? std::nullopt : std::optional(static_cast<Tool>(found - own_.begin()));
     const bool isEraser = active && active.try_as<xaml::Controls::InkToolbarEraserButton>();
     *isErasing_ = isEraser;
+    // Without a background it lets everything through to the ink.
+    part<xaml::Controls::Canvas>(content_, L"Making")
+        .Background(tool_ ? xaml::Media::SolidColorBrush(winrt::Windows::UI::Colors::Transparent()) : nullptr);
     ink_.InkPresenter().InputProcessingConfiguration().Mode(tool_      ? InkInputProcessingMode::None
                                                             : isEraser ? InkInputProcessingMode::Erasing
                                                                        : InkInputProcessingMode::Inking);
@@ -331,10 +377,18 @@ void DrawWindow::showMaking() {
     } else if (chosenBlur_) {
         around = chosenBlur_->area;
     }
-    frame_.Visibility(visibleIf(around.has_value()));
-    if (around) {
-        frame_.StrokeThickness(2 * unit);
-        place(frame_, around->left, around->top, around->width(), around->height());
+    // Nothing is dimmed here, so the accent has an edge on both sides, each one pixel of the screen wide.
+    const double pixel = unit / (room_.XamlRoot() ? room_.XamlRoot().RasterizationScale() : 1);
+    double inside = 0;
+    for (std::size_t i = 0; i < frame_.size(); ++i) {
+        frame_[i].Visibility(visibleIf(around.has_value()));
+        if (around) {
+            const double width = i == 1 ? look::LineWidth * unit : look::EdgeWidth * pixel;
+            frame_[i].StrokeThickness(width);
+            place(frame_[i], around->left + inside, around->top + inside, std::max(0.0, around->width() - 2 * inside),
+                  std::max(0.0, around->height() - 2 * inside));
+            inside += width;
+        }
     }
     removeBlur_.Visibility(visibleIf(chosenBlur_.has_value()));
     if (chosenBlur_) {

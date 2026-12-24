@@ -124,9 +124,10 @@ if(MSVC)
   # What the user has chosen, in the app and in Windows.
   add_library(snip_settings STATIC
     src/settings/SettingsStore.cpp
+    src/win/CrossPointer.cpp
     src/win/Registry.cpp
     src/win/WindowsLook.cpp)
-  target_link_libraries(snip_settings PUBLIC snip_core advapi32 user32)
+  target_link_libraries(snip_settings PUBLIC snip_core advapi32 gdi32 user32)
 
   # Snips and GIFs on disk.
   add_library(snip_files STATIC src/files/Disk.cpp src/files/Png.cpp src/files/SnipFiles.cpp)
@@ -159,7 +160,7 @@ if(MSVC)
     src/controls/ControlsWindow.cpp
     src/controls/CropFrameView.cpp
     src/controls/SaveQuestion.cpp)
-  target_link_libraries(snip_controls PUBLIC snip_settings dwmapi user32 windowsapp)
+  target_link_libraries(snip_controls PUBLIC snip_settings dwmapi shcore user32 windowsapp)
   # These headers take most of the build otherwise.
   target_precompile_headers(snip_controls PRIVATE src/controls/Xaml.h)
   function(snip_use_controls target)

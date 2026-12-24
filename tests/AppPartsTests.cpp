@@ -206,7 +206,7 @@ void choosesFromAMenuWithoutBeingInFront() {
                     PostMessageW(owner, WM_CANCELMODE, 0, 0);  // they were no use, and it would stay for good
                 }
             });
-            const auto chosen = showMenu(owner, {100, 100}, lines, {.isDark = isDark, .opensBelow = true, .comesForward = false});
+            const auto chosen = showMenu(owner, {100, 100}, lines, {.isDark = isDark, .comesForward = false});
             person.join();
             CHECK(chosen == wanted);
             return brightness;

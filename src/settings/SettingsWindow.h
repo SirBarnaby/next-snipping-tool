@@ -52,6 +52,8 @@ public:
     [[nodiscard]] const std::vector<controls::xaml::Controls::RadioButton>& looks() const noexcept { return looks_; }
     [[nodiscard]] const std::vector<controls::xaml::Controls::Button>& buttons() const noexcept { return buttons_; }
     [[nodiscard]] const std::vector<controls::xaml::Controls::ComboBox>& lists() const noexcept { return lists_; }
+    // The last one that was shown
+    [[nodiscard]] const controls::xaml::FrameworkElement& example() const noexcept { return example_; }
     [[nodiscard]] const Settings& settings() const noexcept { return settings_; }
     [[nodiscard]] const FolderSettings& folders() const noexcept { return folders_; }
 
@@ -64,6 +66,7 @@ private:
     void readAgain();
     void refresh();
 
+    [[nodiscard]] static controls::xaml::UIElement pageOf(const Panel& head, const Panel& content, bool staysInSight);
     void add(const Panel& page, const PageRow& row);
     void addSwitch(const Panel& page, const PageRow& row);
     void addTwoChoices(const Panel& page, const PageRow& row);
@@ -98,6 +101,7 @@ private:
     std::vector<controls::xaml::Controls::Button> buttons_;
     std::vector<controls::xaml::Controls::ComboBox> lists_;
     std::vector<ShortcutRow> shortcuts_;
+    controls::xaml::FrameworkElement example_{nullptr};
     Shortcut Settings::* problemWith_ = nullptr;  // and why, until something else is tried
     std::wstring problem_;
     Shortcut Settings::* choosing_ = nullptr;  // waits for its new keys

@@ -8,8 +8,8 @@
 #include "ui/Paint.h"
 #include "ui/Sample.h"
 
-
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace snip {
@@ -45,6 +45,22 @@ TextBlock write(const winrt::hstring& what, double size, bool quiet = false) {
         block.Opacity(sizes::Quiet);
     }
     return block;
+}
+
+// Windows puts the circle where words of the usual size are. This moves larger ones up to it.
+RadioButton makeChoice(Text label, const wchar_t* group) {
+    const TextBlock block = write(words(label), look::font::Body);
+    block.SizeChanged([block](const auto&, const auto&) {
+        constexpr double MiddleOfCircle = 16;
+        constexpr double AboveWords = 6;
+        constexpr double MiddleOfLine = 0.616;  // of how far down the letters stand, in Segoe UI
+        block.Margin({0, std::min(0.0, std::round(MiddleOfCircle - AboveWords - block.BaselineOffset() * MiddleOfLine)), 0, 0});
+    });
+    RadioButton choice;
+    choice.Content(block);
+    choice.GroupName(group);
+    xaml::Automation::AutomationProperties::SetName(choice, words(label));
+    return choice;
 }
 
 ToggleSwitch makeSwitch(Text label, bool on) {
@@ -156,20 +172,27 @@ void SettingsWindow::showPage(SettingsPage page) {
     buttons_.clear();
     lists_.clear();
 
-    StackPanel content;
-    content.Margin({sizes::Side, sizes::Top, sizes::Side, sizes::Side});
-    content.Spacing(sizes::Gap);
-    content.MaxWidth(sizes::Most);
-    content.HorizontalAlignment(xaml::HorizontalAlignment::Left);
+    const auto column = [] {
+        StackPanel made;
+        made.Spacing(sizes::Gap);
+        made.MaxWidth(sizes::Most);
+        made.HorizontalAlignment(xaml::HorizontalAlignment::Left);
+        return made;
+    };
+    const StackPanel content = column();
+    const StackPanel head = column();
     TextBlock title = write(words(titleOf(page)), look::font::Title);
     title.FontWeight(winrt::Windows::UI::Text::FontWeights::Light());
     xaml::Automation::AutomationProperties::SetHeadingLevel(title, xaml::Automation::Peers::AutomationHeadingLevel::Level1);
-    content.Children().Append(title);
+    head.Children().Append(title);
+    bool hasExample = false;
     if (page == SettingsPage::Gif && doors_.gifPage) {
         content.Children().Append(doors_.gifPage());
     } else {
         for (const PageRow& row : rowsOf(page)) {
-            add(content, row);
+            const bool isExample = row.kind == PageRow::Kind::LivePanel || row.kind == PageRow::Kind::LivePreview;
+            hasExample = hasExample || isExample;
+            add(isExample ? head : content, row);
         }
     }
     if (page != SettingsPage::About) {
@@ -178,11 +201,47 @@ void SettingsWindow::showPage(SettingsPage page) {
         });
         reset.Margin({0, sizes::Gap, 0, 0});
     }
-    xaml::Controls::ScrollViewer scroll;
-    scroll.Content(content);
-    view_.Content(scroll);
+    view_.Content(pageOf(head, content, hasExample));
     view_.SelectedItem(view_.MenuItems().GetAt(static_cast<std::uint32_t>(page)));
     refresh();
+}
+
+// The title and what belongs to it, and the rest below. An example stays in sight while the switches for
+// it scroll, unless the window is too low for both.
+xaml::UIElement SettingsWindow::pageOf(const Panel& head, const Panel& content, bool staysInSight) {
+    const xaml::Controls::ScrollViewer scroll;
+    scroll.Content(content);
+    const xaml::Controls::Grid whole;
+    for (const auto unit : {xaml::GridUnitType::Auto, xaml::GridUnitType::Star}) {
+        const xaml::Controls::RowDefinition row;
+        row.Height(xaml::GridLengthHelper::FromValueAndType(1, unit));
+        whole.RowDefinitions().Append(row);
+    }
+    xaml::Controls::Grid::SetRow(scroll, 1);
+    whole.Children().Append(scroll);
+    const auto place = [head, content, whole](bool isInPlace) {
+        const auto wanted = isInPlace ? whole.Children() : content.Children();
+        if (std::uint32_t at = 0; wanted.IndexOf(head, at)) {
+            return;
+        }
+        for (const auto& children : {whole.Children(), content.Children()}) {
+            if (std::uint32_t at = 0; children.IndexOf(head, at)) {
+                children.RemoveAt(at);
+            }
+        }
+        head.Margin(isInPlace ? xaml::Thickness{sizes::Side, sizes::Top, sizes::Side, sizes::Gap} : xaml::Thickness{});
+        content.Margin({sizes::Side, isInPlace ? 0.0 : sizes::Top, sizes::Side, sizes::Side});
+        wanted.InsertAt(0, head);
+    };
+    place(false);
+    if (staysInSight) {
+        const auto look = [place, head, whole](const auto&, const auto&) {
+            place(whole.ActualHeight() >= sizes::Top + head.ActualHeight() + sizes::Gap + sizes::LeastBelow);
+        };
+        whole.SizeChanged(look);
+        head.SizeChanged(look);
+    }
+    return whole;
 }
 
 void SettingsWindow::add(const Panel& page, const PageRow& row) {
@@ -196,7 +255,22 @@ void SettingsWindow::add(const Panel& page, const PageRow& row) {
             page.Children().Append(heading);
             break;
         }
-        case Kind::Help: page.Children().Append(write(words(row.label), look::font::Body, true)); break;
+        case Kind::Help: {
+            const bool isAboutPage = page.Children().Size() == 0;
+            const TextBlock help = write(words(row.label), isAboutPage ? look::font::Body : look::font::Small, true);
+            help.Margin({0, isAboutPage ? 0.0 : sizes::AboveHelp - sizes::Gap, 0, 0});  // close to what it speaks of
+            page.Children().Append(help);
+            break;
+        }
+        case Kind::FoldersHelp: {
+            const TextBlock help = write({}, look::font::Body, true);
+            page.Children().Append(help);
+            refreshers_.push_back([this, help] {
+                const bool isEmpty = std::ranges::all_of(folders_.numbered, &std::wstring::empty);
+                help.Text(words(isEmpty ? Text::FoldersHelpEmpty : Text::FoldersHelp));
+            });
+            break;
+        }
         case Kind::Switch: addSwitch(page, row); break;
         case Kind::TwoChoices: addTwoChoices(page, row); break;
         case Kind::Look: addLooks(page); break;
@@ -252,9 +326,7 @@ void SettingsWindow::addTwoChoices(const Panel& page, const PageRow& row) {
     StackPanel both;
     const auto value = row.value;
     for (const bool on : {false, true}) {
-        RadioButton choice;
-        choice.Content(winrt::box_value(words(on ? row.other : row.label)));
-        choice.GroupName(words(row.label));
+        const RadioButton choice = makeChoice(on ? row.other : row.label, words(row.label).c_str());
         choice.Checked([this, value, on](const auto&, const auto&) {
             if (settings_.*value != on) {
                 change([&](Settings& settings) { settings.*value = on; });
@@ -271,9 +343,7 @@ void SettingsWindow::addLooks(const Panel& page) {
     constexpr std::pair<Look, Text> Looks[] = {
         {Look::LikeWindows, Text::LookLikeWindows}, {Look::WithExtras, Text::LookWithExtras}, {Look::Custom, Text::LookCustom}};
     for (const auto& [look, name] : Looks) {
-        RadioButton choice;
-        choice.Content(winrt::box_value(words(name)));
-        choice.GroupName(L"Look");
+        const RadioButton choice = makeChoice(name, L"Look");
         choice.Checked([this, look = look](const auto&, const auto&) { chooseLook(look); });
         refreshers_.push_back([this, choice, look = look] { choice.IsChecked(lookOf(settings_) == look); });
         all.Children().Append(choice);
@@ -550,6 +620,7 @@ void SettingsWindow::addLive(const Panel& page, bool preview) {
     xaml::Controls::Border room;  // as high as it can get, so that the switches below stay in place
     room.Child(picture);
     page.Children().Append(room);
+    example_ = room;
     refreshers_.push_back([this, picture, room, preview] {
         const unsigned dpi = GetDpiForWindow(window_.window());
         const int textPercent = window_.look().textPercent;

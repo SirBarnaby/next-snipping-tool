@@ -1,5 +1,6 @@
 #include "ui/PinWindow.h"
 
+#include "theme/AccentLine.h"
 #include "win/HiddenWindow.h"
 
 #include <dwmapi.h>
@@ -132,7 +133,7 @@ void PinWindow::toRealSize() {
 }
 
 int PinWindow::edge() const {
-    return isWhole_ ? 3 * look::scaled(look::LineWidth, GetDpiForWindow(window_)) : 0;
+    return isWhole_ ? look::DoubleOutline::wholeWidth(look::scaled(look::LineWidth, GetDpiForWindow(window_))) : 0;
 }
 
 void PinWindow::draw() {

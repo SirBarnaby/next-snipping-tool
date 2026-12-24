@@ -17,7 +17,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022  # the closest to Windows 10 that GitHub has
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -83,7 +83,7 @@ jobs:
       - name: Look at every window in every look
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         continue-on-error: true  # until it has shown that it finds mistakes and makes none
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           build\probes\Release\LooksJourney.exe snips\looks build\probes\Release\SnippingInPictures.exe
           exit $LASTEXITCODE
@@ -184,3 +184,35 @@ jobs:
         with:
           name: addresses
           path: build-checked/Testing/Temporary/LastTest.log
+
+  # The toolbar's place, snips and pins on two screens. GitHub's machine has only one, so it gets a
+  # second one that nobody can see.
+  screens:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    continue-on-error: true  # until it has shown that it finds mistakes and makes none
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {side: right, percent: 150}
+          - {side: left, percent: 125}
+          - {side: right, percent: 100}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target Snipping ScreensJourney
+          exit $LASTEXITCODE
+
+      - name: Add a second screen
+        timeout-minutes: 10
+        run: .\probes\screens\Add-Screen.ps1 -Side ${{ matrix.side }} -Percent ${{ matrix.percent }}
+
+      - name: Take snips on two screens
+        timeout-minutes: 15
+        run: |
+          build\probes\Release\ScreensJourney.exe screens build\Release\Snipping.exe
+          exit $LASTEXITCODE

@@ -87,8 +87,11 @@ public:
     [[nodiscard]] std::span<const Point> line() const noexcept { return choosing_.line(); }
     // The crossing of the guide lines.
     [[nodiscard]] std::optional<Point> guides() const noexcept;
-    // Otherwise it is Windows' cross.
-    [[nodiscard]] bool hasArrowPointer() const noexcept { return isOnToolbar(); }
+    // Our own cross goes with the guide lines, on which Windows' own is hard to see.
+    enum class Pointer { Arrow, WindowsCross, OwnCross };
+    [[nodiscard]] Pointer pointerShape() const noexcept {
+        return isOnToolbar() ? Pointer::Arrow : facts_.settings.guideLines ? Pointer::OwnCross : Pointer::WindowsCross;
+    }
 
     // It is out of the way while an area is drawn.
     [[nodiscard]] bool showsToolbar() const noexcept { return !choosing_.isDrawing(); }

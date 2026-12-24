@@ -23,7 +23,7 @@ snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windo
 snip_use_controls(NativeSettings)
 
 # Draws the preview, the toolbar and the panel into files. Shows nothing.
-snip_add_probe(Pictures snip_recorder snip_ui gdi32 ole32 windowscodecs)
+snip_add_probe(Pictures snip_files snip_recorder snip_ui gdi32 ole32 windowscodecs)
 
 # Opens the GIF editor with a made-up recording, unseen, to look at it and to time it.
 snip_add_probe(EditGif snip_editor d3d11 dwmapi dxgi gdi32 ole32 uiautomationcore windowscodecs)

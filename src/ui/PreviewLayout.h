@@ -25,6 +25,7 @@ struct PreviewLayout {
     Size size;
     int fontSize = 0;
     int closeIconSize = 0;
+    int line = 0;  // how wide the one around it is
     Rect mark;     // empty if the card has none
     Rect picture;  // shows the whole snip, never larger than it is
     Rect close;

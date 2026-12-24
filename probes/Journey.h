@@ -350,6 +350,27 @@ inline Reader::Part lineIn(const Journey& journey, const wchar_t* begins) {
     return *line;
 }
 
+// Which pointer Windows shows right now
+inline HCURSOR shownPointer() {
+    CURSORINFO pointer{};
+    pointer.cbSize = sizeof pointer;
+    GetCursorInfo(&pointer);
+    return pointer.hCursor;
+}
+// Our own cross has colors and points with its middle. Windows' own has none.
+inline bool isOwnCross() {
+    ICONINFO about{};
+    if (!GetIconInfo(shownPointer(), &about)) {
+        return false;
+    }
+    BITMAP size{};
+    GetObjectW(about.hbmMask, sizeof size, &size);
+    const bool isOurs = about.hbmColor && static_cast<LONG>(about.xHotspot) == size.bmWidth / 2 && about.yHotspot == about.xHotspot;
+    DeleteObject(about.hbmMask);
+    DeleteObject(about.hbmColor);
+    return isOurs;
+}
+
 // The view has a window on each screen, and the toolbar is in one of them.
 inline std::optional<Reader::Part> onTheToolbar(const Journey& journey, const wchar_t* button) {
     std::optional<Reader::Part> result;

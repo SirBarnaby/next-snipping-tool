@@ -106,7 +106,7 @@ void TrayIcon::tellWindows(DWORD what) noexcept {
 
 void TrayIcon::openMenu(POINT at) {
     const std::vector<TrayItem> items = ask_();
-    if (const auto chosen = showMenu(window_, at, linesOf(items), {.isDark = isDark_})) {
+    if (const auto chosen = showMenu(window_, at, linesOf(items), {.isDark = isDark_, .opensAbove = true})) {
         chosen_(items[*chosen]);
     }
 }

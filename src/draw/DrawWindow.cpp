@@ -108,6 +108,7 @@ DrawWindow::DrawWindow(Setup setup)
     bind();
     bindTools();
     bindCropFrame();
+    fitBars(window_.look().textPercent);
     window_.setContent(content_);
     tools_.Loaded([this](const auto&, const auto&) {
         loadPen();  // it has no pens before that
@@ -141,10 +142,10 @@ void DrawWindow::run() {
 
 void DrawWindow::bind() {
     const auto presenter = ink_.InkPresenter();
-    // A finger moves the sheet if there is a pen to draw with. Otherwise it has to draw.
-    const bool hasPen = (GetSystemMetrics(SM_DIGITIZER) & (NID_INTEGRATED_PEN | NID_EXTERNAL_PEN)) != 0;
-    presenter.InputDeviceTypes(hasPen ? CoreInputDeviceTypes::Mouse | CoreInputDeviceTypes::Pen
+    presenter.InputDeviceTypes(hasPenToDrawWith() ? CoreInputDeviceTypes::Mouse | CoreInputDeviceTypes::Pen
                                       : CoreInputDeviceTypes::Mouse | CoreInputDeviceTypes::Pen | CoreInputDeviceTypes::Touch);
+    // As they will be in the file, also in high contrast.
+    presenter.HighContrastAdjustment(winrt::Windows::UI::Input::Inking::InkHighContrastAdjustment::UseOriginalColors);
     presenter.StrokesCollected([this](const auto&, const auto& what) { step([&] { takeStrokes(what.Strokes()); }); });
     presenter.StrokesErased([this](const auto&, const auto& what) {
         windowsErasedAt_ = snip::now();
@@ -198,11 +199,23 @@ void DrawWindow::bind() {
     window_.onWindowsEnds([this] {
         return life_.hasUnsaved() || isWriting() ? std::wstring(text(Text::DrawingNotSaved)) : std::wstring{};
     });
-    window_.onLookChanged([this](const WindowsLook&) {
+    window_.onLookChanged([this](const WindowsLook& look) {
+        fitBars(look.textPercent);
         if (isFitted_) {
             fit();
         }
     });
+}
+
+// A finger moves the sheet if there is one. Otherwise it has to draw.
+bool DrawWindow::hasPenToDrawWith() noexcept {
+    return (GetSystemMetrics(SM_DIGITIZER) & (NID_INTEGRATED_PEN | NID_EXTERNAL_PEN)) != 0;
+}
+
+void DrawWindow::fitBars(int textPercent) {
+    for (const wchar_t* const name : {L"Results", L"CropChoices"}) {
+        controls::fitToWords(part<xaml::Controls::CommandBar>(content_, name), textPercent);
+    }
 }
 
 void DrawWindow::hearKey(const xaml::Input::KeyRoutedEventArgs& key) {

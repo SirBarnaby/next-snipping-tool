@@ -7,6 +7,7 @@
 #include "ui/Sample.h"
 #include "ui/Tips.h"
 #include "ui/WindowAutomation.h"
+#include "win/CrossPointer.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
 #include "win/SnipWindows.h"
@@ -79,7 +80,7 @@ Image paintLine(std::span<const Point> line, const Rect& area, const ScreenLayer
                     D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND),
                     nullptr, 0, &round),
                 "a line");
-        for (const auto& [color, width] : {std::pair{how.edge, 4 * how.width}, std::pair{how.line, 2 * how.width}}) {
+        for (const auto& [color, width] : {std::pair{how.edge, 2 * (how.width + look::EdgeWidth)}, std::pair{how.line, 2 * how.width}}) {
             ComPtr<ID2D1SolidColorBrush> brush;
             require(target.CreateSolidColorBrush(D2D1::ColorF(color.red / 255.0f, color.green / 255.0f, color.blue / 255.0f), &brush),
                     "a color");
@@ -140,6 +141,14 @@ public:
 
     [[nodiscard]] const Rect& area() const noexcept { return area_; }
 
+    void showPointer() const {
+        using Shape = SnipScene::Pointer;
+        const Shape shape = view_.open_ ? view_.open_->scene.pointerShape() : Shape::Arrow;
+        SetCursor(shape == Shape::OwnCross ? ownCross : LoadCursorW(nullptr, shape == Shape::Arrow ? IDC_ARROW : IDC_CROSS));
+    }
+
+    CrossPointer cross;
+    HCURSOR ownCross = nullptr;
     std::optional<ScreenLayers> layers;
     std::optional<ui::Tips> tips;
     std::unique_ptr<ui::WindowAutomation> automation;
@@ -156,11 +165,7 @@ private:
             case WM_RBUTTONUP:
                 view_.attempt([&] { view_.mouse(message, {GET_X_LPARAM(data) + area_.left, GET_Y_LPARAM(data) + area_.top}); });
                 return 0;
-            case WM_SETCURSOR: {
-                const bool isArrow = !view_.open_ || view_.open_->scene.hasArrowPointer();
-                SetCursor(LoadCursorW(nullptr, isArrow ? IDC_ARROW : IDC_CROSS));
-                return TRUE;
-            }
+            case WM_SETCURSOR: showPointer(); return TRUE;
             case WM_GETOBJECT: return automation ? automation->answer(wide, data) : 0;
             case PressMessage: view_.attempt([&] { view_.pressed(wide); }); return 0;
             case WM_CAPTURECHANGED:
@@ -472,7 +477,9 @@ void SnipView::start(Purpose purpose) {
     }
     open_.emplace(Open{.scene = SnipScene(std::move(facts)), .shot = std::move(shot), .isFrozen = std::vector<bool>(sights_.size())});
     for (std::size_t i = 0; i < panes_.size(); ++i) {
-        panes_[i]->layers->setLines(linesFor(sights_[i].dpi));
+        const auto lines = linesFor(sights_[i].dpi);
+        panes_[i]->layers->setLines(lines);
+        panes_[i]->ownCross = panes_[i]->cross.get(lines.line, sights_[i].dpi);
     }
     toolbarDue_ = now() + LongestWithoutToolbar;
     heardNews();  // with Win+Shift before S the pictures are there already
@@ -480,8 +487,10 @@ void SnipView::start(Purpose purpose) {
     if (!isUnseen_) {
         for (const auto& pane : panes_) {
             pane->reveal();
+            if (pane->area().contains(open_->scene.pointer())) {
+                pane->showPointer();
+            }
         }
-        SetCursor(LoadCursorW(nullptr, IDC_CROSS));
     }
     doors_.open(true);
     doors_.hears(true);
@@ -883,7 +892,7 @@ void SnipView::showLine() {
     const std::size_t from = drawn > 2 ? drawn - 2 : 0;
     for (std::size_t i = 0; i < panes_.size(); ++i) {
         const auto how = linesFor(sights_[i].dpi);
-        const Rect part = boundsOf(line.subspan(from), 4 * how.width + 2).intersected(sights_[i].area);
+        const Rect part = boundsOf(line.subspan(from), 2 * (how.width + look::EdgeWidth) + 2).intersected(sights_[i].area);
         if (!part.empty()) {
             panes_[i]->layers->drawFreeform(paintLine(line, part, how, *fonts_), {part.left, part.top});
         }

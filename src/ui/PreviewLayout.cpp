@@ -78,6 +78,7 @@ PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& 
     layout.size.width = px(large ? look::preview::WidthLikeWindows : look::preview::Width);
     layout.fontSize = look::scaledText(look::font::Body, settings.dpi, settings.textPercent);
     layout.closeIconSize = px(look::preview::CloseIcon);
+    layout.line = px(look::LineWidth);
     layout.close = {layout.size.width - closeSize, 0, layout.size.width, closeSize};
     const int width = layout.size.width - 2 * padding;
 
@@ -92,9 +93,11 @@ PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& 
     for (const std::wstring& words : card.lines) {
         const bool first = layout.lines.empty();
         const int left = first ? x : padding;
-        const int most = first ? layout.close.left - left : width;
+        // Close together, as in Windows' notifications, or they would read as two messages.
+        const int before = first ? 0 : layout.lines.back().place.bottom + px(look::preview::BetweenLines);
+        const int most = before < closeSize ? layout.close.left - left : width;
         const int height = measure(words, layout.fontSize, most).height;
-        const int top = first ? std::max(padding / 2, (closeSize - height) / 2) : y;
+        const int top = first ? std::max(padding / 2, (closeSize - height) / 2) : before;
         layout.lines.push_back({.place = {left, top, left + most, top + height}, .words = words, .quiet = !first});
         y = std::max(y, top + height + gap);
     }

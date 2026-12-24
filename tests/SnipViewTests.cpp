@@ -580,14 +580,14 @@ void hasAnEdgeInHighContrast(const graphics::Device& device) {
     contrast.apps.edge = look::rgb(0xFFFF00);
     tested.key(Kind::Snip);
     tested.showBoth();
-    // The toolbar is in the middle and begins 8 pixels below the edge of the screen.
-    const auto topLine = [&] { return pixelOf(tested.print(0), Left.width() / 2 + 20, 8) & 0xFFFFFF; };
+    // The toolbar is in the middle and begins 1 pixel below the edge of the screen.
+    const auto topLine = [&] { return pixelOf(tested.print(0), Left.width() / 2 + 20, 1) & 0xFFFFFF; };
     CHECK(tested.until([&] { return topLine() == 0xE6E6E6; }));
     tested.view->know({.settings = {}, .folder = {}, .look = contrast});
     CHECK(tested.until([&] { return topLine() == 0xFFFF00; }));
-    CHECK((pixelOf(tested.print(0), Left.width() / 2 + 20, 10) & 0xFFFFFF) == 0);
+    CHECK((pixelOf(tested.print(0), Left.width() / 2 + 20, 3) & 0xFFFFFF) == 0);
     tested.view->tell(L"No folder is open in File Explorer.");
-    CHECK(tested.until([&] { return (pixelOf(tested.print(0), Left.width() / 2, 72) & 0xFFFFFF) == 0xFFFF00; }));
+    CHECK(tested.until([&] { return (pixelOf(tested.print(0), Left.width() / 2, 65) & 0xFFFFFF) == 0xFFFF00; }));
 }
 
 void saysWhyAKeyDidNothing(const graphics::Device& device) {
@@ -595,7 +595,7 @@ void saysWhyAKeyDidNothing(const graphics::Device& device) {
     tested.key(Kind::Snip);
     tested.showBoth();
     // Between the edge of the line and its words
-    const auto below = [&] { return pixelOf(tested.print(0), Left.width() / 2, 74) & 0xFFFFFF; };
+    const auto below = [&] { return pixelOf(tested.print(0), Left.width() / 2, 67) & 0xFFFFFF; };
     const auto isThere = [&] { return below() == 0xE6E6E6; };
     CHECK(tested.until([&] { return (pixelOf(tested.print(0), Left.width() / 2, 40) & 0xFFFFFF) != 0; }) && !isThere());
     tested.key(Kind::Again);  // nothing was taken so far

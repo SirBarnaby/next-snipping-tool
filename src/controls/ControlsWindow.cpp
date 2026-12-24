@@ -128,6 +128,13 @@ void ControlsWindow::setTip(const xaml::DependencyObject& control, const std::ws
 void ControlsWindow::show() const {
     fitContent();
     ShowWindow(window_, options_.unseen ? SW_SHOWNOACTIVATE : SW_SHOW);
+    // Windows shows a busy pointer for a program that has just been started, until it asks for a message in
+    // this way. Otherwise that goes on for seconds. It takes only this one, and leaves all others where they
+    // are, since nobody expects them yet.
+    if (HWND const forThread = reinterpret_cast<HWND>(-1); PostThreadMessageW(GetCurrentThreadId(), WM_APP, 0, 0)) {
+        MSG message;
+        GetMessageW(&message, forThread, WM_APP, WM_APP);
+    }
 }
 
 bool ControlsWindow::bringForward() const {

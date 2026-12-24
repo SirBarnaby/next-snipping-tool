@@ -105,6 +105,8 @@ private:
     void showButtons() const;
     void fit();
     void goOn();
+    void fitBars(int textPercent);
+    [[nodiscard]] static bool hasPenToDrawWith() noexcept;
     void hearKey(const controls::xaml::Input::KeyRoutedEventArgs& key);
     [[nodiscard]] bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
     void takeStrokes(const Strokes& strokes);
@@ -184,7 +186,8 @@ private:
     std::optional<Tool> tool_;  // nothing while one of Windows' own is used
     std::optional<Making> making_;
     controls::xaml::Shapes::Polyline line_;    // the arrow or box so far
-    controls::xaml::Shapes::Rectangle frame_;  // around a place that is being chosen, or that was
+    // Around a place that is being chosen, or that was: black, the accent and white, from the outside in
+    std::array<controls::xaml::Shapes::Rectangle, 3> frame_;
     controls::xaml::Controls::Button removeBlur_;
     struct Writing {
         Point at;

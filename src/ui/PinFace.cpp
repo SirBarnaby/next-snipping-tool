@@ -50,7 +50,7 @@ void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* pict
         canvas.picture(inside, picture);
     }
     if (edge > 0) {
-        const auto outline = look::doubleOutlineAround(inside, edge / 3);
+        const auto outline = look::doubleOutlineAround(inside, look::DoubleOutline::lineIn(edge));
         for (std::size_t side = 0; side < outline.line.size(); ++side) {
             canvas.fill(outline.inner[side], look::DoubleOutline::InnerColor);
             canvas.fill(outline.line[side], accent);
@@ -188,7 +188,7 @@ void PlayingFace::place() {
         layers_->accent = all.makeColor(accent_);
         layers_->accentColor = accent_;
     }
-    const auto lines = edge_ > 0 ? look::doubleOutlineAround(inside, edge_ / 3) : look::DoubleOutline{};
+    const auto lines = edge_ > 0 ? look::doubleOutlineAround(inside, look::DoubleOutline::lineIn(edge_)) : look::DoubleOutline{};
     for (std::size_t side = 0; side < lines.line.size(); ++side) {
         all.fill(layers_->outline[side], layers_->white.Get(), lines.inner[side]);
         all.fill(layers_->outline[4 + side], layers_->accent.Get(), lines.line[side]);

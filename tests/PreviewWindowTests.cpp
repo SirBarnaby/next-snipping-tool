@@ -253,7 +253,7 @@ void isDrawnAtOnce() {
 }
 
 // On a black desktop nobody could see otherwise where the card ends, or what its buttons are.
-void hasAnEdgeInHighContrast() {
+void hasAnEdge() {
     Tested tested;
     WindowsLook contrast;
     contrast.highContrast = true;
@@ -266,12 +266,14 @@ void hasAnEdgeInHighContrast() {
     const int right = static_cast<int>(card.width()) - 1;
     const int bottom = static_cast<int>(card.height()) - 1;
     CHECK(at(0, 0) == 0xFFFF00 && at(right, bottom) == 0xFFFF00 && at(right / 2, 0) == 0xFFFF00 && at(0, bottom / 2) == 0xFFFF00);
-    const Rect& button = tested.window.layout().buttons.front().place;
+    const Rect button = tested.window.layout().buttons.front().place;
     CHECK(at(button.left, button.top) == 0xFFFF00 && at(button.left - 3, button.top) == 0);
-    // Otherwise there is none.
+    // Otherwise it is as quiet as the panel's, and the buttons have none.
     tested.window.setLook(WindowsLook{}, false);
     const Image usual = test::drawnIn(tested.window.window());
-    CHECK((test::pixelOf(usual, 0, 0) & 0xFFFFFF) == 0x1F1F1F && (test::pixelOf(usual, right / 2, 0) & 0xFFFFFF) == 0x1F1F1F);
+    const auto usualAt = [&](int x, int y) { return test::pixelOf(usual, x, y) & 0xFFFFFF; };
+    CHECK(usualAt(0, 0) == 0x484848 && usualAt(right, bottom) == 0x484848 && usualAt(1, 1) == 0x1F1F1F && usualAt(right - 1, bottom - 1) == 0x1F1F1F);
+    CHECK(usualAt(button.left, button.top) == usualAt(button.left + 2, button.top + 2));
 }
 
 void slidesAway() {
@@ -428,7 +430,7 @@ int main() {
     saysHowQuickTheFirstIs();
     tellsNarratorWhatThereIs();
     isDrawnAtOnce();
-    hasAnEdgeInHighContrast();
+    hasAnEdge();
     slidesAway();
     staysBelowWhatOpensOverIt();
     keepsClearOfTheRecordingBar();

@@ -1,6 +1,6 @@
 # State on 24 December 2026
 
-Everything runs on the test PC. `.\Build.ps1` builds it and runs 88 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+Everything runs on the test PC. `.\Build.ps1` builds it and runs 91 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -16,7 +16,7 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 4. Done: settings, drawing, preview, pins and the snip view were looked at with `Showroom`, which shows them only while nobody uses the PC and keeps pictures of these windows alone. With `unseen` it draws settings and drawing into pictures without showing them, also while the PC is used.
 5. Done for Windows' own snipping bar: its buttons are 48 pixels, one pixel from the top, it dims by 60% and follows light and dark as chosen for apps. It takes about 640 ms to come. What is behind it shines through, blurred. Its notification is still to be compared.
 6. Pins on every desktop, and how it feels to move, zoom and fade them.
-7. Drawing by hand, with the mouse and, if there is one, a pen: `InkCanvas` has only had strokes from tests so far.
+7. Drawing with a pen. The mouse draws with every tool in `SnipJourney` and `LooksJourney`.
 
 ## Still to build
 

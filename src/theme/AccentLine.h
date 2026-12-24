@@ -15,7 +15,7 @@ namespace snip::look {
 [[nodiscard]] double contrast(Color a, Color b) noexcept;
 
 // A line around an area with its edge outside it. Both lie outside the area, so they are never
-// in a snip of it. No two parts overlap.
+// in a snip of it. No two parts overlap. `width` is that of the line.
 struct Outline {
     std::array<Rect, 4> line;
     std::array<Rect, 4> edge;
@@ -28,9 +28,14 @@ struct Outline {
 struct DoubleOutline {
     static constexpr Color InnerColor = rgb(0xFFFFFF);
     static constexpr Color OuterColor = rgb(0x000000);
+    // All three together, for a line of that width, and the other way around.
+    [[nodiscard]] static constexpr int wholeWidth(int line) noexcept { return line + 2 * EdgeWidth; }
+    [[nodiscard]] static constexpr int lineIn(int wholeWidth) noexcept { return wholeWidth - 2 * EdgeWidth; }
     std::array<Rect, 4> inner;  // next to the area
     std::array<Rect, 4> line;   // in the accent color
     std::array<Rect, 4> outer;
+
+    friend bool operator==(const DoubleOutline&, const DoubleOutline&) = default;
 };
 [[nodiscard]] DoubleOutline doubleOutlineAround(const Rect& area, int width) noexcept;
 

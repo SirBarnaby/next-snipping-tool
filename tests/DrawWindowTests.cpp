@@ -252,6 +252,22 @@ void tellsNarratorAboutItsTools() {
     CHECK(chosen != other && (ours == std::vector<std::wstring>{like(other, L"Arrow"), like(chosen, L"Box"), like(other, L"Text"), like(other, L"Blur")}));
 }
 
+// With larger text in Windows the words beside the icons would be cut off otherwise.
+void hasRoomForLargerWords() {
+    Tested tested;
+    waitForTools(tested);
+    const auto content = tested.window.window().root().as<xaml::Controls::Panel>().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto bar = controls::part<xaml::Controls::CommandBar>(content, L"Results");
+    const auto becomes = [&](int textPercent, double height) {
+        controls::fitToWords(bar, textPercent);
+        return test::waitFor([&] { return bar.ActualHeight() == height; }, [&] {
+            tested.handle();
+            return true;
+        }, 5000);
+    };
+    CHECK(becomes(100, 40) && becomes(225, 60) && becomes(100, 40));
+}
+
 void drawsArrowsAndBoxes() {
     Tested tested;
     waitForTools(tested);
@@ -625,9 +641,10 @@ int main() {
         hearsItsKeysAfterAClickOnNothing();
         undoesStrokes();
         tellsNarratorAboutItsTools();
+        hasRoomForLargerWords();
         drawsArrowsAndBoxes();
         writesWords();
-    showsTwoThatLookTheSame();
+        showsTwoThatLookTheSame();
         blursForGood();
         survivesAnUndoInTheMiddle();
         oneTouchTakesOneThing();

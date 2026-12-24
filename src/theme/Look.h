@@ -83,6 +83,8 @@ inline constexpr Palette Dark{
 
 inline constexpr Color Dim = rgb(0x000000, 0.6);  // over what is not chosen
 inline constexpr int LineWidth = 1;               // guide lines and edges of an area
+// White or black beside a line, at every scaling. Any wider, it would look stronger than the line.
+inline constexpr int EdgeWidth = 1;
 
 namespace toolbar {
 inline constexpr int Button = 56;
@@ -94,8 +96,7 @@ inline constexpr int SeparatorHeight = 20;
 inline constexpr int Arrow = 10;
 inline constexpr int BesideWords = 10;
 inline constexpr int MostWords = 180;  // longer names end in dots
-inline constexpr int FromTop = 8;      // of the screen
-inline constexpr int WindowsFromTop = 1;
+inline constexpr int FromTop = 1;      // of the screen, as Windows' own
 // What lies behind Windows' own toolbar shines through it, blurred.
 inline constexpr int Blur = 30;
 inline constexpr double TintShare = 0.66;   // of how bright it is
@@ -115,7 +116,6 @@ inline constexpr int Cell = 12;  // one pixel in the magnifier
 inline constexpr int Padding = 8;
 inline constexpr int Gap = 10;
 inline constexpr int BetweenRows = 2;
-inline constexpr int Swatch = 10;
 inline constexpr int FromPointer = 20;
 inline constexpr int FromScreenEdge = 16;
 }  // namespace panel
@@ -136,6 +136,7 @@ inline constexpr int WidthLikeWindows = 364;
 inline constexpr int FromScreenEdge = 16;
 inline constexpr int Padding = 12;
 inline constexpr int Gap = 4;  // between buttons
+inline constexpr int BetweenLines = 1;
 inline constexpr int Mark = 12;  // the square in the accent color, while saving is on
 inline constexpr int Close = 40;
 inline constexpr int CloseIcon = 10;
@@ -155,6 +156,7 @@ inline constexpr int Gap = 16;
 inline constexpr int AboveHeading = 12;
 inline constexpr int BetweenFolders = 12;
 inline constexpr int AboveHelp = 4;
+inline constexpr int LeastBelow = 240;  // what scrolls below an example that stays in place
 inline constexpr int FolderName = 380;
 inline constexpr int Choice = 120;
 inline constexpr int Keys = 200;  // the button with a shortcut on it

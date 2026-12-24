@@ -29,7 +29,6 @@ struct ToolbarState {
 struct ToolbarStyle {
     int button;
     int icon;
-    int fromTop;       // of the screen
     bool fillsChosen;  // with the accent color, instead of a line below
     bool isFrosted;    // see-through, if Windows is set to that
 };
