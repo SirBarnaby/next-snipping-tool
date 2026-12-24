@@ -138,6 +138,21 @@ private:
     std::thread thread_;
 };
 
+// The paper is always on top, so it would lie over any ordinary window. It is away as long as this lives.
+class WithoutPaper {
+public:
+    WithoutPaper() { ShowWindow(paper_, SW_HIDE); }
+    ~WithoutPaper() {
+        ShowWindow(paper_, SW_SHOWNA);
+        sleepFor(500);
+    }
+    WithoutPaper(const WithoutPaper&) = delete;
+    WithoutPaper& operator=(const WithoutPaper&) = delete;
+
+private:
+    HWND paper_ = FindWindowW(L"ProbePaper", nullptr);
+};
+
 inline std::uint32_t pixelOf(const Image& image, int x, int y) {
     std::uint32_t color = 0;
     std::memcpy(&color, image.row(static_cast<std::uint32_t>(y)).data() + static_cast<std::size_t>(x) * 4, sizeof color);
