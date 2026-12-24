@@ -129,11 +129,6 @@ int brightnessAt(const Image& screen, Point at) {
     const std::uint32_t color = pixelOf(screen, at.x, at.y);
     return static_cast<int>(((color >> 16 & 0xFF) * 3 + (color >> 8 & 0xFF) * 6 + (color & 0xFF)) / 10);
 }
-Rect workArea() {
-    RECT work{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    return snip::capture::toRect(work);
-}
 bool isIn(const Rect& place, const Rect& room) { return !place.empty() && place.intersected(room) == place; }
 
 // ---- The settings
@@ -251,6 +246,11 @@ void openView(const Journey& journey) {
 void keepView(const Journey& journey, const std::wstring& name) {
     keep(journey, L"view " + name, {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
 }
+Rect keepCard(const Journey& journey, const std::wstring& name) {
+    const Rect place = placeOf(journey.window(L"SnippingPreview", "the preview doesn't come"));
+    keep(journey, L"card " + name, {place.left - 30, place.top - 30, place.right + 30, place.bottom + 30});
+    return place;
+}
 // Draws an area in the open view, and says where the card of that snip is.
 Rect takeAndKeep(const Journey& journey, const std::wstring& name) {
     glideTo({500, 420});
@@ -259,11 +259,9 @@ Rect takeAndKeep(const Journey& journey, const std::wstring& name) {
     sleepFor(500);
     keep(journey, L"area " + name, {400, 320, 1300, 1000});
     letGo();
-    HWND const card = journey.window(L"SnippingPreview", "the preview doesn't come");
+    (void)journey.window(L"SnippingPreview", "the preview doesn't come");
     sleepFor(1000);
-    const Rect place = placeOf(card);
-    keep(journey, L"card " + name, {place.left - 30, place.top - 30, place.right + 30, place.bottom + 30});
-    return place;
+    return keepCard(journey, name);
 }
 void clickRight(Point at) {
     glideTo(at);
@@ -334,9 +332,39 @@ void drawAndKeep(const Journey& journey, HWND window, const std::wstring& name) 
     drag(on(56, 56), on(94, 90));
     sleepFor(700);
     keep(journey, L"drawn " + name, placeOf(window));
+    // Ours begin with red and nobody chooses another color here, whatever Windows looks like meanwhile.
+    const Image screen = pictureOfTheScreen();
+    int red = 0;
+    for (int y = sheet->place.top; y < sheet->place.top + sheet->place.height() / 2; ++y) {
+        for (int x = sheet->place.left; x < sheet->place.right; ++x) {
+            const std::uint32_t color = pixelOf(screen, x, y);
+            red += (color >> 16) > 0xC0 && (color >> 8 & 0xFF) < 0x50 && (color & 0xFF) < 0x50 ? 1 : 0;
+        }
+    }
+    say("        %d red pixels\n", red);
+    expect(red > 500, "the arrow and the box are red, as they are at first");
     for (int i = 0; i < 6; ++i) {
         tapWith({VK_LCONTROL}, 'Z');
         sleepFor(150);
+    }
+    // Colors and sizes. A second click on a tool opens them.
+    const Rect place = placeOf(window);
+    for (const wchar_t* const tool : {L"Ballpoint pen", L"Highlight", L"Arrow", L"Box", L"Text"}) {
+        choose(tool);
+        choose(tool);
+        sleepFor(400);
+        keep(journey, std::wstring(L"menu ") + tool + L" " + name, {place.left - 10, place.top - 10, place.right + 10, place.bottom + 230});
+        clickAt({place.left + 60, place.bottom - 50});  // beside the snip
+        sleepFor(400);
+    }
+    choose(L"Ballpoint pen");  // the next window begins with the last one
+}
+
+// Windows says no as long as anyone has a file in there open.
+void moveFolder(const fs::path& from, const fs::path& to) {
+    std::error_code error;
+    if (!waitUntil([&] { fs::rename(from, to, error); return !error; })) {
+        throw Missing("the folder can't be moved");
     }
 }
 
@@ -356,6 +384,73 @@ public:
     const Settings settings = store.load();
     const snip::FolderSettings folders = store.loadFolders();
 };
+
+// What the card says while many are taken quickly, and once saving was stopped on it.
+void showSeries(const Journey& journey, const std::wstring& name) {
+    const Unchanged before;
+    const auto takeSome = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            journey.take({500 + 20 * i, 420, 900 + 20 * i, 700}, 100);
+        }
+        sleepFor(1000);
+    };
+    const auto stopSaving = [&] {
+        journey.click(journey.window(L"SnippingPreview", "the preview isn't there"), L"Stop saving");
+        glideTo({960, 700});
+        sleepFor(500);
+    };
+    journey.saveInto(journey.saved);
+    takeSome(7);
+    (void)keepCard(journey, L"many saved " + name);
+    stopSaving();
+    (void)keepCard(journey, L"stopped " + name);
+    takeSome(3);
+    (void)keepCard(journey, L"3 more " + name);
+
+    const fs::path away = journey.results / L"Moved away";
+    journey.saveInto(journey.saved);
+    moveFolder(journey.saved, away);
+    takeSome(5);
+    (void)keepCard(journey, L"5 not saved " + name);
+    moveFolder(away, journey.saved);
+    sleepFor(2000);
+
+    Settings windows = before.settings;
+    applyLook(windows, snip::Look::LikeWindows);
+    before.store.save(windows, before.settings);
+    journey.saveInto(journey.saved);
+    openView(journey);
+    keepView(journey, L"like Windows, folder " + name);
+    (void)takeAndKeep(journey, L"like Windows, folder " + name);
+    stopSaving();
+    (void)keepCard(journey, L"like Windows, stopped " + name);
+}
+
+// The icon beside the clock, or behind the arrow there, without and with the mark for saving.
+void showIcon(const Journey& journey, const std::wstring& name) {
+    const Unchanged before;
+    const WithoutPaper withoutPaper;  // it lies over the taskbar
+    HWND const taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    const auto keepIcon = [&](const std::wstring& what) {
+        const auto arrow = journey.reader.find(taskbar, UIA_ButtonControlTypeId, L"Notification Chevron", true, 1500);
+        if (!arrow) {
+            for (const auto& each : journey.reader.all(taskbar, UIA_ButtonControlTypeId)) {
+                say("        on the taskbar there is \"%ls\"\n", each.name.c_str());
+            }
+        } else {
+            clickAt(middleOf(arrow->place));
+        }
+        sleepFor(1000);
+        keep(journey, what + L" " + name, {GetSystemMetrics(SM_CXSCREEN) - 480, GetSystemMetrics(SM_CYSCREEN) - 270, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+        if (arrow) {
+            tap(VK_ESCAPE);
+            sleepFor(500);
+        }
+    };
+    keepIcon(L"icon");
+    journey.saveInto(journey.saved);
+    keepIcon(L"icon while saving");
+}
 
 // Like Windows, every menu but the pin's, a folder that is chosen, and a save that fails.
 void showMore(const Journey& journey, const std::wstring& name) {
@@ -420,19 +515,15 @@ void showMore(const Journey& journey, const std::wstring& name) {
     }
 
     const fs::path away = journey.results / L"Moved away";
-    std::error_code error;
-    const auto move = [&](const fs::path& from, const fs::path& to) {
-        return waitUntil([&] { fs::rename(from, to, error); return !error; });
-    };
-    if (expect(move(journey.saved, away), "the folder can be moved away")) {
-        openView(journey);
-        (void)takeAndKeep(journey, L"not saved " + name);
-        expect(move(away, journey.saved), "and back");
-        sleepFor(2000);
-    }
+    moveFolder(journey.saved, away);
+    openView(journey);
+    (void)takeAndKeep(journey, L"not saved " + name);
+    moveFolder(away, journey.saved);
+    sleepFor(2000);
 }
 
 void showAll(const Journey& journey, const std::wstring& name, const Expected& expected) {
+    showIcon(journey, name);
     // The view, with an area being drawn
     openView(journey);
     const auto button = onTheToolbar(journey, L"Delay");
@@ -492,18 +583,11 @@ void showAll(const Journey& journey, const std::wstring& name, const Expected& e
 }
 
 // Changes how Windows looks, and brings it back whatever happens.
-void inLook(const Journey& journey, const std::wstring& name, const Expected& expected, const std::function<void()>& change,
-            const std::function<void()>& back) {
+void inLook(const std::function<void()>& change, const std::function<void()>& back, const std::function<void()>& show) {
     try {
         change();
         sleepFor(4000);
-        if (HWND const left = seenSettings()) {  // from a step that failed
-            close(left);
-        }
-        showAll(journey, name, expected);
-        if (expected.hasMore) {
-            showMore(journey, name);
-        }
+        show();
     } catch (...) {
         tap(VK_ESCAPE, 2);
         back();
@@ -513,6 +597,119 @@ void inLook(const Journey& journey, const std::wstring& name, const Expected& ex
     back();
     sleepFor(4000);
 }
+void inLook(const Journey& journey, const std::wstring& name, const Expected& expected, const std::function<void()>& change,
+            const std::function<void()>& back) {
+    inLook(change, back, [&] {
+        if (HWND const left = seenSettings()) {  // from a step that failed
+            close(left);
+        }
+        showAll(journey, name, expected);
+        if (expected.hasMore) {
+            showMore(journey, name);
+            showSeries(journey, name);
+        }
+    });
+}
+
+// Why a key does nothing, in a line below the toolbar. R only says so before the first snip of all.
+void showLines(const Journey& journey, const std::wstring& name) {
+    for (const auto& [key, what] : {std::pair{'R', L"last area"}, std::pair{'E', L"File Explorer"}, std::pair{'9', L"number"}}) {
+        openView(journey);
+        const Rect top{560, 0, 1360, 240};
+        const Image before = pictureOfTheScreen();
+        tap(static_cast<WORD>(key));
+        sleepFor(500);
+        const Image after = pictureOfTheScreen();
+        int changed = 0;
+        for (int y = snip::look::toolbar::Button; y < top.bottom; ++y) {
+            for (int x = top.left; x < top.right; ++x) {
+                changed += pixelOf(before, x, y) != pixelOf(after, x, y) ? 1 : 0;
+            }
+        }
+        say("        %c: %d pixels below the toolbar are others\n", key, changed);
+        expect(changed > 2000, "a line below the toolbar says why the key does nothing");
+        keep(journey, std::wstring(L"line ") + what + L" " + name, top);
+        tap(VK_ESCAPE);
+        sleepFor(500);
+    }
+}
+
+// Windows has another list of colors in high contrast, and chooses the first of them by itself once the menu
+// of a tool opens. What a person has chosen stays all the same, and so does what they choose there.
+void keepsTheColor(const Journey& journey) {
+    enum class Does { Nothing, OpensTheMenu, PassesWithKeys, ChoosesGreen };
+    // Draws an arrow in a new window for drawing, and says which color it has.
+    const auto arrowAfter = [&](Does what, const std::wstring& name) {
+        journey.take({300, 300, 900, 700});
+        const auto draw = journey.reader.find(journey.window(L"SnippingPreview", "the preview doesn't come"), UIA_ButtonControlTypeId, L"Draw");
+        if (!draw) {
+            throw Missing("the button for drawing is missing");
+        }
+        clickAt(middleOf(draw->place));
+        const WithoutPaper withoutPaper;
+        HWND const window = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
+        sleepFor(2500);
+        const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
+        const auto arrow = journey.reader.find(window, UIA_CustomControlTypeId, L"Arrow", false);
+        const auto pen = journey.reader.find(window, UIA_CustomControlTypeId, L"Ballpoint pen", false);
+        if (!sheet || !arrow || !pen) {
+            throw Missing("the window for drawing isn't complete");
+        }
+        const Rect place = placeOf(window);
+        const Point button = middleOf(arrow->place);
+        clickAt(button);
+        sleepFor(400);
+        std::uint32_t green = 0;
+        if (what != Does::Nothing) {
+            clickAt(button);  // opens its menu
+            sleepFor(800);
+            if (what == Does::PassesWithKeys) {
+                tap(VK_TAB);
+                tapWith({VK_LSHIFT}, VK_TAB);
+                tapWith({VK_LSHIFT}, VK_TAB);
+                sleepFor(300);
+            } else if (what == Does::ChoosesGreen) {
+                const Point at{button.x - 78, button.y + 142};  // in the second row
+                green = pixelOf(pictureOfTheScreen(), at.x, at.y);
+                clickAt(at);
+                sleepFor(500);
+            }
+            keep(journey, L"color menu " + name, {place.left - 10, place.top - 10, place.right + 10, place.bottom + 230});
+            clickAt({place.left + 60, place.bottom - 50});  // beside the snip
+            sleepFor(500);
+        }
+        const int line = (sheet->place.top + sheet->place.bottom) / 2;
+        drag({sheet->place.left + 40, line}, {sheet->place.right - 40, line});
+        glideTo({place.left + 60, place.bottom - 50});
+        sleepFor(700);
+        keep(journey, L"color " + name, place);
+        const std::uint32_t color = pixelOf(pictureOfTheScreen(), (sheet->place.left + sheet->place.right) / 2, line);
+        say("        %ls: the arrow is %06X", name.c_str(), color);
+        say(what == Does::ChoosesGreen ? ", and %06X was chosen\n" : "\n", green);
+        tapWith({VK_LCONTROL}, 'Z');
+        sleepFor(300);
+        clickAt(middleOf(pen->place));  // the next window begins with the last one
+        close(window);
+        return std::pair(color, green);
+    };
+    const auto isRed = [](std::uint32_t color) { return (color >> 16) > 0xC0 && (color >> 8 & 0xFF) < 0x50 && (color & 0xFF) < 0x50; };
+    const auto inHighContrast = [](const std::function<void()>& what) {
+        inLook([] { setHighContrast(true); }, [] { setHighContrast(false); }, what);
+    };
+    expect(isRed(arrowAfter(Does::Nothing, L"at first").first), "at first the arrow is red");
+    inHighContrast([&] { expect(isRed(arrowAfter(Does::OpensTheMenu, L"in high contrast").first), "also in high contrast, after its menu was open"); });
+    expect(isRed(arrowAfter(Does::Nothing, L"after high contrast").first), "and after that");
+    inHighContrast([&] { expect(isRed(arrowAfter(Does::PassesWithKeys, L"with the keyboard").first), "also after the keyboard went through the colors"); });
+    expect(isRed(arrowAfter(Does::Nothing, L"after the keyboard").first), "and after that");
+    std::uint32_t green = 0;
+    inHighContrast([&] {
+        const auto [color, chosen] = arrowAfter(Does::ChoosesGreen, L"green");
+        green = chosen;
+        expect(!isRed(chosen) && color == chosen, "a color that is chosen in high contrast is the one it draws with");
+    });
+    expect(arrowAfter(Does::Nothing, L"after green").first == green, "and that one stays");
+    expect(arrowAfter(Does::OpensTheMenu, L"after green, with the menu").first == green, "also after the usual menu was open");
+}
 
 }  // namespace
 
@@ -520,6 +717,11 @@ int wmain(int argc, wchar_t** argv) {
     const auto asNew = [] { setDark(false, true); };  // light apps on a dark Windows, as Windows 10 comes
     return play(argc, argv,
                 {{"The settings with the mouse", changesTheSettings},
+                 {"The lines below the toolbar", [=](const Journey& journey) {
+                      showLines(journey, L"light");
+                      inLook([] { setDark(true, true); }, asNew, [&] { showLines(journey, L"dark"); });
+                      inLook([] { setHighContrast(true); }, [] { setHighContrast(false); }, [&] { showLines(journey, L"high contrast"); });
+                  }},
                  {"Light", [=](const Journey& journey) { inLook(journey, L"light", {.darkApps = false, .darkWindows = true, .hasMore = true}, asNew, asNew); }},
                  {"All light", [=](const Journey& journey) {
                       inLook(journey, L"all light", {.darkApps = false, .darkWindows = false}, [] { setDark(false, false); }, asNew);
@@ -538,6 +740,7 @@ int wmain(int argc, wchar_t** argv) {
                   }},
                  {"A screen at 150%", [](const Journey& journey) {
                       inLook(journey, L"150", {.darkApps = false, .darkWindows = true, .scaling = 150}, [] { setScaling(150); }, [] { setScaling(100); });
-                  }}},
+                  }},
+                 {"The color of a tool", keepsTheColor}},
                 0);
 }
