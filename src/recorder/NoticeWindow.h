@@ -7,6 +7,9 @@
 
 namespace snip::recorder {
 
+// Whether someone has to sign in before they can see the desktop.
+[[nodiscard]] bool isPcLocked() noexcept;
+
 // A window that nobody ever sees. Through it the thread that made it hears that the PC locks,
 // goes to sleep or changes its screens, and other threads can call that thread. It needs a
 // message loop.

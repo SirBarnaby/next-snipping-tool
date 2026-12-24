@@ -1,8 +1,5 @@
 #include "recorder/RecordingSession.h"
 
-#include "capture/ScreenTaken.h"
-#include "win/PcLock.h"
-
 #include <algorithm>
 #include <exception>
 #include <system_error>
@@ -44,13 +41,9 @@ void readTiles(capture::PictureReader& reader, const capture::ScreenPicture& pic
     for (const Area& each : tiles.tiles().areas()) {
         areas.push_back(asRect(each).moved(part.left, part.top));
     }
-    try {
-        reader.read(picture, areas, [&](const Rect& area, const std::byte* rows, std::size_t stride) {
-            tiles.fill(asArea(area.moved(-part.left, -part.top)), rows, stride);
-        });
-    } catch (const capture::ScreenTaken&) {
-        throw Recorder::NotShown();  // if it is because the PC is locked, that ends the recording by itself
-    }
+    reader.read(picture, areas, [&](const Rect& area, const std::byte* rows, std::size_t stride) {
+        tiles.fill(asArea(area.moved(-part.left, -part.top)), rows, stride);
+    });
 }
 
 ScreenSource sourceFrom(const capture::Screens::One& screen) {

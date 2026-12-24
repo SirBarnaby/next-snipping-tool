@@ -1,7 +1,6 @@
 #include "recorder/editor/window/RunEditor.h"
 
 #include "app/Session.h"
-#include "core/OwnFiles.h"
 #include "app/Shell.h"
 #include "recorder/editor/AppLink.h"
 #include "recorder/editor/SharedRecording.h"
@@ -48,7 +47,7 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
     if (!only.isFirst()) {
         return 0;
     }
-    const std::filesystem::path folder = std::filesystem::path(setup.places.ownFolder) / RecordingsFolder;
+    const std::filesystem::path folder = std::filesystem::path(setup.places.ownFolder) / L"Recordings";
     std::filesystem::create_directories(folder);
     const controls::Controls controls;
     std::optional<OpeningWindow> opening;  // only for a GIF whose recorded pictures are gone

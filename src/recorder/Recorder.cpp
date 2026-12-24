@@ -197,15 +197,8 @@ void Recorder::readPictures(const std::stop_token& stop) {
 
 void Recorder::hand(Waiting next) {
     CapturedFrame frame{.changed = {}, .pointer = std::move(next.shot.pointer), .start = next.shot.start};
-    const bool hasNews = next.news.read != nullptr;
-    if (hasNews) {
+    if (next.news.read) {
         frame.changed = readNow(std::move(next.news));
-    }
-    hasPicture_ = hasPicture_ || frame.changed;
-    if ((hasNews && !frame.changed) || !hasPicture_) {
-        const std::scoped_lock lock(mutex_);
-        ++effort_.leftOut;
-        return;
     }
     const bool takesThePlaceOfAnother = !pipeline_.hasRoom();
     pipeline_.add(std::move(frame));
@@ -214,18 +207,11 @@ void Recorder::hand(Waiting next) {
     effort_.leftOut += takesThePlaceOfAnother ? 1 : 0;
 }
 
-std::optional<Patch> Recorder::readNow(News news) {
+Patch Recorder::readNow(News news) {
     const Time start = now_().time;
     Patch patch = pipeline_.sparePatch();
     patch.begin(std::move(news.tiles));
-    try {
-        news.read(patch);
-    } catch (const NotShown&) {
-        // The next picture brings what is missing, also if it waits already.
-        const std::scoped_lock lock(mutex_);
-        (waiting_ && waiting_->news.read ? waiting_->news.tiles : missed_).add(patch.tiles());
-        return std::nullopt;
-    }
+    news.read(patch);
     const Time took = now_().time - start;
     const std::scoped_lock lock(mutex_);
     ++effort_.read;

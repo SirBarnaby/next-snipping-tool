@@ -18,7 +18,6 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -34,7 +33,6 @@ public:
         std::function<SaveDesk::Offer(const Clip& clip, std::uint64_t gifBytes)> offer = {};  // see SaveDesk
         std::filesystem::path file = {};  // that the recording was read from, see FinishedGif
         bool unseen = false;  // for tests, see ControlsWindow
-        int textPercent = 0;  // for tests: the text size that the window is laid out for, instead of Windows' own
     };
 
     // Needs controls::Controls on this thread, and the app until it is destroyed. `window` is one with
@@ -67,8 +65,6 @@ public:
     [[nodiscard]] const EditorLife& life() const noexcept { return life_; }
     [[nodiscard]] const PictureView& picture() const noexcept { return picture_; }
     [[nodiscard]] FrameStrip& strip() noexcept { return strip_; }
-    // Also when the text has become larger or smaller.
-    void fitText();
 
 private:
     struct Button {
@@ -115,8 +111,6 @@ private:
     void sayWhereItIs();
     void fitLook();
     void fitTimesRow();
-    void fitModeRow();
-    void leaveOut(const wchar_t* row, std::span<const wchar_t* const> leastFirst);
 
     void play();
     void setPlaying();
@@ -132,9 +126,6 @@ private:
     std::unique_ptr<controls::ControlsWindow> ownWindow_;
     controls::ControlsWindow& window_;
     xaml::Controls::Grid content_;
-    // The lists of two buttons. They have no name any more once their button is in the "..." list.
-    xaml::Controls::MenuFlyout sizes_;
-    xaml::Controls::MenuFlyout speeds_;
     app::Inbox inbox_;
     EditorModel model_;
     BackgroundThreads background_;
@@ -152,8 +143,6 @@ private:
     winrt::hstring delayShown_;
     std::wstring said_;            // what Narrator heard last about where it is
     std::size_t lettersInRow_ = 0;  // of what can get longer beside the times
-    winrt::hstring modeWords_;      // that the row of the mode was laid out for
-    int textPercent_;               // see Setup
 
     PictureView picture_;
     FrameStrip strip_;

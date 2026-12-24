@@ -1,7 +1,5 @@
 #include "recorder/RecordingFiles.h"
 
-#include "core/OwnFiles.h"
-
 #include <objbase.h>
 
 #include <array>
@@ -12,6 +10,8 @@
 
 namespace snip::recorder {
 namespace {
+
+constexpr std::wstring_view Unfinished = L".unfinished.gif";
 
 constexpr DWORD upperHalf(std::uint64_t value) { return static_cast<DWORD>(value >> 32); }
 constexpr DWORD lowerHalf(std::uint64_t value) { return static_cast<DWORD>(value & 0xFFFFFFFF); }
@@ -82,7 +82,7 @@ std::uint64_t FileBlocks::placeOf(const std::byte* inBlock) const {
 
 std::filesystem::path unfinishedGifIn(const std::filesystem::path& folder) {
     std::filesystem::path name = unusedName(folder);
-    name += UnfinishedGif;
+    name += Unfinished;
     return name;
 }
 
@@ -95,7 +95,7 @@ std::vector<std::filesystem::path> leftBehindIn(const std::filesystem::path& fol
         if (!name.starts_with(L'{')) {
             continue;
         }
-        if (name.ends_with(UnfinishedGif)) {
+        if (name.ends_with(Unfinished)) {
             // Whoever still writes it doesn't let anybody else write.
             const Handle file(CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                           FILE_ATTRIBUTE_NORMAL, nullptr));

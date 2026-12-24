@@ -41,7 +41,7 @@ void handleMessages(std::chrono::milliseconds time) {
 }
 
 struct Tested {
-    explicit Tested(PreviewStay::Time stay = 60s) : window(events(), {.leastStay = stay, .unseen = true, .pointer = [this] { return pointer; }}) {
+    explicit Tested(PreviewStay::Time stay = 60s) : window(events(), {.leastStay = stay, .unseen = true}) {
         WindowsLook look = readWindowsLook();
         window.setLook(look, false);
     }
@@ -62,19 +62,7 @@ struct Tested {
     }
     static Point middle(const Rect& rect) { return {(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2}; }
 
-    // On the desktop, where the card is now.
-    [[nodiscard]] Point onDesktop(Point at) const {
-        RECT place{};
-        GetWindowRect(window.window(), &place);
-        return {at.x + place.left, at.y + place.top};
-    }
-    void clickOnDesktop(Point at) {
-        const Point corner = onDesktop({0, 0});
-        click({at.x - corner.x, at.y - corner.y});
-    }
-
     std::vector<std::wstring> heard;
-    Point pointer{-10000, -10000};  // far away
     PreviewWindow window;
 };
 
@@ -118,6 +106,9 @@ void hearsEachButtonOnce() {
     tested.window.show(seriesCard(), picture(), Snipped);
     const auto buttons = tested.window.layout().buttons;
     CHECK(buttons.size() == 4);
+    tested.click(Tested::middle(buttons[0].place));
+    CHECK(tested.heard.empty());  // too soon after it came up under the pointer
+    Sleep(GetDoubleClickTime() + 30);
     for (const auto& button : buttons) {
         tested.click(Tested::middle(button.place));
     }
@@ -132,126 +123,6 @@ void hearsEachButtonOnce() {
     tested.window.show(seriesCard(), picture(), Snipped);
     tested.click(Tested::middle(buttons[1].place));
     CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
-}
-
-// Somebody who is quick, or knows already where Edit will be.
-void hearsAQuickClick() {
-    Tested tested;
-    tested.window.show(seriesCard(), picture(), Snipped);
-    handleMessages(100ms);
-    const auto buttons = tested.window.layout().buttons;
-    tested.click(Tested::middle(buttons[2].place));
-    CHECK((tested.heard == std::vector{buttonName(Card::Button::Draw)}));
-
-    // From another button, too.
-    tested.pointer = tested.onDesktop(Tested::middle(buttons[1].place));
-    tested.window.hide();
-    tested.heard.clear();
-    tested.window.show(seriesCard(), picture(), Snipped);
-    tested.click(Tested::middle(buttons[2].place));
-    CHECK((tested.heard == std::vector{buttonName(Card::Button::Draw)}));
-}
-
-// The first of two clicks was for something else, such as a window that lay there. Then the card comes up
-// under the pointer, and the second click isn't for any of its buttons.
-void doesntHearTheSecondOfTwoClicks() {
-    Tested tested;
-    tested.window.show(seriesCard(), picture(), Snipped);
-    const auto buttons = tested.window.layout().buttons;
-    const Rect draw = buttons[2].place;
-    const Point corner = tested.onDesktop({0, 0});  // it always comes up there
-    const auto comesUpUnder = [&](Point at) {
-        tested.window.hide();
-        handleMessages(300ms);  // until it has slid away
-        tested.heard.clear();
-        tested.pointer = {at.x + corner.x, at.y + corner.y};
-        tested.window.show(seriesCard(), picture(), Snipped);
-    };
-    const Point middle = Tested::middle(draw);
-    struct Clicks {
-        Point first;
-        Point second;
-    };
-    // A hand moves a little between them, on the button or onto it.
-    for (const auto& [first, second] : {Clicks{middle, middle}, Clicks{middle, {middle.x + 3, middle.y - 2}}, Clicks{middle, {draw.right - 2, middle.y}},
-                                        Clicks{{draw.left - 2, middle.y}, {draw.left + 1, middle.y + 1}}, Clicks{{middle.x, draw.bottom + 1}, {middle.x, draw.bottom - 2}}}) {
-        comesUpUnder(first);
-        tested.click(second);
-        CHECK(tested.heard.empty());
-        tested.click(Tested::middle(buttons[1].place));  // this one is meant
-        CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
-    }
-    // After the time that Windows gives two clicks it is one of its own.
-    comesUpUnder(middle);
-    Sleep(GetDoubleClickTime() + 30);
-    tested.click(middle);
-    CHECK((tested.heard == std::vector{buttonName(Card::Button::Draw)}));
-
-    // It had only stepped aside, and comes back under the pointer.
-    comesUpUnder({-5000, -5000});
-    tested.window.setAside(true);
-    handleMessages(300ms);
-    tested.pointer = {middle.x + corner.x, middle.y + corner.y};
-    tested.window.setAside(false);
-    CHECK(tested.window.isVisible());
-    tested.click(middle);
-    CHECK(tested.heard.empty());
-
-    // Under the pointer lies the cross that closes it.
-    const Point close = Tested::middle(tested.window.layout().close);
-    comesUpUnder(close);
-    tested.click(close);
-    CHECK(tested.heard.empty() && tested.window.isVisible());
-}
-
-// The first of two clicks was on "Stop saving", and the second one hits what is there now: Undo, or the card itself.
-void doesntHitWhatTookThePlace() {
-    Saving saving({L"C:\\Screenshots", L"Screenshots"});
-    saving.choose(Folder{L"D:\\Client work", L"Client work"});
-    (void)saving.snipTaken(1);
-    saving.saved(1);
-    const Card series = saving.card().value();
-    saving.choose(std::nullopt);
-    const Card stopped = saving.card().value();
-    CHECK(stopped.offers.size() == 2 && stopped.offers[0].button == Card::Button::Undo);
-    Card two = series;
-    two.offers.resize(2);  // so that the buttons of both cards lie in the same places
-    for (const Card& before : {series, two}) {
-        Tested tested;
-        tested.window.show(before, picture(), Snipped);
-        const Point stop = tested.pointer = tested.onDesktop(Tested::middle(tested.window.layout().buttons[0].place));
-        Sleep(GetDoubleClickTime() + 30);
-        tested.clickOnDesktop(stop);
-        CHECK((tested.heard == std::vector{buttonName(Card::Button::StopSaving)}));
-        tested.window.show(stopped, nullptr, Snipped);
-        tested.clickOnDesktop(stop);
-        CHECK(tested.heard.size() == 1);
-        const auto buttons = tested.window.layout().buttons;
-        tested.click(Tested::middle(buttons[1].place));  // a quick "Open folder" is meant
-        CHECK(tested.heard.size() == 2 && tested.heard.back() == buttonName(Card::Button::OpenFolder));
-    }
-}
-
-// The card changes between down and up.
-void keepsAPressThatIsUnderWay() {
-    Tested tested;
-    const Card card = seriesCard();
-    tested.window.show(card, picture(), Snipped);
-    const Point draw = Tested::middle(tested.window.layout().buttons[2].place);
-    const auto pressWhile = [&](const Card& next, std::shared_ptr<const Image> shown) {
-        tested.window.show(card, picture(), Snipped);
-        tested.heard.clear();
-        tested.send(WM_LBUTTONDOWN, draw);
-        tested.window.show(next, std::move(shown), Snipped);
-        tested.send(WM_LBUTTONUP, draw);
-        return !tested.heard.empty();
-    };
-    Card other = card;
-    other.lines = {L"2 saved to Client work"};
-    CHECK(pressWhile(other, nullptr));  // only the words are new
-    CHECK(!pressWhile(other, picture()));  // it is about another snip now
-    other.offers.erase(other.offers.begin());
-    CHECK(!pressWhile(other, nullptr));
 }
 
 void tellsClicksSwipesAndDrags() {
@@ -566,10 +437,6 @@ int main() {
     showsAGif();
     isNoOrdinaryWindow();
     hearsEachButtonOnce();
-    hearsAQuickClick();
-    doesntHearTheSecondOfTwoClicks();
-    doesntHitWhatTookThePlace();
-    keepsAPressThatIsUnderWay();
     tellsClicksSwipesAndDrags();
     goesWhenItsTimeIsUp();
     saysHowQuickItIs();

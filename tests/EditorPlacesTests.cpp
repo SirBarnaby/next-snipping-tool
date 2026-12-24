@@ -94,35 +94,6 @@ void findsTheRightWords() {
     CHECK(problemWords({.task = Task::Copy, .why = {}}, L"").what == L"Couldn't copy the GIF.");
 }
 
-// Around a place that is to be hidden. Only the accent color gets thicker with the scaling.
-void drawsLinesThatShowOnAnything() {
-    struct Scaling {
-        int percent;
-        int accent;  // in pixels of the screen
-    };
-    for (const auto& [percent, accent] : {Scaling{100, 1}, Scaling{125, 1}, Scaling{150, 2}, Scaling{200, 2}, Scaling{225, 2}, Scaling{300, 3}}) {
-        const double pixel = 100.0 / percent;
-        // At its real size, and fitted, where the place begins somewhere inside a pixel.
-        for (const double room : {1000.0, 333.0 * pixel}) {
-            const PicturePlace place({.crop = {10, 20, 650, 380}}, room, room, pixel);
-            const auto lines = place.linesAround({101, 53, 307, 260});
-            const Box hidden = place.ofRecorded({101, 53, 307, 260});
-            const auto pixels = [&](double length) { return std::lround(length / pixel); };
-            const auto isWhole = [&](double length) { return std::abs(length / pixel - std::round(length / pixel)) < 1e-6; };
-            CHECK(pixels(lines[0].thickness) == 1 && pixels(lines[1].thickness) == accent && pixels(lines[2].thickness) == 1);
-            Box inside = {lines[0].box.left + pixel, lines[0].box.top + pixel, lines[0].box.width - 2 * pixel, lines[0].box.height - 2 * pixel};
-            CHECK(inside.left <= hidden.left + 1e-6 && inside.left > hidden.left - pixel - 1e-6);
-            CHECK(inside.left + inside.width >= hidden.left + hidden.width - 1e-6 && inside.top + inside.height >= hidden.top + hidden.height - 1e-6);
-            for (const BoxLine& line : lines) {
-                CHECK(isWhole(line.box.left) && isWhole(line.box.top) && isWhole(line.box.width) && isWhole(line.box.height));
-                CHECK(pixels(inside.left - line.box.left) == pixels(line.thickness) && pixels(line.box.width - inside.width) == 2 * pixels(line.thickness));
-                CHECK(pixels(inside.top - line.box.top) == pixels(line.thickness) && pixels(line.box.height - inside.height) == 2 * pixels(line.thickness));
-                inside = line.box;
-            }
-        }
-    }
-}
-
 }  // namespace
 
 int main() {
@@ -132,6 +103,5 @@ int main() {
     findsFramesInTheStrip();
     readsAndWritesTimes();
     findsTheRightWords();
-    drawsLinesThatShowOnAnything();
     return checkResult();
 }

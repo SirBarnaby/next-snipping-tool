@@ -123,18 +123,16 @@ void DrawWindow::addTools() {
 void DrawWindow::bindTools() {
     const auto making = part<xaml::Controls::Canvas>(content_, L"Making");
     line_.IsHitTestVisible(false);
-    const auto brush = [resources = xaml::Application::Current().Resources()](const wchar_t* name) {
-        return resources.Lookup(winrt::box_value(name)).as<xaml::Media::Brush>();
-    };
+    const auto accent = xaml::Application::Current().Resources().Lookup(winrt::box_value(L"SystemControlHighlightAccentBrush"));
     const auto solid = [](look::Color color) { return xaml::Media::SolidColorBrush({255, color.red, color.green, color.blue}); };
-    const auto accent = brush(L"SystemControlHighlightAccentBrush");
-    const std::array<xaml::Media::Brush, 3> strokes{solid(look::DoubleOutline::OuterColor), accent, solid(look::DoubleOutline::InnerColor)};
+    const std::array<xaml::Media::Brush, 3> strokes{solid(look::DoubleOutline::OuterColor), accent.as<xaml::Media::Brush>(),
+                                                    solid(look::DoubleOutline::InnerColor)};
     for (std::size_t i = 0; i < frame_.size(); ++i) {
         frame_[i].Stroke(strokes[i]);
         frame_[i].IsHitTestVisible(false);
     }
-    removeBlur_.Background(accent);
-    removeBlur_.Foreground(brush(L"SystemControlHighlightAltChromeWhiteBrush"));  // white, but for high contrast
+    removeBlur_.Background(accent.as<xaml::Media::Brush>());
+    removeBlur_.Foreground(xaml::Media::SolidColorBrush(toColor(0xFFFFFF)));
     const xaml::Controls::FontIcon icon;
     icon.Glyph(L"\uE711");
     removeBlur_.Content(icon);

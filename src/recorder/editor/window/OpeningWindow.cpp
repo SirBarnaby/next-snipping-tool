@@ -54,10 +54,6 @@ OpeningWindow::OpeningWindow(const controls::ControlsWindow::Options& options, s
     if (!changed_) {
         throwLastError("opening a GIF");
     }
-    // The strip below the picture is higher with larger text, see FrameStrip.
-    constexpr double WithoutTimes = 160;
-    constexpr double Times = 20;
-    content_.RowDefinitions().GetAt(2).Height(xaml::GridLengthHelper::FromPixels(WithoutTimes + Times * window_->look().textPercent / 100));
     window_->setContent(content_);
     window_->onEvent(changed_.get(), [this] { showFirst(); });
     window_->onClosing([this] { return !wantedAgain_.isSinceThisMessage(); });

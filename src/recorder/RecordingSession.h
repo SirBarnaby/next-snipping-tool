@@ -34,8 +34,7 @@ struct ScreenSource {
     std::function<bool()> isLocked;  // the PC
     std::function<bool()> isThere;   // the screen, with the same size and in the same place
 };
-// Reads tiles of a part of a picture from the graphics chip, and nothing between them. Throws
-// Recorder::NotShown while the screen shows something that isn't the person's desktop.
+// Reads tiles of a part of a picture from the graphics chip, and nothing between them.
 void readTiles(capture::PictureReader& reader, const capture::ScreenPicture& picture, const Rect& part, Patch& tiles);
 // A real one.
 [[nodiscard]] ScreenSource sourceFrom(const capture::Screens::One& screen);

@@ -84,8 +84,6 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
                         : std::make_unique<controls::ControlsWindow>(options(setup.recording.saved.place, setup.unseen))),
       window_(*ownWindow_),
       content_(load(WindowMarkup)),
-      sizes_(part<xaml::Controls::MenuFlyout>(content_, L"Sizes")),
-      speeds_(part<xaml::Controls::MenuFlyout>(content_, L"Speeds")),
       model_(setup.recording.clip, setup.recording.edited),
       threads_(std::min(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), MostThreads),
                [this] { background_.join(); }),
@@ -116,8 +114,7 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
                  takeDelay();  // it was typed for the frames that were chosen until now
                  change(how);
              },
-             later()),
-      textPercent_(setup.textPercent) {
+             later()) {
     bindCommands();
     bindKeys();
     bindDelay();
@@ -227,26 +224,28 @@ void EditorWindow::bindModes() {
 }
 
 void EditorWindow::bindSizes() {
-    sizes_.ShouldConstrainToRootBounds(window_.isUnseen());  // otherwise it has a window of its own
+    const auto sizes = part<xaml::Controls::MenuFlyout>(content_, L"Sizes");
+    sizes.ShouldConstrainToRootBounds(window_.isUnseen());  // otherwise it has a window of its own
     for (const std::uint32_t percent : EditorModel::Percents) {
         xaml::Controls::ToggleMenuFlyoutItem item;
         item.Click([this, percent](const auto&, const auto&) {
             settle();
             change([&] { model_.resize(percent); });
         });
-        sizes_.Items().Append(item);
+        sizes.Items().Append(item);
     }
 }
 
 void EditorWindow::bindSpeeds() {
-    speeds_.ShouldConstrainToRootBounds(window_.isUnseen());
+    const auto speeds = part<xaml::Controls::MenuFlyout>(content_, L"Speeds");
+    speeds.ShouldConstrainToRootBounds(window_.isUnseen());
     for (const std::uint32_t percent : EditorModel::Speeds) {
         xaml::Controls::MenuFlyoutItem item;
         item.Click([this, percent](const auto&, const auto&) {
             settle();
             change([&] { model_.changeSpeed(percent); });
         });
-        speeds_.Items().Append(item);
+        speeds.Items().Append(item);
     }
 }
 
@@ -285,10 +284,7 @@ void EditorWindow::bindWindow() {
         return life_.holdsUpWindows() ? std::wstring(text(Text::GifNotSavedYet)) : std::wstring{};
     });
     window_.onLookChanged([this](const WindowsLook&) { fitLook(); });
-    content_.SizeChanged([this](const auto&, const auto&) {
-        fitTimesRow();
-        fitModeRow();
-    });
+    content_.SizeChanged([this](const auto&, const auto&) { fitTimesRow(); });
 }
 
 void EditorWindow::run(Command command) {
@@ -476,7 +472,7 @@ void EditorWindow::showButtons() {
 }
 
 void EditorWindow::showSizes() {
-    const auto items = sizes_.Items();
+    const auto items = part<xaml::Controls::MenuFlyout>(content_, L"Sizes").Items();
     for (std::uint32_t i = 0; i < items.Size(); ++i) {
         View view = model_.clip().view;
         const bool isNow = view.percent == EditorModel::Percents[i];
@@ -497,7 +493,7 @@ void EditorWindow::showSpeeds() {
         return;  // a step to another frame, for example
     }
     speedsFor_ = now;
-    const auto items = speeds_.Items();
+    const auto items = part<xaml::Controls::MenuFlyout>(content_, L"Speeds").Items();
     for (std::uint32_t i = 0; i < items.Size(); ++i) {
         Clip then = now;
         const std::size_t stays = then.changeSpeed(EditorModel::Speeds[i]).size();
@@ -520,14 +516,10 @@ void EditorWindow::showMode() {
     // Those that were chosen can have become one, since nothing tells them apart any more.
     const Text blurSome = model_.selectedCount() == 1 ? Text::BlurOne : Text::BlurSome;
     const Area& crop = model_.cropFrame();
-    const winrt::hstring words(mode == Mode::Usual      ? std::wstring{}
-                               : mode == Mode::Freezing ? forFrames(Text::FreezeHelp, Text::FreezeSome)
-                               : mode == Mode::Blurring ? forFrames(Text::BlurHelp, blurSome)
-                                                        : text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())}));
-    part<xaml::Controls::TextBlock>(content_, L"ModeWords").Text(words);
-    if (std::exchange(modeWords_, words) != words) {
-        fitModeRow();
-    }
+    part<xaml::Controls::TextBlock>(content_, L"ModeWords")
+        .Text(mode == Mode::Freezing   ? forFrames(Text::FreezeHelp, Text::FreezeSome)
+              : mode == Mode::Blurring ? forFrames(Text::BlurHelp, blurSome)
+                                       : text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())}));
     part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(model_.look(Command::ShowChanges).isChecked));
     part<xaml::Controls::TextBlock>(content_, L"NoteWords")
         .Text(text(model_.comparedWith() || model_.isPlaying() ? Text::ShowChangesNote : Text::ShowChangesFirst));
@@ -609,56 +601,29 @@ void EditorWindow::sayWhereItIs() {
 
 void EditorWindow::fitLook() {
     picture_.fit();
-    fitText();
-}
-
-void EditorWindow::fitText() {
-    constexpr double DelayEdges = 24;
-    constexpr double DelayWords = 56;  // as wide as the longest time
-    constexpr double DelaySize = 14;
-    const int textPercent = textPercent_ != 0 ? textPercent_ : window_.look().textPercent;
-    part<xaml::FrameworkElement>(content_, L"Delay").Width(DelayEdges + DelayWords * controls::enlarged(DelaySize, textPercent) / DelaySize);
-    strip_.fit(textPercent);
+    strip_.fit(window_.look().textPercent);
     fitTimesRow();
-    fitModeRow();
 }
 
+// Leaves out what matters least until the rest has room, whatever the size of the text.
 void EditorWindow::fitTimesRow() {
-    constexpr std::array LeastFirst = {L"DelayWords", L"FinishedWords", L"Length", L"Pixels", L"Longer", L"Shorter"};
-    leaveOut(L"TimesRow", LeastFirst);
-}
-
-// The words of a mode go on in another line if they have to.
-void EditorWindow::fitModeRow() {
-    constexpr double LeastForWords = 160;
-    constexpr std::array LeastFirst = {L"BrushWords"};
-    const auto words = part<xaml::UIElement>(content_, L"ModeWords");
-    words.Visibility(xaml::Visibility::Visible);
-    leaveOut(L"ModeRow", LeastFirst);
-    const auto row = part<xaml::UIElement>(content_, L"ModeRow");
-    const double beside = row.DesiredSize().Width - words.DesiredSize().Width;
-    words.Visibility(visibleIf(content_.ActualWidth() - beside >= LeastForWords));
-}
-
-// What matters least goes until the rest has room, whatever the size of the text.
-void EditorWindow::leaveOut(const wchar_t* row, std::span<const wchar_t* const> leastFirst) {
     if (content_.ActualWidth() <= 0) {
         return;
     }
+    constexpr std::array LeastFirst = {L"DelayWords", L"FinishedWords", L"Length", L"Pixels"};
     constexpr float Unlimited = std::numeric_limits<float>::infinity();
-    for (const wchar_t* const name : leastFirst) {
+    for (const wchar_t* const name : LeastFirst) {
         part<xaml::UIElement>(content_, name).Visibility(xaml::Visibility::Visible);
     }
-    const auto all = part<xaml::UIElement>(content_, row);
-    for (const wchar_t* const name : leastFirst) {
-        all.Measure({Unlimited, Unlimited});
-        if (all.DesiredSize().Width <= content_.ActualWidth()) {
+    const auto row = part<xaml::UIElement>(content_, L"TimesRow");
+    for (const wchar_t* const name : LeastFirst) {
+        row.Measure({Unlimited, Unlimited});
+        if (row.DesiredSize().Width <= content_.ActualWidth()) {
             break;
         }
         part<xaml::UIElement>(content_, name).Visibility(xaml::Visibility::Collapsed);
     }
-    all.Measure({Unlimited, Unlimited});
-    all.InvalidateMeasure();
+    row.InvalidateMeasure();
 }
 
 // ---- Playing ----

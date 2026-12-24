@@ -646,23 +646,20 @@ void losesNothingInACrash(const test::OwnFolder& test, const wchar_t* program) {
     CHECK(waited > 0);  // or the end never came at a bad moment
 }
 
-// As a virus scanner does with a new file.
-std::jthread holds(const std::wstring& path, DWORD ms) {
-    const HANDLE held = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    CHECK(held != INVALID_HANDLE_VALUE);
-    return std::jthread([held, ms] {
-        Sleep(ms);
-        CloseHandle(held);
-    });
-}
-
-// It is over in a moment, and nothing may come of it.
+// As a virus scanner does with a new file. It is over in a moment, and nothing may come of it.
 void waitsForWhoeverHoldsAFile() {
     const test::OwnFolder folder(L"held");
     const std::wstring path = folder / L"a.png";
     const std::vector<std::byte> bytes(1000, std::byte{7});
     CHECK(writeNew(path, bytes) == ERROR_SUCCESS);
-    const auto hold = [&](DWORD ms) { return holds(path, ms); };
+    const auto hold = [&](DWORD ms) {
+        const HANDLE held = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(held != INVALID_HANDLE_VALUE);
+        return std::jthread([held, ms] {
+            Sleep(ms);
+            CloseHandle(held);
+        });
+    };
     {
         const auto holder = hold(80);
         CHECK(readWhole(path) == bytes);
@@ -672,21 +669,8 @@ void waitsForWhoeverHoldsAFile() {
         CHECK(writeOver(path, std::vector<std::byte>(500, std::byte{8}), Moment::now().fileTime, writeNew).error == ERROR_SUCCESS);
     }
     CHECK(readWhole(path) == std::vector<std::byte>(500, std::byte{8}));
-    // What an editor or the recorder hands over is moved into our own folder, and from there it is saved.
-    const test::OwnFolder own(L"held own");
-    fs::create_directories(folder / L"work");
-    Report report;
-    {
-        SnipFiles files((own / L"kept").wstring(), report.events());
-        const auto holder = hold(80);
-        files.addFile(1, 0, path, L"handed over", Moment::now(), folderAt(folder / L"work"));
-        CHECK(files.finish(10s));
-    }
-    CHECK(report.refused.empty() && namesIn(folder / L"work") == std::vector<std::wstring>{L"handed over.png"} && !fs::exists(path));
-
-    CHECK(writeNew(path, bytes) == ERROR_SUCCESS);
     const auto holder = hold(1000);  // too long for anybody to wait
-    CHECK(!readWhole(path) && moveFile(path, folder / L"b.png") == ERROR_SHARING_VIOLATION && fs::exists(path) && !fs::exists(folder / L"b.png"));
+    CHECK(!readWhole(path));
 }
 
 void saysHowQuickItIs() {

@@ -117,30 +117,6 @@ public:
         });
     }
 
-    // Everything that is written in the window, for when something is wrong.
-    [[nodiscard]] std::wstring allWords() const {
-        std::wstring all;
-        Microsoft::WRL::ComPtr<IUIAutomationCondition> isText;
-        Microsoft::WRL::ComPtr<IUIAutomationElementArray> found;
-        VARIANT kind{};
-        kind.vt = VT_I4;
-        kind.lVal = UIA_TextControlTypeId;
-        int count = 0;
-        if (root_ && SUCCEEDED(automation_->CreatePropertyCondition(UIA_ControlTypePropertyId, kind, &isText)) &&
-            SUCCEEDED(root_->FindAll(TreeScope_Descendants, isText.Get(), &found)) && found) {
-            found->get_Length(&count);
-        }
-        for (int i = 0; i < count; ++i) {
-            Microsoft::WRL::ComPtr<IUIAutomationElement> each;
-            BSTR name = nullptr;
-            if (SUCCEEDED(found->GetElement(i, &each)) && SUCCEEDED(each->get_CurrentName(&name)) && name) {
-                all += L"[" + std::wstring(name) + L"] ";
-            }
-            SysFreeString(name);
-        }
-        return all;
-    }
-
     // Does something, and says whether Narrator would have read out these words after it.
     bool hearsAfter(const std::wstring& words, const std::function<bool()>& act) const { return hearsAllAfter({words}, act); }
     // The same for several, which may come so fast that nobody could listen for them one by one.

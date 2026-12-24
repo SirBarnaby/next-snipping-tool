@@ -32,10 +32,6 @@ using WriteNew = std::function<DWORD(const std::wstring& path, std::span<const s
 // Nothing if it can't be read.
 [[nodiscard]] std::optional<std::vector<std::byte>> readWhole(const std::wstring& path);
 
-// Gives a file another name. Waits for a moment if somebody has it open, such as a virus scanner that looks
-// at everything new. Without MOVEFILE_REPLACE_EXISTING it fails if anything has that name.
-[[nodiscard]] DWORD moveFile(const std::wstring& from, const std::wstring& to, DWORD how = 0);
-
 // The names of the files in a folder that fit a pattern, such as "*.png", in order.
 [[nodiscard]] std::vector<std::wstring> filesIn(const std::wstring& folder, const std::wstring& pattern = L"*");
 [[nodiscard]] std::wstring pathIn(const std::wstring& folder, const std::wstring& name);

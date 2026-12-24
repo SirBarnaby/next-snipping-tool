@@ -10,8 +10,6 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
   <Grid.Resources>
     <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/>
     <SolidColorBrush x:Key="RepeatButtonBackgroundDisabled" Color="Transparent"/>
-    <!-- In high contrast Windows gives this one the color of usual words, on something highlighted. -->
-    <StaticResource x:Key="AppBarEllipsisButtonForegroundPressed" ResourceKey="SystemControlHighlightAltBaseHighBrush"/>
     <StaticResource x:Key="AppBarToggleButtonBackgroundChecked" ResourceKey="SystemControlHighlightListAccentLowBrush"/>
     <StaticResource x:Key="AppBarToggleButtonBackgroundCheckedPointerOver" ResourceKey="SystemControlHighlightListAccentMediumBrush"/>
     <StaticResource x:Key="AppBarToggleButtonBackgroundCheckedPressed" ResourceKey="SystemControlHighlightListAccentHighBrush"/>
@@ -58,10 +56,10 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
     </Style>
   </Grid.Resources>
   <Grid.RowDefinitions>
-    <RowDefinition Height="Auto" MinHeight="48"/>
+    <RowDefinition Height="48"/>
     <RowDefinition Height="Auto"/>
     <RowDefinition Height="*"/>
-    <RowDefinition Height="Auto" MinHeight="56"/>
+    <RowDefinition Height="56"/>
     <RowDefinition Height="Auto"/>
   </Grid.RowDefinitions>
 
@@ -109,7 +107,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <AppBarButton x:Name="ModeUndo" Width="48"><AppBarButton.Icon><FontIcon Glyph="&#xE7A7;"/></AppBarButton.Icon></AppBarButton>
       <AppBarButton x:Name="ModeRedo" Width="48"><AppBarButton.Icon><FontIcon Glyph="&#xE7A6;"/></AppBarButton.Icon></AppBarButton>
     </CommandBar>
-    <TextBlock x:Name="ModeWords" Grid.Column="1" Margin="16,4" VerticalAlignment="Center" TextWrapping="Wrap"/>
+    <TextBlock x:Name="ModeWords" Grid.Column="1" Margin="16,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     <StackPanel x:Name="Brush" Grid.Column="2" Orientation="Horizontal" Margin="0,0,16,0">
       <TextBlock x:Name="BrushWords" AutomationProperties.AccessibilityView="Raw" VerticalAlignment="Center" Margin="0,0,12,0"/>
       <Slider x:Name="BrushSize" Width="160" VerticalAlignment="Center"/>
@@ -142,11 +140,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
           <Image x:Name="Shown" Stretch="Fill" AutomationProperties.AccessibilityView="Raw"/>
           <Polyline x:Name="Stroke" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                     Stroke="{ThemeResource SystemControlHighlightAccentBrush}" Opacity="0.5"/>
-          <Canvas x:Name="Hiding" IsHitTestVisible="False" Visibility="Collapsed">
-            <Rectangle Stroke="White"/>
-            <Rectangle Stroke="{ThemeResource SystemControlHighlightAccentBrush}"/>
-            <Rectangle Stroke="Black"/>
-          </Canvas>
+          <Rectangle x:Name="Hiding" StrokeThickness="2" Stroke="{ThemeResource SystemControlHighlightAccentBrush}" Visibility="Collapsed"/>
           <Ellipse x:Name="BrushEdge" StrokeThickness="1" Stroke="White" Visibility="Collapsed"/>
           <Ellipse x:Name="BrushOuterEdge" StrokeThickness="1" Stroke="Black" Visibility="Collapsed"/>
           <Canvas x:Name="CropFrame"/>
@@ -190,7 +184,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <RepeatButton x:Name="Shorter" Style="{StaticResource IconButton}" Width="32" Height="32" FontSize="12"
                     Interval="50" Content="&#xE70D;"/>
     </StackPanel>
-    <Grid x:Name="Finished" Grid.Column="4" Margin="16,0,0,0" VerticalAlignment="Center">
+    <Grid x:Name="Finished" Grid.Column="4" VerticalAlignment="Center">
       <StackPanel x:Name="FinishedParts" Orientation="Horizontal">
         <TextBlock x:Name="FinishedWords" AutomationProperties.AccessibilityView="Raw" Style="{StaticResource Quiet}" Margin="0,0,16,0"/>
         <TextBlock x:Name="Pixels" AutomationProperties.AccessibilityView="Raw" Margin="0,0,16,0"/>

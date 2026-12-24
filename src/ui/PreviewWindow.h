@@ -40,7 +40,6 @@ public:
         // As long as Windows' own notifications if those stay longer.
         PreviewStay::Time leastStay = std::chrono::seconds(10);
         bool unseen = false;  // for tests: works like any other window but never reaches the screen
-        std::function<Point()> pointer = {};  // for tests, which can't move it: where it is on the desktop
     };
 
     PreviewWindow(Events events, const Options& options);
@@ -90,8 +89,6 @@ private:
     void pointerMoved(Point at);
     void pointerPressed(Point at);
     void pointerReleased(Point at);
-    void noteWhereThePointerIs();
-    [[nodiscard]] bool wasAlreadyThere(Point at) const;
 
     Events events_;
     Options options_;
@@ -122,11 +119,7 @@ private:
     bool isOnPlay_ = false;
     std::optional<PreviewPress> press_;
     std::optional<std::size_t> pressedButton_;
-    // When something else to press last came up here, and where on the desktop the pointer was then. The second
-    // of two clicks must not hit that, but whoever goes to a button means it, however quickly.
-    PreviewStay::Time cameUp_{};
-    Point pointerThen_;
-    bool isMeant_ = true;  // the press that is under way
+    PreviewStay::Time buttonsChanged_{};  // a second click must not hit what has taken their place
 };
 
 }  // namespace snip::ui

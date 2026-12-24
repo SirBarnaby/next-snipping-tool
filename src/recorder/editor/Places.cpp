@@ -1,14 +1,12 @@
 #include "recorder/editor/Places.h"
 
-#include "theme/Look.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 namespace snip::recorder::editor {
 
-PicturePlace::PicturePlace(const View& view, double roomWidth, double roomHeight, double pixel) : crop_(view.crop), pixel_(pixel) {
+PicturePlace::PicturePlace(const View& view, double roomWidth, double roomHeight, double pixel) : crop_(view.crop) {
     const double width = view.width();
     const double height = view.height();
     const double fit = std::min({1.0, roomWidth / pixel / width, roomHeight / pixel / height});
@@ -37,27 +35,6 @@ Box PicturePlace::ofRecorded(const Area& area) const noexcept {
             .top = box_.top + (static_cast<double>(area.top) - crop_.top) * along,
             .width = area.width() * across,
             .height = area.height() * along};
-}
-
-std::array<BoxLine, 3> PicturePlace::linesAround(const Area& area) const noexcept {
-    const Box place = ofRecorded(area);
-    const double left = std::floor(place.left / pixel_ + 1e-6);
-    const double top = std::floor(place.top / pixel_ + 1e-6);
-    const double right = std::ceil((place.left + place.width) / pixel_ - 1e-6);
-    const double bottom = std::ceil((place.top + place.height) / pixel_ - 1e-6);
-    const int accent = look::scaled(look::LineWidth, static_cast<unsigned>(std::lround(96 / pixel_)));
-    std::array<BoxLine, 3> lines;
-    int around = 0;
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        const int width = i == 1 ? accent : 1;
-        around += width;
-        lines[i] = {.box = {.left = (left - around) * pixel_,
-                            .top = (top - around) * pixel_,
-                            .width = (right - left + 2 * around) * pixel_,
-                            .height = (bottom - top + 2 * around) * pixel_},
-                    .thickness = width * pixel_};
-    }
-    return lines;
 }
 
 double StripPlace::leftOf(std::size_t frame) const noexcept {
