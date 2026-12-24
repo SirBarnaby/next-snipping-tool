@@ -45,6 +45,7 @@ PinWindow::PinWindow(PinPainter& painter, Events events, std::shared_ptr<const I
       plays_(options.plays),
       snipped_(snipped),
       shape_(snipped),
+      screens_(screens()),
       look_(look),
       owner_(makeHiddenWindow(L"SnippingPinOwner", DefWindowProcW, nullptr, Hears::Broadcasts)) {
     WNDCLASSW description{};
@@ -257,7 +258,11 @@ LRESULT PinWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             return 0;
         case WM_DISPLAYCHANGE:
             // The screen that it was on may be gone.
-            shape_.keepOn(screens());
+            if (auto now = screens(); !now.empty()) {
+                shape_.follow(screens_, now);
+                shape_.keepOn(now);
+                screens_ = std::move(now);
+            }
             draw();  // the graphics chip may be another one now
             return 0;
         case WM_DPICHANGED: draw(); return 0;  // the picture keeps its size, only the line around it changes

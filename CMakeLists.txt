@@ -118,7 +118,7 @@ if(MSVC)
     src/win/OutOfPictures.cpp
     src/win/SeenWatch.cpp
     src/win/SnipWindows.cpp)
-  target_link_libraries(snip_screen PUBLIC snip_core d2d1 d3d11 dcomp dwmapi dxgi gdi32 shcore user32 winmm)
+  target_link_libraries(snip_screen PUBLIC snip_core d2d1 d3d11 dcomp dwmapi dxgi gdi32 shcore user32 winmm wtsapi32)
 
   # What the user has chosen, in the app and in Windows.
   add_library(snip_settings STATIC

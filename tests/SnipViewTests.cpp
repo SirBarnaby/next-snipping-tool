@@ -157,6 +157,7 @@ struct Tested {
     capture::Follower* followers[2]{};
     capture::Pointer pointers[2];
     std::optional<Point> drawnAt;  // Windows has drawn the pointer into the picture there
+    bool isLocked = false;         // so it can't be read without it any more
     bool isReady = false;
     bool isOpen = false;
     bool isHearing = false;
@@ -180,8 +181,11 @@ private:
                                 followers[number] = nullptr;
                             }};
                 },
-                .readApart = [area](const Rect& place) {
+                .readApart = [this, area](const Rect& place) {
                     CHECK(place == area);
+                    if (isLocked) {
+                        throw std::runtime_error("the PC is locked");
+                    }
                     Image image(static_cast<std::uint32_t>(area.width()), static_cast<std::uint32_t>(area.height()));
                     auto* pixels = reinterpret_cast<std::uint32_t*>(image.pixels().data());
                     for (int y = 0; y < area.height(); ++y) {
@@ -339,6 +343,19 @@ void leavesOutAPointerThatIsDrawn(const graphics::Device& device) {
             test::sleepBriefly));
         CHECK(tested.wishes.back().number == static_cast<int>(colorAt(at.x, at.y) & 0xFFFFFF));
     }
+}
+
+void keepsTheSnipEvenWithAPointerInIt(const graphics::Device& device) {
+    Tested tested(device);
+    tested.drawnAt = Point{Left.left + 200, Left.top + 100};
+    tested.isLocked = true;
+    tested.key(Kind::Prepare);
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    tested.drag({Left.left + 150, Left.top + 50}, {Left.left + 300, Left.top + 150});
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }));
+    CHECK(tested.taken.size() == 1 && pixelOf(*tested.taken[0].picture, 50, 50) == 0xFFFF0000 &&
+          pixelOf(*tested.taken[0].picture, 51, 50) == colorAt(Left.left + 201, Left.top + 100));
 }
 
 void copiesAColor(const graphics::Device& device) {
@@ -662,6 +679,7 @@ int main() {
         takesWhatIsDragged(device);
         takesTheSameAreaAgain(device);
         leavesOutAPointerThatIsDrawn(device);
+        keepsTheSnipEvenWithAPointerInIt(device);
         copiesAColor(device);
         takesThePointerIfAsked(device);
         waitsForItsPictures(device);

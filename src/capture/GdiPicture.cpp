@@ -2,6 +2,7 @@
 
 #include "win/Bitmap.h"
 #include "win/Handle.h"
+#include "win/PcLock.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -126,6 +127,11 @@ Image readWithGdi(const Rect& area) {
         throwLastError("reading the desktop with GDI");
     }
     GdiFlush();
+    // Asked afterwards, so that it also holds if the PC was locked in the middle.
+    if (!isDesktopShown()) {
+        SetLastError(ERROR_ACCESS_DENIED);
+        throwLastError("reading a desktop that isn't shown");
+    }
     const std::size_t stride = static_cast<std::size_t>(width) * Image::BytesPerPixel;
     Image image = Image::fromRows(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
                                   {static_cast<const std::byte*>(bitmap.pixels), stride * static_cast<std::size_t>(height)}, stride);

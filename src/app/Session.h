@@ -46,6 +46,4 @@ private:
     unsigned reasons_ = 0;
 };
 
-[[nodiscard]] bool isLocked() noexcept;
-
 }  // namespace snip::app
