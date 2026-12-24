@@ -9,7 +9,6 @@
 
 #include <winrt/Windows.Foundation.Numerics.h>
 #include <winrt/Windows.UI.Input.h>
-#include <winrt/Windows.UI.h>
 
 #include <algorithm>
 #include <chrono>
@@ -192,37 +191,6 @@ void DrawWindow::useTool() {
     tool_ = found == own_.end() ? std::nullopt : std::optional(static_cast<Tool>(found - own_.begin()));
     const bool isEraser = active && active.try_as<xaml::Controls::InkToolbarEraserButton>();
     *isErasing_ = isEraser;
-    int number = 0;
-    std::ifstream("C:\\pointer-try.txt") >> number;
-    controls::pointerTry = number;
-    controls::pointerLog(std::string("useTool, ") + (tool_ ? "ours" : "Windows' own"));
-    const auto making = part<xaml::Controls::Canvas>(content_, L"Making");
-    static bool isBound = false;
-    if (!isBound) {
-        isBound = true;
-        making.PointerMoved([this](const auto&, const auto&) {
-            controls::pointerLog("the canvas above heard the pointer");
-            showPointer();
-        });
-        const auto onInkThread = [](const auto&, const winrt::Windows::UI::Core::PointerEventArgs&) {
-            controls::pointerLog("the ink's thread heard the pointer");
-            if (controls::pointerTry == 7 && controls::pointerWanted.load()) {
-                SetCursor(controls::pointerWanted);
-            }
-        };
-        eraserInput_.PointerHovering(onInkThread);
-        eraserInput_.PointerMoving(onInkThread);
-        eraserInput_.PointerPressing(onInkThread);
-        eraserInput_.PointerReleasing(onInkThread);
-    }
-    if (number == 3 || number == 8) {
-        making.Width(ink_.ActualWidth());
-        making.Height(ink_.ActualHeight());
-        making.Background(tool_ ? xaml::Media::SolidColorBrush(winrt::Windows::UI::Colors::Transparent()) : nullptr);
-    } else {
-        making.Background(nullptr);
-    }
-    ink_.InkPresenter().IsInputEnabled(number != 8 || !tool_);
     ink_.InkPresenter().InputProcessingConfiguration().Mode(tool_      ? InkInputProcessingMode::None
                                                             : isEraser ? InkInputProcessingMode::Erasing
                                                                        : InkInputProcessingMode::Inking);

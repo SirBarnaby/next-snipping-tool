@@ -872,6 +872,49 @@ void drawsOnOne(const Journey& journey) {
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "and it closes without a question");
 }
 
+// Many tools in quick turns, with strokes between them.
+void changesToolsOften(const Journey& journey) {
+    const auto before = journey.filesIn(journey.saved).size();
+    journey.take({300, 300, 900, 700});
+    if (journey.waitForFiles(before + 1, journey.saved) != before + 1) {
+        throw Missing("the snip to draw on isn't saved");
+    }
+    journey.click(journey.window(L"SnippingPreview", "the preview doesn't come"), L"Draw");
+    HWND const window = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
+    SetWindowPos(window, HWND_TOPMOST, 60, 60, 1100, 760, SWP_SHOWWINDOW);
+    sleepFor(2500);
+    const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
+    if (!sheet) {
+        throw Missing("the snip isn't in the window");
+    }
+    const auto on = [&](int x, int y) { return Point{sheet->place.left + x * sheet->place.width() / 600, sheet->place.top + y * sheet->place.height() / 400}; };
+    std::vector<Point> tools;
+    for (const wchar_t* tool : {L"Arrow", L"Box", L"Blur", L"Pencil", L"Highlighter", L"Eraser", L"Ballpoint pen", L"Text"}) {
+        const auto button = journey.reader.find(window, UIA_CustomControlTypeId, tool, false);
+        if (button) {
+            tools.push_back(middleOf(button->place));
+        }
+    }
+    say("        %zu tools\n", tools.size());
+    for (int i = 0; i < 60; ++i) {
+        glideTo(tools[static_cast<std::size_t>(i) % tools.size()], 60);
+        press();
+        letGo();
+        for (int k = 0; k < 6; ++k) {
+            glideTo(on(60 + 40 * k, 80 + 30 * k), 20);
+        }
+        if (i % 3 == 0) {
+            drag(on(60, 250), on(260, 340), 100);
+        }
+        if (tellIfHung(window) || !IsWindow(window)) {
+            say("        after %d changes\n", i + 1);
+            throw Missing("the window for drawing is gone or hangs");
+        }
+    }
+    expect(true, "60 quick changes of the tool");
+    closeDrawing();
+}
+
 void timesBoth() {
     const snip::SettingsStore store(L"Software\\Snipping");
     const Settings ours = store.load();
@@ -945,6 +988,22 @@ int wmain(int argc, wchar_t** argv) {
         journey.start();
         expect(waitUntil([] { return Link::find(Role::App) != nullptr; }, 20000), "the program starts");
         sleepFor(2000);
+        wchar_t which[32]{};
+        const bool isOften = GetEnvironmentVariableW(L"SNIP_TRY", which, 32) != 0 && std::wstring_view(which) == L"often";
+        if (isOften) {
+            takesAllOfIt(journey);
+            for (int i = 0; i < 8; ++i) {
+                say("Many tools in turn, %d\n", i + 1);
+                try {
+                    changesToolsOften(journey);
+                } catch (const std::exception& error) {
+                    expect(false, error.what());
+                    closeDrawing();
+                }
+            }
+            say("%d failed\ndone\n", failures);
+            return failures;
+        }
         const std::pair<const char*, std::function<void()>> steps[]{
             {"The whole screen, and nothing", [&] { takesAllOfIt(journey); }},
             {"Drawing", [&] {

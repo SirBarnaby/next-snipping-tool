@@ -7,34 +7,156 @@ permissions:
   contents: read
 
 jobs:
-  windows:
+  as-it-is:
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob1 /DNDEBUG /Zi" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG /INCREMENTAL:NO"
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF"
           cmake --build build --config Release --parallel --target Snipping SnipJourney
           exit $LASTEXITCODE
-      - name: Which pointer
+      - name: Let Windows write down why a program fell over
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key DumpFolder -Value 'C:\dumps' -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty $key DumpType -Value 2 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting' DontShowUI -Value 1 -PropertyType DWord -Force | Out-Null
+      - name: Try it
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
+          SNIP_TRY: often
           _NT_SYMBOL_PATH: srv*C:\symbols*https://msdl.microsoft.com/download/symbols
         run: |
-          Test-Path "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
           build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
           exit $LASTEXITCODE
       - name: What the app wrote
         if: ${{ !cancelled() }}
-        run: Get-Content C:\pointer-log.txt
-      - name: Where it hangs
+        run: if (Test-Path C:\pointer-log.txt) { Get-Content C:\pointer-log.txt }
+      - name: What fell over
         if: ${{ !cancelled() }}
-        run: if (Test-Path hung.txt) { Get-Content hung.txt } else { "it didn't" }
+        env:
+          _NT_SYMBOL_PATH: srv*C:\symbols*https://msdl.microsoft.com/download/symbols
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Application Hang','Windows Error Reporting'} -MaxEvents 12 -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated; $_.Message }
+          if (Test-Path hung.txt) { "it hung"; Get-Content hung.txt -TotalCount 400 }
+          Get-ChildItem C:\dumps -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table | Out-String
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          foreach ($dump in Get-ChildItem C:\dumps -Filter Snipping*.dmp -ErrorAction SilentlyContinue | Select-Object -First 2) {
+            & $cdb -z $dump.FullName -y "srv*C:\symbols*https://msdl.microsoft.com/download/symbols;$PWD\build\Release" -c ".lines;!analyze -v;.ecxr;k 60;~*k 30;q" 2>&1 | Select-Object -First 500
+          }
+          exit 0
       - name: The same snips as text
         if: ${{ !cancelled() }}
         run: |
           Compress-Archive -Path snips\* -DestinationPath snips.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+
+  pointer:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Take the experiment in
+        run: |
+          git config core.autocrlf false
+          git apply --whitespace=nowarn --ignore-whitespace try/pointer.patch
+          git status --short
+      - name: Build
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF"
+          cmake --build build --config Release --parallel --target Snipping SnipJourney
+          exit $LASTEXITCODE
+      - name: Let Windows write down why a program fell over
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key DumpFolder -Value 'C:\dumps' -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty $key DumpType -Value 2 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting' DontShowUI -Value 1 -PropertyType DWord -Force | Out-Null
+      - name: Try it
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          SNIP_TRY: pointer
+          _NT_SYMBOL_PATH: srv*C:\symbols*https://msdl.microsoft.com/download/symbols
+        run: |
+          build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
+          exit $LASTEXITCODE
+      - name: What the app wrote
+        if: ${{ !cancelled() }}
+        run: if (Test-Path C:\pointer-log.txt) { Get-Content C:\pointer-log.txt }
+      - name: What fell over
+        if: ${{ !cancelled() }}
+        env:
+          _NT_SYMBOL_PATH: srv*C:\symbols*https://msdl.microsoft.com/download/symbols
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Application Hang','Windows Error Reporting'} -MaxEvents 12 -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated; $_.Message }
+          if (Test-Path hung.txt) { "it hung"; Get-Content hung.txt -TotalCount 400 }
+          Get-ChildItem C:\dumps -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table | Out-String
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          foreach ($dump in Get-ChildItem C:\dumps -Filter Snipping*.dmp -ErrorAction SilentlyContinue | Select-Object -First 2) {
+            & $cdb -z $dump.FullName -y "srv*C:\symbols*https://msdl.microsoft.com/download/symbols;$PWD\build\Release" -c ".lines;!analyze -v;.ecxr;k 60;~*k 30;q" 2>&1 | Select-Object -First 500
+          }
+          exit 0
+      - name: The same snips as text
+        if: ${{ !cancelled() }}
+        run: |
+          Compress-Archive -Path snips\* -DestinationPath snips.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+
+  second-screen:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: What this machine has for drivers
+        run: |
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include\*\um\iddcx' -ErrorAction SilentlyContinue | ForEach-Object FullName
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include\wdf\umdf' -ErrorAction SilentlyContinue | ForEach-Object FullName
+          Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\2022\*\MSBuild\Microsoft\VC\v170\Platforms\x64\PlatformToolsets' -ErrorAction SilentlyContinue | ForEach-Object FullName
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Tools' -Recurse -Filter devcon.exe -ErrorAction SilentlyContinue | ForEach-Object FullName
+          Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution, PNPDeviceID
+      - name: Build Microsoft's own sample of a made-up screen
+        run: |
+          git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/microsoft/Windows-driver-samples samples
+          git -C samples sparse-checkout set video/IndirectDisplay
+          cd samples\video\IndirectDisplay
+          Get-ChildItem -Recurse -File | ForEach-Object FullName
+          Select-String -Path IddSampleDriver\Driver.cpp -Pattern 'MONITOR_COUNT' | ForEach-Object Line
+          $file = 'IddSampleDriver\Driver.cpp'
+          (Get-Content $file -Raw) -replace 'IDD_SAMPLE_MONITOR_COUNT\s*=\s*\d+', 'IDD_SAMPLE_MONITOR_COUNT = 1' | Set-Content $file -NoNewline
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          & $vs IddSampleDriver.sln /m /v:minimal /p:Configuration=Release /p:Platform=x64
+          Get-ChildItem -Recurse -Include *.inf, *.cat, *.cer, *.dll, *.exe | ForEach-Object FullName
+          exit $LASTEXITCODE
+      - name: Add it to this machine, which is thrown away afterwards
+        run: |
+          $where = Get-ChildItem samples -Recurse -Filter IddSampleDriver.cat | Select-Object -First 1 | ForEach-Object DirectoryName
+          $cer = Get-ChildItem samples -Recurse -Filter *.cer | Select-Object -First 1 | ForEach-Object FullName
+          if (-not $cer) {
+            (Get-AuthenticodeSignature "$where\IddSampleDriver.cat").SignerCertificate | Export-Certificate -FilePath made.cer | Out-Null
+            $cer = "$PWD\made.cer"
+          }
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          pnputil /add-driver "$where\IddSampleDriver.inf" /install
+          $app = Get-ChildItem samples -Recurse -Filter IddSampleApp.exe | Select-Object -First 1 | ForEach-Object FullName
+          $running = Start-Process $app -PassThru
+          Start-Sleep 20
+          "the program that holds it runs: $(-not $running.HasExited)"
+          pnputil /enum-devices /class Display
+          pnputil /enum-devices /class Monitor
+          Get-Content C:\Windows\INF\setupapi.dev.log -Tail 60
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | Format-List DeviceName, Bounds, Primary
+          DisplaySwitch.exe /extend
+          Start-Sleep 8
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Screens { delegate bool Each(IntPtr m, IntPtr d, ref R r, IntPtr p); [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; } [DllImport("user32")] static extern bool EnumDisplayMonitors(IntPtr d, IntPtr c, Each e, IntPtr p); [DllImport("shcore")] static extern int GetDpiForMonitor(IntPtr m, int k, out uint x, out uint y); [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr v); public static void Tell() { SetProcessDpiAwarenessContext((IntPtr)(-4)); EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr m, IntPtr d, ref R r, IntPtr p) => { uint x, y; GetDpiForMonitor(m, 0, out x, out y); Console.WriteLine("screen " + r.l + " " + r.t + " " + r.r + " " + r.b + ", " + x + " dpi"); return true; }, IntPtr.Zero); } }'
+          [Screens]::Tell()
+          exit 0

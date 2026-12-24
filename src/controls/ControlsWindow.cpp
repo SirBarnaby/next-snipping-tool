@@ -1,7 +1,6 @@
 #include "controls/ControlsWindow.h"
 
 #include "controls/WindowClass.h"
-#include "controls/Parts.h"
 #include "win/EvenIfItFails.h"
 #include "win/Handle.h"
 
@@ -202,14 +201,7 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
         case WM_MOVE:
             closeOpenMenus();
             break;
-        case WM_WINDOWPOSCHANGED:
-            watchChildren(window);
-            break;
-        case WM_SETCURSOR:
-            pointerLog("our window hears WM_SETCURSOR, hit " + std::to_string(LOWORD(data)) + ", for " + kindOf(reinterpret_cast<HWND>(wide)));
-            break;
         case WM_SETFOCUS:
-            watchChildren(window);
             SetFocus(island_);
             return 0;
         case WM_GETMINMAXINFO:

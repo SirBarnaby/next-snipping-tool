@@ -12,12 +12,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <atomic>
-#include <fstream>
-#include <map>
-#include <mutex>
-#include <set>
-#include <string>
 #include <string_view>
 
 // Small helpers for windows that are made of Windows' own controls.
@@ -65,64 +59,12 @@ inline void place(const xaml::FrameworkElement& element, double left, double top
     return GetKeyState(static_cast<int>(key)) < 0;
 }
 
-// An experiment: which way of setting the pointer counts.
-inline std::atomic<int> pointerTry = 0;
-inline std::atomic<HCURSOR> pointerWanted = nullptr;
-inline void pointerLog(const std::string& words) {
-    static std::mutex oneAtATime;
-    static std::set<std::string> said;
-    const std::scoped_lock lock(oneAtATime);
-    const std::string line = "try " + std::to_string(pointerTry) + ": " + words;
-    if (said.insert(line).second) {
-        std::ofstream("C:\\pointer-log.txt", std::ios::app) << line << "\n";
-    }
-}
-inline std::map<HWND, WNDPROC> watched;
-inline std::string kindOf(HWND window) {
-    char kind[128]{};
-    GetClassNameA(window, kind, 128);
-    return kind;
-}
-inline LRESULT CALLBACK hearPointer(HWND window, UINT message, WPARAM wide, LPARAM data) {
-    if (message == WM_SETCURSOR) {
-        pointerLog(kindOf(window) + " hears WM_SETCURSOR, hit " + std::to_string(LOWORD(data)) + ", for " + kindOf(reinterpret_cast<HWND>(wide)));
-        if (LOWORD(data) == HTCLIENT && pointerTry == 4 && pointerWanted.load()) {
-            SetCursor(pointerWanted);
-            return TRUE;
-        }
-    }
-    return CallWindowProcW(watched[window], window, message, wide, data);
-}
-inline void watchChildren(HWND top) {
-    EnumChildWindows(
-        top,
-        [](HWND child, LPARAM) -> BOOL {
-            if (!watched.contains(child)) {
-                const DWORD thread = GetWindowThreadProcessId(child, nullptr);
-                pointerLog("child " + kindOf(child) + (thread == GetCurrentThreadId() ? ", on this thread" : ", on another thread") +
-                           ", its pointer " + std::to_string(GetClassLongPtrW(child, GCLP_HCURSOR)));
-                if (thread == GetCurrentThreadId()) {
-                    watched[child] = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(child, GWLP_WNDPROC));
-                    SetWindowLongPtrW(child, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(hearPointer));
-                }
-            }
-            return TRUE;
-        },
-        0);
-}
-
 // The mouse pointer over our controls.
 inline void showCursor(winrt::Windows::UI::Core::CoreCursorType type) {
     using namespace winrt::Windows::UI::Core;
     if (const CoreWindow window = CoreWindow::GetForCurrentThread()) {
         window.PointerCursor(CoreCursor(type, 0));
     }
-    const wchar_t* const name = type == CoreCursorType::Cross ? IDC_CROSS : type == CoreCursorType::IBeam ? IDC_IBEAM : IDC_ARROW;
-    pointerWanted = LoadCursorW(nullptr, name);
-    if (pointerTry == 2) {
-        SetCursor(pointerWanted);
-    }
-    pointerLog("showCursor " + std::to_string(static_cast<int>(type)));
 }
 
 // Has Narrator say something that has just changed, without the focus moving there. Only elements
