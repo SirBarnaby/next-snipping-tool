@@ -37,7 +37,7 @@ void oneClickRemovesEveryExtra() {
     CHECK(!settings.previewPin && !settings.previewDraw && !settings.previewMove);
     CHECK(!settings.trayIcon && !settings.explorerMenu);
     // These change how things work, not how much there is to see.
-    CHECK(settings.pinOnEveryDesktop && settings.takeKeys.isOn && settings.keepSnipsForADay && settings.gifPointer);
+    CHECK(settings.pinOnEveryDesktop && settings.takeKeys.isOn && settings.keepSnipsForADay && settings.gifPointer && !settings.pointerInSnips);
 
     settings.guideLines = true;
     CHECK(lookOf(settings) == Look::Custom);

@@ -64,7 +64,14 @@ struct Tested {
                                                  inMenu();
                                              }
                                          },
-                                     .movePointer = [this](Point to) { note([&] { moved.push_back(to); }); }},
+                                     .movePointer = [this](Point to) { note([&] { moved.push_back(to); }); },
+                                     .drawPointer =
+                                         [](Image& screen, const capture::Pointer& pointer) {
+                                             constexpr std::uint32_t Green = 0xFF00FF00;
+                                             std::memcpy(screen.row(static_cast<std::uint32_t>(pointer.corner.y)).data() +
+                                                             static_cast<std::size_t>(pointer.corner.x) * 4,
+                                                         &Green, sizeof Green);
+                                         }},
                      SnipView::Known{.settings = settings, .folder = {}, .look = {}}, true);
     }
 
@@ -84,8 +91,7 @@ struct Tested {
         device.context->UpdateSubresource(picture->texture.Get(), 0, nullptr, image.pixels().data(), static_cast<UINT>(image.stride()), 0);
         const std::scoped_lock lock(mutex);
         if (followers[screen]) {
-            const capture::Pointer none{};
-            followers[screen]->take({.picture = std::move(picture), .pictureChanged = true, .changed = {}, .pointer = none});
+            followers[screen]->take({.picture = std::move(picture), .pictureChanged = true, .changed = {}, .pointer = pointers[screen]});
         }
     }
     void showBoth() {
@@ -140,6 +146,7 @@ struct Tested {
     graphics::Device device;
     std::mutex mutex;  // for the followers
     capture::Follower* followers[2]{};
+    capture::Pointer pointers[2];
     bool isReady = false;
     bool isOpen = false;
     bool isHearing = false;
@@ -222,6 +229,24 @@ void takesTheSameAreaAgain(const graphics::Device& device) {
     tested.key(Kind::Again);
     CHECK(tested.until([&] { return tested.taken.size() == 2; }) && !tested.isOpen);
     CHECK((tested.taken[1].where == Rect{6100, 200, 6400, 350}) && isCutFrom(tested.taken[1]));
+}
+
+void takesThePointerIfAsked(const graphics::Device& device) {
+    for (const bool isWanted : {false, true}) {
+        Settings settings;
+        settings.pointerInSnips = isWanted;
+        Tested tested(device, settings);
+        tested.pointers[0] = {.shape = std::make_shared<const capture::PointerShape>(), .corner = {200, 100}, .visible = true};
+        tested.key(Kind::Snip);
+        tested.showBoth();
+        CHECK(tested.until([&] { return tested.following() == 0; }));
+        // Whoever chooses sees it too.
+        const auto isGreen = [&] { return (pixelOf(tested.print(0), 200, 100) & 0xFF00) > 0x50 && (pixelOf(tested.print(0), 200, 100) & 0xFF00FF) == 0; };
+        CHECK(!isWanted || test::waitFor(isGreen, test::sleepBriefly));
+        tested.drag({Left.left + 150, Left.top + 50}, {Left.left + 300, Left.top + 150});
+        CHECK(tested.until([&] { return tested.taken.size() == 1; }));
+        CHECK((pixelOf(*tested.taken[0].picture, 50, 50) == 0xFF00FF00) == isWanted && isCutFrom(tested.taken[0]) != isWanted);
+    }
 }
 
 void copiesAColor(const graphics::Device& device) {
@@ -498,6 +523,7 @@ int main() {
         takesWhatIsDragged(device);
         takesTheSameAreaAgain(device);
         copiesAColor(device);
+        takesThePointerIfAsked(device);
         waitsForItsPictures(device);
         showsWhatIsChosen(device);
         drawsByHand(device);

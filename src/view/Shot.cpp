@@ -42,8 +42,8 @@ public:
                                                         static_cast<UINT>(image.stride()), 0);
                       picture->screen = area;
                       picture->appeared = asked;
-                      const capture::Pointer none{};
-                      follower.take({.picture = std::move(picture), .pictureChanged = true, .changed = {}, .pointer = none});
+                      const capture::Pointer pointer = capture::pointerWithGdi(area);
+                      follower.take({.picture = std::move(picture), .pictureChanged = true, .changed = {}, .pointer = pointer});
                   } catch (const std::exception&) {
                       follower.lost(capture::Loss::Screen);
                   }
@@ -92,8 +92,8 @@ std::vector<Sight> sightsOf(const std::vector<capture::Screens::One>& screens) {
     return sights;
 }
 
-std::shared_ptr<Shot> Shot::begin(const std::vector<Sight>& sights, Worker& reader, std::function<void()> news) {
-    auto shot = std::make_shared<Shot>(Token{}, sights, reader, std::move(news));
+std::shared_ptr<Shot> Shot::begin(const std::vector<Sight>& sights, Worker& reader, std::function<void()> news, DrawPointer drawPointer) {
+    auto shot = std::make_shared<Shot>(Token{}, sights, reader, std::move(news), std::move(drawPointer));
     // Only now, because the pictures can come at once, and then somebody has to own it.
     for (std::size_t i = 0; i < sights.size(); ++i) {
         // The shot is there for as long as this can be called, because it stops following first. To
@@ -111,10 +111,10 @@ std::shared_ptr<Shot> Shot::begin(const std::vector<Sight>& sights, Worker& read
     return shot;
 }
 
-Shot::Shot(Token, const std::vector<Sight>& sights, Worker& reader, std::function<void()> news)
-    : reader_(reader), news_(std::move(news)) {
+Shot::Shot(Token, const std::vector<Sight>& sights, Worker& reader, std::function<void()> news, DrawPointer drawPointer)
+    : reader_(reader), news_(std::move(news)), drawPointer_(std::move(drawPointer)) {
     for (const Sight& sight : sights) {
-        parts_.push_back({.area = sight.area, .device = sight.device, .picture = {}, .pixels = {}, .following = {}});
+        parts_.push_back({.area = sight.area, .device = sight.device, .picture = {}, .pixels = {}, .withPointer = {}, .following = {}});
     }
 }
 
@@ -127,15 +127,34 @@ void Shot::fix() {
 void Shot::read(std::size_t screen) {
     const Part& part = parts_[screen];
     const auto picture = part.picture->picture();
-    auto pixels = std::make_shared<const Image>(readerFor(part.device).read(*picture, picture->whole()));
+    Image read = readerFor(part.device).read(*picture, picture->whole());
+    std::shared_ptr<const capture::ScreenPicture> withPointer;
+    if (drawPointer_) {
+        const capture::Pointer pointer = part.picture->pointer();
+        withPointer = picture;
+        if (pointer.visible && pointer.shape) {
+            drawPointer_(read, pointer);
+            // Whoever chooses an area sees what will be in the snip.
+            auto drawn = std::make_shared<capture::ScreenPicture>(*picture);
+            drawn->texture = graphics::makeTexture(part.device, read.width(), read.height(), false);
+            part.device.context->UpdateSubresource(drawn->texture.Get(), 0, nullptr, read.pixels().data(), static_cast<UINT>(read.stride()), 0);
+            withPointer = std::move(drawn);
+        }
+    }
+    auto pixels = std::make_shared<const Image>(std::move(read));
     {
         const std::scoped_lock lock(mutex_);
         parts_[screen].pixels = std::move(pixels);
+        parts_[screen].withPointer = std::move(withPointer);
     }
     news_();
 }
 
 std::shared_ptr<const capture::ScreenPicture> Shot::picture(std::size_t screen) const {
+    if (drawPointer_) {
+        const std::scoped_lock lock(mutex_);
+        return parts_[screen].withPointer;
+    }
     return parts_[screen].picture->picture();
 }
 

@@ -30,13 +30,6 @@ constexpr wchar_t Layer[] = LR"(
   <Ellipse Stroke="White" Fill="{ThemeResource SystemControlHighlightAccentBrush}"/>
 </Canvas>)";
 
-void place(const xaml::FrameworkElement& element, double left, double top, double width, double height) {
-    xaml::Controls::Canvas::SetLeft(element, left);
-    xaml::Controls::Canvas::SetTop(element, top);
-    element.Width(width);
-    element.Height(height);
-}
-
 xaml::Media::RectangleGeometry shapeOf(const Rect& rect) {
     xaml::Media::RectangleGeometry shape;
     shape.Rect(rect);

@@ -9,7 +9,7 @@ namespace snip {
 
 // One line of the menu that a click with the right button opens on the preview.
 struct PreviewItem {
-    enum class Do { OpenFolder, Copy, Delete, Settings };
+    enum class Do { OpenFolder, Copy, CopyText, Delete, Settings };
     Do what{};
     std::wstring words;
     bool isChosen = false;
@@ -38,6 +38,7 @@ struct PinFacts {
 
 // `hasSnip` is false for a card that is about something else. Only what was saved has a folder to
 // open and a file to delete.
-[[nodiscard]] std::vector<PreviewItem> previewMenu(bool hasSnip, bool isSaved);
+// `canRead` if Windows can read what is written on it, which it can't on a GIF.
+[[nodiscard]] std::vector<PreviewItem> previewMenu(bool hasSnip, bool isSaved, bool canRead);
 
 }  // namespace snip

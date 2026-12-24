@@ -22,11 +22,17 @@ std::shared_ptr<const capture::ScreenPicture> SnipPicture::picture() const {
     return isReady_ ? newest_ : nullptr;
 }
 
+capture::Pointer SnipPicture::pointer() const {
+    const std::scoped_lock lock(mutex_);
+    return pointer_;
+}
+
 void SnipPicture::take(const capture::Frame& frame) noexcept {
     const bool isNow = [&] {
         const std::scoped_lock lock(mutex_);
         if (!isReady_) {
             newest_ = frame.picture;
+            pointer_ = frame.pointer;
         }
         return settle();
     }();

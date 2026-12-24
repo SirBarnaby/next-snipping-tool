@@ -21,6 +21,7 @@
 #include "core/Saving.h"
 #include "core/Settings.h"
 #include "draw/DrawWindow.h"
+#include "files/Png.h"
 #include "settings/SettingsWindow.h"
 #include "ui/PinWindow.h"
 #include "ui/PreviewWindow.h"
@@ -33,6 +34,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 
@@ -242,6 +244,24 @@ void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool d
     wait(alone, 700, step);
     const std::wstring ending = dark ? L"-dark.png" : L".png";
     keep(alone, window.window(), folder / (L"draw" + ending));
+    using Tool = draw::DrawWindow::Tool;
+    window.choose(Tool::Arrow);
+    window.drag({520, 420}, {330, 330});
+    window.choose(Tool::Box);
+    window.drag({560, 290}, {850, 450});
+    window.choose(Tool::Blur);
+    window.drag({60, 60}, {420, 105});
+    window.choose(Tool::Text);
+    window.drag({530, 425}, {530, 425});
+    window.type(L"This one is new");
+    wait(alone, 700, step);
+    keep(alone, window.window(), folder / (L"draw-writing" + ending));
+    window.choose(Tool::Blur);
+    window.drag({100, 80}, {100, 80});
+    wait(alone, 700, step);
+    keep(alone, window.window(), folder / (L"draw-blur" + ending));
+    const auto png = files::toPng(window.result());
+    std::ofstream(folder / (L"draw-result" + ending), std::ios::binary).write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
     window.run(draw::DrawWindow::Command::Crop);
     window.dragCrop(CropGrip::TopLeft, 150, 80);
     wait(alone, 700, step);
@@ -329,8 +349,10 @@ int wmain(int argc, wchar_t** argv) {
     int code = 0;
     const controls::Controls controls;
     try {
-        probe::requireVisibleDesktop();
         const Alone alone(wanted.contains(L"unseen"));
+        if (!alone.isUnseen()) {  // otherwise nothing is shown, so the screen doesn't matter
+            probe::requireVisibleDesktop();
+        }
         if (shows(L"settings")) {
             showSettings(alone, folder, wanted.contains(L"dark"));
         }

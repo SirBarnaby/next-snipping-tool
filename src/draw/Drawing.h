@@ -1,11 +1,14 @@
 #pragma once
 
 #include "core/Rect.h"
+#include "draw/Marks.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 namespace snip::draw {
@@ -13,13 +16,22 @@ namespace snip::draw {
 // A line drawn on a snip. The window knows what it looks like.
 using StrokeNumber = std::uint32_t;
 
+using Mark = std::variant<StrokeNumber, Blur, Words>;
+
 // What is on a snip at one moment.
 struct Sheet {
-    std::vector<StrokeNumber> strokes;  // from the back to the front
-    Rect crop;                          // the part of the picture that stays
+    std::vector<Mark> marks;  // from the back to the front
+    Rect crop;                // the part of the picture that stays
 
     friend bool operator==(const Sheet&, const Sheet&) = default;
 };
+
+[[nodiscard]] std::vector<StrokeNumber> strokesOf(const Sheet& sheet);
+[[nodiscard]] std::vector<Rect> blurredPlaces(const Sheet& sheet);
+
+// Which marks belong to the ground of the sheet: the blurs, and what lies at least partly under a
+// later one. Everything else lies above all of that: first the strokes, and then the words.
+[[nodiscard]] std::vector<bool> groundOf(const Sheet& sheet, const std::function<Rect(const Mark& mark)>& boundsOf);
 
 // Everything that was done to a snip, so that it can be undone. The snip itself never changes,
 // and neither does a stroke: it is there or not.
@@ -28,7 +40,7 @@ public:
     // With `isChanged` the picture itself has changes that aren't saved yet.
     explicit Drawing(const Rect& picture, bool isChanged = false)
         : picture_(picture),
-          steps_{{.strokes = {}, .crop = picture}},
+          steps_{{.marks = {}, .crop = picture}},
           saved_(isChanged ? std::nullopt : std::optional(steps_[0])) {}
 
     [[nodiscard]] const Rect& picture() const noexcept { return picture_; }
@@ -38,8 +50,17 @@ public:
     // nothing is none.
     void add(std::span<const StrokeNumber> strokes);
     void erase(std::span<const StrokeNumber> strokes);
+    // Everything but the blurs, since something is hidden there.
     void eraseAll();
     void cropTo(const Rect& area);
+    // Only what lies on the picture.
+    void blur(const Rect& area, std::uint64_t chance);
+    // Without any words there is nothing to write.
+    void write(Words words);
+    // Takes out one of the marks, whatever came after it. `which` is its place in now().
+    void remove(std::size_t which);
+    // The new words lie above everything, as if they were just written.
+    void rewrite(std::size_t which, Words words);
 
     [[nodiscard]] bool canUndo() const noexcept { return current_ > 0; }
     [[nodiscard]] bool canRedo() const noexcept { return current_ + 1 < steps_.size(); }

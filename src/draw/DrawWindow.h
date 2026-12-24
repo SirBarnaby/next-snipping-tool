@@ -10,16 +10,27 @@
 #include "draw/InkPicture.h"
 #include "win/Registry.h"
 
+#include <winrt/Windows.UI.Input.Inking.Core.h>
+#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
+#include <winrt/Windows.UI.Xaml.Shapes.h>
+
+#include <array>
+#include <atomic>
+#include <cstddef>
 #include <map>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace snip::draw {
 
 // The window for drawing on a snip. The pens, the highlighter, the eraser and the ruler are
 // Windows' own, as in its own app for screenshots, so they work with a mouse, a pen and a finger
-// alike. This adds undo, cropping and what the app does with the result.
+// alike. This adds undo, cropping, a few more tools and what the app does with the result.
 //
 // One unit in the window's sheet is one pixel of the snip, whatever the zoom and the scaling.
 class DrawWindow {
@@ -30,6 +41,7 @@ public:
         link::Message::Saved saved;
         bool isChanged = false;  // the picture shows more than the saved file
         std::wstring registry;  // remembers the pen
+        bool hasTools = true;   // arrow, box, text and blur
         bool isUnseen = false;
         // Those of DrawLife, without what the window does itself.
         std::function<DrawLife::Written(const Image& picture)> write;
@@ -52,9 +64,18 @@ public:
     enum class Command { Undo, Redo, Crop, Copy, Save, Done, Cancel };
     void run(Command command);
 
+    // What Windows' own ink doesn't have.
+    enum class Tool { Arrow, Box, Text, Blur };
+
     // For tests: as if these had just been drawn or rubbed out.
     void draw(const Strokes& strokes);
     void rubOut(std::span<const StrokeNumber> strokes);
+    void choose(Tool tool);
+    // With the button held down from one place to the other.
+    void drag(Point from, Point to, bool isEven = false);
+    void type(std::wstring_view words);  // where it was just begun
+    void rubOutAt(Point at, bool isPress) { eraseAt(at, isPress); }
+    [[nodiscard]] Rect chosenBlurPlace() const;
     void dragCrop(CropGrip grip, int right, int down);
     void answer(DrawLife::Answer answer);
     [[nodiscard]] const Drawing& drawing() const noexcept { return drawing_; }
@@ -62,16 +83,16 @@ public:
     [[nodiscard]] controls::ControlsWindow& window() noexcept { return window_; }
     [[nodiscard]] std::uint32_t shownStrokes() const;
     [[nodiscard]] bool isOn(Command command) const;
-    [[nodiscard]] Image result() const { return withInk(setup_.picture, strokesOf(drawing_.now()), drawing_.now().crop); }
+    [[nodiscard]] Image result() const { return drawnOn(setup_.picture, strokeOf(), drawing_.now()); }
 
 private:
-    using InkStroke = winrt::Windows::UI::Input::Inking::InkStroke;
-
     void bind();
     void bindCropFrame();
     [[nodiscard]] DrawLife::Written write(const Sheet& sheet) const;
     void step(const std::function<void()>& change);  // something was done, so everything is shown anew
-    void showInk();
+    // What was drawn is on the sheet: the ground, the strokes, and the words, in this order.
+    void showMarks();
+    void showInk(const std::vector<StrokeNumber>& wanted);
     void showSheet();
     void showCropFrame();
     void showProblem() const;
@@ -81,7 +102,32 @@ private:
     [[nodiscard]] bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
     void takeStrokes(const Strokes& strokes);
     [[nodiscard]] std::vector<StrokeNumber> numbersOf(const Strokes& strokes) const;
-    [[nodiscard]] Strokes strokesOf(const Sheet& sheet) const;
+    [[nodiscard]] StrokeOf strokeOf() const;
+
+    // ---- our own tools
+    void addTools();
+    void useTool();  // the one that was just chosen
+    void bindTools();
+    void press(Point at);
+    void moveTo(Point at, bool isEven);
+    void letGo();
+    void showMaking();
+    void addLine(Tool tool, std::span<const Spot> points);
+    void beginWriting(const Words& words, std::optional<std::size_t> instead);
+    void endWriting();
+    void showWriting() const;  // in the color and size that are chosen
+    [[nodiscard]] Words written() const;
+    [[nodiscard]] bool isWriting() const { return writing_ && !written().text.empty(); }
+    void chooseBlur(std::optional<std::size_t> which);
+    void removeBlur();
+    void eraseAt(Point at, bool isPress);
+    // The mark on top there, if it is of this kind.
+    template <typename Kind>
+    [[nodiscard]] std::optional<std::size_t> markAt(Point at) const;
+    [[nodiscard]] const controls::xaml::Controls::InkToolbarToolButton& buttonOf(Tool tool) const { return own_[static_cast<std::size_t>(tool)]; }
+    [[nodiscard]] std::pair<std::uint32_t, int> penOf(Tool tool) const;  // its color and size
+    [[nodiscard]] std::vector<std::pair<controls::xaml::Controls::InkToolbarPenButton, std::wstring>> pens() const;
+
     void loadPen();
     void savePen() const;
 
@@ -105,6 +151,34 @@ private:
         Point start;
     };
     std::optional<Drag> drag_;
+
+    mutable ui::Fonts fonts_;
+    controls::xaml::Media::Imaging::WriteableBitmap page_{nullptr};    // the snip as it came
+    controls::xaml::Media::Imaging::WriteableBitmap ground_{nullptr};  // with everything that belongs to its ground
+    std::vector<Mark> groundMarks_;  // what that shows
+    std::vector<Words> wordsShown_;
+    std::array<controls::xaml::Controls::InkToolbarToolButton, 4> own_{nullptr, nullptr, nullptr, nullptr};
+    std::optional<Tool> tool_;  // nothing while one of Windows' own is used
+    struct Making {
+        Point from;
+        Point to;
+        std::optional<std::size_t> held;  // the mark that lay there
+    };
+    std::optional<Making> making_;
+    controls::xaml::Shapes::Polyline line_;    // the arrow or box so far
+    controls::xaml::Shapes::Rectangle frame_;  // around a place that is being chosen, or that was
+    controls::xaml::Controls::Button removeBlur_;
+    struct Writing {
+        Point at;
+        std::optional<std::size_t> instead;  // of these words, which are changed
+        controls::xaml::Controls::TextBox box{nullptr};
+        controls::xaml::Controls::TextBox::TextChanged_revoker changed;  // it comes a little later, and we may be gone by then
+    };
+    std::optional<Writing> writing_;
+    controls::xaml::Media::SolidColorBrush writingColor_;
+    std::optional<std::size_t> chosenBlur_;
+    winrt::Windows::UI::Input::Inking::Core::CoreInkIndependentInputSource eraserInput_{nullptr};
+    std::shared_ptr<std::atomic<bool>> isErasing_ = std::make_shared<std::atomic<bool>>(false);  // read on Windows' own thread
     controls::SaveQuestion question_;
     std::optional<SaveAnswer> given_;
     bool isAsking_ = false;

@@ -84,6 +84,7 @@ add_library(snip_core STATIC
   src/core/WaitingNote.cpp
   src/draw/DrawLife.cpp
   src/draw/Drawing.cpp
+  src/draw/Marks.cpp
   src/link/Message.cpp
   src/settings/PageRows.cpp
   src/text/Text.cpp
@@ -132,6 +133,10 @@ if(MSVC)
   add_library(snip_clipboard STATIC src/clipboard/Clipboard.cpp)
   target_link_libraries(snip_clipboard PUBLIC snip_core snip_files shell32 user32)
 
+  # What is written on a snip, read by Windows itself.
+  add_library(snip_reader STATIC src/reader/TextReader.cpp)
+  target_link_libraries(snip_reader PUBLIC snip_core ole32 windowscodecs windowsapp)
+
   # How the app, the settings window and the GIF editor talk to each other.
   add_library(snip_link STATIC src/link/Link.cpp)
   target_link_libraries(snip_link PUBLIC snip_core user32)
@@ -166,7 +171,7 @@ if(MSVC)
   target_compile_definitions(snip_settings_window PUBLIC SNIP_VERSION="${PROJECT_VERSION}")
 
   # The window for drawing on a snip. It runs in a process of its own too.
-  add_library(snip_draw STATIC src/draw/DrawWindow.cpp src/draw/InkPicture.cpp)
+  add_library(snip_draw STATIC src/draw/DrawTools.cpp src/draw/DrawWindow.cpp src/draw/InkPicture.cpp)
   target_link_libraries(snip_draw PUBLIC snip_controls snip_ui d2d1 d3d11 dxgi)
   target_precompile_headers(snip_draw PRIVATE src/controls/Xaml.h)
 
@@ -195,7 +200,7 @@ if(MSVC)
     src/app/SnipSide.cpp
     src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC
-    snip_clipboard snip_draw snip_files snip_keys snip_link snip_recorder snip_settings snip_settings_window snip_ui
+    snip_clipboard snip_draw snip_files snip_keys snip_link snip_reader snip_recorder snip_settings snip_settings_window snip_ui
     snip_view
     advapi32 ole32 shell32 user32 windowscodecs wtsapi32)
 

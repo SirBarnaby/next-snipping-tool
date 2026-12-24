@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 // Small helpers for windows that are made of Windows' own controls.
@@ -39,6 +40,19 @@ template <typename Type>
 
 [[nodiscard]] inline xaml::Visibility visibleIf(bool condition) noexcept {
     return condition ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+}
+
+// On a canvas, in its units.
+inline void place(const xaml::FrameworkElement& element, double left, double top, double width, double height) {
+    xaml::Controls::Canvas::SetLeft(element, left);
+    xaml::Controls::Canvas::SetTop(element, top);
+    element.Width(width);
+    element.Height(height);
+}
+
+// 0xRRGGBB
+[[nodiscard]] inline winrt::Windows::UI::Color toColor(std::uint32_t color) noexcept {
+    return {255, static_cast<std::uint8_t>(color >> 16), static_cast<std::uint8_t>(color >> 8), static_cast<std::uint8_t>(color)};
 }
 
 [[nodiscard]] inline bool isDown(winrt::Windows::System::VirtualKey key) noexcept {

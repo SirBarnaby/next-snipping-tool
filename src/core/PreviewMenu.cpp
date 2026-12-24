@@ -4,7 +4,7 @@
 
 namespace snip {
 
-std::vector<PreviewItem> previewMenu(bool hasSnip, bool isSaved) {
+std::vector<PreviewItem> previewMenu(bool hasSnip, bool isSaved, bool canRead) {
     using Do = PreviewItem::Do;
     std::vector<PreviewItem> items;
     const auto add = [&](Do what, Text words) { items.push_back({.what = what, .words = std::wstring(text(words))}); };
@@ -13,6 +13,9 @@ std::vector<PreviewItem> previewMenu(bool hasSnip, bool isSaved) {
     }
     if (hasSnip) {
         add(Do::Copy, Text::Copy);
+    }
+    if (hasSnip && canRead) {
+        add(Do::CopyText, Text::CopyText);
     }
     if (hasSnip && isSaved) {
         add(Do::Delete, Text::Delete);
