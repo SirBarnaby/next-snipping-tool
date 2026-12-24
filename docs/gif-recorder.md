@@ -395,7 +395,7 @@ Measured with the probe `RecordingCost` on the test PC while nothing else kept i
 | A page scrolls in half of the screen, 3840 by 2160 | 88.0 ms | 74.9 ms | 166 of 301 | 17 of 301 |
 | A photo moves over the whole screen, 3840 by 2160 | 103.5 ms | 72.2 ms | 241 of 301 | 242 of 306 |
 
-So a video over a whole 4K screen can't be recorded well: four of five frames are missing. As a GIF it would hardly be of use either, since a second of it takes about 40 MB.
+So a video over a whole 4K screen can't be recorded well: four of five frames are missing. As a GIF it would hardly be of use either, since even so a second of it takes about 35 MB.
 
 While other programs keep every core busy, most frames are lost at 50 a second, also of a smaller recording. That was measured before the change and not again since.
 
