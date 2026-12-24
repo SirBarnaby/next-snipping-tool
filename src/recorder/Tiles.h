@@ -4,6 +4,7 @@
 #include "recorder/Area.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -23,6 +24,7 @@ struct TileGrid {
     [[nodiscard]] constexpr std::uint32_t down() const noexcept { return (height + Side - 1) / Side; }
     [[nodiscard]] constexpr std::size_t count() const noexcept { return std::size_t{across()} * down(); }
     [[nodiscard]] constexpr Area areaOf(std::size_t tile) const noexcept {
+        assert(tile < count());
         const auto left = static_cast<std::uint32_t>(tile % across()) * Side;
         const auto top = static_cast<std::uint32_t>(tile / across()) * Side;
         return {.left = left,
