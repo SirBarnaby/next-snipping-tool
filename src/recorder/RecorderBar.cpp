@@ -63,6 +63,8 @@ void destroy(HWND window) {
     }
 }
 
+Point pointIn(LPARAM where) { return {GET_X_LPARAM(where), GET_Y_LPARAM(where)}; }
+
 void place(HWND window, const Rect& rect) {
     SetWindowPos(window, nullptr, rect.left, rect.top, rect.width(), rect.height(),
                  SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
@@ -188,7 +190,9 @@ void RecorderBar::changeLook(const WindowsLook& look) {
     const auto measure = [this](std::wstring_view words, int size, int width) { return fonts_.measure(words, size, width); };
     const BarLayout tallest = layOutBar({.cannotRecordWindow = true},
                                         {.dpi = place_.dpi, .textPercent = look_.textPercent}, measure);
-    side_ = sideOfBar(place_.area, tallest.size.height, place_.workArea, place_.dpi);
+    tallest_ = tallest.size.height;
+    side_ = sideOfBar(place_.area, tallest_, place_.workArea, place_.dpi);
+    growsUp_ = wouldGrowUp();
     makeLine();
     tips_->setDark(look_.darkApps && !look_.highContrast);
     target_.Reset();
@@ -240,14 +244,14 @@ void RecorderBar::refresh() {
                                {.dpi = place_.dpi,
                                 .textPercent = look_.textPercent,
                                 .decimalPoint = decimalPoint(),
-                                .growsUp = side_ != BarSide::Below},
+                                .growsUp = growsUp_},
                                measure);
     const bool resized = next.size.width != layout_.size.width || next.size.height != layout_.size.height;
     const bool renamed = next.detailName != layout_.detailName;
     const bool differs = resized || renamed || next.timeWords != layout_.timeWords || next.detailWords != layout_.detailWords;
     layout_ = std::move(next);
     if (resized) {
-        barPlace_ = placeBar(side_, place_.area, layout_.size, place_.workArea, place_.dpi);
+        barPlace_ = placeNow();
         place(bar_, barPlace_);
     }
     if (resized || renamed) {
@@ -259,9 +263,27 @@ void RecorderBar::refresh() {
     }
     setCloaked(!control_.isVisible(now()));
     schedule();
+    tellPlace();
+}
+
+Rect RecorderBar::placeNow() const {
+    return corner_ ? placeBarAt(*corner_, layout_, place_.workArea)
+                   : placeBar(side_, place_.area, layout_.size, place_.workArea, place_.dpi);
+}
+
+// A message goes where there is room for it, so that the buttons stay.
+bool RecorderBar::wouldGrowUp() const {
+    return corner_ ? corner_->y + tallest_ > place_.workArea.bottom : side_ != BarSide::Below;
+}
+
+void RecorderBar::tellPlace() {
     const Rect seen = isCloaked_ ? Rect{} : barPlace_;
     if (std::exchange(toldPlace_, seen) != seen && actions_->moved) {
         actions_->moved(seen);
+    }
+    const Rect pointer = drag_ ? place_.screen : seen;
+    if (std::exchange(toldPointer_, pointer) != pointer && actions_->usesPointer) {
+        actions_->usesPointer(pointer);
     }
 }
 
@@ -329,7 +351,7 @@ void RecorderBar::draw() {
 }
 
 std::optional<std::size_t> RecorderBar::buttonAt(LPARAM where) const {
-    const Point point{GET_X_LPARAM(where), GET_Y_LPARAM(where)};
+    const Point point = pointIn(where);
     const auto found = std::ranges::find_if(
         layout_.buttons, [&](const BarLayout::ButtonPlace& button) { return button.place.contains(point); });
     return found == layout_.buttons.end() ? std::nullopt
@@ -340,6 +362,29 @@ void RecorderBar::setPointed(std::optional<std::size_t> button) {
     if (pointed_.button != button) {
         pointed_.button = button;
         InvalidateRect(bar_, nullptr, FALSE);
+    }
+}
+
+void RecorderBar::dragTo(Point pointer) {
+    const Point desktop{barPlace_.left + pointer.x, barPlace_.top + pointer.y};
+    const Rect wanted = barPlace_.moved(pointer.x - drag_->held.x, pointer.y - drag_->held.y);
+    const Rect next = placeBarAt(rowCorner(layout_, wanted), layout_, place_.workArea);
+    drag_->isOver = next.contains(desktop);
+    if (next != barPlace_) {
+        barPlace_ = next;
+        corner_ = rowCorner(layout_, next);
+        place(bar_, barPlace_);
+        tellPlace();
+    }
+}
+
+void RecorderBar::endDrag() {
+    if (const auto drag = std::exchange(drag_, std::nullopt)) {
+        control_.point(drag->isOver, now());
+        if (layout_.message.empty()) {  // or it would change sides under the eyes of whoever reads it
+            growsUp_ = wouldGrowUp();
+        }
+        refresh();
     }
 }
 
@@ -384,13 +429,17 @@ LRESULT RecorderBar::handle(UINT message, WPARAM first, LPARAM second) {
             TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = bar_};
             TrackMouseEvent(&leave);
             control_.point(true, now());
+            if (drag_) {
+                dragTo(pointIn(second));
+                return 0;
+            }
             // While a button is held down, no other one reacts.
             const auto under = buttonAt(second);
             setPointed(pointed_.pressed && under != pointed_.button ? pointed_.button : under);
             return 0;
         }
         case WM_MOUSELEAVE:
-            control_.point(false, now());
+            control_.point(drag_.has_value(), now());
             setPointed(std::nullopt);
             refresh();
             return 0;
@@ -400,11 +449,23 @@ LRESULT RecorderBar::handle(UINT message, WPARAM first, LPARAM second) {
             setPointed(buttonAt(second));
             pointed_.pressed = pointed_.button.has_value();
             SetCapture(bar_);
+            if (!pointed_.pressed) {
+                drag_ = {.held = pointIn(second)};
+                tellPlace();
+            }
             InvalidateRect(bar_, nullptr, FALSE);
             return 0;
         case WM_CAPTURECHANGED:
             pointed_.pressed = false;
+            endDrag();
             InvalidateRect(bar_, nullptr, FALSE);
+            return 0;
+        case WM_DPICHANGED:
+            // Also comes when the bar is first put on a screen of another scaling, which it knows.
+            if (const unsigned dpi = LOWORD(first); dpi != place_.dpi) {
+                place_.dpi = dpi;
+                changeLook(look_);
+            }
             return 0;
         case WM_LBUTTONUP:
             release(second);
@@ -417,6 +478,7 @@ LRESULT RecorderBar::handle(UINT message, WPARAM first, LPARAM second) {
 void RecorderBar::release(LPARAM where) {
     const std::optional<std::size_t> pressed = pointed_.pressed ? pointed_.button : std::nullopt;
     const Time when = pressedAt_;
+    endDrag();
     ReleaseCapture();
     if (pressed && buttonAt(where) == pressed) {
         const auto actions = actions_;  // stays, whatever becomes of the bar in there

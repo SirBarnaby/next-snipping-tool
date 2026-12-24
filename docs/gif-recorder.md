@@ -33,6 +33,8 @@ The words are in `src/text/English.inc`.
 
 If the area fills the screen there is no line, and the bar goes away after two seconds.
 
+The bar can be dragged by everything on it that isn't a button, for example when it lies over a maximized window. It stays whole on its screen, beside the taskbar, and where it was dropped until the recording ends.
+
 Rules:
 
 - Every key goes to the recorded app, also Esc. Only the app's own shortcuts are taken. The tray menu has Stop, Pause and Cancel, so the keyboard reaches them.
@@ -197,8 +199,8 @@ The pictures that `EditGif` makes have been looked at: 16 states in light and da
 ## Native look
 
 - The line around the area is drawn outside it, 1 pixel wide at 100% scaling, 2 at 200%, 3 at 300%, in the accent color, with an edge of 1 pixel on both sides: white inside, black outside. Nothing is dimmed there, so one edge alone could vanish. It is the app's shared part (`doubleOutlineAround` in `src/theme/AccentLine.h`), not our own drawing.
-- The bar sits 8 pixels below the area, aligned to its right side, with buttons of 40 pixels, in the scaling of the screen it is on. It moves above or into the area when there is no room.
-- The bar and the line stay out of the recording through the app's shared helper. They are layered windows, or DirectComposition windows that stay shown and are only cloaked. They are never hidden with `SW_HIDE`: measured on the test PC, an ordinary window leaves a black area after that, also when it is marked with `WDA_EXCLUDEFROMCAPTURE` again each time it is shown. See [stage0.md](stage0.md).
+- The bar sits 8 pixels below the area, aligned to its right side, with buttons of 40 pixels, in the scaling of the screen it is on. It starts above or in the area when there is no room. Once it was dragged, the buttons stay where they are, whatever the bar has to say. The bar and the line follow when Windows' scaling changes.
+- The mouse pointer isn't recorded either while it is on the bar or drags it. The bar and the line stay out of the recording through the app's shared helper. They are layered windows, or DirectComposition windows that stay shown and are only cloaked. They are never hidden with `SW_HIDE`: measured on the test PC, an ordinary window leaves a black area after that, also when it is marked with `WDA_EXCLUDEFROMCAPTURE` again each time it is shown. See [stage0.md](stage0.md).
 - Nothing in the bar moves while its numbers grow or when it is paused: "Paused" takes the place of the size. Only at 100 minutes it gets wider once, on the side away from the buttons.
 - The line is four thin windows. One window over the whole area would lie on what is recorded, and games and videos could run slower under it. Not measured yet.
 - In a full-screen recording the bar goes after 2 seconds, but not under the pointer. It comes back while paused, and for 5 seconds when a window doesn't allow recording.

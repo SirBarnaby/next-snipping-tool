@@ -23,8 +23,8 @@
 namespace snip::recorder {
 
 // The bar beside a recording and the line around its area. They are missing from every picture,
-// never take the keyboard, and exist only while something is recorded. For a thread with a
-// message loop.
+// never take the keyboard, and exist only while something is recorded. The bar can be dragged by
+// everything that isn't a button. For a thread with a message loop.
 class RecorderBar {
 public:
     struct Place {
@@ -45,6 +45,9 @@ public:
         // Where the bar is on the desktop, again whenever that changes. Empty while it can't be seen,
         // but not when it is destroyed, since whoever does that knows.
         std::function<void(const Rect& place)> moved = {};
+        // Where the pointer is busy with the bar, and so doesn't belong into the recording: on the bar,
+        // and anywhere on its screen while it is dragged.
+        std::function<void(const Rect& where)> usesPointer = {};
     };
 
     // Shows nothing until show(). `facts` is asked whenever something may have changed.
@@ -82,6 +85,11 @@ private:
     void setPointed(std::optional<std::size_t> button);
     [[nodiscard]] std::optional<std::size_t> buttonAt(LPARAM place) const;
     void release(LPARAM place);
+    void dragTo(Point pointer);
+    void endDrag();
+    [[nodiscard]] Rect placeNow() const;
+    [[nodiscard]] bool wouldGrowUp() const;
+    void tellPlace();
     void updateTooltips();
     void updateAutomation();
 
@@ -93,15 +101,24 @@ private:
     std::function<Facts()> facts_;
     std::shared_ptr<const Actions> actions_;
     BarSide side_;
+    int tallest_ = 0;             // with a message
+    std::optional<Point> corner_;  // see rowCorner(). Only once somebody has dragged the bar
+    bool growsUp_ = false;
     BarControl control_;
     bool wasPaused_ = false;
     BarLayout layout_;
     ui::Pointed pointed_;
     Time pressedAt_{};
+    struct Drag {
+        Point held;  // in the bar
+        bool isOver = true;  // the pointer, which can go further than the bar
+    };
+    std::optional<Drag> drag_;
     bool isShown_ = false;
     bool isCloaked_ = false;
     Rect barPlace_;
     Rect toldPlace_;
+    Rect toldPointer_;
 
     ComPtr<ID2D1Factory> factory_;
     ComPtr<ID2D1DCRenderTarget> target_;

@@ -246,7 +246,8 @@ void Recordings::showBar(std::uint64_t number, Entry& entry, const Wanted& wante
                                          case BarButton::Cancel: cancel(number, pressed); break;
                                      }
                                  },
-                             .moved = [this](const Rect& place) { say([this, place] { events_.barMoved(place); }); }});
+                             .moved = [this](const Rect& place) { say([this, place] { events_.barMoved(place); }); },
+                             .usesPointer = [&entry](const Rect& where) { entry.session->leaveOutPointerIn(where); }});
     if (!setup_.isTest) {
         entry.bar->show();
     }

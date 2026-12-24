@@ -131,6 +131,17 @@ BarSide sideOfBar(const Rect& area, int tallest, const Rect& workArea, unsigned 
     return area.top - workArea.top >= needed ? BarSide::Above : BarSide::Inside;
 }
 
+namespace {
+
+// Whole in the work area.
+Rect placeInside(int left, int top, ui::Size bar, const Rect& workArea) noexcept {
+    left = std::max(std::min(left, workArea.right - bar.width), workArea.left);
+    top = std::max(std::min(top, workArea.bottom - bar.height), workArea.top);
+    return {left, top, left + bar.width, top + bar.height};
+}
+
+}  // namespace
+
 Rect placeBar(BarSide side, const Rect& area, ui::Size bar, const Rect& workArea, unsigned dpi) noexcept {
     const int gap = look::scaled(FromArea, dpi);
     int right = area.right;
@@ -141,9 +152,15 @@ Rect placeBar(BarSide side, const Rect& area, ui::Size bar, const Rect& workArea
         right -= gap;
         top = std::min(area.bottom, workArea.bottom) - gap - bar.height;
     }
-    const int left = std::max(std::min(right, workArea.right) - bar.width, workArea.left);
-    top = std::max(std::min(top, workArea.bottom - bar.height), workArea.top);
-    return {left, top, left + bar.width, top + bar.height};
+    return placeInside(right - bar.width, top, bar, workArea);
+}
+
+Point rowCorner(const BarLayout& layout, const Rect& bar) noexcept {
+    return {bar.right, bar.top + layout.buttons.front().place.top};
+}
+
+Rect placeBarAt(Point corner, const BarLayout& layout, const Rect& workArea) noexcept {
+    return placeInside(corner.x - layout.size.width, corner.y - layout.buttons.front().place.top, layout.size, workArea);
 }
 
 }  // namespace snip::recorder

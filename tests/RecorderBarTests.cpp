@@ -4,6 +4,7 @@
 #include "Check.h"
 #include "capture/Screen.h"
 #include "recorder/ForbiddenWindows.h"
+#include "recorder/LineLayout.h"
 #include "recorder/RecorderBar.h"
 #include "win/Com.h"
 #include "win/OutOfPictures.h"
@@ -12,6 +13,7 @@
 #include <ole2.h>
 #include <uiautomation.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -24,6 +26,7 @@
 
 using namespace std::chrono_literals;
 using namespace snip::test;
+using snip::Point;
 using snip::Rect;
 using snip::Time;
 using snip::recorder::BarButton;
@@ -51,7 +54,8 @@ struct Desk {
                       bar.reset();
                   }
               },
-              .moved = [this](const Rect& place) { places.push_back(place); }})) {
+              .moved = [this](const Rect& place) { places.push_back(place); },
+              .usesPointer = [this](const Rect& where) { pointerAreas.push_back(where); }})) {
         bar->changeLook({});  // not as this PC is set
     }
 
@@ -70,9 +74,33 @@ struct Desk {
     snip::ui::Fonts fonts;
     RecorderBar::Facts facts{.length = Hundredths{340}, .bytes = 13'926};
     std::vector<Click> clicks;
-    std::vector<Rect> places;  // where the bar has said that it is
+    std::vector<Rect> places;        // where the bar has said that it is
+    std::vector<Rect> pointerAreas;  // and where the pointer is its own
     bool goesOnClick = false;
     std::unique_ptr<RecorderBar> bar;
+};
+
+Rect placeOf(HWND window) {
+    RECT place{};
+    GetWindowRect(window, &place);
+    return snip::capture::toRect(place);
+}
+
+// Holds the bar at its left end, where there is no button.
+struct Hand {
+    explicit Hand(HWND bar) : window(bar) { SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(3, 5)); }
+    // From where it is now. Windows gives the place in the window, wherever that has gone.
+    void moveBy(int right, int down) {
+        const Rect before = placeOf(window);
+        const Point at{mouse.x + right, mouse.y + down};
+        SendMessageW(window, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(at.x, at.y));
+        const Rect after = placeOf(window);
+        mouse = {at.x + before.left - after.left, at.y + before.top - after.top};
+    }
+    void letGo() const { SendMessageW(window, WM_LBUTTONUP, 0, MAKELPARAM(mouse.x, mouse.y)); }
+
+    HWND window;
+    Point mouse{3, 5};  // in the bar
 };
 
 // Those of this thread. Walking through all windows on the desktop is not safe while other
@@ -130,11 +158,7 @@ void standsBelowTheArea() {
 
 // So that nothing else of ours goes there.
 void saysWhereItIs() {
-    const auto placeNow = [](const Desk& desk) {
-        RECT place{};
-        GetWindowRect(desk.bar->window(), &place);
-        return snip::capture::toRect(place);
-    };
+    const auto placeNow = [](const Desk& desk) { return placeOf(desk.bar->window()); };
     const Desk desk;
     CHECK(!desk.places.empty() && desk.places.back() == placeNow(desk));
     const std::size_t before = desk.places.size();
@@ -152,6 +176,96 @@ void saysWhereItIs() {
     full.facts.paused = true;
     full.bar->update();
     CHECK(full.places.back() == placeNow(full));
+}
+
+void canBeDragged() {
+    Desk desk;
+    const HWND window = desk.bar->window();
+    const Rect start = placeOf(window);
+    CHECK(desk.pointerAreas.back() == start);
+    Hand hand(window);
+    CHECK(placeOf(window) == start && desk.pointerAreas.back() == Screen);  // a click alone moves nothing
+    hand.moveBy(-200, 60);
+    CHECK(placeOf(window) == start.moved(-200, 60) && desk.places.back() == start.moved(-200, 60));
+    hand.moveBy(10, -400);
+    const Rect dropped = start.moved(-190, -340);
+    CHECK(placeOf(window) == dropped && desk.places.back() == dropped);
+    hand.letGo();
+    CHECK(placeOf(window) == dropped && desk.pointerAreas.back() == dropped && desk.clicks.empty());
+    SendMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(90, 20));  // it was let go
+    CHECK(placeOf(window) == dropped);
+
+    // There it stays, whatever happens to the recording or to Windows.
+    desk.facts.paused = true;
+    desk.bar->update();
+    desk.facts.paused = false;
+    desk.bar->update();
+    CHECK(placeOf(window) == dropped);
+    desk.bar->changeLook({.textPercent = 200});
+    CHECK(placeOf(window).right == dropped.right && placeOf(window).top == dropped.top && placeOf(window).height() > 40);
+    desk.bar->changeLook({});
+    CHECK(placeOf(window) == dropped);
+
+    // A button is no handle.
+    SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, desk.middleOf(1));
+    SendMessageW(window, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(-300, 200));
+    SendMessageW(window, WM_LBUTTONUP, 0, MAKELPARAM(-300, 200));
+    CHECK(placeOf(window) == dropped && desk.clicks.empty());
+}
+
+void staysWholeWhileItIsDragged() {
+    const Desk desk;
+    const HWND window = desk.bar->window();
+    const auto size = desk.bar->layout().size;
+    Hand hand(window);
+    hand.moveBy(-5000, 5000);
+    CHECK(placeOf(window) == Rect(0, WorkArea.bottom - size.height, size.width, WorkArea.bottom));  // not over the taskbar
+    hand.moveBy(5050, -5000 - WorkArea.bottom);
+    CHECK(placeOf(window).top == 0 && placeOf(window).left >= 0);
+    hand.moveBy(9000, 0);
+    CHECK(placeOf(window) == Rect(1920 - size.width, 0, 1920, size.height));
+    hand.letGo();
+    CHECK(desk.pointerAreas.back() == placeOf(window));
+}
+
+// Over a whole screen it goes after a moment, and comes back where it was put.
+void isWhereItWasPutAfterAPause() {
+    Desk full(Screen);
+    const HWND window = full.bar->window();
+    Hand hand(window);
+    hand.moveBy(-700, -500);
+    const Rect dropped = placeOf(window);
+    Sleep(2100);
+    full.bar->update();
+    CHECK(full.places.back() == dropped);  // not while somebody holds it
+    hand.moveBy(3000, 0);                  // the mouse is beyond the end of the screen, and the bar isn't
+    hand.moveBy(-3000, 0);
+    CHECK(placeOf(window) == dropped);
+    hand.letGo();
+    SendMessageW(window, WM_MOUSELEAVE, 0, 0);
+    Sleep(2100);
+    full.bar->update();
+    CHECK(full.places.back().empty() && full.pointerAreas.back().empty());
+    full.facts.paused = true;
+    full.bar->update();
+    CHECK(full.places.back() == dropped);
+}
+
+void followsTheScaling() {
+    const Desk desk;
+    const HWND window = desk.bar->window();
+    const Rect before = placeOf(window);
+    const RECT suggested{0, 0, 10, 10};
+    SendMessageW(window, WM_DPICHANGED, MAKEWPARAM(192, 192), reinterpret_cast<LPARAM>(&suggested));
+    CHECK(placeOf(window).height() == 80 && placeOf(window).right == before.right && placeOf(window).top == 716);
+    const auto line = windowsNamed(L"SnipRecordingLine");
+    const auto wanted = snip::recorder::layOutLine({500, 300, 900, 700}, Screen, 192, {});
+    CHECK(line.size() == 4 && wanted.size() == 4);
+    for (const HWND side : line) {
+        CHECK(std::ranges::find(wanted, placeOf(side), &snip::recorder::LineSide::window) != wanted.end());
+    }
+    SendMessageW(window, WM_DPICHANGED, MAKEWPARAM(96, 96), reinterpret_cast<LPARAM>(&suggested));
+    CHECK(placeOf(window) == before);
 }
 
 void tellsWhichButton() {
@@ -339,6 +453,10 @@ int main() {
     staysOutOfTheWay();
     standsBelowTheArea();
     saysWhereItIs();
+    canBeDragged();
+    staysWholeWhileItIsDragged();
+    isWhereItWasPutAfterAPause();
+    followsTheScaling();
     tellsWhichButton();
     canGoInAClick();
     followsTheRecording();

@@ -142,6 +142,30 @@ void placesThePointerInTheArea() {
     CHECK(result.clip.frames.back().pointer.left == 5 && result.clip.frames.back().pointer.top == 8);
 }
 
+// Its tip counts, not its corner. Outside of that place it is there again.
+void leavesThePointerOutWhereItIsBusyWithTheBar() {
+    const auto shape = std::make_shared<const snip::capture::PointerShape>(snip::capture::PointerShape{
+        .kind = snip::capture::PointerShape::Kind::Color, .width = 4, .height = 4, .stride = 16, .hotspot = {2, 2},
+        .bytes = std::vector<std::byte>(64, std::byte{0xFF})});
+    Desk desk;
+    const auto at = [&](int x, int y) { return Pointer{.shape = shape, .corner = {x, y}, .visible = true}; };
+    desk.show(0ms, {Whole}, at(25, 58));
+    desk.follower.leaveOutPointerIn({Area.left + 10, Area.top + 10, Area.right, Area.bottom});  // from 30, 60 on the screen
+    desk.show(100ms, {}, at(28, 57));  // the tip is a pixel above it
+    desk.show(200ms, {}, at(28, 58));
+    desk.show(300ms, {}, at(40, 70));  // nothing new in the recording
+    desk.show(400ms, {}, at(27, 70));
+    desk.follower.leaveOutPointerIn({});
+    desk.show(500ms, {}, at(40, 70));
+    desk.recorder.stop(Start + 600ms);
+    const Result result = desk.finished();
+    std::vector<bool> isThere;
+    for (const auto& frame : result.clip.frames) {
+        isThere.push_back(frame.pointer.shape != nullptr);
+    }
+    CHECK((isThere == std::vector{true, true, false, true, true}));
+}
+
 // The first picture of a screen where nothing moves comes a little late. The GIF starts with it.
 void recordsAStillScreen() {
     Desk desk;
@@ -272,6 +296,7 @@ int main() {
     movesAreasIntoThePicture();
     readsOnlyWhatConcernsTheArea();
     placesThePointerInTheArea();
+    leavesThePointerOutWhereItIsBusyWithTheBar();
     recordsAStillScreen();
     endsWithTheScreenItBeganOn();
     goesOnAfterAnAdminPrompt();
