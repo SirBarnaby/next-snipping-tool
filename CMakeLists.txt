@@ -113,6 +113,7 @@ if(MSVC)
     src/view/ScreenLayers.cpp
     src/view/Shot.cpp
     src/view/SnipPicture.cpp
+    src/win/Alarm.cpp
     src/win/Inbox.cpp
     src/win/OutOfPictures.cpp
     src/win/SeenWatch.cpp

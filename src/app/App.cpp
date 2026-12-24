@@ -162,40 +162,9 @@ bool App::step(DWORD longestWaitMs) {
     if (isClosed_) {
         return false;
     }
-    if (looksForFoldersAt_) {
-        const ULONGLONG time = GetTickCount64();
-        if (time >= *looksForFoldersAt_) {
-            lookForFolders();
-        } else {
-            longestWaitMs = std::min(longestWaitMs, static_cast<DWORD>(*looksForFoldersAt_ - time));
-        }
-    }
-    if (takesLongAt_) {
-        const ULONGLONG time = GetTickCount64();
-        if (time >= *takesLongAt_) {
-            takesLongAt_.reset();
-            saving_.gifTakesLong();
-            refreshCard();
-        } else {
-            longestWaitMs = std::min(longestWaitMs, static_cast<DWORD>(*takesLongAt_ - time));
-        }
-    }
-    if (looksAgainAt_) {
-        const ULONGLONG time = GetTickCount64();
-        if (time >= *looksAgainAt_) {
-            releaseUnneeded();
-        } else {
-            longestWaitMs = std::min(longestWaitMs, static_cast<DWORD>(*looksAgainAt_ - time));
-        }
-    }
-    const HANDLE changes[] = {store_.watch().changed(), look_.changed()};
-    const DWORD got = MsgWaitForMultipleObjectsEx(static_cast<DWORD>(std::size(changes)), changes, longestWaitMs, QS_ALLINPUT,
-                                                  MWMO_INPUTAVAILABLE);
-    if (got == WAIT_OBJECT_0) {
-        readSettingsAgain();
-    } else if (got == WAIT_OBJECT_0 + 1) {
-        readLookAgain();
-    }
+    // Everything comes as a message. In the loops of Windows' own windows this one stands still, so nothing
+    // may hang on it.
+    MsgWaitForMultipleObjectsEx(0, nullptr, longestWaitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     MSG message;
     while (!isClosed_ && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
         if (message.message == WM_QUIT) {
@@ -324,8 +293,7 @@ SnipNumber App::gifStopped(std::uint64_t recording, std::shared_ptr<const Image>
     const SnipNumber snip = addGif(recording, std::move(still), where);
     begin(snip);
     saving_.gifStopped(snip, std::move(note));
-    constexpr ULONGLONG LongMs = 1000;
-    takesLongAt_ = GetTickCount64() + LongMs;
+    takesLong_.set(std::chrono::seconds(1));
     update();
     return snip;
 }
@@ -341,7 +309,7 @@ void App::gifFinished(std::uint64_t recording, const std::wstring& file) {
     const auto job = saving_.gifFinished(*snip, known.mustCopy ? Saving::Clipboard::Copied : Saving::Clipboard::HasNewer);
     files_->addFile(*snip, recording, file, known.stem, known.stopped, job ? std::optional(job->folder) : std::nullopt);
     if (*snip == shown_) {
-        takesLongAt_.reset();
+        takesLong_.stop();
     }
     update();
 }
@@ -354,7 +322,7 @@ void App::gifFailed(std::uint64_t recording, const Card& card) {
         saving_.gifFailed(*snip);
         known_.erase(*snip);
         if (*snip == shown_) {
-            takesLongAt_.reset();
+            takesLong_.stop();
         }
     }
     show(std::move(notice));
@@ -410,7 +378,7 @@ void App::releaseUnneeded() {
             letGo(known);
         }
     }
-    looksAgainAt_.reset();
+    looksAgain_.stop();
     if (onlyRecent.empty()) {
         return;
     }
@@ -418,8 +386,7 @@ void App::releaseUnneeded() {
         letGo(known_[snip]);
     }
     // The day passes, and others fill the disk, also while nobody does anything here.
-    constexpr ULONGLONG TenMinutes = 10 * 60 * 1000;
-    looksAgainAt_ = GetTickCount64() + TenMinutes;
+    looksAgain_.set(std::chrono::minutes(10));
 }
 
 // Whatever else wants one reads it from the file.
@@ -1086,7 +1053,7 @@ std::optional<Card> App::card() const {
 }
 
 void App::lookForFolders() {
-    looksForFoldersAt_.reset();
+    looksForFolders_.stop();
     const auto wanted = saving_.waitedFor();
     if (wanted.empty() || std::exchange(isLookingForFolders_, true)) {
         return;
@@ -1114,9 +1081,8 @@ void App::update() {
     refreshTray();
     releaseUnneeded();
     dropPictures();
-    constexpr ULONGLONG BetweenLooks = 10'000;
-    if (saving_.waiting() > 0 && !looksForFoldersAt_ && !isLookingForFolders_) {
-        looksForFoldersAt_ = GetTickCount64() + BetweenLooks;
+    if (saving_.waiting() > 0 && !looksForFolders_.isSet() && !isLookingForFolders_) {
+        looksForFolders_.set(std::chrono::seconds(10));
     }
 }
 
@@ -1404,6 +1370,7 @@ void App::keepFolders() {
 
 void App::readSettingsAgain() {
     store_.watch().listenAgain();
+    settingsChange_.again();
     const bool wasInExplorer = settings_.explorerMenu;
     settings_ = store_.load();
     if (settings_.explorerMenu != wasInExplorer) {
@@ -1424,7 +1391,9 @@ void App::readSettingsAgain() {
 }
 
 void App::readLookAgain() {
-    if (look_.readAgain()) {
+    const bool isOther = look_.readAgain();
+    lookChange_.again();
+    if (isOther) {
         showLook();
         refreshTray();
     }
