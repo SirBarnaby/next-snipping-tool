@@ -21,16 +21,18 @@ public:
     void setPointedAt(Time now, bool pointedAt) noexcept { set(now, isPointedAt_, pointedAt); }
     void setSnipping(Time now, bool snipping) noexcept { set(now, isSnipping_, snipping); }
     void setAway(Time now, bool away) noexcept { set(now, isAway_, away); }
+    // A window for the same snip is open, and the preview is in its way.
+    void setAside(Time now, bool aside) noexcept { set(now, isAside_, aside); }
 
     [[nodiscard]] bool isOpen() const noexcept { return isOpen_; }
     // It hides while a snip is chosen, so that it never covers what is to be snipped.
-    [[nodiscard]] bool isVisible() const noexcept { return isOpen_ && !isSnipping_; }
+    [[nodiscard]] bool isVisible() const noexcept { return isOpen_ && !isSnipping_ && !isAside_; }
     // How long it still has, or nothing while its time stands still.
     [[nodiscard]] std::optional<Time> left(Time now) const noexcept;
 
 private:
     [[nodiscard]] bool runs() const noexcept {
-        return isOpen_ && !staysOpen_ && !isPointedAt_ && !isSnipping_ && !isAway_;
+        return isOpen_ && !staysOpen_ && !isPointedAt_ && !isSnipping_ && !isAway_ && !isAside_;
     }
     void set(Time now, bool& what, bool value) noexcept;
 
@@ -39,6 +41,7 @@ private:
     bool isPointedAt_ = false;
     bool isSnipping_ = false;
     bool isAway_ = false;
+    bool isAside_ = false;
     Time left_{};   // when it last began to run
     Time since_{};  // when that was
 };

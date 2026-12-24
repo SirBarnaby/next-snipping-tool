@@ -668,8 +668,24 @@ std::shared_ptr<const Image> App::pictureOf(SnipNumber snip) const {
 }
 
 void App::editorEnded(std::uint64_t recording, bool crashed, bool wasSnip) {
+    setOpen(recording, wasSnip, false);
     if (crashed) {
         addTrouble({.recording = recording, .isSnip = wasSnip, .editor = nullptr, .why = {}});
+    } else {
+        refreshCard();
+    }
+}
+
+void App::editorOpened(std::uint64_t recording, bool isSnip) {
+    setOpen(recording, isSnip, true);
+    refreshCard();
+}
+
+void App::setOpen(std::uint64_t recording, bool isSnip, bool isOpen) {
+    for (auto& [snip, known] : known_) {
+        if ((isSnip ? known.taken : known.recording) == recording && (known.recording == 0) == isSnip) {
+            known.isOpen = isOpen;
+        }
     }
 }
 
@@ -749,6 +765,9 @@ void App::refreshCard() {
     } else {
         preview_.show(std::move(*card), {}, {});
     }
+    // Only now, or for a moment the card from before would be back.
+    const auto known = known_.find(shown_);
+    preview_.setAside(!isAboutNotice && troubles_.empty() && !saving_.card()->staysOpen && known != known_.end() && known->second.isOpen);
     playOnCard();
 }
 

@@ -72,6 +72,16 @@ void standsAtTheLowerRight() {
     CHECK((placePreview({0, 0, 1920, 1040}, 276, 300, 16, {1700, 200, 1900, 900}) == Rect{1408, 724, 1684, 1024}));  // no room above it
 }
 
+void stepsAside() {
+    using namespace std::chrono_literals;
+    PreviewStay stay;
+    stay.show(0ms, 10000ms, false);
+    stay.setAside(4000ms, true);
+    CHECK(stay.isOpen() && !stay.isVisible() && !stay.left(60000ms));
+    stay.setAside(70000ms, false);
+    CHECK(stay.isVisible() && stay.left(70000ms) == 6000ms);
+}
+
 void leavesToTheRight() {
     using namespace std::chrono_literals;
     const auto at = [](PreviewStay::Time after) { return previewLeaving(1000ms, 1000ms + after, 300); };
@@ -92,6 +102,7 @@ int main() {
     standsStillWhenItShould();
     tellsAPressFromASwipe();
     standsAtTheLowerRight();
+    stepsAside();
     leavesToTheRight();
     return snip::test::checkResult();
 }

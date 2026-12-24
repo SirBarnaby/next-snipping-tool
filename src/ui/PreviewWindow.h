@@ -61,6 +61,8 @@ public:
 
     void setSnipping(bool snipping);
     void setAway(bool away);
+    // Steps aside for another window about the same thing, and then comes back for its usual time.
+    void setAside(bool aside);
     void setLook(const WindowsLook& look, bool sizeOfWindowsOwn);
     // Another window of ours that has to stay in reach, or an empty place if there is none.
     void keepClearOf(const Rect& other);
@@ -109,6 +111,7 @@ private:
     Rect keepClearOf_;
 
     PreviewStay stay_;
+    bool isAside_ = false;
     std::optional<PreviewStay::Time> slidesSince_;
     int slidesFrom_ = 0;  // to the right of its place, after a swipe
     Pointed pointed_;

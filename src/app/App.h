@@ -125,6 +125,8 @@ public:
     void setAway(bool away);
     void setScreenOff(bool isOff) { rest(Pins::Rest::ScreenIsOff, isOff); }
     // The process of an editor is gone. One that ended by a fault has lost what was changed.
+    // Its window is there now. The card about the same snip or GIF steps aside until it is closed.
+    void editorOpened(std::uint64_t recording, bool isSnip);
     void editorEnded(std::uint64_t recording, bool crashed, bool wasSnip = false);
 
     [[nodiscard]] const Saving& saving() const noexcept { return saving_; }
@@ -152,6 +154,7 @@ private:
         std::wstring unchangedFile;
         SavedFile saved;
         Rect place;                // where on the desktop it was snipped
+        bool isOpen = false;       // in a window for drawing or in the GIF editor
         HWND editor = nullptr;     // waits to hear what became of it
         int asked = 0;             // how often it still waits for that
         // Only for a GIF
@@ -199,6 +202,7 @@ private:
     void ask(Known& known, HWND from);
     void answer(Known& known, link::Message message);
     void addTrouble(const EditorTrouble& trouble);
+    void setOpen(std::uint64_t recording, bool isSnip, bool isOpen);
     [[nodiscard]] SnipNumber numberFor(const link::Message& message);
     [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
     void draw(SnipNumber snip);

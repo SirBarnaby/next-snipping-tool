@@ -718,6 +718,31 @@ void playsAGifOnItsCard() {
     }
 }
 
+void stepsAsideForItsEditor() {
+    const Place place(L"aside");
+    Tested tested(place);
+    Editor window(place.name());
+    tested.app.chooseFolder(place.at(L"Client work"));
+    tested.snip();
+    CHECK(tested.waitForCard(L"Saved to Client work [Stop saving] [Pin] [Draw] [Move]"));
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }) && tested.app.preview().isVisible());  // until its window is there
+    const std::uint64_t first = tested.drawing.taken;
+    tested.app.editorOpened(first, true);
+    CHECK(!tested.app.preview().isVisible() && tested.app.card().has_value());
+    CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = first, .isSnip = true, .file = drawnFile(place, 0x90)}));
+    CHECK(tested.waitFor([&] { return window.heard.size() == 1; }) && !tested.app.preview().isVisible());
+    tested.app.editorEnded(first, false, true);
+    CHECK(tested.app.preview().isVisible() && tested.shown().starts_with(L"Saved to Client work"));
+
+    // The next snip has its card, whatever is still open.
+    tested.app.editorOpened(first, true);
+    tested.snip();
+    CHECK(tested.app.preview().isVisible());
+    tested.app.editorEnded(first, true, true);
+    CHECK(tested.shown().starts_with(L"Couldn't save the changes.") && tested.app.preview().isVisible());
+}
+
 void makesRoomForARecording() {
     const Place place(L"makesroom");
     Tested tested(place);
@@ -1074,6 +1099,7 @@ int main() {
     finishesAGif();
     playsAGifOnItsCard();
     keepsAPictureOfEachGif();
+    stepsAsideForItsEditor();
     makesRoomForARecording();
     aRecordingThatComesToNothing();
     keepsNoCopyIfNotAsked();

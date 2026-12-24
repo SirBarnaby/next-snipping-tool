@@ -194,6 +194,17 @@ void PreviewWindow::setSnipping(bool snipping) {
     refresh();
 }
 
+void PreviewWindow::setAside(bool aside) {
+    if (std::exchange(isAside_, aside) == aside) {
+        return;
+    }
+    stay_.setAside(now(), aside);
+    if (!aside && stay_.isOpen()) {
+        stay_.show(now(), std::max(options_.leastStay, windowsStay()), card_.staysOpen);
+    }
+    refresh();
+}
+
 void PreviewWindow::setAway(bool away) {
     stay_.setAway(now(), away);
     refresh();
