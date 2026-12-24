@@ -84,7 +84,8 @@ void keepPicture(const Journey& journey, const std::wstring& name) {
 // In Windows' own window for that.
 void chooseThere(const Journey& journey, const fs::path& folder) {
     HWND const window = journey.window(L"#32770", "the window for choosing a folder doesn't open", 15000);
-    SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);  // above the paper
+    HWND const paper = FindWindowW(L"ProbePaper", nullptr);
+    ShowWindow(paper, SW_HIDE);  // it is always on top, and would lie over that window
     sleepFor(1500);
     say("        the keyboard is at \"%ls\"\n", journey.reader.focused().c_str());
     write(folder.wstring());
@@ -92,9 +93,13 @@ void chooseThere(const Journey& journey, const fs::path& folder) {
     keepPicture(journey, L"a folder is written");
     // With the Enter key it often only opens the folder, or stays as it is when that is open already.
     journey.click(window, L"Select Folder");
-    if (!waitUntil([] { return seenWindow(L"#32770") == nullptr; }, 5000)) {
+    const bool isGone = waitUntil([] { return seenWindow(L"#32770") == nullptr; }, 10000);
+    if (!isGone) {
         keepPicture(journey, L"it doesn't take the folder");
         tap(VK_ESCAPE, 3);
+    }
+    ShowWindow(paper, SW_SHOWNA);
+    if (!isGone) {
         throw Missing("the window for choosing a folder doesn't take it");
     }
 }
