@@ -74,17 +74,21 @@ winrt::Windows::Foundation::TimeSpan asTimeSpan(std::chrono::nanoseconds time) {
 
 }  // namespace
 
-EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
-    : window_({.title = titleWords(setup.recording.saved.place),
-               .size = {1048, 788},
-               .least = {640, 480},
-               .unseen = setup.unseen}),
+controls::ControlsWindow::Options EditorWindow::options(const std::wstring& place, bool unseen) {
+    return {.title = titleWords(place), .size = {1048, 788}, .least = {640, 480}, .unseen = unseen};
+}
+
+EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_ptr<controls::ControlsWindow> window)
+    : ownWindow_(window ? std::move(window)
+                        : std::make_unique<controls::ControlsWindow>(options(setup.recording.saved.place, setup.unseen))),
+      window_(*ownWindow_),
       content_(load(WindowMarkup)),
       model_(setup.recording.clip, setup.recording.edited),
       threads_(std::min(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), MostThreads),
                [this] { background_.join(); }),
       gif_(setup.recording.latest(), setup.recording.gifBytes, setup.newFile, threads_,
-           [this] { inbox_.add([this] { showFinished(); }); }, FinishedGif::ShortestWait, [this] { background_.join(); }),
+           [this] { inbox_.add([this] { showFinished(); }); }, FinishedGif::ShortestWait, [this] { background_.join(); },
+           setup.file),
       life_(model_,
             {.recording = setup.recording.number,
              .recorded = setup.recording.latest(),

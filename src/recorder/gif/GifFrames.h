@@ -32,6 +32,8 @@ public:
     // last one, and slow for one before it, because each is drawn over those before. A damaged
     // frame leaves the picture as it was.
     [[nodiscard]] const Image& picture(std::size_t frame);
+    // Whether there was such a one so far.
+    [[nodiscard]] bool isDamaged() const noexcept { return isDamaged_; }
 
 private:
     struct Place {
@@ -43,7 +45,7 @@ private:
     enum class Afterwards { Stays, IsCleared, GoesBack };
 
     void open(IStream& stream);
-    void draw(std::size_t frame);
+    [[nodiscard]] bool draw(std::size_t frame);  // false if it is damaged
     void leave();
     [[nodiscard]] bool readPixels(IWICBitmapFrameDecode& frame, const Place& place);
 
@@ -53,6 +55,7 @@ private:
 
     Image picture_;
     std::size_t drawn_ = 0;  // how many frames are in it
+    bool isDamaged_ = false;
     // What becomes of the last one when its time is over.
     Afterwards afterwards_ = Afterwards::Stays;
     Place place_;

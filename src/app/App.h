@@ -61,6 +61,8 @@ public:
         struct Recorder {
             std::function<bool(std::uint64_t recording)> canEdit;
             std::function<void(std::uint64_t recording, const SavedFile& saved)> openEditor;
+            // The same for one that it can't edit any more, from the GIF itself.
+            std::function<void(std::uint64_t recording, const StartOrder::Gif& gif)> openFile;
             // Takes what the editor has made of it. To be called once the GIF of it is safe, or never.
             std::function<std::function<void()>(std::uint64_t recording, HWND editor, const link::Message::Edited& edited)>
                 takeEdited;
@@ -251,6 +253,8 @@ private:
     [[nodiscard]] SnipNumber numberFor(const link::Message& message);
     [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
     void draw(SnipNumber snip);
+    [[nodiscard]] bool canEdit(SnipNumber snip) const;  // a GIF that is whole and can be read
+    void edit(SnipNumber snip);
     void pin(SnipNumber snip);
     // Mostly there already. Of an older one there is only the file. Null if that can't be read.
     [[nodiscard]] std::shared_ptr<const Image> pictureOf(SnipNumber snip) const;

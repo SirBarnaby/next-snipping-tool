@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <fstream>
 #include <span>
 #include <utility>
 
@@ -26,16 +27,29 @@ private:
     std::uint64_t bytes_ = 0;
 };
 
+// False if it can't be read to its end, or somebody wants it to stop.
+bool copy(const std::filesystem::path& from, gif::GifSink& to, const std::stop_token& stop) {
+    std::ifstream in(from, std::ios::binary);
+    std::vector<char> piece(std::size_t{1} << 20);
+    while (in && !stop.stop_requested()) {
+        in.read(piece.data(), static_cast<std::streamsize>(piece.size()));
+        to.append(std::as_bytes(std::span(piece)).first(static_cast<std::size_t>(in.gcount())));
+    }
+    return in.eof() && !stop.stop_requested();
+}
+
 }  // namespace
 
 FinishedGif::FinishedGif(Clip recorded, std::uint64_t recordedBytes, NewFile newFile, gif::EncodingThreads& threads,
-                         std::function<void()> changed, std::chrono::milliseconds wait, std::function<void()> prepare)
+                         std::function<void()> changed, std::chrono::milliseconds wait, std::function<void()> prepare,
+                         std::filesystem::path file)
     : recorded_(std::move(recorded)),
       recordedBytes_(recordedBytes),
       newFile_(std::move(newFile)),
       threads_(threads),
       changed_(std::move(changed)),
       shortestWait_(wait),
+      file_(std::move(file)),
       latest_(recorded_),
       lastBytes_(recordedBytes),
       wait_(wait) {
@@ -184,6 +198,14 @@ std::optional<Clip> FinishedGif::nextClip(std::unique_lock<std::mutex>& lock, co
 std::optional<FinishedGif::Result> FinishedGif::write(const Clip& clip, const std::stop_token& stop) {
     Result result{.clip = clip, .file = nullptr, .bytes = 0, .failure = nullptr};
     try {
+        if (!file_.empty() && clip == recorded_) {
+            std::shared_ptr<NewGif> same = newFile_();
+            if (Counted counted(*same); copy(file_, counted, stop)) {
+                result.file = std::move(same);
+                result.bytes = counted.bytes();
+                return result;
+            }
+        }
         std::shared_ptr<NewGif> file = newFile_();
         Counted counted(*file);
         if (!writeGif(clip, counted, threads_, stop)) {
