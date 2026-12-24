@@ -11,6 +11,7 @@
 
 #include "Journey.h"
 
+#include "files/Png.h"
 #include "win/Handle.h"
 
 #include <string>
@@ -75,15 +76,36 @@ bool endsWith(const Journey& journey, const fs::path& folder, const std::vector<
     return isRight;
 }
 
-// In Windows' own window for that, which has the keyboard.
+void keepPicture(const Journey& journey, const std::wstring& name) {
+    static int number = 0;
+    (void)snip::files::writeNew((journey.results / (std::to_wstring(++number) + L" " + name + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
+}
+
+// In Windows' own window for that.
 void chooseThere(const Journey& journey, const fs::path& folder) {
-    (void)journey.window(L"#32770", "the window for choosing a folder doesn't open", 15000);
+    HWND const window = journey.window(L"#32770", "the window for choosing a folder doesn't open", 15000);
     sleepFor(1500);
+    say("        the keyboard is at \"%ls\"\n", journey.reader.focused().c_str());
+    keepPicture(journey, L"choosing a folder");
+    // The keyboard may be in the list of folders at first, and not where a path can be written.
+    const auto line = journey.reader.find(window, UIA_EditControlTypeId, L"Folder", false);
+    if (!line) {
+        for (const Reader::Part& each : journey.reader.all(window, UIA_EditControlTypeId)) {
+            say("        there is a line \"%ls\"\n", each.name.c_str());
+        }
+        tap(VK_ESCAPE, 2);
+        throw Missing("there is no line for the path");
+    }
+    clickAt(middleOf(line->place));
+    tapWith({VK_LCONTROL}, 'A');
     write(folder.wstring());
     sleepFor(500);
+    keepPicture(journey, L"a folder is written");
     tap(VK_RETURN);
     if (!waitUntil([] { return seenWindow(L"#32770") == nullptr; }, 5000)) {
-        tap(VK_ESCAPE, 2);
+        keepPicture(journey, L"it doesn't take the folder");
+        say("        the keyboard is at \"%ls\"\n", journey.reader.focused().c_str());
+        tap(VK_ESCAPE, 3);
         throw Missing("the window for choosing a folder doesn't take it");
     }
 }
@@ -193,9 +215,29 @@ void crashesMeanwhile(const Journey& journey) {
     expect(journey.waitForFiles(before + 3, journey.saved) == before + 3, "the series goes on where it was");
 }
 
+// Only with the program whose windows are in pictures.
+void saysWhyNot(const Journey& journey) {
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    (void)journey.window(L"SnippingView", "the view doesn't come");
+    glideTo({500, 500});
+    sleepFor(1000);
+    for (const auto& [code, name] : {std::pair<WORD, const wchar_t*>{WORD{'R'}, L"R"}, {WORD{'E'}, L"E"}, {WORD{'7'}, L"7"}}) {
+        tap(code);
+        sleepFor(700);
+        keepPicture(journey, std::wstring(L"short line after ") + name);
+        sleepFor(3500);
+    }
+    keepPicture(journey, L"without a short line");
+    tap(VK_ESCAPE);
+    sleepFor(500);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 3 && std::wstring_view(argv[2]).find(L"InPictures") != std::wstring_view::npos) {
+        return play(argc, argv, {{"Why a key did nothing", saysWhyNot}}, 0);
+    }
     return play(argc, argv,
                 {{"Leaving a series", leavesWithAClick},
                  {"The folder is moved away and comes back", losesItsFolder},

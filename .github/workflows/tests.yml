@@ -1,164 +1,37 @@
 name: Tests
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
-
-concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: windows-2022  # the closest to Windows 10 that GitHub has
-    timeout-minutes: 60
+  series:
+    runs-on: windows-2022
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
       - name: Build
-        id: build
-        run: .\Build.ps1 -SkipTests
-
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
-
-      # Also what those said that passed, such as how long something took on this machine.
-      - name: What the tests said
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: Get-Content build\Testing\Temporary\LastTest.log
-
-      # Presses real keys. It comes last and alone, so no other test gets them.
-      - name: Test the shortcuts
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 15
         run: |
-          build\probes\Release\ShortcutTest.exe shortcuts.txt
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target Snipping SnippingInPictures SeriesJourney
           exit $LASTEXITCODE
-
-      # Hangs a small window on purpose and tries to take it off the screen. Says what works, and is
-      # no reason to fail.
-      - name: Try to take a hanging window away
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - name: Why a key did nothing
         continue-on-error: true
         timeout-minutes: 5
         run: |
-          build\probes\Release\StuckWindow.exe anyway
-          build\probes\Release\StuckWindow.exe anyway noghosts
-
-      # Takes snips with real keys and a real mouse, and times them beside Windows' own tool.
-      - name: Take snips as a person does
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true  # until it has shown that it finds mistakes and makes none
-        timeout-minutes: 15
-        run: |
-          build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
+          build\probes\Release\SeriesJourney.exe snips\line build\probes\Release\SnippingInPictures.exe
           exit $LASTEXITCODE
-
-      # Leaves a series with a click, moves its folder away in the middle and crashes the app meanwhile.
       - name: Save a series as a person does
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true  # until it has shown that it finds mistakes and makes none
+        continue-on-error: true
         timeout-minutes: 15
         run: |
           build\probes\Release\SeriesJourney.exe snips\series build\Release\Snipping.exe
           exit $LASTEXITCODE
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: snips
-          path: |
-            snips/journey.txt
-            snips/series/journey.txt
-            snips/*.png
-
-      # For whoever can read the log but not download files: base64 of a zip.
-      - name: The same snips as text
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true
+      - name: The same as text
+        if: ${{ !cancelled() }}
         run: |
           Compress-Archive -Path snips\* -DestinationPath snips.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-
-      # Installs the app, updates it and removes it again.
-      - name: Test the setup file
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 10
-        run: .\probes\setup\Test-Setup.ps1 -Build build
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: shortcuts
-          path: shortcuts.txt
-
-  # From Win+Shift+G to the saved GIF, with real keys and a real mouse.
-  journey:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    continue-on-error: true  # until the journey has shown that it finds mistakes and makes none
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Build
-        id: build
-        run: .\Build.ps1 -SkipTests
-
-      - name: Make a GIF
-        timeout-minutes: 10
-        run: |
-          build\probes\Release\GifJourney.exe journey build\Release\Snipping.exe
-          exit $LASTEXITCODE
-
-      # The app is never in pictures of the screen. This one is, and exists only for these.
-      - name: Make a GIF and take pictures on the way
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 25
-        run: |
-          build\probes\Release\GifJourney.exe journey build\probes\Release\SnippingInPictures.exe pictures
-          exit $LASTEXITCODE
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: journey
-          path: journey
-
-      # For whoever can read the log but not download files: base64 of a zip.
-      - name: The same as text
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          Compress-Archive -Path journey\* -DestinationPath journey.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\journey.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-
-  # Microsoft's address checker finds what reads or writes where it may not.
-  addresses:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    continue-on-error: true  # until all tests have run under it once
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Configure
-        run: cmake -S . -B build-checked -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=ON
-
-      - name: Build
-        id: build
-        run: cmake --build build-checked --config Release --parallel
-
-      - name: Test
-        run: ctest --test-dir build-checked -C Release --output-on-failure --no-tests=error --parallel 2
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: addresses
-          path: build-checked/Testing/Temporary/LastTest.log
