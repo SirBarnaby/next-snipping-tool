@@ -61,3 +61,7 @@ add_executable(SnippingInPictures WIN32 ../src/app/Main.cpp InPictures.cpp ${PRO
 target_link_libraries(SnippingInPictures PRIVATE snip_app snip_editor)
 snip_use_controls(SnippingInPictures)
 snip_bring_checker(SnippingInPictures)
+
+# Takes snips as a person does, with real keys and a real mouse, and times them beside Windows' own
+# tool. Refuses to start where somebody works.
+snip_add_probe(SnipJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
