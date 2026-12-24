@@ -43,6 +43,7 @@ constexpr NamedCommand Commands[] = {
     {L"Crop", Command::Crop},
     {L"Resize", Command::Resize},
     {L"Freeze", Command::Freeze},
+    {L"Blur", Command::Blur},
     {L"ShowPointer", Command::ShowPointer},
     {L"ShowChanges", Command::ShowChanges},
     {L"DeleteEveryOther", Command::DeleteEveryOther},
@@ -75,7 +76,7 @@ winrt::Windows::Foundation::TimeSpan asTimeSpan(std::chrono::nanoseconds time) {
 }  // namespace
 
 controls::ControlsWindow::Options EditorWindow::options(const std::wstring& place, bool unseen) {
-    return {.title = titleWords(place), .size = {1048, 788}, .least = {640, 480}, .unseen = unseen};
+    return {.title = titleWords(place), .size = {1136, 788}, .least = {640, 480}, .unseen = unseen};
 }
 
 EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_ptr<controls::ControlsWindow> window)
@@ -505,14 +506,16 @@ void EditorWindow::showMode() {
     const Mode mode = model_.mode();
     part<xaml::UIElement>(content_, L"UsualRow").Visibility(visibleIf(mode == Mode::Usual));
     part<xaml::UIElement>(content_, L"ModeRow").Visibility(visibleIf(mode != Mode::Usual));
-    part<xaml::UIElement>(content_, L"StrokeBar").Visibility(visibleIf(mode == Mode::Freezing));
+    part<xaml::UIElement>(content_, L"StrokeBar").Visibility(visibleIf(mode == Mode::Freezing || mode == Mode::Blurring));
     part<xaml::UIElement>(content_, L"Brush").Visibility(visibleIf(mode == Mode::Freezing));
+    const auto forFrames = [this](Text all, Text some) {
+        return model_.isForAll() ? std::wstring(text(all)) : text(some, {std::to_wstring(model_.selectedCount())});
+    };
     const Area& crop = model_.cropFrame();
     part<xaml::Controls::TextBlock>(content_, L"ModeWords")
-        .Text(mode == Mode::Freezing
-                  ? winrt::hstring(model_.isForAll() ? std::wstring(text(Text::FreezeHelp))
-                                                       : text(Text::FreezeSome, {std::to_wstring(model_.selectedCount())}))
-                  : winrt::hstring(text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())})));
+        .Text(mode == Mode::Freezing   ? forFrames(Text::FreezeHelp, Text::FreezeSome)
+              : mode == Mode::Blurring ? forFrames(Text::BlurHelp, Text::BlurSome)
+                                       : text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())}));
     part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(model_.look(Command::ShowChanges).isChecked));
     part<xaml::Controls::TextBlock>(content_, L"NoteWords")
         .Text(text(model_.comparedWith() || model_.isPlaying() ? Text::ShowChangesNote : Text::ShowChangesFirst));

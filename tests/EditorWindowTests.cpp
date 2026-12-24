@@ -99,7 +99,7 @@ void tellsNarratorWhatThereIs() {
     CHECK(editor.until([&] { return editor.window.strip().picturesShown() == 8; }));
     CHECK(editor.asNarrator([](const Reader& reader) {
         for (const wchar_t* const name :
-             {L"Undo", L"Redo", L"Delete frame", L"Crop", L"Resize", L"Freeze part of the picture", L"Show pointer",
+             {L"Undo", L"Redo", L"Delete frame", L"Crop", L"Resize", L"Freeze part of the picture", L"Blur part of the picture", L"Show pointer",
               L"Show changes", L"Copy", L"Save", L"Previous frame", L"Play", L"Next frame", L"Longer", L"Shorter"}) {
             if (!reader.has(name, UIA_ButtonControlTypeId)) {
                 std::fprintf(stderr, "no button %ls\n", name);
@@ -273,20 +273,20 @@ void fitsWhateverTheSize() {
         return part<xaml::UIElement>(content, name).Visibility() == xaml::Visibility::Visible;
     };
     CHECK(shows(L"DelayWords") && shows(L"FinishedWords") && shows(L"Pixels"));
-    editor.model().select(7);
+    editor.model().select(8);
     editor.window.press(VirtualKey::Right, false, false);  // the last frame that still fits
     const auto isInView = [&](std::size_t frame) {
         const StripPlace strip = editor.window.strip().place();
         return strip.leftOf(frame) >= 0 && strip.leftOf(frame + 1) <= strip.width;
     };
-    CHECK(editor.until([&] { return isInView(8) && !isInView(9); }));
+    CHECK(editor.until([&] { return isInView(9) && !isInView(10); }));
     const HWND window = editor.window.window().window();
     SetWindowPos(window, nullptr, 0, 0, MulDiv(640, static_cast<int>(GetDpiForWindow(window)), 96), 600,
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     const auto size = part<xaml::FrameworkElement>(content, L"Size");
     CHECK(editor.until([&] { return content.ActualWidth() < 640 && !shows(L"DelayWords"); }));
     CHECK(editor.until([&] { return leftIn(size, content) + size.ActualWidth() <= content.ActualWidth(); }));
-    CHECK(editor.until([&] { return isInView(8); }));
+    CHECK(editor.until([&] { return isInView(9); }));
 }
 
 void opensItsListInItsOwnTheme() {
@@ -471,6 +471,39 @@ void cropsAndFreezes() {
     CHECK(colorIn(0) == 1 && colorIn(3) == 4);
 }
 
+void blurs() {
+    Editor editor(recordedFrames(5));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto place = part<xaml::UIElement>(content, L"Hiding");
+    CHECK(editor.shows(1) && place.Visibility() == xaml::Visibility::Collapsed);
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.press(L"Blur part of the picture") && reader.has(L"Drag over what should be hidden.", UIA_TextControlTypeId) &&
+               reader.isOn(L"Done") && !reader.isOn(L"Undo") && reader.hasNo(L"Brush size", UIA_SliderControlTypeId);
+    }));
+    editor.model().beginStroke({-1, -1});
+    editor.model().moveStroke({400, 400});
+    editor.window.press(VirtualKey::Right, false, false);  // the window shows what the model says
+    CHECK(place.Visibility() == xaml::Visibility::Visible && place.as<xaml::FrameworkElement>().Width() > 100);
+    editor.model().endStroke(false);
+    editor.window.press(VirtualKey::Left, false, false);
+    CHECK(place.Visibility() == xaml::Visibility::Collapsed && editor.model().mode() == Mode::Blurring);
+    editor.model().beginStroke({-1, -1});
+    editor.model().moveStroke({400, 400});
+    editor.model().endStroke(true, 3);
+    // All of it is hidden, so all frames look alike, and there is only one.
+    CHECK(editor.window.press(VirtualKey::Enter, false, false) && editor.model().mode() == Mode::Usual);
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.has(L"Frame 1 of 1", UIA_TextControlTypeId); }));
+    CHECK(editor.model().clip().hides);
+    CHECK(editor.window.press(VirtualKey::Z, true, false) && editor.shows(1) && editor.model().clip().frames.size() == 5);
+
+    CHECK(editor.window.press(VirtualKey::Right, false, true));
+    editor.window.run(Command::Blur);
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Drag over what should be hidden in the 2 chosen frames.", UIA_TextControlTypeId);
+    }));
+    CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().mode() == Mode::Usual);
+}
+
 void trimsWithTheKeyboard() {
     Editor editor(recordedFrames(30));
     editor.window.picture().focus();
@@ -610,6 +643,7 @@ const std::map<std::string, void (*)()> Tests{
     {"givesTheKeysBackAfterATime", givesTheKeysBackAfterATime},
     {"saysWhatIsMeant", saysWhatIsMeant},
     {"cropsAndFreezes", cropsAndFreezes},
+    {"blurs", blurs},
     {"trimsWithTheKeyboard", trimsWithTheKeyboard},
     {"playsTheClip", playsTheClip},
     {"closesAtOnceWithoutChanges", closesAtOnceWithoutChanges},

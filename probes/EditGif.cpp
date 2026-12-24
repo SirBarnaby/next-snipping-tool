@@ -383,6 +383,15 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
     editor.window.run(Command::Freeze);
     save(L"05 freezing");
     editor.window.run(Command::Cancel);
+    editor.window.run(Command::Blur);
+    editor.window.model().beginStroke({150, 80});
+    editor.window.model().moveStroke({420, 200});
+    editor.window.model().endStroke(true, 1);
+    editor.window.run(Command::Done);
+    editor.window.run(Command::Blur);
+    save(L"05 blurring");
+    editor.window.run(Command::Cancel);
+    editor.window.run(Command::Undo);
     editor.window.run(Command::ShowChanges);
     save(L"06 changes");
     editor.window.run(Command::ShowChanges);

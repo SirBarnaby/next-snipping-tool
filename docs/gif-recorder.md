@@ -190,7 +190,7 @@ Everything here works in tests without a screen. These are the things that only 
 
 The pictures that `EditGif` makes have been looked at: 16 states in light and dark. They leave out the title bar, the pointer, movement and true scaling, since 150% is only the same window drawn larger.
 
-1. The window as it opens: 1048 by 788 with title, commands, picture, times and strip, whole on the screen. High contrast, and a change between light and dark while it is open. No black edges while it is made larger (unsure).
+1. The window as it opens: 1136 by 788 with title, commands, picture, times and strip, whole on the screen. High contrast, and a change between light and dark while it is open. No black edges while it is made larger (unsure).
 2. The commands with the mouse over them, and where the list of sizes, the "..." list and the tooltips open.
 3. The picture at its real size and fitted, sharp at 100%, 125%, 150% and 200%.
 4. The strip: scrolling with the wheel, a touchpad and a finger, the pictures that come in, and a selection with Shift and Ctrl.

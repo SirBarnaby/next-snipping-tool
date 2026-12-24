@@ -78,6 +78,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
         <AppBarButton.Flyout><MenuFlyout x:Name="Sizes"/></AppBarButton.Flyout>
       </AppBarButton>
       <AppBarButton x:Name="Freeze"><AppBarButton.Icon><FontIcon Glyph="&#xE72E;"/></AppBarButton.Icon></AppBarButton>
+      <AppBarButton x:Name="Blur"><AppBarButton.Icon><FontIcon Glyph="&#xEB42;"/></AppBarButton.Icon></AppBarButton>
       <AppBarSeparator/>
       <AppBarToggleButton x:Name="ShowPointer"><AppBarToggleButton.Icon><FontIcon Glyph="&#xE8B0;"/></AppBarToggleButton.Icon></AppBarToggleButton>
       <AppBarToggleButton x:Name="ShowChanges"><AppBarToggleButton.Icon><FontIcon Glyph="&#xE890;"/></AppBarToggleButton.Icon></AppBarToggleButton>
@@ -139,6 +140,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
           <Image x:Name="Shown" Stretch="Fill" AutomationProperties.AccessibilityView="Raw"/>
           <Polyline x:Name="Stroke" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                     Stroke="{ThemeResource SystemControlHighlightAccentBrush}" Opacity="0.5"/>
+          <Rectangle x:Name="Hiding" StrokeThickness="2" Stroke="{ThemeResource SystemControlHighlightAccentBrush}" Visibility="Collapsed"/>
           <Ellipse x:Name="BrushEdge" StrokeThickness="1" Stroke="White" Visibility="Collapsed"/>
           <Ellipse x:Name="BrushOuterEdge" StrokeThickness="1" Stroke="Black" Visibility="Collapsed"/>
           <Canvas x:Name="CropFrame"/>
