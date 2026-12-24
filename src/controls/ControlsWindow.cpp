@@ -125,14 +125,17 @@ void ControlsWindow::show() const {
     ShowWindow(window_, options_.unseen ? SW_SHOWNOACTIVATE : SW_SHOW);
 }
 
-void ControlsWindow::bringForward() const {
-    if (options_.unseen) {
-        return;
+bool ControlsWindow::bringForward() const {
+    if (!IsWindow(window_)) {
+        return false;
     }
-    if (IsIconic(window_)) {
-        ShowWindow(window_, SW_RESTORE);
+    if (!options_.unseen) {
+        if (IsIconic(window_)) {
+            ShowWindow(window_, SW_RESTORE);
+        }
+        SetForegroundWindow(window_);
     }
-    SetForegroundWindow(window_);
+    return true;
 }
 
 void ControlsWindow::close() const {
