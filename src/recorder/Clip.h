@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace snip::recorder {
@@ -48,6 +49,7 @@ struct Clip {
     std::vector<ClipFrame> frames;
     View view;
     bool playsBackAndForth = false;
+    bool hides = false;  // something that nobody may find any more, see hide()
 
     // How long the GIF is.
     [[nodiscard]] Hundredths length() const;
@@ -74,11 +76,18 @@ struct Clip {
     // The painted part of every frame becomes what it is in that one.
     void freezeAll(std::size_t stays, const Mask& mask);
 
+    // Nobody can read any more what is there in these frames. All of them show the same blurred place
+    // instead, made from what is around it in the frame `shown`. `chance` is for its pattern, see Blur.
+    // A pointer that touches the place goes, because its way can say as much as what lies under it, and
+    // frames that only differed there become one, or their times would. Returns which frames have
+    // stayed, as they were counted before.
+    std::vector<std::size_t> hide(std::span<const FrameRange> ranges, std::size_t shown, const Area& area, std::uint64_t chance);
+
     friend bool operator==(const Clip&, const Clip&) = default;
 
 private:
     void checkRange(FrameRange range) const;
-    void takeFrom(std::size_t source, FrameRange range, const Mask& mask);
+    void takeFrom(const StoredPicture& source, FrameRange range, const Mask& mask);
 };
 
 }  // namespace snip::recorder

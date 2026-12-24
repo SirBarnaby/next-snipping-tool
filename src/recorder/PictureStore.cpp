@@ -132,6 +132,30 @@ StoredPicture PictureStore::add(const Image& image) {
     return add(whole);
 }
 
+StoredPicture PictureStore::paint(const StoredPicture& picture, const Area& area, const Image& part) {
+    if (area.empty() || overlap(area, this->area()) != area || part.width() != area.width() || part.height() != area.height()) {
+        throw std::invalid_argument("Something of this size can't be put there");
+    }
+    std::vector<Tile> tiles(grid_.count());
+    TilePixels buffer;
+    for (std::size_t i = 0; i < tiles.size(); ++i) {
+        tiles[i] = picture.tile(i);
+        const Area tile = grid_.areaOf(i);
+        const Area painted = overlap(tile, area);
+        if (painted.empty()) {
+            continue;
+        }
+        const auto pixels = pixelsOf(buffer, tile);
+        unpackPixels(tiles[i], pixels);
+        for (std::uint32_t y = painted.top; y < painted.bottom; ++y) {
+            std::ranges::copy(rowOf(part.pixels(), area, painted, y), rowOf(pixels, tile, painted, y).begin());
+        }
+        packPixels(pixels, packed_);
+        tiles[i] = storeTile(packed_);
+    }
+    return list(tiles);
+}
+
 void PictureStore::rest() noexcept {
     latest_ = {};
     latestTiles_ = {};

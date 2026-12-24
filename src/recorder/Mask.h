@@ -8,7 +8,7 @@
 
 namespace snip::recorder {
 
-// The pixels someone painted over with a round brush.
+// The pixels someone painted over with a round brush, or a whole area.
 class Mask {
 public:
     Mask(std::uint32_t width, std::uint32_t height);
@@ -19,6 +19,8 @@ public:
     };
     // One movement of a brush that is `size` pixels across.
     void paint(Point from, Point to, double size);
+    // Has to lie in the picture.
+    void fill(const Area& area);
 
     [[nodiscard]] bool contains(std::uint32_t x, std::uint32_t y) const noexcept {
         return painted_[std::size_t{y} * width_ + x] != 0;

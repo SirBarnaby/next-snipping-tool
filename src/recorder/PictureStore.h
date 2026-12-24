@@ -64,6 +64,10 @@ public:
     // Copies a packed tile from somewhere else, unless there is an equal one.
     [[nodiscard]] Tile storeTile(std::span<const std::byte> bytes);
 
+    // That picture with another one in this area of it, which has the size of the area. Only the tiles
+    // that it touches take room.
+    [[nodiscard]] StoredPicture paint(const StoredPicture& picture, const Area& area, const Image& part);
+
     // Lets go of the memory that only add() needs, about a whole picture. The next one has to be whole
     // again, and nothing that was added changes.
     void rest() noexcept;
