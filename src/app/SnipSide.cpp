@@ -113,7 +113,7 @@ SnipView::Doors SnipSide::viewDoors() {
                 },
             .drawPointer =
                 [](Image& picture, const capture::Pointer& pointer) {
-                    recorder::PointerTracker tracker({0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())});
+                    recorder::PointerTracker tracker(picture.whole());
                     if (const auto place = tracker.placeOf(pointer); place.shape) {
                         place.shape->draw(picture, place.left, place.top);
                     }

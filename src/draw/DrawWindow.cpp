@@ -38,10 +38,6 @@ DrawLife::Time now() {
     return std::chrono::duration_cast<DrawLife::Time>(snip::now());
 }
 
-Rect wholeOf(const Image& picture) {
-    return {0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())};
-}
-
 // So large that the snip fits in at its real size, but no larger than a usual window.
 ui::Size roomFor(const Image& picture) {
     const auto scaled = [](std::uint32_t pixels) { return static_cast<int>(pixels * 96 / GetDpiForSystem()); };
@@ -75,7 +71,7 @@ DrawWindow::DrawWindow(Setup setup)
       tools_(part<xaml::Controls::InkToolbar>(content_, L"Tools")),
       room_(part<xaml::Controls::ScrollViewer>(content_, L"Room")),
       cropFrame_(part<xaml::Controls::Canvas>(content_, L"CropFrame")),
-      drawing_(wholeOf(setup_.picture), setup_.isChanged),
+      drawing_(setup_.picture.whole(), setup_.isChanged),
       life_(drawing_, setup_.snip, setup_.saved,
             {.write = [this](const Sheet& sheet) { return write(sheet); },
              .remove = setup_.remove,
@@ -92,6 +88,7 @@ DrawWindow::DrawWindow(Setup setup)
                  },
              // Not at once, because this may come from inside a click in the window.
              .end = [this] { isEnding_ = true; PostMessageW(window_.window(), WM_NULL, 0, 0); }}),
+      painter_(setup_.picture),
       question_(window_, std::wstring(text(Text::SaveSnipQuestion)),
                 [this](SaveAnswer given) {
                     given_ = given;  // from inside the click, so it is dealt with afterwards
@@ -297,7 +294,7 @@ void DrawWindow::step(const std::function<void()>& change) {
     const bool wasCropping = cropping_.has_value();
     change();
     if (drawing_.now().marks != before.marks) {
-        // Both speak of a mark by its place in the list, which is another one now.
+        // What they speak of may be gone.
         making_.reset();
         chosenBlur_.reset();
         showMaking();
@@ -355,49 +352,52 @@ StrokeOf DrawWindow::strokeOf() const {
 
 // Makes the sheet show what the drawing says.
 void DrawWindow::showMarks() {
-    const Sheet& sheet = drawing_.now();
-    const auto isGround = groundOf(sheet, [&](const Mark& mark) { return boundsOf(mark); });
-    std::vector<Mark> ground;
+    // Words that are being changed are in the box for that.
+    const Sheet sheet = writing_ && writing_->instead ? without(drawing_.now(), *writing_->instead) : drawing_.now();
+    const Layers layers = layersOf(sheet, [&](const Mark& mark) { return boundsOf(mark); });
+
     std::vector<StrokeNumber> strokes;
-    std::vector<Words> words;
-    for (std::size_t i = 0; i < sheet.marks.size(); ++i) {
-        const Mark& mark = sheet.marks[i];
-        if (writing_ && writing_->instead == i) {
-            continue;  // they are in the box that changes them
-        }
-        if (isGround[i]) {
-            ground.push_back(mark);
-        } else if (const auto* const stroke = std::get_if<StrokeNumber>(&mark)) {
-            strokes.push_back(*stroke);
-        } else {
-            words.push_back(std::get<Words>(mark));
-        }
+    for (const std::size_t i : layers.strokes) {
+        strokes.push_back(std::get<StrokeNumber>(sheet.marks[i]));
     }
     showInk(strokes);
+
+    std::vector<Mark> ground;
+    for (const std::size_t i : layers.ground) {
+        ground.push_back(sheet.marks[i]);
+    }
     if (ground != groundMarks_) {
         if (!ground.empty()) {
-            controls::copyInto(ground_, multipliedByAlpha(groundPicture(setup_.picture, strokeOf(), {.marks = ground, .crop = drawing_.picture()})));
+            controls::copyInto(ground_, painter_.shown(strokeOf(), {.marks = ground, .crop = drawing_.picture()}));
         }
         part<xaml::Controls::Image>(content_, L"Picture").Source(ground.empty() ? page_ : ground_);
         groundMarks_ = std::move(ground);
     }
-    if (words != wordsShown_) {
+
+    const auto wordsAt = [&](std::size_t i) -> const Words& { return std::get<Words>(sheet.marks[i]); };
+    if (!std::ranges::equal(layers.words, wordsShown_, {}, wordsAt, [](const auto& shown) -> const Words& { return shown.first; })) {
         const auto children = part<xaml::Controls::Canvas>(content_, L"Written").Children();
         children.Clear();
-        wordsShown_.clear();  // if one can't be drawn, all of them are tried again next time
-        for (const Words& each : words) {
-            const WrittenWords written = writtenWords(each, drawing_.picture());
-            xaml::Media::Imaging::WriteableBitmap bitmap{nullptr};
-            controls::copyInto(bitmap, written.picture);
-            const xaml::Controls::Image image;
-            image.Stretch(xaml::Media::Stretch::Fill);
-            image.Source(bitmap);
-            AutomationProperties::SetName(image, winrt::hstring(each.text));
-            place(image, written.place.left, written.place.top, written.picture.width(), written.picture.height());
-            children.Append(image);
+        const auto before = std::exchange(wordsShown_, {});
+        for (const std::size_t i : layers.words) {
+            const Words& words = wordsAt(i);
+            const auto known = std::ranges::find(before, words, [](const auto& shown) -> const Words& { return shown.first; });
+            wordsShown_.emplace_back(words, known != before.end() ? known->second : pictureOf(words));
+            children.Append(wordsShown_.back().second);
         }
-        wordsShown_ = std::move(words);
     }
+}
+
+xaml::Controls::Image DrawWindow::pictureOf(const Words& words) {
+    const WrittenWords written = painter_.written(words);
+    xaml::Media::Imaging::WriteableBitmap bitmap{nullptr};
+    controls::copyInto(bitmap, written.picture);
+    const xaml::Controls::Image image;
+    image.Stretch(xaml::Media::Stretch::Fill);
+    image.Source(bitmap);
+    AutomationProperties::SetName(image, winrt::hstring(words.text));
+    place(image, written.place.left, written.place.top, written.picture.width(), written.picture.height());
+    return image;
 }
 
 // After a new stroke Windows shows it already.
@@ -531,9 +531,9 @@ void DrawWindow::fit() {
 
 // Windows can fail in the middle of it, for a very large snip or with little memory. The drawing is
 // still there then, so it is only told.
-DrawLife::Written DrawWindow::write(const Sheet& sheet) const {
+DrawLife::Written DrawWindow::write(const Sheet& sheet) {
     try {
-        return setup_.write(drawnOn(setup_.picture, strokeOf(), sheet));
+        return setup_.write(painter_.drawn(strokeOf(), sheet));
     } catch (...) {
         return std::nullopt;
     }
@@ -628,7 +628,7 @@ std::vector<std::pair<InkToolbarPenButton, std::wstring>> DrawWindow::pens() con
         }
     }
     for (const auto& [tool, name] : OwnPens) {
-        if (const auto pen = buttonOf(tool) ? buttonOf(tool).try_as<InkToolbarPenButton>() : nullptr) {
+        if (const auto pen = buttonOf(tool).try_as<InkToolbarPenButton>()) {
             all.emplace_back(pen, name);
         }
     }
@@ -640,7 +640,7 @@ void DrawWindow::loadPen() {
     // Ours have the colors of Windows' own pen, and begin with red, which is seen on nearly everything.
     const auto windowsPen = tools_.GetToolButton(InkToolbarTool::BallpointPen).try_as<InkToolbarPenButton>();
     for (const auto& [tool, name] : OwnPens) {
-        const auto pen = buttonOf(tool) ? buttonOf(tool).try_as<InkToolbarPenButton>() : nullptr;
+        const auto pen = buttonOf(tool).try_as<InkToolbarPenButton>();
         if (!pen || !windowsPen || !windowsPen.Palette()) {
             continue;
         }
@@ -653,7 +653,7 @@ void DrawWindow::loadPen() {
         pen.MinStrokeWidth(isText ? 10 : 1);
         pen.MaxStrokeWidth(isText ? 96 : 24);
         pen.SelectedBrushIndex(nearestTo(palette, toColor(0xE81123)));
-        pen.SelectedStrokeWidth(isText ? std::min(96, MulDiv(WordsAtFirst, static_cast<int>(GetDpiForSystem()), USER_DEFAULT_SCREEN_DPI)) : 4);
+        pen.SelectedStrokeWidth(isText ? std::min(96, look::scaled(WordsAtFirst, GetDpiForSystem())) : 4);
     }
 
     const auto read = [this](const std::wstring& name) { return readUserNumber(setup_.registry.c_str(), name.c_str()); };

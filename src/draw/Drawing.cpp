@@ -6,14 +6,12 @@
 
 namespace snip::draw {
 
-std::vector<StrokeNumber> strokesOf(const Sheet& sheet) {
-    std::vector<StrokeNumber> strokes;
-    for (const Mark& mark : sheet.marks) {
-        if (const auto* const stroke = std::get_if<StrokeNumber>(&mark)) {
-            strokes.push_back(*stroke);
-        }
+Sheet without(Sheet sheet, const Mark& mark) {
+    const auto last = std::ranges::find(sheet.marks.rbegin(), sheet.marks.rend(), mark);
+    if (last != sheet.marks.rend()) {
+        sheet.marks.erase(std::next(last).base());
     }
-    return strokes;
+    return sheet;
 }
 
 std::vector<Rect> blurredPlaces(const Sheet& sheet) {
@@ -26,19 +24,23 @@ std::vector<Rect> blurredPlaces(const Sheet& sheet) {
     return places;
 }
 
-std::vector<bool> groundOf(const Sheet& sheet, const std::function<Rect(const Mark& mark)>& boundsOf) {
-    std::vector<bool> isGround(sheet.marks.size());
+Layers layersOf(const Sheet& sheet, const std::function<Rect(const Mark& mark)>& boundsOf) {
+    Layers layers;
     std::vector<Rect> later;
     for (std::size_t i = sheet.marks.size(); i-- > 0;) {
-        if (const auto* const blur = std::get_if<Blur>(&sheet.marks[i])) {
-            isGround[i] = true;
+        const Mark& mark = sheet.marks[i];
+        const auto* const blur = std::get_if<Blur>(&mark);
+        const bool isHidden = !blur && !later.empty() &&
+                              std::ranges::any_of(later, [bounds = boundsOf(mark)](const Rect& area) { return !area.intersected(bounds).empty(); });
+        if (blur) {
             later.push_back(blur->area);
-        } else if (!later.empty()) {
-            const Rect bounds = boundsOf(sheet.marks[i]);
-            isGround[i] = std::ranges::any_of(later, [&](const Rect& area) { return !area.intersected(bounds).empty(); });
         }
+        (blur || isHidden ? layers.ground : std::holds_alternative<Words>(mark) ? layers.words : layers.strokes).push_back(i);
     }
-    return isGround;
+    for (auto* const each : {&layers.ground, &layers.strokes, &layers.words}) {
+        std::ranges::reverse(*each);
+    }
+    return layers;
 }
 
 void Drawing::add(std::span<const StrokeNumber> strokes) {
@@ -88,18 +90,13 @@ void Drawing::write(Words words) {
     }
 }
 
-void Drawing::remove(std::size_t which) {
-    Sheet next = now();
-    next.marks.erase(next.marks.begin() + static_cast<std::ptrdiff_t>(which));
-    change(std::move(next));
-}
+void Drawing::remove(const Mark& mark) { change(without(now(), mark)); }
 
-void Drawing::rewrite(std::size_t which, Words words) {
-    if (now().marks[which] == Mark(words)) {
+void Drawing::rewrite(const Words& before, Words words) {
+    if (before == words) {
         return;
     }
-    Sheet next = now();
-    next.marks.erase(next.marks.begin() + static_cast<std::ptrdiff_t>(which));
+    Sheet next = without(now(), before);
     if (!words.text.empty()) {
         next.marks.emplace_back(std::move(words));
     }

@@ -31,7 +31,7 @@ struct Color {
 
 // One color for each place along a side, or none at all if there is nothing outside.
 std::vector<Color> sideOf(const Image& picture, std::span<const Rect> all, int length, const std::function<Point(int along, int away)>& place) {
-    const Rect whole{0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())};
+    const Rect whole = picture.whole();
     std::vector<Color> sums(static_cast<std::size_t>(length) + 1);  // of everything before
     for (int along = 0; along < length; ++along) {
         Color here;
@@ -79,15 +79,32 @@ double chanceAt(std::uint64_t chance, int column, int row) noexcept {
     return static_cast<double>((mixed ^ mixed >> 31) >> 32) / 4294967296.0;
 }
 
-double patternAt(std::uint64_t chance, int x, int y) noexcept {
-    const auto soft = [](double share) { return share * share * (3 - 2 * share); };
-    const int column = x / Grain;
-    const int row = y / Grain;
-    const double across = soft(static_cast<double>(x % Grain) / Grain);
-    const double down = soft(static_cast<double>(y % Grain) / Grain);
-    return std::lerp(std::lerp(chanceAt(chance, column, row), chanceAt(chance, column + 1, row), across),
-                     std::lerp(chanceAt(chance, column, row + 1), chanceAt(chance, column + 1, row + 1), across), down);
-}
+// The same for each pixel of a place. Its corners are far fewer than its pixels.
+class Pattern {
+public:
+    Pattern(std::uint64_t chance, int width, int height) : columns_(width / Grain + 2) {
+        for (int row = 0; row < height / Grain + 2; ++row) {
+            for (int column = 0; column < columns_; ++column) {
+                corners_.push_back(chanceAt(chance, column, row));
+            }
+        }
+        for (int i = 0; i < Grain; ++i) {
+            const double share = static_cast<double>(i) / Grain;
+            soft_[static_cast<std::size_t>(i)] = share * share * (3 - 2 * share);
+        }
+    }
+    [[nodiscard]] double at(int x, int y) const noexcept {
+        const auto* const upper = &corners_[static_cast<std::size_t>(y / Grain * columns_ + x / Grain)];
+        const auto* const lower = upper + columns_;
+        const double across = soft_[static_cast<std::size_t>(x % Grain)];
+        return std::lerp(std::lerp(upper[0], upper[1], across), std::lerp(lower[0], lower[1], across), soft_[static_cast<std::size_t>(y % Grain)]);
+    }
+
+private:
+    int columns_;
+    std::vector<double> corners_;
+    std::array<double, Grain> soft_{};
+};
 
 }  // namespace
 
@@ -148,6 +165,7 @@ Image blurred(const Image& picture, const Blur& blur, std::span<const Rect> all)
     const double brightness = around.weight > 0 ? (around.parts[0] + around.parts[1] + around.parts[2]) / 3 / around.weight : Gray;
     const double strength = brightness < Gray ? Strength : -Strength;
 
+    const Pattern pattern(blur.chance, area.width(), area.height());
     Image result(static_cast<std::uint32_t>(area.width()), static_cast<std::uint32_t>(area.height()));
     for (int y = 0; y < area.height(); ++y) {
         const auto target = result.row(static_cast<std::uint32_t>(y));
@@ -162,11 +180,11 @@ Image blurred(const Image& picture, const Blur& blur, std::span<const Rect> all)
             mix(right, y, area.width() - 1 - x);
             mix(top, x, y);
             mix(bottom, x, area.height() - 1 - y);
-            const double pattern = strength * patternAt(blur.chance, x, y);
+            const double lighter = strength * pattern.at(x, y);
             const auto pixel = target.subspan(static_cast<std::size_t>(x) * Image::BytesPerPixel, Image::BytesPerPixel);
             for (std::size_t i = 0; i < color.parts.size(); ++i) {
                 const double part = color.weight > 0 ? color.parts[i] / color.weight : Gray;
-                pixel[i] = static_cast<std::byte>(std::lround(std::clamp(part + pattern, 0.0, 255.0)));
+                pixel[i] = static_cast<std::byte>(std::lround(std::clamp(part + lighter, 0.0, 255.0)));
             }
             pixel[3] = std::byte{0xFF};
         }

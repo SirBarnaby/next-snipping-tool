@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <random>
+#include <ranges>
 #include <utility>
 
 namespace snip::draw {
@@ -113,9 +114,9 @@ void DrawWindow::bindTools() {
     removeBlur_.Foreground(xaml::Media::SolidColorBrush(toColor(0xFFFFFF)));
     const xaml::Controls::FontIcon icon;
     icon.Glyph(L"\uE711");
-    icon.FontSize(12);
     removeBlur_.Content(icon);
     removeBlur_.Padding({});
+    removeBlur_.MinWidth(0);
     AutomationProperties::SetName(removeBlur_, winrt::hstring(text(Text::RemoveBlur)));
     window_.setTip(removeBlur_, std::wstring(text(Text::RemoveBlur)));
     removeBlur_.Click([this](const auto&, const auto&) { removeBlur(); });
@@ -209,13 +210,11 @@ std::pair<std::uint32_t, int> DrawWindow::penOf(Tool tool) const {
 }
 
 template <typename Kind>
-std::optional<std::size_t> DrawWindow::markAt(Point at) const {
-    const auto& marks = drawing_.now().marks;
-    for (std::size_t i = marks.size(); i-- > 0;) {
-        const bool isBlur = std::holds_alternative<Blur>(marks[i]);
-        if ((isBlur || std::holds_alternative<Kind>(marks[i])) && boundsOf(marks[i]).contains(at)) {
-            // Nobody sees what lies under a blur.
-            return std::holds_alternative<Kind>(marks[i]) ? std::optional(i) : std::nullopt;
+std::optional<Kind> DrawWindow::markAt(Point at) {
+    for (const Mark& mark : drawing_.now().marks | std::views::reverse) {
+        const auto* const wanted = std::get_if<Kind>(&mark);
+        if ((wanted || std::holds_alternative<Blur>(mark)) && boundsOf(mark).contains(at)) {
+            return wanted ? std::optional(*wanted) : std::nullopt;  // nobody sees what lies under a blur
         }
     }
     return std::nullopt;
@@ -233,18 +232,19 @@ void DrawWindow::press(Point at) {
     }
     making_ = Making{.from = at,
                      .to = at,
-                     .held = tool_ == Tool::Text ? markAt<Words>(at) : tool_ == Tool::Blur ? markAt<Blur>(at) : std::nullopt};
+                     .words = tool_ == Tool::Text ? markAt<Words>(at) : std::nullopt,
+                     .blur = tool_ == Tool::Blur ? markAt<Blur>(at) : std::nullopt};
 }
 
 void DrawWindow::moveTo(Point at, bool isEven) {
-    if (making_ && tool_) {
+    if (making_) {
         making_->to = !isEven || tool_ == Tool::Text ? at : tool_ == Tool::Arrow ? evenArrow(making_->from, at) : evenBox(making_->from, at);
         showMaking();
     }
 }
 
 void DrawWindow::letGo() {
-    if (!making_ || !tool_) {
+    if (!making_) {
         return;
     }
     const Making made = *std::exchange(making_, std::nullopt);
@@ -264,34 +264,34 @@ void DrawWindow::letGo() {
             break;
         case Tool::Blur:
             if (isClick) {
-                chooseBlur(made.held);
+                chooseBlur(made.blur);
             } else {
                 std::random_device chance;
                 step([&] { drawing_.blur(Rect::between(made.from, made.to), static_cast<std::uint64_t>(chance()) << 32 | chance()); });
             }
             break;
-        default: {
-            Words words;
-            if (made.held) {
-                words = std::get<Words>(drawing_.now().marks[*made.held]);
-                if (!isClick) {
-                    // Not so far that nobody could take hold of them again.
-                    const Rect& whole = drawing_.picture();
-                    const int line = words.size * 4 / 3;
-                    words.at = {std::clamp(words.at.x + made.to.x - made.from.x, whole.left, std::max(whole.left, whole.right - words.size)),
-                                std::clamp(words.at.y + made.to.y - made.from.y, whole.top - line / 2, std::max(whole.top, whole.bottom - line))};
-                    step([&] { drawing_.rewrite(*made.held, words); });
-                    break;
-                }
-            } else {
-                const auto [color, size] = penOf(Tool::Text);
-                // The pointer is in the middle of the line, as it is over words that are there.
-                words = {.at = {made.to.x, made.to.y - size * 2 / 3}, .text = {}, .color = color, .size = size};
-            }
-            beginWriting(words, made.held);
-            break;
-        }
+        default: letGoOfWords(made, isClick); break;
     }
+}
+
+void DrawWindow::letGoOfWords(const Making& made, bool isClick) {
+    if (!made.words) {
+        const auto [color, size] = penOf(Tool::Text);
+        // The pointer is in the middle of the line, as it is over words that are there.
+        beginWriting({.at = {made.to.x, made.to.y - size * 2 / 3}, .text = {}, .color = color, .size = size}, std::nullopt);
+        return;
+    }
+    if (isClick) {
+        beginWriting(*made.words, made.words);
+        return;
+    }
+    // Not so far that nobody could take hold of them again.
+    Words words = *made.words;
+    const Rect& whole = drawing_.picture();
+    const int line = words.size * 4 / 3;
+    words.at = {std::clamp(words.at.x + made.to.x - made.from.x, whole.left, std::max(whole.left, whole.right - words.size)),
+                std::clamp(words.at.y + made.to.y - made.from.y, whole.top - line / 2, std::max(whole.top, whole.bottom - line))};
+    step([&] { drawing_.rewrite(*made.words, words); });
 }
 
 void DrawWindow::drag(Point from, Point to, bool isEven) {
@@ -323,11 +323,11 @@ void DrawWindow::showMaking() {
     std::optional<Rect> around;
     if (making_ && tool_ == Tool::Blur) {
         around = Rect::between(making_->from, making_->to).intersected(drawing_.picture());
-    } else if (making_ && tool_ == Tool::Text && making_->held) {
-        around = boundsOf(drawing_.now().marks[*making_->held])
+    } else if (making_ && making_->words) {
+        around = boundsOf(*making_->words)
                      .moved(making_->to.x - making_->from.x, making_->to.y - making_->from.y);
     } else if (chosenBlur_) {
-        around = std::get<Blur>(drawing_.now().marks[*chosenBlur_]).area;
+        around = chosenBlur_->area;
     }
     frame_.Visibility(visibleIf(around.has_value()));
     if (around) {
@@ -340,7 +340,6 @@ void DrawWindow::showMaking() {
         const double size = Side * unit;
         const Rect seen = around->intersected(drawing_.now().crop);
         place(removeBlur_, std::max<double>(seen.left, seen.right - size), seen.top, size, size);
-        removeBlur_.MinWidth(0);
         removeBlur_.Content().as<xaml::Controls::FontIcon>().FontSize(12 * unit);
     }
 }
@@ -368,7 +367,7 @@ void DrawWindow::addLine(Tool tool, std::span<const Spot> points) {
 
 // ---- words
 
-void DrawWindow::beginWriting(const Words& words, std::optional<std::size_t> instead) {
+void DrawWindow::beginWriting(const Words& words, std::optional<Words> instead) {
     const auto pen = buttonOf(Tool::Text).as<InkToolbarPenButton>();
     if (instead) {
         // The menu of the tool speaks of these words now.
@@ -393,7 +392,7 @@ void DrawWindow::beginWriting(const Words& words, std::optional<std::size_t> ins
     box.Loaded([](const auto& loaded, const auto&) { loaded.template as<xaml::Controls::Control>().Focus(xaml::FocusState::Programmatic); });
     part<xaml::Controls::Canvas>(content_, L"Making").Children().Append(box);
     writing_ = Writing{.at = words.at,
-                       .instead = instead,
+                       .instead = std::move(instead),
                        .box = box,
                        .changed = box.TextChanged(winrt::auto_revoke, [this](const auto&, const auto&) { showButtons(); })};
     showWriting();
@@ -440,7 +439,7 @@ void DrawWindow::type(std::wstring_view words) {
 
 // ---- taking something away
 
-void DrawWindow::chooseBlur(std::optional<std::size_t> which) {
+void DrawWindow::chooseBlur(const std::optional<Blur>& which) {
     if (chosenBlur_ != which) {
         chosenBlur_ = which;
         showMaking();
@@ -455,9 +454,7 @@ void DrawWindow::removeBlur() {
     }
 }
 
-Rect DrawWindow::chosenBlurPlace() const {
-    return chosenBlur_ ? std::get<Blur>(drawing_.now().marks[*chosenBlur_]).area : Rect{};
-}
+Rect DrawWindow::chosenBlurPlace() const { return chosenBlur_ ? chosenBlur_->area : Rect{}; }
 
 // Windows' eraser takes the strokes that it knows once it is moved over them. This is for a click on
 // one, and for everything else.
@@ -472,22 +469,24 @@ void DrawWindow::eraseAt(Point at, bool isPress) {
     } else if (hasErasedBlur_) {
         return;  // what was hidden there is only seen now, and stays until the next touch
     }
-    const auto& marks = drawing_.now().marks;
-    const auto isGround = groundOf(drawing_.now(), [&](const Mark& mark) { return boundsOf(mark); });
-    for (std::size_t i = marks.size(); i-- > 0;) {
-        const auto* const stroke = std::get_if<StrokeNumber>(&marks[i]);
-        const bool isHere = stroke ? isNear(strokes_[*stroke], at) : boundsOf(marks[i]).contains(at);
-        if (!isHere) {
+    const Sheet& sheet = drawing_.now();
+    for (std::size_t i = sheet.marks.size(); i-- > 0;) {
+        const Mark mark = sheet.marks[i];
+        const auto* const stroke = std::get_if<StrokeNumber>(&mark);
+        if (stroke ? !isNear(strokes_[*stroke], at) : !boundsOf(mark).contains(at)) {
             continue;
         }
-        if (stroke && !isGround[i] && !isPress) {
-            return;  // it takes that one itself, and the next touch what lies below
+        if (stroke && !isPress) {
+            const Layers layers = layersOf(sheet, [&](const Mark& each) { return boundsOf(each); });
+            if (std::ranges::find(layers.strokes, i) != layers.strokes.end()) {
+                return;  // it takes that one itself, and the next touch what lies below
+            }
         }
         // A blur hides something, so rubbing over it isn't enough.
-        const bool isBlur = std::holds_alternative<Blur>(marks[i]);
+        const bool isBlur = std::holds_alternative<Blur>(mark);
         if (isPress || !isBlur) {
             hasErasedBlur_ = isBlur;
-            step([&] { drawing_.remove(i); });
+            step([&] { drawing_.remove(mark); });
         }
         return;
     }

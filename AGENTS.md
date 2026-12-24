@@ -80,7 +80,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 ### Drawing on a snip
 
-`draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. The pens, the eraser and the ruler are Windows' own (`InkCanvas` and `InkToolbar`), and `withInk()` lets Windows draw the same strokes into the picture.
+`draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. The pens, the eraser and the ruler are Windows' own (`InkCanvas` and `InkToolbar`), and `SheetPainter` lets Windows draw the same strokes into the picture.
 
 - `Drawing` knows every step and undoes it, `DrawLife` decides about saving, copying and closing. Both are tested without a window.
 - What was drawn goes to the app in the same messages as an edited GIF, with `isSnip` set and the moment it was taken as its number.

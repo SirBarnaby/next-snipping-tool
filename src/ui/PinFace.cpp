@@ -39,8 +39,7 @@ void PinPainter::makeAgain() noexcept {
 void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* picture, Size size, int edge, look::Color accent) {
     const Rect inside{edge, edge, edge + size.width, edge + size.height};
     canvas.clear({0, 0, 0, 0});
-    const D2D1_RECT_F place{static_cast<float>(inside.left), static_cast<float>(inside.top),
-                            static_cast<float>(inside.right), static_cast<float>(inside.bottom)};
+    const D2D1_RECT_F place = toF(inside);
     // Words in a smaller picture stay readable only this way.
     ComPtr<ID2D1DeviceContext> context;
     if (size.width < static_cast<int>(picture->GetPixelSize().width) &&

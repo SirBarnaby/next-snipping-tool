@@ -68,7 +68,7 @@ Image plain(std::uint32_t width, std::uint32_t height, std::uint32_t color) {
 
 Image withLine(const Image& picture, const Strokes& strokes, const Rect& crop) {
     const InkStroke stroke = *begin(strokes);
-    return drawnOn(picture, [&](StrokeNumber) { return stroke; }, {.marks = {0u}, .crop = crop});
+    return SheetPainter(picture).drawn([&](StrokeNumber) { return stroke; }, {.marks = {0u}, .crop = crop});
 }
 
 struct Tested {
@@ -435,8 +435,9 @@ void showsAndSavesTheSameWords() {
     const Rect whole{0, 0, 300, 160};
     const Words words{.at = {40, 10}, .text = L"just\njoin", .color = 0xE61B1B, .size = 48};
     const Image white = plain(300, 160, 0xFFFFFFFF);
-    const Image saved = drawnOn(white, {}, {.marks = {words}, .crop = whole});
-    const WrittenWords shown = writtenWords(words, whole);
+    SheetPainter painter(white);
+    const Image saved = painter.drawn({}, {.marks = {words}, .crop = whole});
+    const WrittenWords shown = painter.written(words);
     CHECK(shown.place.left < 40 && redIn(saved, {30, 0, 40, 160}) > 0);
     int others = 0;
     for (int y = 0; y < 160; ++y) {
@@ -448,7 +449,7 @@ void showsAndSavesTheSameWords() {
         }
     }
     CHECK(others < 40);  // half covered pixels can fall on either side
-    CHECK(writtenWords({.at = {500, 10}, .text = L"away", .color = 0, .size = 20}, whole).place.empty());
+    CHECK(painter.written({.at = {500, 10}, .text = L"away", .color = 0, .size = 20}).place.empty());
 }
 
 void leavesTheToolsOutIfAsked() {
