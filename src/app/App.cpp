@@ -3,6 +3,7 @@
 #include "clipboard/MemoryBoard.h"
 #include "core/FileNames.h"
 #include "core/KeptRecordings.h"
+#include "core/OwnFiles.h"
 #include "core/PreviewMenu.h"
 #include "files/Png.h"
 #include "recorder/gif/GifFrames.h"
@@ -10,8 +11,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <iterator>
+#include <system_error>
 #include <utility>
 
 namespace snip::app {
@@ -811,7 +814,7 @@ bool App::heard(const link::Message& message, HWND from) {
             inbox_.add([this, folder = folderAt(message.file)] { chooseFolder(folder); });
             return true;
         case What::SaveGif:
-            if (message.recording == 0 || message.file.empty()) {
+            if (message.recording == 0 || !isFromEditor(message.file, message.isSnip)) {
                 return false;
             }
             // Its handles are only sure to be there while it waits.
@@ -822,7 +825,7 @@ bool App::heard(const link::Message& message, HWND from) {
             });
             return true;
         case What::CopyGif:
-            if (message.recording == 0) {
+            if (message.recording == 0 || (!message.file.empty() && !isFromEditor(message.file, message.isSnip))) {
                 return false;
             }
             inbox_.add([this, message, from] { copyFromEditor(message, from); });
@@ -834,6 +837,21 @@ bool App::heard(const link::Message& message, HWND from) {
             return true;
         default: return false;  // these are for the editor
     }
+}
+
+bool App::isFromEditor(const std::wstring& file, bool isSnip) const {
+    // As Windows names them, however they are written, and wherever a link leads. The file may be gone.
+    std::error_code unknown;
+    const std::filesystem::path own = places_.ownFolder;
+    const std::filesystem::path folder = std::filesystem::canonical(isSnip ? own : own / RecordingsFolder, unknown);
+    if (unknown || !std::filesystem::path(file).is_absolute()) {
+        return false;
+    }
+    const std::filesystem::path place = std::filesystem::weakly_canonical(file, unknown);
+    const std::wstring name = place.filename().wstring();
+    const bool isNamedSo = isSnip ? name.starts_with(DrawingName) && name.ends_with(DrawingEnding)
+                                  : name.starts_with(L'{') && name.ends_with(UnfinishedGif);
+    return !unknown && isNamedSo && place.parent_path() == folder;
 }
 
 bool App::isKnownAs(const Known& known, std::uint64_t recording, bool isSnip) noexcept {

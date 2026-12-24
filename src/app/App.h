@@ -251,6 +251,8 @@ private:
     void copyWords(SnipNumber snip);  // those written on it
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
+    // Whether an editor of ours can have put it there. It is moved away, so nothing else may be named.
+    [[nodiscard]] bool isFromEditor(const std::wstring& file, bool isSnip) const;
     void saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited);
     void showUnchanged(SnipNumber snip, Known& known);  // of a GIF, everywhere that it shows
     void copyFromEditor(const link::Message& message, HWND from);
