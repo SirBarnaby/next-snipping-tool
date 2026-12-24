@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Image.h"
+#include "recorder/Area.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,8 +18,9 @@ public:
             std::uint32_t toHeight);
 
     // `from` and `to` have the sizes given before. Only the rows of `from` from `top` to before
-    // `bottom` are different from the last time, so the rest of `to` stays as it is.
-    void resize(const Image& from, Image& to, std::uint32_t top, std::uint32_t bottom);
+    // `bottom` are different from the last time, so the rest of `to` stays as it is. Returns the
+    // rows of `to` that were made anew.
+    Area resize(const Image& from, Image& to, std::uint32_t top, std::uint32_t bottom);
 
 private:
     // The source pixels that make up one target pixel, along one side.
