@@ -22,9 +22,12 @@
 #include <array>
 #include <cstdlib>
 #include <functional>
+#include <future>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <tuple>
 #include <vector>
 
 using namespace probe;
@@ -754,10 +757,338 @@ void keepsTheColor(const Journey& journey) {
     expect(arrowAfter(Does::OpensTheMenu, L"after green, with the menu").first == green, "also after the usual menu was open");
 }
 
+// ---- What Windows' own tool draws around an area, beside ours
+
+constexpr std::array<std::uint32_t, 5> Tiles{0xFFFFFF, 0x000000, 0x808080, 0x0078D7, 0xE81123};
+constexpr int TileWidth = 160;
+constexpr int TileHeight = 100;
+std::uint32_t tileAt(int x, int y) { return Tiles[static_cast<std::size_t>(x / TileWidth + 2 * (y / TileHeight)) % Tiles.size()]; }
+
+class Floor {
+public:
+    Floor() {
+        std::promise<void> ready;
+        thread_ = std::thread([this, &ready] {
+            WNDCLASSW description{};
+            description.lpfnWndProc = [](HWND window, UINT message, WPARAM wide, LPARAM data) -> LRESULT {
+                if (message == WM_PAINT) {
+                    PAINTSTRUCT about{};
+                    HDC const device = BeginPaint(window, &about);
+                    for (int y = 0; y < 1080; y += TileHeight) {
+                        for (int x = 0; x < 1920; x += TileWidth) {
+                            const RECT tile{x, y, x + TileWidth, y + TileHeight};
+                            const std::uint32_t color = tileAt(x, y);
+                            SetDCBrushColor(device, RGB(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF));
+                            FillRect(device, &tile, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+                        }
+                    }
+                    EndPaint(window, &about);
+                    return 0;
+                }
+                return DefWindowProcW(window, message, wide, data);
+            };
+            description.hInstance = GetModuleHandleW(nullptr);
+            description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            description.lpszClassName = L"ProbeFloor";
+            RegisterClassW(&description);
+            HWND const window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, description.lpszClassName, L"Floor", WS_POPUP, 0, 0, 1920, 1080, nullptr, nullptr,
+                                                description.hInstance, nullptr);
+            ShowWindow(window, SW_SHOW);
+            SetForegroundWindow(window);
+            UpdateWindow(window);
+            ready.set_value();
+            MSG message;
+            while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+                DispatchMessageW(&message);
+            }
+            DestroyWindow(window);
+        });
+        ready.get_future().wait();
+        sleepFor(500);
+    }
+    ~Floor() {
+        PostThreadMessageW(GetThreadId(thread_.native_handle()), WM_QUIT, 0, 0);
+        thread_.join();
+    }
+    Floor(const Floor&) = delete;
+    Floor& operator=(const Floor&) = delete;
+
+private:
+    std::thread thread_;
+};
+
+// Without the pointer
+Image rawScreen() {
+    glideTo(pointerNow(), 10);
+    const int width = GetSystemMetrics(SM_CXSCREEN);
+    const int height = GetSystemMetrics(SM_CYSCREEN);
+    Image image(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+    HDC const screen = GetDC(nullptr);
+    HDC const memory = CreateCompatibleDC(screen);
+    HBITMAP const bitmap = CreateCompatibleBitmap(screen, width, height);
+    HGDIOBJ const before = SelectObject(memory, bitmap);
+    BitBlt(memory, 0, 0, width, height, screen, 0, 0, SRCCOPY | CAPTUREBLT);
+    SelectObject(memory, before);
+    BITMAPINFO format{};
+    format.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    GetDIBits(memory, bitmap, 0, static_cast<UINT>(height), image.pixels().data(), &format, DIB_RGB_COLORS);
+    for (std::size_t i = 3; i < image.pixels().size(); i += 4) {
+        image.pixels()[i] = std::byte{0xFF};
+    }
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(nullptr, screen);
+    return image;
+}
+
+void keepLarge(const Journey& journey, const std::wstring& name, const Image& from, const Rect& part, int times) {
+    Image large(static_cast<std::uint32_t>(part.width() * times), static_cast<std::uint32_t>(part.height() * times));
+    for (std::uint32_t y = 0; y < large.height(); ++y) {
+        for (std::uint32_t x = 0; x < large.width(); ++x) {
+            const std::uint32_t color = 0xFF000000 | pixelOf(from, part.left + static_cast<int>(x) / times, part.top + static_cast<int>(y) / times);
+            std::memcpy(large.row(y).data() + static_cast<std::size_t>(x) * 4, &color, sizeof color);
+        }
+    }
+    (void)snip::files::writeNew((journey.results / (name + L".png")).wstring(), snip::files::toPng(large));
+}
+
+bool isWindowsToolThere() {
+    HWND const window = FindWindowW(L"Windows.UI.Core.CoreWindow", L"Screen Snipping");
+    DWORD cloaked = 1;
+    return window && SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked == 0;
+}
+
+// Row by row, from 5 pixels outside the line to 7 inside.
+void tellCorner(const Image& screen, Point corner) {
+    for (int y = -5; y <= 7; ++y) {
+        say("          ");
+        for (int x = -5; x <= 7; ++x) {
+            say(" %02X", pixelOf(screen, corner.x + x, corner.y + y) & 0xFF);
+        }
+        say("\n");
+    }
+}
+
+// What the screen shows while the area is held.
+Image measureEdge(const Journey& journey, const std::wstring& name, bool isOurs) {
+    const Rect area{400, 250, 1360, 850};  // its upper left corner is on black
+    glideTo({area.left, area.top});
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    if (!waitUntil([&] { return isOurs ? seenWindow(L"SnippingView") != nullptr : isWindowsToolThere(); })) {
+        throw Missing("the tool doesn't come");
+    }
+    sleepFor(2000);
+    const Image dimmed = rawScreen();
+    press();
+    glideTo({area.right, area.bottom}, 600);
+    sleepFor(1000);
+    const Image screen = rawScreen();
+    ICONINFO about{};
+    if (GetIconInfo(shownPointer(), &about)) {
+        BITMAP size{};
+        GetObjectW(about.hbmMask, sizeof size, &size);
+        say("      %ls: the pointer is %s, %ld x %ld, points at %lu, %lu%s\n", name.c_str(), shownPointer() == LoadCursorW(nullptr, IDC_CROSS) ? "Windows' cross" : "another one", size.bmWidth,
+            size.bmHeight, about.xHotspot, about.yHotspot, about.hbmColor ? ", with colors" : "");
+        DeleteObject(about.hbmMask);
+        DeleteObject(about.hbmColor);
+    }
+    keepLarge(journey, L"edge left " + name, screen, {area.left - 12, area.top + 30, area.left + 12, area.top + 270}, 4);
+    keepLarge(journey, L"edge corner " + name, screen, {area.left - 12, area.top - 12, area.left + 28, area.top + 28}, 12);
+    keepLarge(journey, L"edge lower corner " + name, screen, {area.right - 28, area.bottom - 28, area.right + 12, area.bottom + 12}, 12);
+    keep(journey, L"edge all " + name, {area.left - 60, area.top - 60, area.right + 60, area.bottom + 60});
+    constexpr int Reach = 7;
+    const auto tell = [&](const char* side, Point at, Point step) {  // from the outside in
+        say("        %-6s on %06X: ", side, tileAt(at.x, at.y));
+        for (int i = -Reach; i <= Reach; ++i) {
+            say("%s%06X", i == 0 ? " | " : " ", pixelOf(screen, at.x + i * step.x, at.y + i * step.y));
+        }
+        say("   dimmed %06X\n", pixelOf(dimmed, at.x, at.y));
+    };
+    say("        the upper left corner on %06X\n", tileAt(area.left, area.top));
+    tellCorner(screen, {area.left, area.top});
+    for (int y = area.top + 25; y < area.bottom; y += TileHeight) {
+        tell("left", {area.left, y}, {1, 0});
+    }
+    for (int x = area.left + 40; x < area.right - 40; x += TileWidth) {
+        tell("top", {x, area.top}, {0, 1});
+    }
+    for (int y = area.top + 25; y < area.bottom - 60; y += TileHeight) {
+        tell("right", {area.right - 1, y}, {-1, 0});
+    }
+    for (int x = area.left + 40; x < area.right - 60; x += TileWidth) {
+        tell("bottom", {x, area.bottom - 1}, {0, -1});
+    }
+    tap(VK_ESCAPE);
+    letGo();
+    sleepFor(1000);
+    if (isOurs ? seenWindow(L"SnippingView") != nullptr : isWindowsToolThere()) {
+        tap(VK_ESCAPE);
+        sleepFor(1500);
+    }
+    return screen;
+}
+
+// A window instead of an area. The button of Windows' own has another name in each version.
+void measureWindow(const Journey& journey, const std::wstring& name, bool isOurs) {
+    const Rect area{560, 350, 1360, 850};
+    const Paper sheet(area);
+    glideTo({300, 900});
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    if (!waitUntil([&] { return isOurs ? seenWindow(L"SnippingView") != nullptr : isWindowsToolThere(); })) {
+        throw Missing("the tool doesn't come");
+    }
+    sleepFor(2000);
+    std::optional<Reader::Part> button;
+    std::optional<Reader::Part> first;
+    if (isOurs) {
+        button = onTheToolbar(journey, L"Window snip");
+        first = onTheToolbar(journey, L"Rectangular snip");
+    } else {
+        for (const auto kind : {UIA_ButtonControlTypeId, UIA_RadioButtonControlTypeId, UIA_ListItemControlTypeId, UIA_CheckBoxControlTypeId}) {
+            for (const auto& part : journey.reader.all(FindWindowW(L"Windows.UI.Core.CoreWindow", L"Screen Snipping"), kind)) {
+                say("        Windows' own has \"%ls\" at %d, %d\n", part.name.c_str(), part.place.left, part.place.top);
+                if (part.name.starts_with(L"Window")) {
+                    button = part;
+                } else if (part.name.starts_with(L"Rect")) {
+                    first = part;
+                }
+            }
+        }
+    }
+    if (button) {
+        clickAt(middleOf(button->place));
+        sleepFor(500);
+        glideTo({900, 600});
+        sleepFor(1500);
+        const Image screen = rawScreen();
+        const std::wstring what = (isOurs ? L"ours " : L"windows ") + name;
+        keep(journey, L"window all " + what, {area.left - 60, area.top - 60, area.right + 60, area.bottom + 60});
+        keepLarge(journey, L"window corner " + what, screen, {area.left - 12, area.top - 12, area.left + 28, area.top + 28}, 12);
+        keepLarge(journey, L"window lower corner " + what, screen, {area.right - 28, area.bottom - 28, area.right + 12, area.bottom + 12}, 12);
+        say("      %ls: the window begins in the middle of each line\n", what.c_str());
+        for (const int y : {area.top + 100, area.top + 301}) {
+            for (const auto& [side, at, step] : {std::tuple{"left", area.left, 1}, std::tuple{"right", area.right - 1, -1}}) {
+                say("        %-6s", side);
+                for (int i = -7; i <= 7; ++i) {
+                    say("%s%06X", i == 0 ? " | " : " ", pixelOf(screen, at + i * step, y));
+                }
+                say("   and the window has");
+                for (int i = 0; i <= 4; ++i) {
+                    say(" %06X", colorAt(at + i * step, y) & 0xFFFFFF);
+                }
+                say("\n");
+            }
+        }
+    } else {
+        expect(false, "there is no button for a window");
+    }
+    if (first) {
+        clickAt(middleOf(first->place));  // it remembers the last one
+        sleepFor(300);
+    }
+    tap(VK_ESCAPE);
+    sleepFor(1000);
+    if (isOurs ? seenWindow(L"SnippingView") != nullptr : isWindowsToolThere()) {
+        tap(VK_ESCAPE);
+        sleepFor(1500);
+    }
+}
+
+// Around the area, where the two should look the same.
+void compareEdges(const Image& windows, const Image& ours) {
+    const Rect area{400, 250, 1360, 850};
+    int others = 0;
+    int most = 0;
+    int beyond = 0;
+    for (int y = area.top - 40; y < area.bottom + 40; ++y) {
+        for (int x = area.left - 40; x < area.right + 40; ++x) {
+            const std::uint32_t one = pixelOf(windows, x, y);
+            const std::uint32_t other = pixelOf(ours, x, y);
+            int away = 0;
+            for (const int shift : {0, 8, 16}) {
+                away = std::max(away, std::abs(static_cast<int>(one >> shift & 0xFF) - static_cast<int>(other >> shift & 0xFF)));
+            }
+            others += away > 0 ? 1 : 0;
+            beyond += away > 3 ? 1 : 0;
+            most = std::max(most, away);
+        }
+    }
+    say("      ours beside Windows': %d pixels are others, by %d of 255 at most, and %d of them by more than 3\n", others, most, beyond);
+}
+
+void setAccent(std::uint32_t color) {
+    const std::uint32_t blueFirst = 0xFF000000 | (color & 0xFF) << 16 | (color & 0xFF00) | (color >> 16 & 0xFF);
+    std::array<std::uint32_t, 8> palette{};
+    palette.fill(blueFirst);
+    constexpr wchar_t Accent[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent";
+    RegSetKeyValueW(HKEY_CURRENT_USER, Accent, L"AccentPalette", REG_BINARY, palette.data(), sizeof palette);
+    snip::writeNumber(HKEY_CURRENT_USER, Accent, L"AccentColorMenu", blueFirst);
+    snip::writeNumber(HKEY_CURRENT_USER, Accent, L"StartColorMenu", blueFirst);
+    snip::writeNumber(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", blueFirst);
+    snip::writeNumber(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"ColorizationColor", 0xC4000000 | color);
+    snip::writeNumber(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"ColorizationAfterglow", 0xC4000000 | color);
+    tellEveryone(L"ImmersiveColorSet");
+}
+
+void measureEdges(const Journey& journey) {
+    const WithoutPaper withoutPaper;
+    const Floor floor;
+    const snip::SettingsStore store(L"Software\\Snipping");
+    Settings ours = store.load();
+    const Settings first = ours;
+    applyLook(ours, snip::Look::LikeWindows);
+    Settings windows = ours;
+    windows.takeKeys.isOn = false;
+    store.save(ours, first);
+    const auto both = [&](const std::wstring& name) {
+        std::optional<Image> screens[2];
+        for (const bool isOurs : {false, true}) {
+            isOurs ? store.save(ours, windows) : store.save(windows, ours);
+            sleepFor(1000);
+            try {
+                screens[isOurs ? 1 : 0].emplace(measureEdge(journey, (isOurs ? L"ours " : L"windows ") + name, isOurs));
+                if (name == L"light 100" || name == L"light 150") {
+                    measureWindow(journey, name, isOurs);
+                }
+            } catch (const std::exception& error) {
+                expect(false, error.what());
+                tap(VK_ESCAPE, 2);
+                letGo();
+                sleepFor(1000);
+            }
+        }
+        if (screens[0] && screens[1]) {
+            compareEdges(*screens[0], *screens[1]);
+        }
+        store.save(ours, windows);
+    };
+    const auto step = [&](const std::wstring& name, const std::function<void()>& change, const std::function<void()>& back) {
+        try {
+            change();
+            sleepFor(4000);
+            both(name);
+        } catch (const std::exception& error) {
+            expect(false, error.what());
+        }
+        back();
+        sleepFor(4000);
+    };
+    const auto asNew = [] { setDark(false, true); };
+    step(L"light 100", asNew, asNew);
+    for (const int percent : {125, 150, 175, 200, 250, 300}) {
+        step(L"light " + std::to_wstring(percent), [=] { setScaling(percent); }, [] { setScaling(100); });
+    }
+    step(L"high contrast 100", [] { setHighContrast(true); }, [] { setHighContrast(false); });
+    step(L"dark, other accent 100", [] { setDark(true, true); setAccent(0xCA5010); }, [&] { asNew(); setAccent(0x0078D7); });
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
     const auto asNew = [] { setDark(false, true); };  // light apps on a dark Windows, as Windows 10 comes
+    if (environment(L"SNIP_STEPS") == L"edges") {
+        return play(argc, argv, {{"Windows' own edge", measureEdges}}, 0);
+    }
     if (environment(L"SNIP_STEPS") == L"colors") {
         return play(argc, argv, {{"The color of a tool", keepsTheColor}, {"The wheel over the example in the settings", scrollsOverTheExample}}, 0);
     }

@@ -115,6 +115,57 @@ void showsAnAreaToThePixel(const graphics::Device& device) {
     CHECK(pixel(tested.print(), 200, 150) == 0);
 }
 
+// As it was read from Windows' own tool at 100%, from outside to inside.
+void hasTheEdgeOfWindows(const graphics::Device& device) {
+    Tested tested;
+    ScreenLayers layers(device, tested.window, Screen);
+    layers.setLines({.line = look::rgb(Line), .edge = look::rgb(Edge), .likeWindows = 100});
+    const auto red = capture::ScreenPicture{.texture = graphics::makeTexture(device, 400, 300, false), .screen = Screen};
+    const Image page = plain(0xFFE81123, 400, 300);
+    device.context->UpdateSubresource(red.texture.Get(), 0, nullptr, page.pixels().data(), static_cast<UINT>(page.stride()), 0);
+    layers.setPicture(&red);
+    layers.dim(Rect{4100, 200, 4200, 250}, true);
+    layers.show();
+    Image seen = tested.print();
+    const auto isLike = [&](int x, int y, std::uint32_t wanted) {
+        const std::uint32_t found = pixel(seen, x, y);
+        bool isSame = true;
+        for (int shift = 0; shift < 24; shift += 8) {
+            isSame = isSame && std::abs(static_cast<int>(found >> shift & 0xFF) - static_cast<int>(wanted >> shift & 0xFF)) <= 1;
+        }
+        if (!isSame) {
+            std::printf("at %d, %d there is %06X, and Windows has %06X\n", x, y, found, wanted);
+        }
+        return isSame;
+    };
+    constexpr std::uint32_t Across[] = {0x5D070E, 0x5E0910, 0x691920, 0x844349, 0xFFFFFF, 0xEE4B58, 0xEA2333, 0xE81325, 0xE81123};
+    for (int i = 0; i < static_cast<int>(std::size(Across)); ++i) {
+        CHECK(isLike(96 + i, 125, Across[i]) && isLike(150, 96 + i, Across[i]));            // the line is on the first pixel
+        CHECK(isLike(204 - i, 125, Across[i]) && isLike(150, 154 - i, Across[i]));          // and on the first one beyond it
+    }
+    // The corners are weaker outside and not twice as strong inside.
+    CHECK((pixel(seen, 99, 99) >> 8 & 0xFF) == 32 && (pixel(seen, 201, 151) >> 8 & 0xFF) == 32);
+    CHECK((pixel(seen, 101, 101) >> 8 & 0xFF) == 110 && (pixel(seen, 199, 149) >> 8 & 0xFF) == 110 && (pixel(seen, 199, 101) >> 8 & 0xFF) == 110);
+
+    // However small the area is, the line goes once around it and no further.
+    for (const auto& [width, height] : {std::pair(1, 1), std::pair(3, 4), std::pair(9, 100), std::pair(100, 14), std::pair(15, 15)}) {
+        layers.dim(Rect{4100, 110, 4100 + width, 110 + height}, true);
+        layers.show();
+        seen = tested.print();
+        bool isRight = true;
+        for (int x = -2; x <= width + 2; ++x) {
+            for (int y = -2; y <= height + 2; ++y) {
+                const bool isOnLine = ((x == 0 || x == width) && y >= 0 && y <= height) || ((y == 0 || y == height) && x >= 0 && x <= width);
+                isRight = isRight && (pixel(seen, 100 + x, 10 + y) == 0xFFFFFF) == isOnLine;
+            }
+        }
+        CHECK(isRight);
+    }
+    layers.dim(std::nullopt, true);
+    layers.show();
+    CHECK(pixel(tested.print(), 100, 10) == 0x5D070E);
+}
+
 void movesWhatWasDrawnOnce(const graphics::Device& device) {
     Tested tested;
     ScreenLayers layers(device, tested.window, Screen);
@@ -184,6 +235,7 @@ int main() {
     if (!screens.empty()) {
         const auto device = graphics::createDevice(screens.front().adapter.Get());
         showsAnAreaToThePixel(device);
+    hasTheEdgeOfWindows(device);
         movesWhatWasDrawnOnce(device);
         costsNextToNothing(device);
     }

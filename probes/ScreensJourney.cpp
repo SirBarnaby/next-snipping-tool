@@ -248,8 +248,9 @@ void hasTheCross(const Journey& journey) {
         say("        %ls, %u%%: the cross is %ld pixels wide\n", screen.name.c_str(), screen.dpi * 100 / 96, hovering.back());
     }
     expect(hovering[0] > 0 && hovering[1] > 0, "the pointer is our own cross on both screens");
-    expect(screens[0].dpi == screens[1].dpi ? hovering[0] == hovering[1] : (hovering[0] < hovering[1]) == (screens[0].dpi < screens[1].dpi),
-           "and larger where everything is larger");
+    // Windows' own grows only from 150% on.
+    const bool isLarger = GetSystemMetricsForDpi(SM_CXCURSOR, screens[1].dpi) > GetSystemMetricsForDpi(SM_CXCURSOR, screens[0].dpi);
+    expect((hovering[1] > hovering[0]) == isLarger, "and larger where Windows' own is");
     glideTo(spotOn(screens[0]));
     press();
     for (const std::size_t i : {std::size_t{0}, std::size_t{1}, std::size_t{0}}) {
