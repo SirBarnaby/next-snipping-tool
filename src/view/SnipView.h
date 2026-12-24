@@ -98,6 +98,7 @@ private:
         SnipScene scene;
         std::shared_ptr<Shot> shot;
         std::vector<bool> isFrozen;     // for each screen, whether its picture shows
+        bool isHeld = false;            // all of them do
         std::size_t lineDrawn = 0;      // points of a freeform line that are drawn already
     };
     // One whose area is chosen, but not all of its pictures are there yet.
@@ -136,6 +137,7 @@ private:
     void finish();
     void deliver();
     void heardNews();
+    void takeKeys();
     [[nodiscard]] std::shared_ptr<Shot> makeShot();
 
     void mouse(UINT message, Point at);
@@ -175,6 +177,7 @@ private:
     std::vector<SnipWindow> windowsThere_;
     bool isPrepared_ = false;  // the keys for it are held
     std::optional<Open> open_;
+    HWND inFrontBefore_ = nullptr;  // the program that gets the front back, if the view had to take it
     std::vector<Pending> pending_;
     std::optional<TakenArea> last_;
     std::optional<Time> opensAt_;

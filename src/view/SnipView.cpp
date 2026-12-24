@@ -10,6 +10,7 @@
 #include "win/CrossPointer.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
+#include "win/Rights.h"
 #include "win/SnipWindows.h"
 
 #include <d2d1.h>
@@ -18,6 +19,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <functional>
 #include <stdexcept>
 #include <utility>
 
@@ -501,6 +503,9 @@ void SnipView::hide() {
         return;
     }
     open_.reset();
+    if (HWND const before = std::exchange(inFrontBefore_, nullptr); before && !panes_.empty() && GetForegroundWindow() == panes_.front()->window()) {
+        SetForegroundWindow(before);
+    }
     saidFocus_.reset();
     saidKind_.reset();
     saidRecording_ = false;
@@ -593,6 +598,20 @@ void SnipView::heardNews() {
     }
     open_->shot->letGo();
     isDirty_ = true;
+    if (!open_->isHeld && std::ranges::all_of(open_->isFrozen, std::identity{})) {
+        open_->isHeld = true;
+        takeKeys();
+    }
+}
+
+// While a program with more rights is in front, such as an administrator's, Windows keeps every key from us,
+// also the Esc that closes the view. Then the view comes to the front itself, which Windows allows after a
+// click or one of our other shortcuts. Not before the pictures are held, because an open menu closes then.
+void SnipView::takeKeys() {
+    HWND const front = GetForegroundWindow();
+    if (!isUnseen_ && front && hasMoreRights(front) && SetForegroundWindow(panes_.front()->window())) {
+        inFrontBefore_ = front;
+    }
 }
 
 // ---- the mouse
@@ -691,7 +710,7 @@ void SnipView::update() {
     // Freeform has its line, and stays dimmed until that is closed.
     const auto area = scene.kind() == SnipKind::Freeform ? std::nullopt : scene.area();
     for (const auto& pane : panes_) {
-        pane->layers->dim(area, true);
+        pane->layers->dim(area, true, scene.kind() == SnipKind::Window);
         pane->layers->guide(scene.guides());
     }
     showLine();
