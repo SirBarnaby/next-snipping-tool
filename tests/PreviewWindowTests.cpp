@@ -317,6 +317,34 @@ void slidesAway() {
     CHECK(!IsWindowVisible(window.window()));
 }
 
+// A menu can reach over the card, its own one always does.
+void staysBelowWhatOpensOverIt() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    Tested other;  // stands for the menu, which is above everything too
+    const auto isAbove = [](HWND upper, HWND lower) {
+        HWND below = upper;
+        while (below && below != lower) {
+            below = GetWindow(below, GW_HWNDNEXT);
+        }
+        return below != nullptr;
+    };
+    const auto isCovered = [&] { return isAbove(other.window.window(), window.window()); };
+    window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
+    other.window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
+    CHECK(isCovered());
+    // Windows says so as soon as the menu has the pointer.
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(isCovered());
+    window.show(seriesCard(), plain(0xFF803020, 300, 100), Snipped);
+    window.setPicture(plain(0xFF803020, 100, 100));
+    CHECK(isCovered());
+    // With the next snip it comes up anew.
+    window.setSnipping(true);
+    window.setSnipping(false);
+    CHECK(IsWindowVisible(window.window()) && !isCovered());
+}
+
 void keepsClearOfTheRecordingBar() {
     Tested tested;
     tested.window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
@@ -402,6 +430,7 @@ int main() {
     isDrawnAtOnce();
     hasAnEdgeInHighContrast();
     slidesAway();
+    staysBelowWhatOpensOverIt();
     keepsClearOfTheRecordingBar();
     showsAGif();
     isNoOrdinaryWindow();
