@@ -15,7 +15,9 @@
 #include "link/Link.h"
 #include "settings/SettingsStore.h"
 #include "ui/PreviewWindow.h"
+#include "text/Text.h"
 #include "win/WindowsLook.h"
+#include "win/Worker.h"
 
 #include <cstdint>
 #include <deque>
@@ -47,6 +49,9 @@ public:
         std::function<void()> startSnip;
         std::function<void(const StartOrder::Snip& snip)> draw;
         std::function<void()> end;
+        // Windows' text reader. The second one is called on a thread that may wait.
+        std::function<bool()> canRead;
+        std::function<std::wstring(const Image& picture)> textIn;
         // The clipboard. It tells `copied` what became of each copy, from any thread.
         using Copied = std::function<void(SnipNumber snip, bool worked)>;
         std::function<std::unique_ptr<clipboard::Board>(Copied copied)> makeClipboard;
@@ -212,6 +217,7 @@ private:
     // Those of the last day that have a file, the newest first.
     [[nodiscard]] std::vector<SnipNumber> recent() const;
     void rememberRecent();
+    void copyWords(SnipNumber snip);  // those written on it
     void showPicture(SnipNumber snip, std::shared_ptr<const Image> picture);
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
@@ -268,6 +274,12 @@ private:
     std::shared_ptr<const Image> latestPicture_;  // of shown_. For a GIF one picture of it
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
     std::optional<SnipNumber> toBringBack_;       // the same
+    // What the card says for once, instead of where the snip is.
+    struct Said {
+        SnipNumber snip;
+        Text words;
+    };
+    std::optional<Said> said_;
     std::optional<SnipNumber> broughtBack_;       // while the card is about it
     std::optional<Rect> areaBefore_;
     std::uint64_t cleanedUp_ = 0;                 // when, as Windows keeps the time of files
@@ -277,6 +289,7 @@ private:
     std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
 
     SmallPictures smallPictures_;
+    Worker reading_;  // what is written on a snip
     ui::PreviewWindow preview_;
     std::unique_ptr<ShownGif> cardGif_;  // plays in the preview, as long as the card is about it
     std::wstring cardGifFile_;

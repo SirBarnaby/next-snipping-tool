@@ -121,10 +121,10 @@ void offersWhatCanBeDone() {
         }
         return result;
     };
-    CHECK((kinds(previewMenu(true, true)) == std::vector{What::OpenFolder, What::Copy, What::Delete, What::Settings}));
-    CHECK((kinds(previewMenu(true, false)) == std::vector{What::Copy, What::Settings}));
-    CHECK(kinds(previewMenu(false, false)) == std::vector{What::Settings});
-    CHECK(previewMenu(true, false).back().startsGroup && !previewMenu(false, false).back().startsGroup);
+    CHECK((kinds(previewMenu(true, true, true)) == std::vector{What::OpenFolder, What::Copy, What::CopyText, What::Delete, What::Settings}));
+    CHECK((kinds(previewMenu(true, false, false)) == std::vector{What::Copy, What::Settings}));
+    CHECK(kinds(previewMenu(false, false, true)) == std::vector{What::Settings});
+    CHECK(previewMenu(true, false, false).back().startsGroup && !previewMenu(false, false, false).back().startsGroup);
 }
 
 void saysTheSameWhileAnAreaIsChosen() {

@@ -103,6 +103,10 @@ if(MSVC)
   add_library(snip_clipboard STATIC src/clipboard/Clipboard.cpp)
   target_link_libraries(snip_clipboard PUBLIC snip_core snip_files shell32 user32)
 
+  # What is written on a snip, read by Windows itself.
+  add_library(snip_reader STATIC src/reader/TextReader.cpp)
+  target_link_libraries(snip_reader PUBLIC snip_core ole32 windowscodecs windowsapp)
+
   # How the app, the settings window and the GIF editor talk to each other.
   add_library(snip_link STATIC src/link/Link.cpp)
   target_link_libraries(snip_link PUBLIC snip_core user32)
@@ -166,7 +170,7 @@ if(MSVC)
     src/app/SnipSide.cpp
     src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC
-    snip_clipboard snip_draw snip_files snip_keys snip_link snip_recorder snip_settings snip_settings_window snip_ui
+    snip_clipboard snip_draw snip_files snip_keys snip_link snip_reader snip_recorder snip_settings snip_settings_window snip_ui
     snip_view
     advapi32 ole32 shell32 user32 windowscodecs wtsapi32)
 

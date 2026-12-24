@@ -530,6 +530,18 @@ void bringsOneBack(const Journey& journey) {
     expect(journey.filesIn(journey.saved).size() == before, "and nothing new is saved");
 }
 
+std::wstring wordsOnClipboard() {
+    std::wstring words;
+    if (OpenClipboard(nullptr)) {
+        if (HANDLE const data = GetClipboardData(CF_UNICODETEXT)) {
+            words = static_cast<const wchar_t*>(GlobalLock(data));
+            GlobalUnlock(data);
+        }
+        CloseClipboard();
+    }
+    return words;
+}
+
 // R takes the last area again, and C copies the color under the pointer.
 void pressesItsKeys(const Journey& journey) {
     const Rect area{420, 330, 640, 470};
@@ -554,19 +566,73 @@ void pressesItsKeys(const Journey& journey) {
     tap('C');
     expect(waitUntil([] { return seenWindow(L"SnippingView") == nullptr; }, 3000), "C closes the view");
     sleepFor(300);
-    std::wstring words;
-    if (OpenClipboard(nullptr)) {
-        if (HANDLE const data = GetClipboardData(CF_UNICODETEXT)) {
-            words = static_cast<const wchar_t*>(GlobalLock(data));
-            GlobalUnlock(data);
-        }
-        CloseClipboard();
-    }
+    const std::wstring words = wordsOnClipboard();
     wchar_t wanted[8]{};
     std::swprintf(wanted, std::size(wanted), L"#%06X", colorAt(here.x, here.y) & 0xFFFFFF);
     say("        the clipboard has \"%ls\", and there is %ls\n", words.c_str(), wanted);
     expect(words == wanted, "and has copied the color under the pointer");
     expect(journey.filesIn(journey.saved).size() == before + 1, "without taking a snip");
+}
+
+// Copy text in the menu of the card, for something that is written on the screen.
+void readsOne(const Journey& journey) {
+    HWND const sign = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"Invoice number 48213", WS_POPUP | WS_VISIBLE | SS_CENTERIMAGE,
+                                      500, 500, 300, 50, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    HFONT const font = CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    SendMessageW(sign, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    UpdateWindow(sign);
+    sleepFor(500);
+    journey.take({490, 490, 810, 560});
+    HWND const card = journey.window(L"SnippingPreview", "the preview doesn't come");
+    sleepFor(500);
+    DestroyWindow(sign);
+    DeleteObject(font);
+    glideTo(middleOf(placeOf(card)));
+    sendMouse(MOUSEEVENTF_RIGHTDOWN);
+    sendMouse(MOUSEEVENTF_RIGHTUP);
+    try {
+        clickAt(middleOf(lineIn(journey, L"Copy text").place));
+    } catch (const Missing&) {
+        say("        this Windows has no text reader, so the menu doesn't offer it\n");
+        tap(VK_ESCAPE);
+        return;
+    }
+    const bool isRead = waitUntil([] { return wordsOnClipboard().find(L"48213") != std::wstring::npos; }, 10000);
+    say("        read: \"%ls\"\n", wordsOnClipboard().c_str());
+    expect(isRead && wordsOnClipboard() == L"Invoice number 48213", "Copy text copies what is written there");
+    expect(journey.reader.find(card, UIA_TextControlTypeId, L"Text copied", false).has_value(), "and the card says so");
+}
+
+// Show pointer in snips, which is off at first.
+void takesThePointer(const Journey& journey) {
+    const snip::SettingsStore store(L"Software\\Snipping");
+    const Settings before = store.load();
+    Settings with = before;
+    with.pointerInSnips = true;
+    for (const bool isWanted : {true, false}) {
+        isWanted ? store.save(with, before) : store.save(before, with);
+        sleepFor(800);
+        const auto count = journey.filesIn(journey.saved).size();
+        glideTo({700, 500});
+        sleepFor(400);
+        journey.take({600, 400, 900, 640});
+        if (journey.waitForFiles(count + 1, journey.saved) != count + 1) {
+            throw Missing("the snip isn't saved");
+        }
+        const auto picture = journey.pictureIn(journey.filesIn(journey.saved).back());
+        int others = 0;
+        int elsewhere = 0;
+        for (int y = 0; picture && y < 240; ++y) {
+            for (int x = 0; x < 300; ++x) {
+                const bool isOther = pixelOf(*picture, x, y) != (colorAt(600 + x, 400 + y) & 0xFFFFFF);
+                const bool isNear = std::abs(x - 100) < 40 && std::abs(y - 100) < 40;
+                others += isOther && isNear ? 1 : 0;
+                elsewhere += isOther && !isNear ? 1 : 0;
+            }
+        }
+        say("        %s: %d pixels are others where the pointer was, and %d elsewhere\n", isWanted ? "on" : "off", others, elsewhere);
+        expect(picture && elsewhere == 0 && (isWanted ? others > 40 : others == 0), isWanted ? "turned on, the pointer is in the snip" : "turned off, it isn't");
+    }
 }
 
 // How many pixels of an area are red, as our tools draw at first.
@@ -747,6 +813,8 @@ int wmain(int argc, wchar_t** argv) {
             {"One of the recent snips", [&] { bringsOneBack(journey); }},
             {"The same area, and a color", [&] { pressesItsKeys(journey); }},
             {"Drawing", [&] { drawsOnOne(journey); }},
+            {"What is written on a snip", [&] { readsOne(journey); }},
+            {"The pointer", [&] { takesThePointer(journey); }},
             {"Beside Windows' own tool, in turns", [] { timesBoth(); }},
         };
         for (const auto& [name, step] : steps) {

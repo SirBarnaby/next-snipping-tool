@@ -4,6 +4,7 @@
 #include "app/Shell.h"
 #include "core/ViewMenus.h"
 #include "recorder/ForbiddenWindows.h"
+#include "recorder/PointerTracker.h"
 
 #include <algorithm>
 #include <chrono>
@@ -100,7 +101,14 @@ SnipView::Doors SnipSide::viewDoors() {
             .record = [this](const Rect& area) { app_.later([this, area] { doors_.record(area); }); },
             .wished = [this](const SnipScene::Wish& wish) { app_.later([this, wish] { doWish(wish); }); },
             .ask = [this](const SnipScene::Wish& wish, HWND owner) { ask(wish, owner); },
-            .movePointer = [](Point to) { SetCursorPos(to.x, to.y); }};
+            .movePointer = [](Point to) { SetCursorPos(to.x, to.y); },
+            .drawPointer =
+                [](Image& screen, const capture::Pointer& pointer) {
+                    recorder::PointerTracker tracker({0, 0, static_cast<int>(screen.width()), static_cast<int>(screen.height())});
+                    if (const auto place = tracker.placeOf(pointer); place.shape) {
+                        place.shape->draw(screen, place.left, place.top);
+                    }
+                }};
 }
 
 void SnipSide::startSnip() {

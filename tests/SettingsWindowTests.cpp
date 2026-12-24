@@ -83,7 +83,8 @@ void everySwitchDoesWhatItSays(Tested& tested) {
             }
             const auto toggle = tested.window.switchOf(row.value);
             CHECK(toggle != nullptr);
-            for (const bool on : {false, true}) {
+            const bool atFirst = Settings{}.*row.value;
+            for (const bool on : {!atFirst, atFirst}) {
                 toggle.IsOn(on);
                 CHECK(tested.other.load().*row.value == on);  // stored at once
             }

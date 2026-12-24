@@ -15,6 +15,8 @@ constexpr PageRow General[] = {
     {Kind::Switch, Text::FolderButton, &Settings::folderButton},
     {Kind::Switch, Text::PanelButton, &Settings::panelButton},
     {Kind::Switch, Text::DelayButton, &Settings::delayButton},
+    {Kind::Heading, Text::SnipsGroup},
+    {Kind::Switch, Text::PointerInSnips, &Settings::pointerInSnips},
     {Kind::Heading, Text::DrawingGroup},
     {Kind::Switch, Text::DrawTools, &Settings::drawTools},
     {Kind::Heading, Text::TrayGroup},

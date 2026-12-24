@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -105,6 +106,13 @@ struct Tested {
                                        drawing = snip;
                                    },
                                .end = [this] { app.close(); },
+                               .canRead = [this] { return canRead; },
+                               .textIn = [this](const Image& picture) -> std::wstring {
+                                   if (picture.width() != 80) {
+                                       throw std::runtime_error("Windows can't");
+                                   }
+                                   return written;
+                               },
                                .makeClipboard = [this](App::Doors::Copied copied) {
                                    auto made = std::make_unique<clipboard::MemoryBoard>(std::move(copied));
                                    board = made.get();
@@ -159,6 +167,8 @@ struct Tested {
     }
     std::function<void()> whilePicking;
     std::wstring wanted;
+    bool canRead = true;
+    std::wstring written = L"Invoice 2026\r\n12.50";  // on each snip
     StartOrder::Snip drawing;
     std::vector<bool> inExplorer;
     std::optional<Settings> used;  // those with the shortcuts in use
@@ -1112,6 +1122,47 @@ void deletingLeavesNothingBehind() {
     CHECK(tested.app.recentLines().size() == 1);
 }
 
+void copiesWhatIsWritten() {
+    const Place place(L"read");
+    Tested tested(place);
+    const auto choose = [&] {
+        tested.wanted = L"Copy text";
+        tested.app.openMenu({});
+    };
+    tested.app.chooseFolder(place.at(L"Client work"));
+    tested.snip();
+    CHECK(tested.waitForCard(L"Saved to Client work [Stop saving] [Pin] [Draw] [Move]"));
+    choose();
+    CHECK(tested.waitForCard(L"Text copied [Stop saving] [Pin] [Draw] [Move]") && tested.board->words() == L"Invoice 2026\r\n12.50");
+    tested.snip();  // said once
+    CHECK(tested.waitForCard(L"2 saved to Client work [Stop saving] [Pin] [Draw] [Move]"));
+    tested.written.clear();
+    choose();
+    CHECK(tested.waitForCard(L"No text found [Stop saving] [Pin] [Draw] [Move]") && tested.board->picture());  // the snip is still there
+    tested.app.pressed(Button::StopSaving);
+    CHECK(tested.shown() == L"Saving stopped [Undo] [Open folder]");
+
+    // The card may be closed before Windows is done.
+    tested.app.cardClosed();
+    tested.snip();
+    tested.written = L"Late";
+    choose();
+    tested.app.cardClosed();
+    CHECK(tested.waitForCard(L"Text copied") && tested.board->words() == L"Late" && tested.app.preview().isVisible());
+    tested.app.cardClosed();
+
+    tested.canRead = false;
+    tested.snip();
+    tested.board->someoneCopies();
+    choose();  // it isn't in the menu then
+    CHECK(!tested.waitFor([&] { return !tested.board->words().empty(); }, 200));
+    tested.canRead = true;
+    (void)tested.app.gifTaken(9, place.gif("a"), std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
+    tested.board->someoneCopies();
+    choose();  // nor for a GIF
+    CHECK(!tested.waitFor([&] { return !tested.board->words().empty(); }, 200));
+}
+
 void copiesWords() {
     const Place place(L"words");
     Tested tested(place);
@@ -1270,6 +1321,7 @@ int main() {
     bringsBackWhatWasMissed();
     bringsBackUnderAFailure();
     deletingLeavesNothingBehind();
+    copiesWhatIsWritten();
     copiesWords();
     followsFileExplorer();
     return test::checkResult();

@@ -36,6 +36,7 @@ struct Settings {
     bool useAccent = true;
     bool panelInCorner = false;  // or next to the pointer
 
+    bool pointerInSnips = false;
     bool drawTools = true;  // arrow, box, text and blur in the window for drawing
 
     bool previewPin = true;

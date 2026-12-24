@@ -52,6 +52,7 @@ public:
         // Shows a menu, and comes back once it is closed. `owner` may come to the front for it.
         std::function<void(const SnipScene::Wish& wish, HWND owner)> ask;
         std::function<void(Point to)> movePointer;  // after an arrow key
+        Shot::DrawPointer drawPointer;              // on the thread that reads pictures
     };
     // What the app knows and the view shows.
     struct Known {

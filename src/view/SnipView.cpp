@@ -397,7 +397,8 @@ void SnipView::release() {
 }
 
 std::shared_ptr<Shot> SnipView::makeShot() {
-    return Shot::begin(sights_, *reader_, [this] { add([this] { heardNews(); }); });
+    return Shot::begin(sights_, *reader_, [this] { add([this] { heardNews(); }); },
+                       known_.settings.pointerInSnips ? doors_.drawPointer : Shot::DrawPointer{});
 }
 
 // ---- opening and closing

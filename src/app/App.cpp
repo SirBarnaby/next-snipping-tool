@@ -203,6 +203,7 @@ void App::letGo() {
 
 SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden) {
     dropNotice();
+    said_.reset();
     const SnipNumber snip = shown_ = next_++;
     const files::Moment taken = files::Moment::now();
     const std::wstring stem = names_.next(FileKind::Snip, taken.wall);
@@ -455,6 +456,7 @@ void App::saved(SnipNumber snip, const SavedFile& where, const std::wstring& own
         known.unchangedFile = ownFile;
     }
     saving_.saved(snip);
+    said_.reset();
     answer(known, {.what = What::GifSaved});
     update();
     rememberRecent();
@@ -520,6 +522,33 @@ void App::copied(SnipNumber snip, bool worked) {
         update();
     }
     dropUnneeded();  // the one before isn't on the clipboard any more
+}
+
+void App::copyWords(SnipNumber snip) {
+    const auto picture = pictureOf(snip);
+    if (!picture) {
+        return;
+    }
+    reading_.add([this, snip, picture] {
+        std::wstring words;
+        try {
+            words = doors_.textIn(*picture);
+        } catch (...) {
+            words.clear();  // Windows couldn't, which is the same for the person
+        }
+        inbox_.add([this, snip, words = std::move(words)] {
+            const Text result = words.empty() ? Text::NoTextFound : Text::TextCopied;
+            if (!words.empty()) {
+                copyText(words);
+            }
+            if (snip == shown_ && saving_.card()) {
+                said_ = Said{.snip = snip, .words = result};
+                refreshCard();
+            } else if (!saving_.card()) {
+                show({.card = noGifCard(result, std::nullopt), .picture = pictureOf(snip), .where = known_[snip].place});
+            }
+        });
+    });
 }
 
 void App::copyText(std::wstring words) {
@@ -634,6 +663,7 @@ void App::bringBack(SnipNumber snip) {
         return;
     }
     dropNotice();
+    said_.reset();
     if (known.isReleased) {
         known.isReleased = !doors_.recorder.keep(known.recording);
     }
@@ -920,6 +950,9 @@ std::optional<Card> App::card() const {
     }
     auto card = saving_.card();
     if (card) {
+        if (said_ && said_->snip == shown_ && !saving_.failing()) {
+            card->lines = {std::wstring(text(said_->words))};
+        }
         keepWantedButtons(*card, settings_);
         if (const auto known = known_.find(shown_); known != known_.end() && known->second.recording != 0) {
             // A GIF is edited, not drawn on, and only once it is whole.
@@ -1027,6 +1060,7 @@ void App::showLook() {
 }
 
 void App::pressed(Button button) {
+    said_.reset();
     switch (button) {
         case Button::StopSaving: saving_.choose(std::nullopt); break;
         case Button::Undo: saving_.undoStop(); break;
@@ -1086,6 +1120,7 @@ void App::pressed(Button button) {
 }
 
 void App::cardClosed() {
+    said_.reset();
     inPreview_.reset();  // the preview has let go of it too
     if (!troubles_.empty()) {
         // Closing this card drops the changes. No other card ever ends an editor.
@@ -1110,7 +1145,8 @@ void App::openMenu(POINT at) {
     const SnipNumber snip = shown_;  // another may be taken while the menu is open
     const auto known = known_.find(snip);
     const bool hasSnip = troubles_.empty() && !notice_ && known != known_.end() && !saving_.isFinishing(snip);
-    const auto items = previewMenu(hasSnip, hasSnip && !known->second.saved.place.empty());
+    const auto items = previewMenu(hasSnip, hasSnip && !known->second.saved.place.empty(),
+                                   hasSnip && known->second.recording == 0 && doors_.canRead());
     const auto chosen = doors_.showMenu(at, linesOf(items));
     if (!chosen) {
         return;
@@ -1118,6 +1154,7 @@ void App::openMenu(POINT at) {
     switch (items[*chosen].what) {
         case Do::OpenFolder: doors_.openFolder(folderOf(known_[snip].saved.place)); return;
         case Do::Copy: copyAgain(snip); return;
+        case Do::CopyText: copyWords(snip); return;
         case Do::Delete: remove(snip); return;
         default: doors_.openSettings(); return;
     }

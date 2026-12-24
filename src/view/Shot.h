@@ -33,9 +33,14 @@ class Shot : public std::enable_shared_from_this<Shot> {
     struct Token {};
 
 public:
-    // `news` is told whenever another picture is there, on any thread. It must be quick.
-    [[nodiscard]] static std::shared_ptr<Shot> begin(const std::vector<Sight>& sights, Worker& reader, std::function<void()> news);
-    Shot(Token, const std::vector<Sight>& sights, Worker& reader, std::function<void()> news);
+    // Draws the mouse pointer onto the picture of its screen.
+    using DrawPointer = std::function<void(Image& screen, const capture::Pointer& pointer)>;
+
+    // `news` is told whenever another picture is there, on any thread. It must be quick. Without
+    // `drawPointer` the pointer is left out.
+    [[nodiscard]] static std::shared_ptr<Shot> begin(const std::vector<Sight>& sights, Worker& reader, std::function<void()> news,
+                                                     DrawPointer drawPointer = {});
+    Shot(Token, const std::vector<Sight>& sights, Worker& reader, std::function<void()> news, DrawPointer drawPointer);
     Shot(const Shot&) = delete;
     Shot& operator=(const Shot&) = delete;
 
@@ -60,12 +65,14 @@ private:
         graphics::Device device;
         std::unique_ptr<SnipPicture> picture;
         std::shared_ptr<const Image> pixels;
+        std::shared_ptr<const capture::ScreenPicture> withPointer;
         std::shared_ptr<void> following;  // goes first, because it calls the picture
     };
     void read(std::size_t screen);
 
     Worker& reader_;
     std::function<void()> news_;
+    DrawPointer drawPointer_;
     mutable std::mutex mutex_;  // for the pixels
     std::vector<Part> parts_;
 };

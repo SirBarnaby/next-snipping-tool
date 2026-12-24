@@ -10,6 +10,7 @@
 #include "clipboard/Clipboard.h"
 #include "clipboard/MemoryBoard.h"
 #include "draw/DrawWindow.h"
+#include "reader/TextReader.h"
 #include "files/Disk.h"
 #include "files/Png.h"
 #include "app/Shortcuts.h"
@@ -285,6 +286,12 @@ int runApp(const StartOrder& order, const Setup& setup) {
                            }
                        },
                    .end = [&app, &recordings] { recordings->finishAll([&app] { app->close(); }); },
+                   .canRead = reader::canRead,
+                   .textIn =
+                       [](const Image& picture) {
+                           const ComHere com;
+                           return reader::textIn(picture);
+                       },
                    .makeClipboard = [&setup](App::Doors::Copied copied) -> std::unique_ptr<clipboard::Board> {
                        // A test must not touch what the person at the PC has copied.
                        if (setup.places.isTest) {
