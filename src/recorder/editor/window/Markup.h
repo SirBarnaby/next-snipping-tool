@@ -142,7 +142,11 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
           <Image x:Name="Shown" Stretch="Fill" AutomationProperties.AccessibilityView="Raw"/>
           <Polyline x:Name="Stroke" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                     Stroke="{ThemeResource SystemControlHighlightAccentBrush}" Opacity="0.5"/>
-          <Rectangle x:Name="Hiding" StrokeThickness="2" Stroke="{ThemeResource SystemControlHighlightAccentBrush}" Visibility="Collapsed"/>
+          <Canvas x:Name="Hiding" IsHitTestVisible="False" Visibility="Collapsed">
+            <Rectangle Stroke="White"/>
+            <Rectangle Stroke="{ThemeResource SystemControlHighlightAccentBrush}"/>
+            <Rectangle Stroke="Black"/>
+          </Canvas>
           <Ellipse x:Name="BrushEdge" StrokeThickness="1" Stroke="White" Visibility="Collapsed"/>
           <Ellipse x:Name="BrushOuterEdge" StrokeThickness="1" Stroke="Black" Visibility="Collapsed"/>
           <Canvas x:Name="CropFrame"/>

@@ -120,7 +120,7 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Show changes: unchanged parts are painted green, as in GifCam. Turned on at the first frame it goes on to the second, because everything in the first one is new. Back there, the words over the picture say so.
 - Frames are chosen as files are in File Explorer: a click, Shift for all up to there, Ctrl for single ones. Every edit counts for all that are chosen, but see Freeze.
 - Freeze: paint over a part, and it stays still. Useful for a blinking clock or a message that popped up. With one frame chosen, as when the editor opens, that is meant for the whole GIF, and what stays is the picture that shows. With several chosen it is for those, they keep the picture from before them, and the words above say how many they are. Each stroke counts as soon as the button is let go, and can be undone.
-- Blur: drag over a part, and nobody can find out any more what was there. It has the name and the look of the blur in snips, and counts for the same frames as Freeze. See below.
+- Blur: drag over a part, and nobody can find out any more what was there. The line around it while dragging is white, the accent color and black, so it shows on any picture. It has the name and the look of the blur in snips, and counts for the same frames as Freeze. See below.
 - Crop shows the whole picture with a frame around the part that stays, and ends with Done or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Undo and redo for everything.
 - The keys are for the frames wherever somebody has clicked, also on the picture or beside the buttons. Only while a time is typed they are for the box.

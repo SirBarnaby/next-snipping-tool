@@ -59,7 +59,7 @@ private:
     xaml::Controls::Canvas room_;
     xaml::Controls::Image image_;
     xaml::Shapes::Polyline stroke_;
-    xaml::Shapes::Rectangle hiding_;
+    xaml::Controls::Canvas hiding_;
     std::array<xaml::Shapes::Ellipse, 2> brush_;
     controls::CropFrameView cropFrame_;
     bool isCropping_ = false;

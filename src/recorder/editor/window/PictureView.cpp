@@ -74,7 +74,7 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
       room_(part<xaml::Controls::Canvas>(window, L"Room")),
       image_(part<xaml::Controls::Image>(window, L"Shown")),
       stroke_(part<xaml::Shapes::Polyline>(window, L"Stroke")),
-      hiding_(part<xaml::Shapes::Rectangle>(window, L"Hiding")),
+      hiding_(part<xaml::Controls::Canvas>(window, L"Hiding")),
       brush_{part<xaml::Shapes::Ellipse>(window, L"BrushEdge"), part<xaml::Shapes::Ellipse>(window, L"BrushOuterEdge")},
       cropFrame_(part<xaml::Controls::Canvas>(window, L"CropFrame")),
       maker_(PicturesKept, [this, later] { later([this] { showLatest(); }); }) {
@@ -191,7 +191,12 @@ void PictureView::showHiding() {
     const std::optional<Area> area = model_.hiding();
     hiding_.Visibility(visibleIf(area.has_value()));
     if (area) {
-        placeAt(hiding_, place_->ofRecorded(*area));
+        const auto lines = place_->linesAround(*area);
+        for (std::uint32_t i = 0; i < lines.size(); ++i) {
+            const auto line = hiding_.Children().GetAt(i).as<xaml::Shapes::Rectangle>();
+            placeAt(line, lines[i].box);
+            line.StrokeThickness(lines[i].thickness);
+        }
     }
     if (std::exchange(isBlurring_, model_.mode() == Mode::Blurring) && !isBlurring_) {
         controls::showCropCursor(std::nullopt);

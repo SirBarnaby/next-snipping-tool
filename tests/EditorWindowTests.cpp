@@ -509,7 +509,15 @@ void blurs() {
     editor.model().beginStroke({-1, -1});
     editor.model().moveStroke({400, 400});
     editor.window.press(VirtualKey::Right, false, false);  // the window shows what the model says
-    CHECK(place.Visibility() == xaml::Visibility::Visible && place.as<xaml::FrameworkElement>().Width() > 100);
+    CHECK(place.Visibility() == xaml::Visibility::Visible);
+    // White, the accent color and black, one around the other, and all of them around the picture.
+    const auto inside = part<xaml::FrameworkElement>(content, L"Shown");
+    double width = inside.ActualWidth();
+    for (const auto& each : place.as<xaml::Controls::Canvas>().Children()) {
+        const auto line = each.as<xaml::Shapes::Rectangle>();
+        CHECK(line.StrokeThickness() > 0 && std::abs(line.Width() - width - 2 * line.StrokeThickness()) < 0.01);
+        width = line.Width();
+    }
     editor.model().endStroke(false);
     editor.window.press(VirtualKey::Left, false, false);
     CHECK(place.Visibility() == xaml::Visibility::Collapsed && editor.model().mode() == Mode::Blurring);
