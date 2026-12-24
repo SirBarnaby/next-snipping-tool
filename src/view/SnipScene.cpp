@@ -106,9 +106,13 @@ std::optional<SnipScene::Wish> SnipScene::act(const KeyAction& action) {
         case Kind::Folder: return Wish{.what = Do::ChooseNumber, .number = action.folder};
         case Kind::ExplorerFolder: return Wish{.what = Do::ExplorerFolder};
         case Kind::Again:
-            if (facts_.last && !choosing_.isDrawing()) {
-                choosing_.takeAgain(*facts_.last);
+            if (choosing_.isDrawing()) {
+                return std::nullopt;  // that area is wanted now
             }
+            if (!facts_.last) {
+                return Wish{.what = Do::SayNoLastArea};
+            }
+            choosing_.takeAgain(*facts_.last);
             return std::nullopt;
         default: break;
     }
@@ -245,6 +249,16 @@ std::optional<Point> SnipScene::guides() const noexcept {
     // Only an area has edges to line up with something.
     const bool wanted = facts_.settings.guideLines && kind() == SnipKind::Rectangle && !isOnToolbar();
     return wanted ? std::optional(pointer()) : std::nullopt;
+}
+
+SnipScene::Note SnipScene::note(std::wstring words) const {
+    const Rect& screen = home_.area;
+    Note note{.place = {}, .layout = ui::layOutNote(std::move(words), screen.width(), home_.dpi, facts_.textPercent, facts_.measure)};
+    const auto [width, height] = note.layout.size;
+    const int left = screen.left + (screen.width() - width) / 2;
+    const int top = toolbarPlace().bottom + look::scaled(look::note::FromToolbar, home_.dpi);
+    note.place = {left, top, left + width, top + height};
+    return note;
 }
 
 std::optional<SnipScene::Panel> SnipScene::panel(const ColorsAround& colorsAround) const {

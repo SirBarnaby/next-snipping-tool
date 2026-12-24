@@ -68,3 +68,6 @@ snip_bring_checker(SnippingInPictures)
 # Takes snips as a person does, with real keys and a real mouse, and times them beside Windows' own
 # tool. Refuses to start where somebody works.
 snip_add_probe(SnipJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
+
+# A series into a folder, with everything that can come between.
+snip_add_probe(SeriesJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)

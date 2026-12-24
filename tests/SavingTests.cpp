@@ -167,12 +167,17 @@ void losesNothingWhenSavingFails() {
     (void)take(saving, 8);
     CHECK(saving.waiting() == 5);
 
-    const auto jobs = saving.tryAgain();
-    CHECK(jobs.size() == 5 && jobs.front() == (SaveJob{2, ClientWork}));
+    CHECK(saving.waitedFor() == std::vector{ClientWork});
+    CHECK((saving.tryAgain(ClientWork) == SaveJob{2, ClientWork}) && !saving.tryAgain(Receipts));
+    CHECK(!saving.tryAgain(ClientWork) && saving.waitedFor().empty());  // never twice at once
     saving.failed(2, SaveFailure::DriveGone);  // not back after all; it was said before
     CHECK(shown(saving) == L"Copied | Save to Receipts, Pin, Draw");
     saving.cardClosed();
-    std::ranges::for_each(jobs, [&](const SaveJob& job) { saving.saved(job.snip); });
+    CHECK((saving.waitedFor() == std::vector{ClientWork}) && (saving.tryAgain(ClientWork) == SaveJob{2, ClientWork}));
+    saving.saved(2);
+    const auto others = saving.tryOthers(2);
+    CHECK(others.size() == 4 && saving.tryOthers(2).empty());
+    std::ranges::for_each(others, [&](const SaveJob& job) { saving.saved(job.snip); });
     CHECK(saving.waiting() == 0);
     CHECK(shown(saving) == L"5 saved to Client work | Pin, Draw, Move");
 }
@@ -270,7 +275,7 @@ void goesOnAfterARestart() {
     CHECK(shown(saving) == L"2 saved to Client work | Pin, Draw, Move");
     saving.failed(3, SaveFailure::FolderGone);
     CHECK(shown(saving).starts_with(L"Couldn't save to Receipts."));
-    CHECK((saving.tryAgain() == std::vector<SaveJob>{{3, Receipts}}));
+    CHECK((saving.waitedFor() == std::vector{Receipts}));
     saving.cardClosed();
     saving.cardClosed();
     CHECK(shown(saving) == L"nothing");
@@ -323,7 +328,7 @@ void tellsOfANewVersionOnlyIfItFails() {
     saving.saveAgain(1, ClientWork);
     saving.failed(1, SaveFailure::FileInUse);
     CHECK(shown(saving).starts_with(L"Couldn't save to Client work. / Another app is using this file."));
-    CHECK(saving.waiting() == 1 && (saving.tryAgain() == std::vector<SaveJob>{{1, ClientWork}}));
+    CHECK(saving.waiting() == 1 && (saving.tryAgain(ClientWork) == SaveJob{1, ClientWork}));
     saving.saved(1);  // that was told, so its end is too
     CHECK(shown(saving).starts_with(L"Saved to Client work"));
 

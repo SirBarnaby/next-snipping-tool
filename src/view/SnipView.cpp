@@ -245,7 +245,7 @@ void SnipView::run(std::promise<void> started) noexcept {
 void SnipView::loop() {
     while (!isEnding_) {
         DWORD wait = isDirty_ ? 0 : INFINITE;
-        for (const auto& due : {opensAt_, looksAgainAt_, panelDue_, toolbarDue_}) {
+        for (const auto& due : {opensAt_, looksAgainAt_, panelDue_, toolbarDue_, noteUntil_}) {
             wait = due ? std::min(wait, msUntil(*due)) : wait;
         }
         for (const Pending& each : pending_) {
@@ -270,6 +270,9 @@ void SnipView::loop() {
             start(opensFor_);
         }
         deliver();
+        if (noteUntil_ && time >= *noteUntil_) {
+            dropNote();
+        }
         const bool isToolbarDue = toolbarDue_ && time >= *toolbarDue_;
         if (isDirty_ || isToolbarDue || (panelDue_ && time >= *panelDue_)) {
             update();
@@ -346,6 +349,14 @@ void SnipView::close() {
     });
 }
 
+void SnipView::tell(std::wstring words) {
+    add([this, words = std::move(words)] {
+        if (open_) {
+            showNote(words);
+        }
+    });
+}
+
 void SnipView::know(Known known) {
     add([this, known = std::move(known)] {
         if (known == known_) {
@@ -376,6 +387,7 @@ void SnipView::act(const KeyAction& action) {
     if (!open_ || isInMenu_) {
         return;
     }
+    dropNote();
     const Point before = open_->scene.pointer();
     const auto wish = action.kind == Kind::Color ? open_->scene.copyColor(colorsHere()) : open_->scene.act(action);
     if (open_->scene.pointer() != before) {
@@ -474,6 +486,7 @@ void SnipView::hide() {
     isDirty_ = false;
     panelDue_.reset();
     toolbarDue_.reset();
+    noteUntil_.reset();
     // Nobody keeps what was on the screen.
     behind_.reset();
     behindFrom_.reset();
@@ -557,6 +570,9 @@ void SnipView::mouse(UINT message, Point at) {
     }
     SnipScene& scene = open_->scene;
     scene.moveTo(at);
+    if (message == WM_LBUTTONDOWN || message == WM_RBUTTONUP) {
+        dropNote();
+    }
     std::optional<SnipScene::Wish> wish;
     switch (message) {
         case WM_LBUTTONDOWN:
@@ -578,6 +594,10 @@ void SnipView::mouse(UINT message, Point at) {
 
 void SnipView::handleWish(const std::optional<SnipScene::Wish>& wish) {
     if (!wish) {
+        return;
+    }
+    if (wish->what == Do::SayNoLastArea) {
+        showNote(std::wstring(text(Text::NoLastArea)));
         return;
     }
     if (wish->what != Do::FolderMenu && wish->what != Do::DelayMenu && wish->what != Do::ToolbarMenu) {
@@ -794,6 +814,31 @@ void SnipView::showPanel() {
     }
     for (const auto& pane : panes_) {
         pane->layers->placePanel(panel ? std::optional(Point{panel->place.left, panel->place.top}) : std::nullopt);
+    }
+}
+
+// Only drawn when it comes, so that nothing has to be kept ready for it.
+void SnipView::showNote(std::wstring words) {
+    const SnipScene::Note note = open_->scene.note(std::move(words));
+    ui::Painter painter;
+    const Image& picture =
+        painter.paint(note.layout.size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) { ui::paint(canvas, note.layout, colors()); });
+    for (const auto& pane : panes_) {
+        pane->layers->drawNote(picture);
+        pane->layers->placeNote(Point{note.place.left, note.place.top});
+    }
+    constexpr Time Long = 3s;
+    noteUntil_ = now() + Long;
+    isDirty_ = true;
+    panes_.front()->automation->say(note.layout.words);
+}
+
+void SnipView::dropNote() {
+    if (std::exchange(noteUntil_, std::nullopt)) {
+        for (const auto& pane : panes_) {
+            pane->layers->placeNote(std::nullopt);
+        }
+        isDirty_ = true;
     }
 }
 

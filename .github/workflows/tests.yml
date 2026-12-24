@@ -60,12 +60,22 @@ jobs:
           build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
           exit $LASTEXITCODE
 
+      # Leaves a series with a click, moves its folder away in the middle and crashes the app meanwhile.
+      - name: Save a series as a person does
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true  # until it has shown that it finds mistakes and makes none
+        timeout-minutes: 15
+        run: |
+          build\probes\Release\SeriesJourney.exe snips\series build\Release\Snipping.exe
+          exit $LASTEXITCODE
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
           name: snips
           path: |
             snips/journey.txt
+            snips/series/journey.txt
             snips/*.png
 
       # For whoever can read the log but not download files: base64 of a zip.

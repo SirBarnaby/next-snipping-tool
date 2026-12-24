@@ -479,6 +479,40 @@ void tellsNarratorWhatThereIs(const graphics::Device& device) {
     CHECK(tested.until([&] { return !tested.isOpen; }));
 }
 
+void saysWhyAKeyDidNothing(const graphics::Device& device) {
+    Tested tested(device);
+    tested.key(Kind::Snip);
+    tested.showBoth();
+    // Between the edge of the line and its words
+    const auto below = [&] { return pixelOf(tested.print(0), Left.width() / 2, 74) & 0xFFFFFF; };
+    const auto isThere = [&] { return below() == 0xE6E6E6; };
+    CHECK(tested.until([&] { return (pixelOf(tested.print(0), Left.width() / 2, 40) & 0xFFFFFF) != 0; }) && !isThere());
+    tested.key(Kind::Again);  // nothing was taken so far
+    CHECK(tested.until(isThere));
+    tested.key(Kind::Left);
+    CHECK(tested.until([&] { return !isThere(); }) && tested.isOpen);
+
+    // It doesn't end a drag, and it isn't in the snip.
+    tested.mouse(WM_MOUSEMOVE, {Left.left + 860, Left.top + 66});
+    tested.mouse(WM_LBUTTONDOWN, {Left.left + 860, Left.top + 66});
+    tested.mouse(WM_MOUSEMOVE, {Left.left + 1000, Left.top + 100});
+    tested.view->tell(L"No folder has the number 7.");
+    CHECK(tested.until(isThere));
+    tested.mouse(WM_MOUSEMOVE, {Left.left + 1060, Left.top + 120});
+    tested.mouse(WM_LBUTTONUP, {Left.left + 1060, Left.top + 120});
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }));
+    CHECK((tested.taken[0].where == Rect{Left.left + 860, Left.top + 66, Left.left + 1060, Left.top + 120}));
+    const Image& snip = *tested.taken[0].picture;
+    CHECK(pixelOf(snip, 100, 8) == colorAt(Left.left + 960, Left.top + 74));
+
+    // By itself after three seconds, and never without the view.
+    tested.view->tell(L"No folder is open in File Explorer.");
+    tested.key(Kind::Snip);
+    CHECK(!tested.until(isThere, 300));
+    tested.view->tell(L"No folder is open in File Explorer.");
+    CHECK(tested.until(isThere) && tested.until([&] { return !isThere(); }, 5000) && tested.isOpen);
+}
+
 void comesBackAfterAFault(const graphics::Device& device) {
     Tested tested(device);
     tested.view->know({.settings = {}, .folder = L"Client work", .look = {}});
@@ -579,6 +613,7 @@ int main() {
         asksWithAMenu(device);
         letsTheScreenShineThrough(device);
         tellsNarratorWhatThereIs(device);
+        saysWhyAKeyDidNothing(device);
         comesBackAfterAFault(device);
         choosesForARecording(device);
         saysHowQuickItIs(device);

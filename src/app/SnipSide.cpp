@@ -150,10 +150,16 @@ void SnipSide::setAway(bool away) {
 void SnipSide::doWish(const SnipScene::Wish& wish) {
     using Do = SnipScene::Wish::Do;
     switch (wish.what) {
-        case Do::ChooseNumber: app_.chooseNumber(wish.number); return;
+        case Do::ChooseNumber:
+            if (!app_.chooseNumber(wish.number)) {
+                view_->tell(text(Text::NoFolderWithNumber, {std::to_wstring(wish.number)}));
+            }
+            return;
         case Do::ExplorerFolder:
             if (const auto path = folderInExplorer()) {
                 app_.chooseFolder(folderAt(*path));
+            } else {
+                view_->tell(std::wstring(text(Text::NoFolderOpen)));
             }
             return;
         case Do::KeepPanel: app_.showPanel(wish.number != 0); return;
@@ -163,11 +169,12 @@ void SnipSide::doWish(const SnipScene::Wish& wish) {
 }
 
 // On the view's thread. The app is hardly ever busy for this long, and then the menu does without.
-std::vector<RecentLine> SnipSide::recent() {
-    const auto answer = std::make_shared<std::promise<std::vector<RecentLine>>>();
-    auto lines = answer->get_future();
-    app_.later([this, answer] { answer->set_value(app_.recentLines()); });
-    return lines.wait_for(400ms) == std::future_status::ready ? lines.get() : std::vector<RecentLine>{};
+template <typename Answer>
+Answer SnipSide::fromApp(std::function<Answer()> find) {
+    const auto answer = std::make_shared<std::promise<Answer>>();
+    auto found = answer->get_future();
+    app_.later([find = std::move(find), answer] { answer->set_value(find()); });
+    return found.wait_for(400ms) == std::future_status::ready ? found.get() : Answer{};
 }
 
 // On the view's thread, which waits for the menu.
@@ -178,9 +185,11 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
         const std::scoped_lock lock(mutex_);
         state = state_;
     }
-    const auto items = wish.what == Do::FolderMenu  ? folderMenu(state)
-                       : wish.what == Do::DelayMenu ? delayMenu(wish.number != 0)
-                                                    : toolbarMenu(recent());
+    const auto items = wish.what == Do::FolderMenu
+                           ? folderMenu(state, fromApp<bool>([] { return folderInExplorer().has_value(); }))
+                       : wish.what == Do::DelayMenu
+                           ? delayMenu(wish.number != 0)
+                           : toolbarMenu(fromApp<std::vector<RecentLine>>([this] { return app_.recentLines(); }));
     const auto chosen = showMenu(owner, {wish.below.left, wish.below.bottom}, linesOf(items), Opens::Below);
     if (!chosen) {
         return;

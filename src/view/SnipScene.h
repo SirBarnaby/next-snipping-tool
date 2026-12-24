@@ -49,6 +49,7 @@ public:
             ToolbarMenu,  // a click with the right button
             KeepPanel,    // it was turned on or off, and `number` is 1 or 0
             CopyColor,    // `number` is the color, as look::rgb() takes it
+            SayNoLastArea,
         };
         Do what{};
         int number = 0;
@@ -96,6 +97,13 @@ public:
     [[nodiscard]] std::optional<std::size_t> hoveredButton() const noexcept;
     [[nodiscard]] bool isButtonPressed() const noexcept { return pressed_ && pressed_ == hoveredButton(); }
     [[nodiscard]] std::optional<std::size_t> focusedButton() const noexcept { return focused_; }
+
+    // Words just below the toolbar, wherever that is, also while it is out of the way.
+    struct Note {
+        Rect place;
+        ui::NoteLayout layout;
+    };
+    [[nodiscard]] Note note(std::wstring words) const;
 
     struct Panel {
         Rect place;

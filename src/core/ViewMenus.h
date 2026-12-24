@@ -30,7 +30,8 @@ struct ViewItem {
     friend bool operator==(const ViewItem&, const ViewItem&) = default;
 };
 
-[[nodiscard]] std::vector<ViewItem> folderMenu(const TrayState& state);
+// `isFolderOpen` if File Explorer shows one that snips could go to.
+[[nodiscard]] std::vector<ViewItem> folderMenu(const TrayState& state, bool isFolderOpen);
 // A GIF doesn't begin when the time is over. There is an area to be chosen first.
 [[nodiscard]] std::vector<ViewItem> delayMenu(bool isForGif);
 [[nodiscard]] std::vector<ViewItem> toolbarMenu(const std::vector<RecentLine>& recent);
