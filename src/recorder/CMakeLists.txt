@@ -57,6 +57,7 @@ if(MSVC)
     Recordings.cpp
     ScreenFollower.cpp
     editor/AppLink.cpp
+    editor/GifClip.cpp
     editor/SharedRecording.cpp
     gif/GifFrames.cpp)
   target_link_libraries(snip_recorder PUBLIC snip_link snip_screen snip_settings snip_ui dwmapi ole32 propsys shlwapi uiautomationcore windowscodecs wtsapi32)
@@ -65,6 +66,7 @@ if(MSVC)
   add_library(snip_editor STATIC
     editor/window/EditorWindow.cpp
     editor/window/FrameStrip.cpp
+    editor/window/OpeningWindow.cpp
     editor/window/PictureView.cpp
     editor/window/RunEditor.cpp)
   target_link_libraries(snip_editor PUBLIC snip_recorder snip_controls snip_app)

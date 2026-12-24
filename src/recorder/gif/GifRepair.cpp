@@ -84,12 +84,15 @@ private:
     throw std::system_error(std::make_error_code(std::errc::io_error), what);
 }
 
-}  // namespace
+struct WholeFrames {
+    std::uint64_t length = 0;
+    bool hasEnd = false;
+};
 
-std::uint64_t wholeFramesLength(std::istream& gif) {
+WholeFrames wholeFramesOf(std::istream& gif) {
     Parts parts(gif);
     if (!parts.skipStart()) {
-        return 0;
+        return {};
     }
     std::uint64_t whole = 0;   // up to a frame that something sensible or nothing follows
     std::uint64_t latest = 0;  // up to the latest frame
@@ -97,20 +100,29 @@ std::uint64_t wholeFramesLength(std::istream& gif) {
         if (*start != ExtensionStart && *start != FrameStart && *start != FileEnd) {
             // After a power cut the end of a file can be anything, and the latest frame may
             // already be part of that.
-            return whole;
+            return {.length = whole};
         }
         whole = latest;
         if (*start == FileEnd) {
-            return whole;
+            return {.length = whole, .hasEnd = true};
         }
         if (*start == ExtensionStart ? !parts.skipExtension() : !parts.skipFrame()) {
-            return whole;
+            return {.length = whole};
         }
         if (*start == FrameStart) {
             latest = parts.position();
         }
     }
-    return latest;
+    return {.length = latest};
+}
+
+}  // namespace
+
+std::uint64_t wholeFramesLength(std::istream& gif) { return wholeFramesOf(gif).length; }
+
+bool isComplete(std::istream& gif) {
+    const WholeFrames found = wholeFramesOf(gif);
+    return found.length > 0 && found.hasEnd;
 }
 
 bool finishGif(const std::filesystem::path& file) {

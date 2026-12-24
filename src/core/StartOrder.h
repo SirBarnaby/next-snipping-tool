@@ -26,6 +26,13 @@ struct StartOrder {
     // For the editor: which recording it is, and the handles by which it gets that, as numbers
     std::uint64_t recording = 0;
     std::vector<std::uint64_t> handles;
+    // Or the GIF itself if the recorded pictures are gone, and where it was saved, if it was
+    struct Gif {
+        std::wstring file;
+        SavedFile saved;
+
+        friend bool operator==(const Gif&, const Gif&) = default;
+    } gif;
     // For drawing: the picture, and where the snip was saved, if it was.
     struct Snip {
         std::uint64_t taken = 0;
@@ -61,8 +68,9 @@ inline constexpr wchar_t UpdatedWord[] = L"--updated";
 inline constexpr wchar_t EndWord[] = L"--end";
 inline constexpr wchar_t SaveRestWord[] = L"--save-rest";
 inline constexpr wchar_t CleanUpWord[] = L"--clean-up";
-// The words that start drawing on this snip.
+// The words that start drawing on this snip, or editing this GIF.
 [[nodiscard]] std::wstring wordsFor(const StartOrder::Snip& snip);
+[[nodiscard]] std::wstring wordsFor(std::uint64_t recording, const StartOrder::Gif& gif);
 
 // `words` are those after the program's name. What isn't understood is left out, since a wrong
 // word must never keep the app from starting.

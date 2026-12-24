@@ -67,7 +67,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - Each version of a snip or GIF says what it is: as it was taken, a new one to save, or one only for the clipboard. The last kind never changes where the snip is saved or waits to be.
 - `app/RecorderSide` is where the recorder and the app meet, each in its own words. The app hears `gifStopped()` at once and `gifFinished()` when the file is there. The card never says "Copied" before that, and a GIF that is late never replaces anything newer.
 - `capture::Screens` has the one capture of each screen. Whoever wants pictures takes it from there.
-- What the editor hands over comes through the link.
+- What the editor hands over comes through the link. A `saved` with a place but no stamp says that it had only a part of that file, so the new one never goes over it.
 - `app::run()` (`src/app/Program.h`) is what the process does, as the app, the settings window or the GIF editor. The editor goes in there, beside `runSettings()`. The app starts it through `Editors`, which notices one that ends by a fault: any exit code but 0 counts as one.
 - A test runs the same code in processes of its own with a `Setup` that has other places.
 

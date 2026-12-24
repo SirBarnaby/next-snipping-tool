@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <string>
 
 namespace snip::app {
 
@@ -15,8 +16,10 @@ namespace snip::app {
 [[nodiscard]] recorder::Recordings::Events recorderEvents(std::function<App&()> app);
 
 // What the app can ask of the recorder. `recordings` may still be null while the app is made, and
-// `opened` gets the process of an editor.
+// `opened` gets the process of an editor. `startSelf` starts this program with such words, and `apart`
+// is for tests.
 [[nodiscard]] App::Doors::Recorder recorderDoors(std::function<recorder::Recordings*()> recordings,
-                                                 std::function<void(std::uint64_t recording, Handle editor)> opened);
+                                                 std::function<void(std::uint64_t recording, Handle editor)> opened,
+                                                 std::function<Handle(const std::wstring& words)> startSelf, std::wstring apart = {});
 
 }  // namespace snip::app

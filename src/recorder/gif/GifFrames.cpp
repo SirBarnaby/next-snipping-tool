@@ -93,32 +93,32 @@ const Image& GifFrames::picture(std::size_t frame) {
         drawn_ = 0;
     }
     while (drawn_ <= frame) {
-        draw(drawn_++);
+        isDamaged_ = !draw(drawn_++) || isDamaged_;
     }
     return picture_;
 }
 
-void GifFrames::draw(std::size_t frame) {
+bool GifFrames::draw(std::size_t frame) {
     leave();
     ComPtr<IWICBitmapFrameDecode> one;
     ComPtr<IWICMetadataQueryReader> facts;
     if (FAILED(decoder_->GetFrame(static_cast<UINT>(frame), &one)) || FAILED(one->GetMetadataQueryReader(&facts))) {
-        return;
+        return false;
     }
     UINT width = 0;
     UINT height = 0;
     if (FAILED(one->GetSize(&width, &height)) || std::uint64_t{width} * height > MostPixels) {
-        return;
+        return false;
     }
     Place place{.left = numberIn(*facts.Get(), L"/imgdesc/Left").value_or(0),
                 .top = numberIn(*facts.Get(), L"/imgdesc/Top").value_or(0)};
     if (place.left >= picture_.width() || place.top >= picture_.height()) {
-        return;
+        return false;
     }
     place.width = std::min(width, picture_.width() - place.left);
     place.height = std::min(height, picture_.height() - place.top);
     if (!readPixels(*one.Get(), place)) {
-        return;
+        return false;
     }
 
     constexpr std::uint32_t Clear = 2;
@@ -138,6 +138,7 @@ void GifFrames::draw(std::size_t frame) {
             row[x] = from[x] >> 24 != 0 ? from[x] : row[x];
         }
     }
+    return true;
 }
 
 // What the last frame does when its time is over.

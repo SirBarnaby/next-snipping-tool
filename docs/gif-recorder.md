@@ -45,7 +45,7 @@ Rules:
 - The folder in force at Stop is used. The chosen folder is touched only then: a temporary name first, then a rename.
 - The GIF is copied once it is finished, as a file, for copying and never for moving, unless something else was copied since Stop. A GIF that finishes late never replaces a newer snip on the card either. If saving is off, it gets its own card after that one closes: "GIF ready", with Copy, Save to the last used folder and Edit. Edit is there as long as Draw is, which can be left out in the settings.
 - Win+Shift+S works while a recording runs. The dimmed screen, toolbar and preview stay out of the GIF; pins are in it.
-- Windows has each frame of the file as soon as it is packed, so a crash of the app loses nothing before it. At the next start the recording is saved if a folder is chosen; otherwise the preview offers Save. It isn't copied, because the clipboard may hold something newer, and it can't be edited.
+- Windows has each frame of the file as soon as it is packed, so a crash of the app loses nothing before it. At the next start the recording is saved if a folder is chosen; otherwise the preview offers Save. It isn't copied, because the clipboard may hold something newer. Edit opens the file itself, see below.
 - If the GIF isn't ready one second after Stop, the preview says so until it is.
 - While paused nothing is recorded, so the bar comes back in a full-screen recording and stays until Resume.
 - A screen that is turned, such as an upright one, is recorded as people see it. That is tested with pictures handed over the way Windows does it, in all four directions, but nobody has tried it on a real turned screen yet.
@@ -89,7 +89,7 @@ The app has one `Recordings`, on its main thread. It keeps the recordings by num
 | `canceled` | It waits for Undo |
 | `failed` alone | It couldn't start, or nothing was recorded |
 | `barMoved` | Where the bar is, so that the card leaves it free. An empty place means that it is gone or can't be seen |
-| `found` | A crash left this GIF, which can't be edited |
+| `found` | A crash left this GIF. Its recorded pictures are gone |
 
 - `finished` hands over a file that nobody has open, still under its unfinished name. From then on it is the app's.
 - If the GIF couldn't be written to its end, as on a full disk, what there is of it is finished and handed over.
@@ -131,6 +131,13 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - The process ends only once the app has said what became of the new GIF, or has had three seconds to say that it had no room for it. Then the changes are still there, and the app's card leads back to them.
 
 The unedited frames are kept as long as the preview card, a pin or the editor needs them. After that they stay for as long as the GIF can come back from the recent snips, which is a day, so that Edit is there again. All of these together take 1 GB at most, and the oldest go first (`core/KeptRecordings`). With less than 5 GB free on the drive none are kept, and with "Keep copied snips for a day" off only those whose GIF is saved. One that is deleted goes at once, and with the app all of them go.
+
+A GIF whose unedited frames are gone opens from its own file, for example after a restart. The editor's process reads it, so the app never waits. The window shows the first frame as soon as it is there, and after a second it says "Opening the GIF". What is different then:
+
+- There is no "Show pointer", because the pointer is a part of the pictures, and Undo goes back to the GIF as it was opened.
+- Nothing that wasn't changed is written again: a GIF that has no folder yet is saved as it is, byte for byte. Saving after an edit loses nothing either, but for the frame after a cut, which can have more colors than a table holds.
+- If the file breaks off, what could be read is edited. The new GIF then gets a name of its own beside it and never replaces the file.
+- A GIF that can't be read has no Edit.
 
 | Key | What it does |
 |---|---|
@@ -236,6 +243,7 @@ Portable, no Windows headers, tested anywhere:
 | `editor/EditorModel`, `editor/Player` | What the frame editor knows and does. Dragging the crop frame is the app's `core/CropFrame` |
 | `editor/EditorLife`, `editor/SaveDesk`, `editor/FinishedGif` | When its window hides, comes back and ends; brings finished GIFs to the app; the GIF of the clip as it is now |
 | `editor/HandOver` | A recording as a list of bytes, for the editor's process |
+| `editor/GifClip` | A finished GIF as a clip again. Windows only, because Windows' decoder reads it |
 | `editor/PictureMaker`, `editor/Places`, `editor/EditorWords` | Pictures for the window, where they and the frames are, and what it says about them |
 | `gif/GifEncoder` | Takes frames one at a time and writes the file while they are encoded on `gif/EncodingThreads` |
 | `gif/FrameEncoder` | One frame: chooses the color table, paints, packs |
@@ -260,6 +268,7 @@ Windows only:
 | `ForbiddenWindows` | Finds a window in the area that doesn't allow recording |
 | `editor/SharedRecording`, `editor/AppLink` | Hands a recording to the editor's process, and what that makes of it back; the editor's talk with the app |
 | `editor/window/RunEditor` | The editor as a process, from its start to its end |
+| `editor/window/OpeningWindow` | Its window while a GIF is read from its own file |
 | `editor/window/EditorWindow`, `PictureView`, `FrameStrip` | The window, the large picture and the strip, made of Windows' own controls |
 
 Capture, region picker, toolbar, preview, folders, clipboard, settings window, tray and all text come from the app. The recorder adds its lines to the shared text file and its page to the settings window.
@@ -464,5 +473,6 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
 - `WholeAppTests` goes through the real program, with its app, view, recorder and editor. Only the screen is made up: from the shortcut over the area and the card to the editor and the file in the folder, with a snip in the middle, Cancel and Undo, no folder, a window as the area, and Exit while it records.
 - `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar dragged over the area, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, with `SnippingInPictures`, whose windows don't stay out of pictures.
+- `GifClipTests` opens GIFs from their files and saves them again, whole and broken off. Every pixel must come back.
 - `GifFrames` against `GifReader`, on our own GIFs and on hand-made ones with everything the format allows, and on about 1,000 damaged files.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.

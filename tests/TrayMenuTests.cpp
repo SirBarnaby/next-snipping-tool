@@ -100,6 +100,14 @@ void understandsHowItIsStarted() {
              {L"--edit", std::wstring(40, L'9')}, {L"--unknown"}, {L"C:\\picture.png"}}) {
         CHECK(read(wrong) == StartOrder{});
     }
+    // Without its recorded pictures, from the GIF itself
+    const StartOrder::Gif gif{.file = L"C:\\Own\\a b.gif", .saved = {L"D:\\Work\\a.gif", 5}};
+    CHECK((read({L"--edit", L"42", L"C:\\Own\\a b.gif", L"5", L"D:\\Work\\a.gif"}) ==
+           StartOrder{.as = As::Editor, .recording = 42, .gif = gif}));
+    CHECK((read({L"--edit", L"42", L"C:\\Own\\a b.gif", L"--quiet"}) ==
+           StartOrder{.as = As::Editor, .recording = 42, .gif = {.file = L"C:\\Own\\a b.gif", .saved = {}}, .isQuiet = true}));
+    CHECK(wordsFor(42, gif) == L"--edit 42 \"C:\\Own\\a b.gif\" 5 \"D:\\Work\\a.gif\"");
+    CHECK(wordsFor(42, {.file = L"C:\\a.gif", .saved = {}}) == L"--edit 42 \"C:\\a.gif\"");
     CHECK((read({L"--edit", L"999999999999999999"}).recording == 999'999'999'999'999'999ull));
     CHECK((read({L"--save-here", L"D:\\Client work"}) == StartOrder{.isQuiet = true, .folder = L"D:\\Client work"}));
     CHECK(read({L"--save-here", L"D:\""}).folder == L"D:\\");  // what becomes of "D:\" on a command line
