@@ -32,5 +32,6 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
 void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colors, const Pointed& pointed = {},
            ID2D1Bitmap* behind = nullptr);
 void paint(const Canvas& canvas, const PanelLayout& layout, const Colors& colors);
+void paint(const Canvas& canvas, const NoteLayout& layout, const Colors& colors);
 
 }  // namespace snip::ui

@@ -85,6 +85,7 @@ public:
     };
 
     App(Places places, Doors doors);
+    ~App();
     App(const App&) = delete;
     App& operator=(const App&) = delete;
 
@@ -128,7 +129,8 @@ public:
 
 
     void chooseFolder(std::optional<Folder> folder);
-    void chooseNumber(int number);  // 0 is the clipboard only
+    // 0 is the clipboard only. False if no folder has this number, and then nothing has changed.
+    bool chooseNumber(int number);
     void saveLast();
     void showPanel(bool shown);  // as chosen while an area is, and it is remembered
     void pinLast();  // the snip or GIF that was taken, saved from its editor or brought back last
@@ -259,6 +261,8 @@ private:
     // From now on the card and the shortcuts are about this one.
     void begin(SnipNumber snip);
     void save(const std::vector<SaveJob>& jobs);
+    // Whether a folder that snips wait for is back, as when a drive was plugged in again.
+    void lookForFolders();
     void update();
     void refreshCard();
     void playOnCard();
@@ -318,8 +322,12 @@ private:
     std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
     std::optional<ULONGLONG> looksAgainAt_;  // whether recordings that only a recent GIF needs may stay
 
+    std::optional<ULONGLONG> looksForFoldersAt_;  // only as long as snips wait for one
+    bool isLookingForFolders_ = false;
+
     SmallPictures smallPictures_;
     Worker reading_;  // what is written on a snip
+    Worker looking_;  // for folders, since a network can take a minute to say that there is none
     ui::PreviewWindow preview_;
     std::unique_ptr<ShownGif> cardGif_;  // plays in the preview, as long as the card is about it
     std::wstring cardGifFile_;

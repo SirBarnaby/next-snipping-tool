@@ -6,7 +6,7 @@
 
 namespace snip {
 
-std::vector<ViewItem> folderMenu(const TrayState& state) {
+std::vector<ViewItem> folderMenu(const TrayState& state, bool isFolderOpen) {
     using Do = ViewItem::Do;
     std::vector<ViewItem> items;
     const auto add = [&](Do what, std::wstring words, const std::wstring& key = {}) -> ViewItem& {
@@ -25,8 +25,10 @@ std::vector<ViewItem> folderMenu(const TrayState& state) {
         item.isChosen = true;
         item.startsGroup = items.size() == 2;
     }
-    add(Do::ExplorerFolder, std::wstring(text(Text::ExplorerFolder)), L"E").startsGroup = true;
-    add(Do::ChooseFolder, std::wstring(text(Text::ChooseFolderMenu)));
+    if (isFolderOpen) {
+        add(Do::ExplorerFolder, std::wstring(text(Text::ExplorerFolder)), L"E").startsGroup = true;
+    }
+    add(Do::ChooseFolder, std::wstring(text(Text::ChooseFolderMenu))).startsGroup = !isFolderOpen;
     return items;
 }
 

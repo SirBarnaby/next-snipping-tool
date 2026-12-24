@@ -133,14 +133,16 @@ void offersWhatCanBeDone() {
 void saysTheSameWhileAnAreaIsChosen() {
     using ViewDo = ViewItem::Do;
     const TrayState state{.folders = {{1, L"Client work"}, {4, L"Receipts"}}, .chosen = L"Receipts", .chosenNumber = 4};
-    const auto items = folderMenu(state);
+    const auto items = folderMenu(state, true);
     CHECK(items.size() == 5 && items[0].words == L"Clipboard only\t0" && !items[0].isChosen);
     CHECK(items[1].words == L"Client work\t1" && items[1].startsGroup && !items[1].isChosen);
     CHECK(items[2].what == ViewDo::Folder && items[2].number == 4 && items[2].isChosen && !items[2].startsGroup);
-    CHECK(items[3].words == L"Folder open in Explorer\tE" && items[3].startsGroup && items[4].what == ViewDo::ChooseFolder);
-    const auto elsewhere = folderMenu({.folders = {}, .chosen = L"Holiday"});
+    CHECK(items[3].words == L"Folder open in File Explorer\tE" && items[3].startsGroup && items[4].what == ViewDo::ChooseFolder);
+    const auto elsewhere = folderMenu({.folders = {}, .chosen = L"Holiday"}, true);
     CHECK(elsewhere.size() == 4 && elsewhere[1].words == L"Holiday" && elsewhere[1].isChosen && elsewhere[1].number == 0);
-    CHECK(folderMenu({})[0].isChosen);
+    const auto withoutExplorer = folderMenu({}, false);
+    CHECK(withoutExplorer.size() == 2 && withoutExplorer[0].isChosen);
+    CHECK(withoutExplorer[1].what == ViewDo::ChooseFolder && withoutExplorer[1].startsGroup && !items[4].startsGroup);
     CHECK(delayMenu(false)[0].words == L"Snip in 3 seconds" && delayMenu(false).back().number == 10);
     CHECK(delayMenu(true)[1].words == L"Choose an area in 5 seconds" && delayMenu(true)[1].number == 5 && delayMenu(true).size() == 3);
     CHECK(toolbarMenu({}).size() == 1 && toolbarMenu({})[0].what == ViewDo::Settings);

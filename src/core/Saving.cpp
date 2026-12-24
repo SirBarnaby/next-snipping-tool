@@ -322,6 +322,7 @@ void Saving::saved(SnipNumber number) {
         return;
     }
     snip->state = State::Saved;
+    snip->isTried = false;
     if (std::exchange(snip->isAgain, false)) {
         return;
     }
@@ -352,13 +353,37 @@ void Saving::failed(SnipNumber number, SaveFailure why) {
         snip->state = State::Waiting;
         snip->why = why;
         snip->isAgain = false;
+        snip->isTried = false;
     }
 }
 
-std::vector<SaveJob> Saving::tryAgain() const {
-    std::vector<SaveJob> jobs;
+std::vector<Folder> Saving::waitedFor() const {
+    std::vector<Folder> folders;
+    std::vector<std::wstring> tried;
     for (const Snip& snip : snips_) {
-        if (snip.state == State::Waiting) {
+        if (snip.state == State::Waiting && snip.isTried) {
+            tried.push_back(snip.folder.path);
+        } else if (snip.state == State::Waiting && std::ranges::find(folders, snip.folder.path, &Folder::path) == folders.end()) {
+            folders.push_back(snip.folder);
+        }
+    }
+    std::erase_if(folders, [&](const Folder& folder) { return std::ranges::find(tried, folder.path) != tried.end(); });
+    return folders;
+}
+
+std::optional<SaveJob> Saving::tryAgain(const Folder& folder) {
+    const auto first = std::ranges::find_if(snips_, [&](const Snip& snip) { return snip.state == State::Waiting && snip.folder.path == folder.path; });
+    if (first == snips_.end() || std::exchange(first->isTried, true)) {
+        return std::nullopt;
+    }
+    return SaveJob{.snip = first->number, .folder = first->folder};
+}
+
+std::vector<SaveJob> Saving::tryOthers(SnipNumber saved) {
+    std::vector<SaveJob> jobs;
+    const Snip* const there = find(saved);
+    for (Snip& snip : snips_) {
+        if (there && snip.state == State::Waiting && snip.folder.path == there->folder.path && !std::exchange(snip.isTried, true)) {
             jobs.push_back({.snip = snip.number, .folder = snip.folder});
         }
     }

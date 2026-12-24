@@ -170,7 +170,11 @@ void keysReachEverything() {
 
 void takesTheLastAreaAgain() {
     SnipScene first(factsFor());
-    CHECK(!first.act({.kind = Kind::Again}) && first.state() == State::Open);  // there was none yet
+    CHECK((first.act({.kind = Kind::Again}) == SnipScene::Wish{.what = Do::SayNoLastArea}) && first.state() == State::Open);  // there was none yet
+    const auto note = first.note(L"There's no last area yet.");
+    const Rect toolbar = first.toolbarPlace();
+    CHECK(note.place.top >= toolbar.bottom && note.place.top < toolbar.bottom + 20 && note.place.width() == note.layout.size.width);
+    CHECK(std::abs(note.place.left + note.place.right - toolbar.left - toolbar.right) <= 1);
     auto facts = factsFor();
     facts.last = TakenArea{.area = {100, 200, 300, 260}, .line = {}};
     SnipScene scene(facts);

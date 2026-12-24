@@ -17,6 +17,10 @@ SNIP_TEXT(ChooseAreaLater, L"Choose an area in {0} seconds")
 SNIP_TEXT(SnipToolbar, L"Snipping toolbar")
 SNIP_TEXT(PreviewWindow, L"Snip preview")
 SNIP_TEXT(TooltipWithShortcut, L"{0} ({1})")
+// Below the toolbar, after a key that can't do anything
+SNIP_TEXT(NoFolderOpen, L"No folder is open in File Explorer.")
+SNIP_TEXT(NoFolderWithNumber, L"No folder has the number {0}.")
+SNIP_TEXT(NoLastArea, L"There's no last area yet.")
 
 // Panel
 SNIP_TEXT(PanelPosition, L"Position")
@@ -27,7 +31,7 @@ SNIP_TEXT(AreaSize, L"{0} x {1}")
 
 // Where snips go
 SNIP_TEXT(ClipboardOnly, L"Clipboard only")
-SNIP_TEXT(ExplorerFolder, L"Folder open in Explorer")
+SNIP_TEXT(ExplorerFolder, L"Folder open in File Explorer")
 SNIP_TEXT(ChooseFolderMenu, L"Choose a folder...")
 
 // Preview, first line

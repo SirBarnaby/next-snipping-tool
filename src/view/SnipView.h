@@ -81,6 +81,8 @@ public:
     void openLater(std::chrono::milliseconds wait);
     void close();                                    // as when the PC is locked
     void know(Known known);
+    // Why a key did nothing, just below the toolbar. It goes with the next key or click, or by itself.
+    void tell(std::wstring words);
 
     // Takes the windows of all views in this process off the screen, on any thread but theirs, which may
     // hang. Windows does that itself (tried with probes/StuckWindow). There is no way back.
@@ -144,6 +146,8 @@ private:
     // as it isn't known yet.
     [[nodiscard]] std::optional<std::shared_ptr<const Image>> behindToolbar();
     void showPanel();
+    void showNote(std::wstring words);
+    void dropNote();
     void showLine();
     void showNames();
     void pressed(std::size_t button);
@@ -192,6 +196,7 @@ private:
     ui::PanelLayout panel_;
     Time panelDrawn_{};
     std::optional<Time> panelDue_;
+    std::optional<Time> noteUntil_;
     std::optional<std::size_t> saidFocus_;
     std::optional<SnipKind> saidKind_;
     bool saidRecording_ = false;

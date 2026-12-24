@@ -38,6 +38,8 @@ public:
     void placeToolbar(std::optional<Point> corner) { place(toolbar_, corner); }
     void drawPanel(const Image& picture) { drawWhole(panel_, picture); }
     void placePanel(std::optional<Point> corner) { place(panel_, corner); }
+    void drawNote(const Image& picture) { drawWhole(note_, picture); }
+    void placeNote(std::optional<Point> corner) { place(note_, corner); }
     // Part of a line that is drawn by hand, see-through around it. It replaces what was there and
     // leaves the rest as it is.
     void drawFreeform(const Image& part, Point corner);
@@ -73,6 +75,7 @@ private:
     std::array<Layer, 8> outline_;  // four sides, and their edges
     Layer freeform_;
     Layer panel_;
+    Layer note_;
     Layer toolbar_;
 };
 

@@ -42,7 +42,8 @@ private:
     [[nodiscard]] view::SnipView::Doors viewDoors();
     [[nodiscard]] view::SnipView::Known known() const;
     void ask(const view::SnipScene::Wish& wish, HWND owner);
-    [[nodiscard]] std::vector<RecentLine> recent();
+    template <typename Answer>
+    [[nodiscard]] Answer fromApp(std::function<Answer()> find);
     void doWish(const view::SnipScene::Wish& wish);
 
     App& app_;
