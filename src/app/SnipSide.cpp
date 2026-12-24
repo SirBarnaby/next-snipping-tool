@@ -3,7 +3,9 @@
 #include "app/Menu.h"
 #include "app/Shell.h"
 #include "core/ViewMenus.h"
+#include "recorder/ForbiddenWindows.h"
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -17,6 +19,20 @@ namespace {
 
 // Windows lets a menu fade away, and it must not be in the snip.
 constexpr std::chrono::milliseconds MenuFades{300};
+
+// Looks at some places, spread over all of it.
+bool hasBlack(const Image& picture) {
+    constexpr std::uint32_t Places = 16;
+    for (std::uint32_t i = 0; i < Places * Places; ++i) {
+        const std::uint32_t x = (2 * (i % Places) + 1) * picture.width() / (2 * Places);
+        const std::uint32_t y = (2 * (i / Places) + 1) * picture.height() / (2 * Places);
+        const auto pixel = picture.row(y).subspan(std::size_t{x} * Image::BytesPerPixel, 3);
+        if (std::ranges::all_of(pixel, [](std::byte part) { return part == std::byte{0}; })) {
+            return true;
+        }
+    }
+    return false;
+}
 
 }  // namespace
 
@@ -68,7 +84,11 @@ SnipView::Doors SnipSide::viewDoors() {
                 },
             .taken =
                 [this](SnipView::Snip snip) {
-                    app_.later([this, snip = std::move(snip)] { (void)app_.snipTaken(snip.picture, snip.where); });
+                    app_.later([this, snip = std::move(snip)] {
+                        // Windows is only asked about its windows if there is something black at all.
+                        const bool isForbidden = hasBlack(*snip.picture) && recorder::hasForbiddenWindow(snip.where);
+                        (void)app_.snipTaken(snip.picture, snip.where, isForbidden);
+                    });
                 },
             .recordingComes = [this] { app_.later([this] { app_.recordingComes(); }); },
             .record = [this](const Rect& area) { app_.later([this, area] { doors_.record(area); }); },

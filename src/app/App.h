@@ -85,7 +85,8 @@ public:
     void doWaiting() { inbox_.empty(); }
 
     // The mouse was let go. `where` is the area on the desktop.
-    SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where);
+    // `isForbidden` if a window there doesn't allow it, so that it came out black.
+    SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden = false);
 
     // Both of the next two at once, for a GIF that is there already.
     SnipNumber gifTaken(std::uint64_t recording, const std::wstring& file, std::shared_ptr<const Image> still, const Rect& where) {
@@ -157,6 +158,8 @@ private:
         std::uint32_t changesAtStop = 0;     // of the clipboard, to tell whether something newer is there
         std::shared_ptr<const Image> still;  // as long as a card may need it
         bool isReleased = false;
+        // Only for a snip
+        bool isDrawn = false;  // a window for drawing reads our own copy
     };
     // An editor whose window is closed couldn't write the GIF.
     struct EditorTrouble {
@@ -214,6 +217,7 @@ private:
     void refreshTray();
     void keepFolders();
     void cleanUpDaily(std::uint64_t now);
+    void dropUnneeded();
     void readSettingsAgain();
     void readLookAgain();
     [[nodiscard]] std::optional<Folder> pickFolder();

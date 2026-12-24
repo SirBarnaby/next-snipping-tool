@@ -129,6 +129,27 @@ void runsOnce(const Setup& setup) {
     CHECK(endsWell(app) && !Link::find(Role::App, name) && !Session::end(name));
 }
 
+// While nobody wants anything of it, it does nothing at all.
+void restsWhileNobodyNeedsIt(const Setup& setup) {
+    const Handle app = setup.startSelf(QuietWord);
+    CHECK(waitFor([&] { return Link::find(Role::App, setup.places.apart) != nullptr; }));
+    Sleep(1000);
+    const auto work = [&] {
+        FILETIME unused;
+        FILETIME kernel;
+        FILETIME user;
+        GetProcessTimes(app.get(), &unused, &unused, &kernel, &user);
+        const auto of = [](const FILETIME& time) { return static_cast<double>(std::uint64_t{time.dwHighDateTime} << 32 | time.dwLowDateTime) / 1e4; };
+        return of(kernel) + of(user);
+    };
+    const double before = work();
+    Sleep(3000);
+    const double spent = work() - before;
+    std::printf("three seconds of doing nothing took %.1f ms of work\n", spent);
+    CHECK(spent < 20);
+    CHECK(Session::end(setup.places.apart) && endsWell(app));
+}
+
 void opensItsSettingsAtTheFirstStart(const Setup& setup) {
     const std::wstring& name = setup.places.apart;
     // Two at the same moment, as after an impatient second double click
@@ -404,6 +425,7 @@ int wmain(int argc, wchar_t** argv) {
     startsAtSignIn(setup);
     tellsWhenThePersonIsAway(name);
     runsOnce(setup);
+    restsWhileNobodyNeedsIt(setup);
     opensItsSettingsAtTheFirstStart(setup);
     savesWhereFileExplorerSays(setup);
     findsWhatACrashLeft(setup);

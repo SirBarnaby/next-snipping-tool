@@ -69,7 +69,8 @@ public:
     [[nodiscard]] const std::optional<Folder>& chosen() const noexcept { return chosen_; }
 
     // The mouse was let go. What is chosen at this moment counts.
-    [[nodiscard]] std::optional<SaveJob> snipTaken(SnipNumber snip);
+    // `note` is a second line for its card, if there is more to say about it.
+    [[nodiscard]] std::optional<SaveJob> snipTaken(SnipNumber snip, std::wstring note = {});
 
     // ---- a GIF. Its recording is over at once, and its file comes a while later
     // What is chosen at this moment counts here too. `note` says why it ended, if nobody asked it to.
@@ -83,6 +84,7 @@ public:
     // A crash had left it. It is saved if a folder is chosen, and otherwise has a card of its own.
     [[nodiscard]] std::optional<SaveJob> gifFound(SnipNumber gif, std::wstring note);
     [[nodiscard]] bool isFinishing(SnipNumber gif) const noexcept;
+    [[nodiscard]] bool isWaiting(SnipNumber snip) const noexcept;  // for its folder
     // Whether it has a card of its own, or will have one.
     [[nodiscard]] bool hasOwnCard(SnipNumber gif) const noexcept;
     // The GIF that has a card of its own, while that is the one that shows.
@@ -142,7 +144,7 @@ private:
         SaveFailure why{};
         bool isAgain = false;  // its file is there, and only a newer version is on its way
         State before = State::Kept;  // a newer version came
-        std::wstring note;           // why a recording ended by itself
+        std::wstring note;           // the second line of its card, such as why a recording ended by itself
         bool isOnlyReady = false;    // a GIF that isn't on the clipboard, because something newer is
     };
     // A GIF that came too late for the card it had.

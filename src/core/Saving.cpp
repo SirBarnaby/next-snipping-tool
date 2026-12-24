@@ -62,12 +62,12 @@ void Saving::choose(std::optional<Folder> folder) {
     lastBeforeStopping_ = snips_.empty() ? 0 : snips_.back().number;
 }
 
-std::optional<SaveJob> Saving::snipTaken(SnipNumber number) {
+std::optional<SaveJob> Saving::snipTaken(SnipNumber number, std::wstring note) {
     // Only snips that something can still happen to are remembered.
     std::erase_if(snips_, [this](const Snip& snip) {
         return snip.state == State::Saved || (snip.state == State::Kept && !isSinceStopping(snip) && !hasOwnCard(snip.number));
     });
-    snips_.push_back({.number = number, .state = State::Kept, .folder = {}});
+    snips_.push_back({.number = number, .state = State::Kept, .folder = {}, .note = std::move(note)});
     isCopied_ = true;
     open(chosen_);
     return chosen_ ? std::optional(save(snips_.back(), *chosen_)) : std::nullopt;
@@ -141,6 +141,11 @@ std::optional<SaveJob> Saving::gifFound(SnipNumber gif, std::wstring note) {
     }
     own_.push_back({.gif = gif, .wasFound = true});
     return std::nullopt;
+}
+
+bool Saving::isWaiting(SnipNumber snip) const noexcept {
+    const auto found = std::ranges::find(snips_, snip, &Snip::number);
+    return found != snips_.end() && found->state != State::Kept && found->state != State::Saved;
 }
 
 bool Saving::isFinishing(SnipNumber gif) const noexcept {
