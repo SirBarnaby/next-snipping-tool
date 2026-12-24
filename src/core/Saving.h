@@ -51,8 +51,8 @@ enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkG
 
 // A recording was canceled. Undo finishes it, as Stop would have.
 [[nodiscard]] Card canceledCard();
-// There is no GIF. `what` says it, and `why` is there if the person can do something about it.
-[[nodiscard]] Card noGifCard(Text what, std::optional<SaveFailure> why);
+// Only says something. `why` is there if the person can do something about it.
+[[nodiscard]] Card noticeCard(Text what, std::optional<SaveFailure> why);
 
 // What the person says when a window with changes is closed.
 enum class SaveAnswer { Save, DontSave, Cancel };
@@ -87,7 +87,7 @@ public:
     [[nodiscard]] bool isWaiting(SnipNumber snip) const noexcept;  // for its folder
     // Whether it has a card of its own, or will have one.
     [[nodiscard]] bool hasOwnCard(SnipNumber gif) const noexcept;
-    // The GIF that has a card of its own, while that is the one that shows.
+    // The snip or GIF whose own card is the one that shows.
     [[nodiscard]] std::optional<SnipNumber> ownCard() const noexcept;
     void ownCardCopied();
 
@@ -98,9 +98,10 @@ public:
     // The one that the card speaks of, so that its picture and its buttons are about that one too.
     // Nothing without a card.
     [[nodiscard]] std::optional<SnipNumber> about() const noexcept;
-    [[nodiscard]] bool showsFailure() const noexcept { return failureOpen_ && !ownCard(); }
+    [[nodiscard]] bool showsFailure() const noexcept { return failureOpen_ && !back_; }
 
-    // Whether the newest snip got onto the clipboard. Without word of it, it did.
+    // Whether the newest snip got onto the clipboard, or the one that was brought back, while its card
+    // is there. Without word of it, it did.
     void copied(bool worked) noexcept;
 
     // The buttons.
@@ -156,30 +157,34 @@ private:
         std::wstring note;           // the second line of its card, such as why a recording ended by itself
         bool isOnlyReady = false;    // a GIF that isn't on the clipboard, because something newer is
     };
-    // A GIF that came too late for the card it had, or one that was brought back.
+    // A GIF that came too late for the card it had.
     struct OwnCard {
         SnipNumber gif;
         bool wasFound;
         bool isCopied = false;
-        bool isBack = false;
-        bool isSaved = false;          // only for one that is back
-        std::optional<Folder> goesTo;  // the same, once its card has saved or moved it
+    };
+    // A snip or GIF that was brought back.
+    struct BackCard {
+        SnipNumber snip;
+        bool isSaved;
+        bool isCopied = true;
+        std::optional<Folder> goesTo = {};  // once its card has saved or moved it
     };
 
     [[nodiscard]] Snip* find(SnipNumber number) noexcept;
     // An editor can come back with one that was forgotten long ago. The newest still comes last.
     [[nodiscard]] Snip& findOrAdd(SnipNumber number, State state);
     [[nodiscard]] SaveJob save(Snip& snip, const Folder& folder);
-    void startCount(const Folder& folder);
+    // These two open the card about this one.
+    void open(SnipNumber about, const std::optional<Folder>& folder);
+    void startCount(SnipNumber about, const Folder& folder);
+    void dropOwnCard(SnipNumber number);
     [[nodiscard]] bool isSinceStopping(const Snip& snip) const noexcept;
     [[nodiscard]] Card failureCard() const;
     [[nodiscard]] Card cardOf(const OwnCard& own) const;
-    [[nodiscard]] Card cardOfOneBack(const OwnCard& own) const;
-    // Its card, while that is about one that was brought back.
-    [[nodiscard]] OwnCard* back() noexcept;
+    [[nodiscard]] Card cardOf(const BackCard& back) const;
     // The first line, or none as long as there is nothing to say, and then why a recording ended.
     void write(Card& card, std::wstring words) const;
-    void open(std::optional<Folder> folder);
 
     std::optional<Folder> chosen_;
     Folder lastUsed_;
@@ -190,6 +195,7 @@ private:
     SnipNumber shownBelow_ = 0;  // the one that Copied, Counting or Stopped speak of
     bool isCopied_ = true;
     bool isSlow_ = false;  // the newest GIF
+    std::optional<BackCard> back_;  // lies over all others
     std::deque<OwnCard> own_;
     Folder countFolder_;
     std::size_t count_ = 0;

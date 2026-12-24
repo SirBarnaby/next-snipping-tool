@@ -2,6 +2,7 @@
 
 #include "core/FileNames.h"
 #include "core/Number.h"
+#include "core/Split.h"
 #include "text/Text.h"
 
 #include <array>
@@ -31,12 +32,10 @@ std::wstring namesOf(const std::vector<std::wstring>& paths) {
 
 std::vector<std::wstring> readNames(std::wstring_view words) {
     std::vector<std::wstring> names;
-    while (!words.empty()) {
-        const std::size_t end = words.find(BetweenNames);
-        if (const auto name = words.substr(0, end); !name.empty()) {
+    for (const std::wstring_view name : split(words, BetweenNames)) {
+        if (!name.empty()) {
             names.emplace_back(name);
         }
-        words = end == std::wstring_view::npos ? std::wstring_view{} : words.substr(end + 1);
     }
     return names;
 }
@@ -92,15 +91,7 @@ std::wstring write(const std::vector<RecentSnip>& all) {
 }
 
 std::vector<RecentSnip> readRecent(std::wstring_view words) {
-    std::vector<std::wstring_view> lines;
-    while (true) {
-        const std::size_t end = words.find(L'\n');
-        lines.push_back(words.substr(0, end));
-        if (end == std::wstring_view::npos) {
-            break;
-        }
-        words.remove_prefix(end + 1);
-    }
+    const auto lines = split(words, L'\n');
     std::vector<RecentSnip> all;
     // The last line shows that nothing is cut off.
     if (lines.front() != FirstLine || lines.back() != LastLine) {

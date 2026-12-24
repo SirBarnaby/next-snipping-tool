@@ -99,8 +99,8 @@ public:
 
     // Into another folder. The file in the one before goes, if it is still ours.
     void move(SnipNumber snip, Folder folder);
-    // Makes a copy of our own from a file that was saved, if it is still the same one. For a GIF
-    // that is to be copied after the app was started again. Tells kept() or refused().
+    // Makes a copy of our own from a file that was saved, if it is still the same one. For one that is to
+    // be copied or brought back when ours is gone. Tells kept() or refused().
     void keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& saved);
 
     // Nobody needs our own copy any more. It stays all the same if it still waits for its folder.
@@ -118,8 +118,8 @@ public:
     // to be saved stays, and so do the files that are still needed, such as the clipboard's.
     void cleanUp(bool all, std::vector<std::wstring> needed);
 
-    // Whether everything that was handed over so far is done in time.
-    bool settle(std::chrono::milliseconds longest);
+    // Until everything that was handed over so far is done.
+    void settle(std::chrono::milliseconds longest);
     // The same, and nothing can be added afterwards.
     bool finish(std::chrono::milliseconds longest);
 

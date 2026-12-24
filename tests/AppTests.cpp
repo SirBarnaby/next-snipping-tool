@@ -491,6 +491,30 @@ void eachVersionGetsWhereItBelongs() {
     CHECK(place.count(L"Client work") == 1);  // each over the one before, however quick
 }
 
+// The snip itself gets to its folder only after its window has handed over a change. The window waits
+// to hear of the change, and closes once that is safe.
+void hearsOnlyOfItsOwnSave() {
+    const Place place(L"ownsave");
+    Tested tested(place);
+    Editor window(place.name());
+    tested.app.chooseFolder(place.at(L"Client work"));
+    moveFolder(place.at(L"Client work").path, place.at(L"moved").path);
+    tested.snip();
+    CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 1; }));
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
+    const auto send = [&](What what, std::uint8_t shade) {
+        CHECK(window.link.send(window.app, {.what = what, .recording = tested.drawing.taken, .isSnip = true, .file = drawnFile(place, shade)}));
+    };
+    send(What::SaveGif, 0x80);
+    tested.app.setAway(false);  // tries the snip again, before anything is done with the change
+    send(What::CopyGif, 0x90);
+    CHECK(tested.waitFor([&] { return window.heard.size() == 2; }));
+    CHECK(window.heard[0].what == What::GifSaved && shadeOf(window.heard[0].saved.place) == 0x80);
+    CHECK(window.heard[1].what == What::GifCopied && place.count(L"Client work") == 1);
+}
+
 // The folder is gone, and then the snip is drawn on and only copied. It still belongs there.
 void aCopyDoesntMakeItForgetTheFolder() {
     const Place place(L"copyonly");
@@ -874,7 +898,18 @@ void keepsRecordingsForTheRecentOnes() {
     CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin] [Edit]"));
     tested.app.pressed(Button::Draw);
     CHECK(tested.opened.back() == L"file 11" && fs::exists(tested.fromFile.file));
+    // From its pin too, long after its card.
+    tested.app.pressed(Button::Pin);
     tested.app.cardClosed();
+    tested.snip();
+    tested.app.cardClosed();
+    tested.opened.clear();
+    tested.wanted = L"Edit";
+    tested.app.openPinMenu(readable, {});
+    CHECK(tested.opened == std::vector<std::wstring>{L"file 11"});
+    tested.wanted = L"Close";
+    tested.app.openPinMenu(readable, {});
+    CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }));
 
     // A deleted one goes at once, whether its card shows or not.
     tested.app.chooseFolder(place.at(L"Client work"));
@@ -930,14 +965,14 @@ void aRecordingThatComesToNothing() {
     tested.snip();
     CHECK(tested.forgotten.back() == 3 && tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");
     // What is behind such a card is still there after it.
-    tested.app.gifFailed(4, noGifCard(Text::CouldNotRecord, SaveFailure::NoPermission));
+    tested.app.gifFailed(4, noticeCard(Text::CouldNotRecord, SaveFailure::NoPermission));
     CHECK(tested.shown() == L"Couldn't start recording. / You don't have permission to save there.");
     tested.app.cardClosed();
     CHECK(tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");
     tested.app.cardClosed();
 
     (void)tested.app.gifStopped(5, stillOf(1), {0, 0, 40, 30});
-    tested.app.gifFailed(5, noGifCard(Text::CouldNotFinishGif, SaveFailure::DiskFull));
+    tested.app.gifFailed(5, noticeCard(Text::CouldNotFinishGif, SaveFailure::DiskFull));
     CHECK(tested.shown() == L"Couldn't finish the GIF. / The disk is full." && tested.app.card()->staysOpen);
     tested.app.gifFinished(5, place.gif("nobody waits for it"));
     tested.app.cardClosed();
@@ -1484,6 +1519,38 @@ void followsFileExplorer() {
     CHECK(tested.waitFor([&] { return tested.inExplorer == std::vector{true, false}; }));
 }
 
+// Some cards say something that has nothing to do with the snip before them.
+void isntAlwaysAboutTheLastSnip() {
+    const Place place(L"about");
+    Tested tested(place);
+    const auto click = [&] {
+        const Rect& picture = tested.app.preview().layout().picture;
+        const LPARAM middle = MAKELPARAM((picture.left + picture.right) / 2, (picture.top + picture.bottom) / 2);
+        SendMessageW(tested.app.preview().window(), WM_LBUTTONDOWN, MK_LBUTTON, middle);
+        SendMessageW(tested.app.preview().window(), WM_LBUTTONUP, 0, middle);
+    };
+    tested.snip();
+    click();
+    CHECK(tested.waitFor([&] { return tested.opened == std::vector<std::wstring>{L"draw"}; }));
+    const std::uint64_t drawn = tested.drawing.taken;
+    tested.app.dragOut();
+    CHECK(tested.opened.size() == 2);
+
+    tested.app.recordingCanceled(3, stillOf(1), {0, 0, 40, 30});
+    click();
+    tested.app.dragOut();
+    CHECK(tested.opened.size() == 2 && tested.shown() == L"Recording canceled [Undo]");
+    tested.app.cardClosed();
+
+    // The window for the first one ends by a fault, and its card shows that one.
+    (void)tested.app.snipTaken(std::make_shared<const Image>(40, 30), {0, 0, 40, 30});
+    CHECK(tested.app.preview().picture()->width() == 40);
+    tested.app.editorEnded(drawn, true, true);
+    CHECK(tested.shown().starts_with(L"Couldn't save the changes.") && tested.app.preview().picture()->width() == 80);
+    tested.app.cardClosed();
+    CHECK(tested.shown().starts_with(L"Copied") && tested.app.preview().picture()->width() == 40);
+}
+
 void copiesTheGifThatIsMeant() {
     // A frame is deleted and the GIF copied. Then that is undone, and it is copied again.
     const Place place(L"copies");
@@ -1518,6 +1585,24 @@ void copiesTheGifThatIsMeant() {
     CHECK(dragged() == "shorter again");
     send({.what = What::CopyGif, .saved = saved});
     CHECK(dragged() == "saved" && wordsIn(saved.place) == "saved");
+}
+
+void showsTheGifThatIsMeant() {
+    // Cut to a smaller size and copied. Then that is undone, and it is copied as it was.
+    const Place place(L"backagain");
+    Tested tested(place);
+    Editor editor(place.name());
+    fs::create_directories(place.folder() / L"own");
+    const SnipNumber gif = tested.app.gifTaken(42, gifOf(place, {0x10}, 40, 30), std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
+    CHECK(tested.waitFor([&] { return tested.board->holds() == gif; }));
+    for (const std::wstring& file : {gifOf(place, {0x10}, 20, 30), std::wstring{}}) {
+        const std::size_t before = editor.heard.size();
+        CHECK(editor.link.send(editor.app, {.what = What::CopyGif, .recording = 42, .file = file}));
+        CHECK(tested.waitFor([&] { return editor.heard.size() == before + 1; }));
+    }
+    tested.app.cardClosed();
+    tested.app.bringBack(gif);
+    CHECK(tested.app.preview().picture()->width() == 40);
 }
 
 void saysThatALateSaveFailed() {
@@ -1585,11 +1670,14 @@ int main() {
     savesWhatTheEditorHandsOver();
     saysWhatWentWrongWithAnEditedGif();
     copiesTheGifThatIsMeant();
+    showsTheGifThatIsMeant();
+    isntAlwaysAboutTheLastSnip();
     saysThatALateSaveFailed();
     looksAfterTwoEditorsInTrouble();
     worksWhileAFolderIsChosen();
     savesWhatWasDrawnOnASnip();
     eachVersionGetsWhereItBelongs();
+    hearsOnlyOfItsOwnSave();
     aCopyDoesntMakeItForgetTheFolder();
     anOlderVersionDoesntComeBack();
     finishesAGif();

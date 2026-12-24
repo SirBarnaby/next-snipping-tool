@@ -118,6 +118,10 @@ void staysLikeWindowsWithLaterExtras() {
     values.erase(L"DrawTools");  // as from a version that didn't have them yet
     CHECK(loadFrom(values) == like);
 
+    // A part of a panel that is off can be on, and shows as little as the rest.
+    values[L"PanelColor"] = 1;
+    CHECK(lookOf(loadFrom(values)) == Look::LikeWindows && !loadFrom(values).drawTools && loadFrom(values).panelColor);
+
     // Who turned most of them off by hand has not asked for that look.
     Settings nearly = like;
     nearly.drawTools = true;

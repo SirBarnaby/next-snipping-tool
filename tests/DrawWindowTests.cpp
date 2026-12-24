@@ -68,7 +68,7 @@ Image plain(std::uint32_t width, std::uint32_t height, std::uint32_t color) {
 
 Image withLine(const Image& picture, const Strokes& strokes, const Rect& crop) {
     const InkStroke stroke = *begin(strokes);
-    return drawnOn(picture, [&](StrokeNumber) { return stroke; }, {.marks = {0u}, .crop = crop});
+    return SheetPainter(picture).drawn([&](StrokeNumber) { return stroke; }, {.marks = {0u}, .crop = crop});
 }
 
 struct Tested {
@@ -317,6 +317,32 @@ void writesWords() {
     CHECK(SendMessageW(window.window().window(), WM_QUERYENDSESSION, 0, 0) == FALSE);  // Windows waits for these too
 }
 
+void showsTwoThatLookTheSame() {
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Text);
+    for (const int x : {50, 200}) {
+        window.drag({x, 60}, {x, 60});
+        window.type(L"same");
+        window.drag({300, 150}, {300, 150});
+    }
+    // Both are pushed into the corner, where they lie exactly on top of each other.
+    for (const int x : {60, 210}) {
+        window.drag({x, 60}, {5000, 5000});
+    }
+    const auto& marks = window.drawing().now().marks;
+    CHECK(marks.size() == 2 && marks[0] == marks[1] && window.shownWords() == 2);
+    window.drag({50, 60}, {50, 60});
+    window.type(L"another");
+    window.drag({300, 100}, {300, 100});
+    CHECK(window.shownWords() == 3);
+    window.run(Command::Undo);
+    window.run(Command::Undo);
+    window.run(Command::Redo);
+    CHECK(window.drawing().now().marks.size() == 2 && window.shownWords() == 2);
+}
+
 void blursForGood() {
     Tested tested(ui::samplePage(400, 200));
     waitForTools(tested);
@@ -435,8 +461,9 @@ void showsAndSavesTheSameWords() {
     const Rect whole{0, 0, 300, 160};
     const Words words{.at = {40, 10}, .text = L"just\njoin", .color = 0xE61B1B, .size = 48};
     const Image white = plain(300, 160, 0xFFFFFFFF);
-    const Image saved = drawnOn(white, {}, {.marks = {words}, .crop = whole});
-    const WrittenWords shown = writtenWords(words, whole);
+    SheetPainter painter(white);
+    const Image saved = painter.drawn({}, {.marks = {words}, .crop = whole});
+    const WrittenWords shown = painter.written(words);
     CHECK(shown.place.left < 40 && redIn(saved, {30, 0, 40, 160}) > 0);
     int others = 0;
     for (int y = 0; y < 160; ++y) {
@@ -448,7 +475,7 @@ void showsAndSavesTheSameWords() {
         }
     }
     CHECK(others < 40);  // half covered pixels can fall on either side
-    CHECK(writtenWords({.at = {500, 10}, .text = L"away", .color = 0, .size = 20}, whole).place.empty());
+    CHECK(painter.written({.at = {500, 10}, .text = L"away", .color = 0, .size = 20}).place.empty());
 }
 
 void leavesTheToolsOutIfAsked() {
@@ -600,6 +627,7 @@ int main() {
         tellsNarratorAboutItsTools();
         drawsArrowsAndBoxes();
         writesWords();
+    showsTwoThatLookTheSame();
         blursForGood();
         survivesAnUndoInTheMiddle();
         oneTouchTakesOneThing();

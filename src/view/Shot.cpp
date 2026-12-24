@@ -2,8 +2,7 @@
 
 #include "capture/GdiPicture.h"
 #include "core/Freeform.h"
-
-#include <shellscalingapi.h>
+#include "win/Dpi.h"
 
 #include <algorithm>
 #include <chrono>
@@ -20,10 +19,7 @@ namespace {
 
 unsigned dpiOf(const Rect& screen) {
     const RECT area{screen.left, screen.top, screen.right, screen.bottom};
-    UINT dpi = 96;
-    UINT same = 96;
-    GetDpiForMonitor(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dpi, &same);
-    return dpi;
+    return snip::dpiOf(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST));
 }
 
 // For a turned screen. GDI is slow, but it only runs from Win+Shift to S. The capture turns such a

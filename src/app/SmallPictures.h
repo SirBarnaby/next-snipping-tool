@@ -6,7 +6,6 @@
 
 #include <chrono>
 #include <condition_variable>
-#include <cstddef>
 #include <functional>
 #include <map>
 #include <memory>
@@ -36,7 +35,6 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable changed_;
     std::map<SnipNumber, Small> all_;
-    std::size_t onTheirWay_ = 0;
     Worker worker_;  // goes first
 };
 

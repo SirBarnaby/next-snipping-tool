@@ -4,17 +4,17 @@
 
 namespace snip::ui {
 
-namespace {
-
-D2D1_RECT_F toF(const Rect& rect) {
+D2D1_RECT_F toF(const Rect& rect) noexcept {
     return {static_cast<float>(rect.left), static_cast<float>(rect.top), static_cast<float>(rect.right),
             static_cast<float>(rect.bottom)};
 }
 
-D2D1_COLOR_F toF(look::Color color) {
+D2D1_COLOR_F toF(look::Color color) noexcept {
     return {static_cast<float>(color.red) / 255, static_cast<float>(color.green) / 255,
             static_cast<float>(color.blue) / 255, static_cast<float>(color.alpha) / 255};
 }
+
+namespace {
 
 D2D1_ELLIPSE circleIn(const Rect& place, float inset) {
     const D2D1_RECT_F edges = toF(place);

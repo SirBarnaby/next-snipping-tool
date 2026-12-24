@@ -4,7 +4,6 @@
 #include "theme/Look.h"
 
 #include <algorithm>
-#include <array>
 #include <utility>
 
 namespace snip::view {
@@ -182,7 +181,7 @@ std::optional<SnipScene::Wish> SnipScene::choose(std::size_t button) {
         case ToolbarButton::Panel:
             facts_.settings.showPanel = !facts_.settings.showPanel;
             return Wish{.what = Do::KeepPanel, .number = facts_.settings.showPanel ? 1 : 0};
-        case ToolbarButton::Delay: return Wish{.what = Do::DelayMenu, .below = below};
+        case ToolbarButton::Delay: return Wish{.what = Do::DelayMenu, .number = facts_.isRecording ? 1 : 0, .below = below};
         default: choosing_.leave(); return std::nullopt;
     }
 }
@@ -258,7 +257,7 @@ std::optional<SnipScene::Panel> SnipScene::panel(const ColorsAround& colorsAroun
     if (const auto chosen = area()) {
         facts.area = ui::Size{chosen->width(), chosen->height()};
     }
-    std::array<std::uint32_t, ui::PanelFacts::Side * ui::PanelFacts::Side> colors{};
+    Colors colors{};
     colorsAround(pointer(), colors);
     std::ranges::transform(colors, facts.pixels.begin(), [](std::uint32_t color) { return look::rgb(color); });
 
@@ -279,10 +278,10 @@ std::optional<SnipScene::Wish> SnipScene::copyColor(const ColorsAround& colorsAr
     if (!facts_.settings.panelColor || !panel(colorsAround)) {
         return std::nullopt;
     }
-    std::uint32_t color = 0;
-    colorsAround(pointer(), {&color, 1});
+    Colors colors{};
+    colorsAround(pointer(), colors);
     choosing_.leave();
-    return Wish{.what = Do::CopyColor, .number = static_cast<int>(color & 0xFFFFFF)};
+    return Wish{.what = Do::CopyColor, .number = static_cast<int>(colors[colors.size() / 2] & 0xFFFFFF)};
 }
 
 }  // namespace snip::view

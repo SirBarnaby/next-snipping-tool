@@ -15,7 +15,7 @@ struct ViewItem {
         Folder,          // `number` is 1 to 9
         ExplorerFolder,  // the one that is open in File Explorer
         ChooseFolder,
-        SnipLater,  // in `number` seconds
+        SnipLater,  // in `number` seconds, or a GIF
         Recent,     // `number` is that of the snip. The line that opens the list has none
         Settings,
     };
@@ -31,7 +31,8 @@ struct ViewItem {
 };
 
 [[nodiscard]] std::vector<ViewItem> folderMenu(const TrayState& state);
-[[nodiscard]] std::vector<ViewItem> delayMenu();
+// A GIF doesn't begin when the time is over. There is an area to be chosen first.
+[[nodiscard]] std::vector<ViewItem> delayMenu(bool isForGif);
 [[nodiscard]] std::vector<ViewItem> toolbarMenu(const std::vector<RecentLine>& recent);
 
 }  // namespace snip

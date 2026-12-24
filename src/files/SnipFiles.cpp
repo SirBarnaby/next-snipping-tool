@@ -2,9 +2,8 @@
 
 #include "core/WaitingNote.h"
 #include "files/Png.h"
+#include "win/Com.h"
 #include "win/Handle.h"
-
-#include <objbase.h>
 
 #include <algorithm>
 #include <cstring>
@@ -47,6 +46,11 @@ bool isSameTime(std::uint64_t a, std::uint64_t b) {
 
 void dropNote(const std::wstring& ownFile) {
     DeleteFileW((ownFile + NoteEnding).c_str());
+}
+
+// Whether it is still to be saved somewhere.
+bool waits(const std::wstring& ownFile) {
+    return GetFileAttributesW((ownFile + NoteEnding).c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
 std::span<const std::byte> bytesOf(const std::wstring& words) {
@@ -110,7 +114,8 @@ void SnipFiles::findLeft() {
                          .ownFile = ownFile,
                          .recording = note->recording,
                          .taken = note->fileTime,
-                         .stem = note->stem});
+                         .stem = note->stem,
+                         .versions = {ownFile}});
         items_[snip] = {.picture = {},
                         .stem = note->stem,
                         .ownFile = ownFile,
@@ -135,7 +140,9 @@ void SnipFiles::findRecent() {
         const auto left = std::ranges::find(left_, snip.ownFile, &Left::ownFile);
         if (!snip.ownFile.empty() && left != left_.end()) {
             left->place = snip.place;
-            left->versions = std::move(snip.versions);
+            if (!snip.versions.empty()) {
+                left->versions = std::move(snip.versions);
+            }
             continue;
         }
         if (snip.taken + Day < now || (snip.ownFile.empty() && snip.saved.place.empty())) {
@@ -210,7 +217,7 @@ void SnipFiles::addFile(SnipNumber snip, std::uint64_t recording, std::wstring f
 
 bool SnipFiles::hasPlace(const Item& item) {
     return !item.saved.place.empty() || item.picture ||
-           (!item.ownFile.empty() && GetFileAttributesW((item.ownFile + NoteEnding).c_str()) != INVALID_FILE_ATTRIBUTES);
+           (!item.ownFile.empty() && waits(item.ownFile));
 }
 
 void SnipFiles::addCopy(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring stem, Moment taken) {
@@ -508,7 +515,7 @@ void SnipFiles::dropOwn(SnipNumber snip, std::vector<std::wstring> versions) {
             versions.push_back(found->second.ownFile);
         }
         for (const std::wstring& each : versions) {
-            if (GetFileAttributesW((each + NoteEnding).c_str()) != INVALID_FILE_ATTRIBUTES) {
+            if (waits(each)) {
                 continue;
             }
             DeleteFileW(each.c_str());
@@ -525,7 +532,7 @@ void SnipFiles::dropOwn(SnipNumber snip, std::vector<std::wstring> versions) {
 void SnipFiles::dropVersions(std::vector<std::wstring> versions) {
     hand([versions = std::move(versions)] {
         for (const std::wstring& each : versions) {
-            if (GetFileAttributesW((each + NoteEnding).c_str()) == INVALID_FILE_ATTRIBUTES) {
+            if (!waits(each)) {
                 DeleteFileW(each.c_str());
             }
         }
@@ -549,8 +556,8 @@ void SnipFiles::cleanUp(bool all, std::vector<std::wstring> needed) {
             const bool isOurs = name.ends_with(L".png") || name.ends_with(L".gif");
             // What came just now may be on its way to us, as from a window for drawing.
             const bool isOld = stampOf(path) + (all ? Minute : Day) < now;
-            const bool waits = std::ranges::binary_search(names, name + NoteEnding);
-            if (isOurs && isOld && !waits && std::ranges::find(needed, path) == needed.end()) {
+            const bool isToBeSaved = std::ranges::binary_search(names, name + NoteEnding);
+            if (isOurs && isOld && !isToBeSaved && std::ranges::find(needed, path) == needed.end()) {
                 DeleteFileW(path.c_str());
                 std::erase_if(items_, [&](auto& item) {
                     const bool isIt = item.second.ownFile == path;
@@ -572,9 +579,9 @@ void SnipFiles::hand(std::function<void()> work) {
     }
 }
 
-bool SnipFiles::settle(std::chrono::milliseconds longest) {
+void SnipFiles::settle(std::chrono::milliseconds longest) {
     std::unique_lock lock(mutex_);
-    return changed_.wait_for(lock, longest, [this] { return work_.empty() && !isBusy_; });
+    changed_.wait_for(lock, longest, [this] { return work_.empty() && !isBusy_; });
 }
 
 bool SnipFiles::finish(std::chrono::milliseconds longest) {
@@ -585,7 +592,7 @@ bool SnipFiles::finish(std::chrono::milliseconds longest) {
 }
 
 void SnipFiles::run() noexcept {
-    const bool hasCom = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    const ComHere com;
     for (;;) {
         std::function<void()> work;
         {
@@ -605,9 +612,6 @@ void SnipFiles::run() noexcept {
         } catch (...) {
             // Out of memory, or a picture that Windows can't pack. The next one may still work.
         }
-    }
-    if (hasCom) {
-        CoUninitialize();
     }
 }
 

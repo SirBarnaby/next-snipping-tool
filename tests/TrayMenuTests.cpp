@@ -149,7 +149,8 @@ void saysTheSameWhileAnAreaIsChosen() {
     const auto elsewhere = folderMenu({.folders = {}, .chosen = L"Holiday"});
     CHECK(elsewhere.size() == 4 && elsewhere[1].words == L"Holiday" && elsewhere[1].isChosen && elsewhere[1].number == 0);
     CHECK(folderMenu({})[0].isChosen);
-    CHECK(delayMenu()[0].words == L"Snip in 3 seconds" && delayMenu().back().number == 10);
+    CHECK(delayMenu(false)[0].words == L"Snip in 3 seconds" && delayMenu(false).back().number == 10);
+    CHECK(delayMenu(true)[1].words == L"Choose an area in 5 seconds" && delayMenu(true)[1].number == 5 && delayMenu(true).size() == 3);
     CHECK(toolbarMenu({}).size() == 1 && toolbarMenu({})[0].what == ViewDo::Settings);
     const auto withRecent = toolbarMenu({{.snip = 7, .words = L"9:15 PM", .picture = {}}});
     CHECK(withRecent.size() == 3 && withRecent[0].words == L"Recent snips" && !withRecent[0].isInside);

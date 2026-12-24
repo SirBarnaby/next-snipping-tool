@@ -65,11 +65,16 @@ std::wstring unfinishedName(const std::wstring& path) {
 Moment Moment::now() noexcept {
     FILETIME time{};
     GetSystemTimePreciseAsFileTime(&time);
+    return at(join(time));
+}
+
+Moment Moment::at(std::uint64_t fileTime) noexcept {
+    const FILETIME time{.dwLowDateTime = static_cast<DWORD>(fileTime), .dwHighDateTime = static_cast<DWORD>(fileTime >> 32)};
     SYSTEMTIME universal{};
     SYSTEMTIME local{};
     FileTimeToSystemTime(&time, &universal);
     SystemTimeToTzSpecificLocalTime(nullptr, &universal, &local);
-    return {.fileTime = join(time),
+    return {.fileTime = fileTime,
             .wall = {.year = local.wYear,
                      .month = local.wMonth,
                      .day = local.wDay,

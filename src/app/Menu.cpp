@@ -1,55 +1,42 @@
 #include "app/Menu.h"
 
+#include "theme/AccentLine.h"
 #include "theme/Look.h"
+#include "ui/PreviewLayout.h"
 #include "ui/Sample.h"
+#include "win/Bitmap.h"
+#include "win/Dpi.h"
 
-#include <shellscalingapi.h>
-
-#include <algorithm>
-#include <cmath>
 #include <cstring>
 
 namespace snip::app {
 
 namespace {
 
-UINT dpiAt(POINT at) {
-    UINT dpi = USER_DEFAULT_SCREEN_DPI;
-    UINT same = dpi;
-    GetDpiForMonitor(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dpi, &same);
-    return dpi;
-}
+struct Pencil {
+    ui::Painter painter;
+    ui::Fonts fonts;
+};
 
 // All of them take the same room, so that the words stand below each other.
-Owned<HBITMAP, DeleteObject> menuPicture(const Image& picture, UINT dpi, ui::Fonts& fonts) {
-    const auto scaled = [dpi](int size) { return MulDiv(size, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI); };
-    const ui::Size room{scaled(look::menu::PictureWidth), scaled(look::menu::PictureHeight)};
-    const double fits = std::min({1.0, static_cast<double>(room.width) / picture.width(), static_cast<double>(room.height) / picture.height()});
-    const ui::Size size{std::max(1, static_cast<int>(std::lround(picture.width() * fits))),
-                    std::max(1, static_cast<int>(std::lround(picture.height() * fits)))};
-    const Point corner{(room.width - size.width) / 2, (room.height - size.height) / 2};
-    const Rect place{corner.x, corner.y, corner.x + size.width, corner.y + size.height};
-    const Image drawn = ui::drawImage(room, fonts, [&](const ui::Canvas& canvas, ID2D1RenderTarget& target) {
+Owned<HBITMAP, DeleteObject> menuPicture(const Image& picture, UINT dpi, Pencil& pencil) {
+    const ui::Size room{look::scaled(look::menu::PictureWidth, dpi), look::scaled(look::menu::PictureHeight, dpi)};
+    const Rect place = ui::fit({static_cast<int>(picture.width()), static_cast<int>(picture.height())}, {0, 0, room.width, room.height});
+    const Image& drawn = pencil.painter.paint(room, pencil.fonts, [&](const ui::Canvas& canvas, ID2D1RenderTarget& target) {
         canvas.clear({0, 0, 0, 0});
         canvas.picture(place, ui::toBitmap(target, multipliedByAlpha(picture)).Get());
         // Most snips are as white as the menu.
-        const int line = scaled(1);
-        const Rect sides[] = {{place.left, place.top, place.right, place.top + line},
-                              {place.left, place.bottom - line, place.right, place.bottom},
-                              {place.left, place.top + line, place.left + line, place.bottom - line},
-                              {place.right - line, place.top + line, place.right, place.bottom - line}};
-        for (const Rect& side : sides) {
+        const int line = look::scaled(1, dpi);
+        const Rect inside{place.left + line, place.top + line, place.right - line, place.bottom - line};
+        for (const Rect& side : look::outlineAround(inside, line).line) {
             canvas.fill(side, look::menu::PictureEdge);
         }
     });
-    BITMAPINFO format{};
-    format.bmiHeader = {sizeof(BITMAPINFOHEADER), room.width, -room.height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-    void* pixels = nullptr;
-    Owned<HBITMAP, DeleteObject> bitmap(CreateDIBSection(nullptr, &format, DIB_RGB_COLORS, &pixels, nullptr, 0));
-    if (bitmap) {
-        std::memcpy(pixels, drawn.pixels().data(), drawn.pixels().size());
+    Bitmap bitmap(room.width, room.height);
+    if (bitmap.handle) {
+        std::memcpy(bitmap.pixels, drawn.pixels().data(), drawn.pixels().size());
     }
-    return bitmap;
+    return std::move(bitmap.handle);
 }
 
 }  // namespace
@@ -67,7 +54,7 @@ std::wstring menuWords(const std::wstring& words) {
 
 Menu makeMenu(const std::vector<MenuLine>& lines, UINT dpi) {
     Menu made{.pictures = {}, .menu = Owned<HMENU, DestroyMenu>(CreatePopupMenu())};
-    std::optional<ui::Fonts> fonts;
+    std::optional<Pencil> pencil;
     HMENU inside = nullptr;  // belongs to the menu that opens it
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const MenuLine& line = lines[i];
@@ -89,13 +76,13 @@ Menu makeMenu(const std::vector<MenuLine>& lines, UINT dpi) {
         const UINT number = static_cast<UINT>(i) + 1;
         AppendMenuW(into, MF_STRING | (line.isChosen ? MF_CHECKED : 0), number, words.c_str());
         if (line.picture && !line.picture->empty()) {
-            if (!fonts) {
-                fonts.emplace();
+            if (!pencil) {
+                pencil.emplace();
             }
             MENUITEMINFOW item{};
             item.cbSize = sizeof item;
             item.fMask = MIIM_BITMAP;
-            item.hbmpItem = made.pictures.emplace_back(menuPicture(*line.picture, dpi, *fonts)).get();
+            item.hbmpItem = made.pictures.emplace_back(menuPicture(*line.picture, dpi, *pencil)).get();
             SetMenuItemInfoW(into, number, FALSE, &item);
         }
     }
@@ -103,7 +90,7 @@ Menu makeMenu(const std::vector<MenuLine>& lines, UINT dpi) {
 }
 
 std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<MenuLine>& lines, Opens opens) {
-    const Menu made = makeMenu(lines, dpiAt(at));
+    const Menu made = makeMenu(lines, dpiOf(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST)));
     // Windows closes the menu on a click elsewhere only if we are in front. The empty message
     // afterwards is part of the same old rule.
     SetForegroundWindow(owner);

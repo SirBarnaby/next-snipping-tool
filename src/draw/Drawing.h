@@ -26,12 +26,20 @@ struct Sheet {
     friend bool operator==(const Sheet&, const Sheet&) = default;
 };
 
-[[nodiscard]] std::vector<StrokeNumber> strokesOf(const Sheet& sheet);
 [[nodiscard]] std::vector<Rect> blurredPlaces(const Sheet& sheet);
 
-// Which marks belong to the ground of the sheet: the blurs, and what lies at least partly under a
-// later one. Everything else lies above all of that: first the strokes, and then the words.
-[[nodiscard]] std::vector<bool> groundOf(const Sheet& sheet, const std::function<Rect(const Mark& mark)>& boundsOf);
+// Without this mark, or the last one of several that look the same.
+[[nodiscard]] Sheet without(Sheet sheet, const Mark& mark);
+
+// The order in which a sheet is drawn, on the screen and into the file, as places in its list. The
+// blurs and what lies at least partly under a later one are the ground. Everything else lies above
+// all of that: first the strokes, and then the words.
+struct Layers {
+    std::vector<std::size_t> ground;
+    std::vector<std::size_t> strokes;
+    std::vector<std::size_t> words;
+};
+[[nodiscard]] Layers layersOf(const Sheet& sheet, const std::function<Rect(const Mark& mark)>& boundsOf);
 
 // Everything that was done to a snip, so that it can be undone. The snip itself never changes,
 // and neither does a stroke: it is there or not.
@@ -57,10 +65,10 @@ public:
     void blur(const Rect& area, std::uint64_t chance);
     // Without any words there is nothing to write.
     void write(Words words);
-    // Takes out one of the marks, whatever came after it. `which` is its place in now().
-    void remove(std::size_t which);
+    // Takes out one of the marks, whatever came after it. Nothing happens if it isn't there any more.
+    void remove(const Mark& mark);
     // The new words lie above everything, as if they were just written.
-    void rewrite(std::size_t which, Words words);
+    void rewrite(const Words& before, Words words);
 
     [[nodiscard]] bool canUndo() const noexcept { return current_ > 0; }
     [[nodiscard]] bool canRedo() const noexcept { return current_ + 1 < steps_.size(); }

@@ -1,8 +1,7 @@
 #include "core/WaitingNote.h"
 
 #include "core/Number.h"
-
-#include <array>
+#include "core/Split.h"
 
 namespace snip {
 
@@ -24,15 +23,10 @@ std::wstring write(const WaitingNote& note) {
 }
 
 std::optional<WaitingNote> readNote(std::wstring_view words) {
-    std::array<std::wstring_view, 7> lines{};
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        const std::size_t end = words.find(L'\n');
-        const bool isLast = i + 1 == lines.size();
-        if ((end == words.npos) != isLast) {
-            return std::nullopt;
-        }
-        lines[i] = words.substr(0, end);
-        words = isLast ? std::wstring_view{} : words.substr(end + 1);
+    constexpr std::size_t Lines = 7;
+    const auto lines = split(words, L'\n');
+    if (lines.size() != Lines) {
+        return std::nullopt;
     }
     const auto time = readNumber(lines[4]);
     const auto recording = readNumber(lines[5]);

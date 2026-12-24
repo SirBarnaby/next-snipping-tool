@@ -1,5 +1,6 @@
 #include "capture/GdiPicture.h"
 
+#include "win/Bitmap.h"
 #include "win/Handle.h"
 
 #include <algorithm>
@@ -20,20 +21,17 @@ struct ScreenDcReleaser {
 
 // The pointer over one plain color, as Windows draws it.
 std::vector<std::uint32_t> drawnOver(HDC desktop, HCURSOR pointer, int side, COLORREF color) {
-    BITMAPINFO info{};
-    info.bmiHeader = {sizeof(BITMAPINFOHEADER), side, -side, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-    void* bits = nullptr;
-    const Owned<HBITMAP, DeleteObject> bitmap(CreateDIBSection(desktop, &info, DIB_RGB_COLORS, &bits, nullptr, 0));
+    const Bitmap bitmap(side, side);
     const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(desktop));
     const Owned<HBRUSH, DeleteObject> brush(CreateSolidBrush(color));
-    if (!bitmap || !memory || !SelectObject(memory.get(), bitmap.get())) {
+    if (!bitmap.handle || !memory || !SelectObject(memory.get(), bitmap.handle.get())) {
         return {};
     }
     const RECT whole{0, 0, side, side};
     FillRect(memory.get(), &whole, brush.get());
     DrawIconEx(memory.get(), 0, 0, pointer, 0, 0, 0, nullptr, DI_NORMAL);
     GdiFlush();
-    const auto* const pixels = static_cast<const std::uint32_t*>(bits);
+    const auto* const pixels = static_cast<const std::uint32_t*>(bitmap.pixels);
     return {pixels, pixels + static_cast<std::size_t>(side) * static_cast<std::size_t>(side)};
 }
 
@@ -95,22 +93,18 @@ Pointer pointerWithGdi(const Rect& screen) {
 Image readWithGdi(const Rect& area) {
     const int width = area.width();
     const int height = area.height();
-    BITMAPINFO info{};
-    info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-    void* bits = nullptr;
     const std::unique_ptr<HDC, ScreenDcReleaser> desktop(GetDC(nullptr));
     // Declared before the DC that holds it, so it goes after it.
-    const Owned<HBITMAP, DeleteObject> bitmap(
-        CreateDIBSection(desktop.get(), &info, DIB_RGB_COLORS, &bits, nullptr, 0));
+    const Bitmap bitmap(width, height);
     const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(desktop.get()));
-    if (!desktop || !bitmap || !memory || !SelectObject(memory.get(), bitmap.get()) ||
+    if (!desktop || !bitmap.handle || !memory || !SelectObject(memory.get(), bitmap.handle.get()) ||
         !BitBlt(memory.get(), 0, 0, width, height, desktop.get(), area.left, area.top, SRCCOPY)) {
         throwLastError("reading the desktop with GDI");
     }
     GdiFlush();
     const std::size_t stride = static_cast<std::size_t>(width) * Image::BytesPerPixel;
     return Image::fromRows(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
-                           {static_cast<const std::byte*>(bits), stride * static_cast<std::size_t>(height)}, stride);
+                           {static_cast<const std::byte*>(bitmap.pixels), stride * static_cast<std::size_t>(height)}, stride);
 }
 
 }  // namespace snip::capture

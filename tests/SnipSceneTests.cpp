@@ -86,7 +86,9 @@ void theToolbarTakesItsClicks() {
     const auto menu = click(scene, ToolbarButton::Folder);
     CHECK(menu->what == Do::FolderMenu && menu->below.contains(middleOf(scene, ToolbarButton::Folder)));
     CHECK(click(scene, ToolbarButton::Panel)->what == Do::KeepPanel && !scene.settings().showPanel);
-    CHECK(click(scene, ToolbarButton::Delay)->what == Do::DelayMenu);
+    CHECK(click(scene, ToolbarButton::Delay)->what == Do::DelayMenu && click(scene, ToolbarButton::Delay)->number == 0);
+    CHECK(!click(scene, ToolbarButton::Gif) && click(scene, ToolbarButton::Delay)->number == 1);
+    CHECK(!click(scene, ToolbarButton::Gif) && click(scene, ToolbarButton::Delay)->number == 0);
     CHECK(scene.pressRight()->what == Do::ToolbarMenu && scene.state() == State::Open);
     CHECK(!click(scene, ToolbarButton::Close) && scene.state() == State::Closed);
 

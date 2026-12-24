@@ -113,7 +113,7 @@ SnipView::Doors SnipSide::viewDoors() {
                 },
             .drawPointer =
                 [](Image& picture, const capture::Pointer& pointer) {
-                    recorder::PointerTracker tracker({0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())});
+                    recorder::PointerTracker tracker(picture.whole());
                     if (const auto place = tracker.placeOf(pointer); place.shape) {
                         place.shape->draw(picture, place.left, place.top);
                     }
@@ -179,7 +179,7 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
         state = state_;
     }
     const auto items = wish.what == Do::FolderMenu  ? folderMenu(state)
-                       : wish.what == Do::DelayMenu ? delayMenu()
+                       : wish.what == Do::DelayMenu ? delayMenu(wish.number != 0)
                                                     : toolbarMenu(recent());
     const auto chosen = showMenu(owner, {wish.below.left, wish.below.bottom}, linesOf(items), Opens::Below);
     if (!chosen) {

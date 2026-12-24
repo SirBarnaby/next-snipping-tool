@@ -45,7 +45,7 @@ Recordings::Events recorderEvents(std::function<App&()> app) {
             .finished = [app](std::uint64_t number, const std::filesystem::path& file) { app().gifFinished(number, file.wstring()); },
             .failed =
                 [app](std::uint64_t number, Recordings::NoGif what, std::optional<SaveFailure> why) {
-                    app().gifFailed(number, noGifCard(whatHappened(what), why));
+                    app().gifFailed(number, noticeCard(whatHappened(what), why));
                 },
             .canceled =
                 [app](std::uint64_t number, std::shared_ptr<const Image> still, const Rect& where) {

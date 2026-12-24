@@ -140,16 +140,17 @@ void resetPage(Settings& settings, SettingsPage page) noexcept {
 
 Settings loadSettings(const ReadValue& read) {
     Settings settings;
-    bool hasExtra = false;
+    Settings withoutNew;  // the same, but with every extra off that nobody has ever chosen
     for (const SettingSwitch& each : Switches) {
         if (const auto value = read(each.name); value && *value <= 1) {
-            settings.*each.value = *value == 1;
-            hasExtra = hasExtra || (each.isExtra && *value == 1);
+            settings.*each.value = withoutNew.*each.value = *value == 1;
+        } else if (each.isExtra) {
+            withoutNew.*each.value = false;
         }
     }
     // It was stored by a version that didn't have all of today's extras. They have to be off too.
-    if (read(WasLikeWindows) == 1u && !hasExtra) {
-        applyLook(settings, Look::LikeWindows);
+    if (read(WasLikeWindows) == 1u && lookOf(withoutNew) == Look::LikeWindows) {
+        settings = withoutNew;
     }
     for (const Choice& each : Choices) {
         const auto value = read(each.name);
