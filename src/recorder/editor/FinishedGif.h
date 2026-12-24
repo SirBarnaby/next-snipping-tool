@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -53,10 +54,11 @@ public:
 
     // `changed` is called on a thread of its own whenever size() may say something else. It must
     // not throw, or destroy this. `prepare` is called there first. Keeps using the threads until it
-    // is destroyed.
+    // is destroyed. `file` is the GIF that the clip was read from, if it was. As long as nothing is
+    // changed it is copied and not made again.
     FinishedGif(Clip recorded, std::uint64_t recordedBytes, NewFile newFile, gif::EncodingThreads& threads,
                 std::function<void()> changed, std::chrono::milliseconds wait = ShortestWait,
-                std::function<void()> prepare = {});
+                std::function<void()> prepare = {}, std::filesystem::path file = {});
     ~FinishedGif();
     FinishedGif(const FinishedGif&) = delete;
     FinishedGif& operator=(const FinishedGif&) = delete;
@@ -91,6 +93,7 @@ private:
     gif::EncodingThreads& threads_;
     std::function<void()> changed_;
     const std::chrono::milliseconds shortestWait_;
+    const std::filesystem::path file_;
 
     std::mutex mutex_;  // for everything below
     std::condition_variable_any wake_;

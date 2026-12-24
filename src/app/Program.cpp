@@ -326,7 +326,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    .recorder = recorderDoors([&recordings] { return recordings.get(); },
                                              [&editors](std::uint64_t recording, Handle editor) {
                                                  editors.add(recording, false, std::move(editor));
-                                             })});
+                                             },
+                                             setup.startSelf, setup.places.apart)});
     std::vector<std::wstring> editorWords = setup.firstWords;
     editorWords.emplace_back(EditorWord);
     recordings = std::make_unique<recorder::Recordings>(

@@ -1,6 +1,7 @@
 // Does recording the real screen work, does it keep up, and is everything in the GIF where it was?
 //
-//   RecordScreen          records the whole screen for 12 seconds, at 50 frames a second
+//   RecordScreen [seconds] [frames a second]
+//                         records the whole screen. Without numbers for 12 seconds, at 50 frames a second
 //   RecordScreen pointer  only where the pointer is, for 10 seconds, while someone uses the PC. Shows
 //                         nothing, and reads no picture of the screen: they are all blank
 //   RecordScreen made-up  the first with a made-up desktop, to try the checks. Shows nothing. With
@@ -11,7 +12,7 @@
 // Everything is the app's own but the files: the pictures and the GIF stay in memory, so nothing of
 // the screen is ever saved. What it prints are numbers.
 //
-// So that something moves, it shows a small window above the taskbar for 15 seconds, see
+// So that something moves, it shows a small window above the taskbar for 3 seconds longer, see
 // MovingClip.h, and the recorder's own bar and line over that. It presses nothing, moves no mouse,
 // takes no focus and doesn't touch the clipboard. If something runs full-screen, or a presentation
 // is on, it does nothing and says so.
@@ -78,8 +79,11 @@ using snip::recorder::gif::EncodingThreads;
 
 namespace {
 
-constexpr Hundredths Step{2};
-constexpr auto Length = 12s;
+// As somebody has asked for it.
+struct Wish {
+    Hundredths step{2};
+    std::chrono::seconds length = 12s;
+} wish;
 constexpr auto PointerLength = 10s;
 
 double ms(Time time) { return std::chrono::duration<double, std::milli>(time).count(); }
@@ -96,7 +100,7 @@ private:
 };
 
 // Starts this program once more, as the moving clip. It ends by itself.
-snip::Handle startClip(const wchar_t* how) {
+snip::Handle startClip(const std::wstring& how) {
     wchar_t program[MAX_PATH]{};
     GetModuleFileNameW(nullptr, program, MAX_PATH);
     std::wstring line = L"\"" + std::wstring(program) + L"\" " + how;
@@ -539,7 +543,7 @@ void record(const Desk& desk) {
     recorded.began = snip::now();
     Recorder recorder({.store = std::make_shared<PictureStore>(static_cast<std::uint32_t>(part.width()),
                                                                static_cast<std::uint32_t>(part.height())),
-                       .step = Step,
+                       .step = wish.step,
                        .redraw = desk.screen.redraw,
                        .now = [] { return Recorder::Moment{.time = snip::now()}; },
                        .prepareWriting = workInTheBackground,
@@ -570,7 +574,7 @@ void record(const Desk& desk) {
             handleMessages(recorded.began + 1s);
             checkOurWindows(strip, focus);
         }
-        handleMessages(recorded.began + (desk.isOnlyPointer ? PointerLength : Length));
+        handleMessages(recorded.began + (desk.isOnlyPointer ? PointerLength : wish.length));
     }
     const Time stopped = snip::now();
     recorder.stop(stopped);
@@ -580,7 +584,8 @@ void record(const Desk& desk) {
     const Clip& clip = recorded.clip;
     const Time finished = written.get_future().get();
 
-    std::printf("the whole screen, %d x %d, 50 frames a second, with all cores %.0f %% busy\n", whole.width(), whole.height(), busy);
+    std::printf("the whole screen, %d x %d, %d frames a second for %lld s, with all cores %.0f %% busy\n", whole.width(), whole.height(),
+                100 / wish.step.count(), static_cast<long long>(wish.length.count()), busy);
     if (desk.isOnlyPointer) {
         checkMovingPointer(recorded);
         return;
@@ -589,14 +594,15 @@ void record(const Desk& desk) {
         std::printf("first picture %.1f ms after the start\n", ms(*firstPicture - recorded.began));
     }
     const Recorder::Effort effort = recorder.effort();
-    std::printf("%d frames taken, %d replaced by a newer one, %d pictures read\n", effort.frames, effort.leftOut, effort.read);
+    std::printf("%d frames taken, %d replaced by a newer one, %d pictures read. There is room for %d in that time\n", effort.frames, effort.leftOut,
+                effort.read, static_cast<int>(wish.length / wish.step));
     reading.print();
     storing.print();
     Samples shown("time from one frame to the next");
     std::size_t onTime = 0;
     for (const auto& frame : clip.frames) {
         shown.add(static_cast<double>(frame.delay.count()) * 10);
-        onTime += frame.delay == Step ? 1U : 0U;
+        onTime += frame.delay == wish.step ? 1U : 0U;
     }
     shown.print();
     std::printf("%zu frames, %zu of them shown for exactly one step, %.2f s long\n", clip.frames.size(), onTime,
@@ -689,7 +695,11 @@ int main(int argc, char** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const std::string how = argc > 1 ? argv[1] : "";
     if (how == "clip" || how == "clip-unseen") {
-        return probe::showMovingClip(how == "clip-unseen");
+        return probe::showMovingClip(how == "clip-unseen", argc > 2 ? std::chrono::seconds(std::atoi(argv[2])) : probe::ClipLasts);
+    }
+    if (const int seconds = std::atoi(how.c_str()); seconds > 0) {
+        wish.length = std::chrono::seconds(std::min(seconds, 120));
+        wish.step = Hundredths{100 / std::clamp(argc > 2 ? std::atoi(argv[2]) : 50, 1, 50)};
     }
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
         return 1;
@@ -727,7 +737,7 @@ int main(int argc, char** argv) {
                 return 3;
             }
         }
-        const snip::Handle moving = startClip(isUnseen ? L"clip-unseen" : L"clip");
+        const snip::Handle moving = startClip((isUnseen ? L"clip-unseen " : L"clip ") + std::to_wstring((wish.length + 3s).count()));
         HWND window = nullptr;
         for (int i = 0; i < 1000 && !window; ++i) {
             Sleep(10);
