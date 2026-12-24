@@ -45,7 +45,7 @@ public:
             ChooseNumber,    // `number` is 0 to 9
             ExplorerFolder,  // the folder that is open in File Explorer
             FolderMenu,
-            DelayMenu,
+            DelayMenu,    // `number` is 1 for a GIF, and otherwise 0
             ToolbarMenu,  // a click with the right button
             KeepPanel,    // it was turned on or off, and `number` is 1 or 0
             CopyColor,    // `number` is the color, as look::rgb() takes it

@@ -30,10 +30,12 @@ std::vector<ViewItem> folderMenu(const TrayState& state) {
     return items;
 }
 
-std::vector<ViewItem> delayMenu() {
+std::vector<ViewItem> delayMenu(bool isForGif) {
     std::vector<ViewItem> items;
     for (const int seconds : {3, 5, 10}) {
-        items.push_back({.what = ViewItem::Do::SnipLater, .words = text(Text::SnipLater, {std::to_wstring(seconds)}), .number = seconds});
+        items.push_back({.what = ViewItem::Do::SnipLater,
+                         .words = text(isForGif ? Text::ChooseAreaLater : Text::SnipLater, {std::to_wstring(seconds)}),
+                         .number = seconds});
     }
     return items;
 }

@@ -179,7 +179,7 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
         state = state_;
     }
     const auto items = wish.what == Do::FolderMenu  ? folderMenu(state)
-                       : wish.what == Do::DelayMenu ? delayMenu()
+                       : wish.what == Do::DelayMenu ? delayMenu(wish.number != 0)
                                                     : toolbarMenu(recent());
     const auto chosen = showMenu(owner, {wish.below.left, wish.below.bottom}, linesOf(items), Opens::Below);
     if (!chosen) {
