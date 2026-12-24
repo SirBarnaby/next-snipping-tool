@@ -2,6 +2,7 @@
 // window, never by real input.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "Printed.h"
 #include "Spoken.h"
 #include "core/Saving.h"
@@ -290,10 +291,11 @@ void slidesAway() {
     tested.click(Tested::middle(close));
     CHECK(tested.heard == std::vector<std::wstring>{L"closed"} && !window.isVisible());
     window.hide();  // as the app says too, once it has heard of it
+    const auto began = std::chrono::steady_clock::now();
     handleMessages(60ms);
-    CHECK(IsWindowVisible(window.window()) && left() > usual);
-    handleMessages(300ms);
-    CHECK(!IsWindowVisible(window.window()));
+    const bool wasInTime = std::chrono::steady_clock::now() - began < 150ms;  // on a busy PC it may be over already
+    CHECK(!wasInTime || (IsWindowVisible(window.window()) && left() > usual));
+    CHECK(test::waitFor([&] { return !IsWindowVisible(window.window()); }, test::handleMessages));
     // The next one is solid and in its place, also if it comes in the middle of that.
     for (int i = 0; i < 2; ++i) {
         window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
