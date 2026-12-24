@@ -12,6 +12,11 @@
           Select-String -Path IddSampleDriver\Driver.cpp -Pattern 'MONITOR_COUNT' | ForEach-Object Line
           $file = 'IddSampleDriver\Driver.cpp'
           (Get-Content $file -Raw) -replace 'IDD_SAMPLE_MONITOR_COUNT\s*=\s*\d+', 'IDD_SAMPLE_MONITOR_COUNT = 1' | Set-Content $file -NoNewline
+          $inf = 'IddSampleDriver\IddSampleDriver.inf'
+          $was = Get-Content $inf -Raw
+          $was -replace '10\.0\.\.\.\d+', '10.0...17763' | Set-Content $inf -NoNewline
+          Get-Content $inf | Where-Object { $_ -match '10\.0\.\.\.|Umdf|IddCx' }
+          Select-String -Path IddSampleDriver\IddSampleDriver.vcxproj -Pattern 'UMDF_|IDDCX_|KMDF_' | ForEach-Object Line | Select-Object -Unique
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
           & $vs IddSampleDriver.sln /m /v:minimal /p:Configuration=Release /p:Platform=x64
           Get-ChildItem -Recurse -Include *.inf, *.cat, *.cer, *.dll, *.exe | ForEach-Object FullName

@@ -1,0 +1,31 @@
+  in-front:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        turn: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target Snipping SnipJourney
+          exit $LASTEXITCODE
+      - name: Try it
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
+          exit $LASTEXITCODE
+      - name: What fell over
+        if: ${{ !cancelled() }}
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Application Hang','Windows Error Reporting'} -MaxEvents 12 -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated; $_.Message }
+          exit 0
+      - name: The pictures as text
+        if: ${{ !cancelled() }}
+        run: |
+          Compress-Archive -Path snips\*.png, snips\journey.txt -DestinationPath snips.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
