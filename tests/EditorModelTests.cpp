@@ -413,6 +413,9 @@ void blursOnlyTheChosenFrames() {
     CHECK(colorsOf(model)[0] == 1 && colorsOf(model)[2] == 5 && model.clip().frames.size() == 4);
     model.run(Command::Done, Now);
     CHECK(model.mode() == Mode::Usual && model.clip().hides && model.clip().length() == start.length());
+    model.run(Command::Blur, Now);  // which begins with one chosen frame, as anywhere else
+    CHECK(model.isForAll());
+    model.run(Command::Cancel, Now);
     model.run(Command::Undo, Now);
     model.run(Command::Undo, Now);
     CHECK(model.clip() == start && !model.clip().hides);

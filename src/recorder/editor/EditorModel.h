@@ -168,7 +168,7 @@ private:
         std::size_t current = 0;
         std::size_t anchor = 0;  // where the selection began
         std::vector<FrameRange> selection{FrameRange{}};
-        bool isForAll = true;  // as it was meant, also if several have become one since
+        bool isForAll = true;  // as it was meant when the mode began, also if several have become one since
     };
     Choice choice_;
     bool showsChanges_ = false;

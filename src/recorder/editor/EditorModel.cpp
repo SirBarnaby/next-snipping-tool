@@ -472,6 +472,7 @@ void EditorModel::hide(const Area& area, std::uint64_t chance) {
 void EditorModel::beginMode(Mode mode) {
     leaveOff();
     mode_ = mode;
+    choice_.isForAll = selectedCount() == 1;
     strokes_ = strokesUndone_ = 0;
     choices_.clear();
 }

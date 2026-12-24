@@ -501,6 +501,15 @@ void blurs() {
     CHECK(editor.asNarrator([](const Reader& reader) {
         return reader.has(L"Drag over what should be hidden in the 2 chosen frames.", UIA_TextControlTypeId);
     }));
+    editor.model().beginStroke({-1, -1});
+    editor.model().moveStroke({400, 400});
+    editor.model().endStroke(true, 4);
+    editor.window.press(VirtualKey::Z, true, false);
+    editor.window.press(VirtualKey::Y, true, false);
+    CHECK(editor.asNarrator([](const Reader& reader) {
+        return reader.has(L"Drag over what should be hidden in this frame.", UIA_TextControlTypeId) &&
+               reader.has(L"Frame 1 of 4", UIA_TextControlTypeId);
+    }));
     CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().mode() == Mode::Usual);
 }
 

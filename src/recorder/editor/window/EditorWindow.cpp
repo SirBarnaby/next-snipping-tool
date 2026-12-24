@@ -511,10 +511,12 @@ void EditorWindow::showMode() {
     const auto forFrames = [this](Text all, Text some) {
         return model_.isForAll() ? std::wstring(text(all)) : text(some, {std::to_wstring(model_.selectedCount())});
     };
+    // Those that were chosen can have become one, since nothing tells them apart any more.
+    const Text blurSome = model_.selectedCount() == 1 ? Text::BlurOne : Text::BlurSome;
     const Area& crop = model_.cropFrame();
     part<xaml::Controls::TextBlock>(content_, L"ModeWords")
         .Text(mode == Mode::Freezing   ? forFrames(Text::FreezeHelp, Text::FreezeSome)
-              : mode == Mode::Blurring ? forFrames(Text::BlurHelp, Text::BlurSome)
+              : mode == Mode::Blurring ? forFrames(Text::BlurHelp, blurSome)
                                        : text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())}));
     part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(model_.look(Command::ShowChanges).isChecked));
     part<xaml::Controls::TextBlock>(content_, L"NoteWords")
