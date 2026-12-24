@@ -132,7 +132,6 @@ EditorWindow::~EditorWindow() {
 
 void EditorWindow::run() {
     window_.show();
-    picture_.focus();
     window_.run();
 }
 

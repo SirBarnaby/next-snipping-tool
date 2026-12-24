@@ -305,6 +305,29 @@ void showsTheFocusOnlyToTheKeyboard() {
     CHECK(picture.FocusState() == FocusState::Keyboard);
 }
 
+// With keys as Windows sends them, and before anybody has clicked on anything. The focus stays within
+// this program, since its window isn't the one in front.
+void takesKeysAsSoonAsItIsOpen() {
+    Editor editor(recordedFrames(4));
+    const HWND window = editor.window.window().window();
+    SetFocus(window);
+    const auto press = [&](WORD key) {
+        const HWND focused = GetFocus();
+        CHECK(focused != nullptr && (focused == window || IsChild(window, focused)));
+        const auto scan = static_cast<LPARAM>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC)) << 16 | LPARAM{1} << 24;
+        PostMessageW(focused, WM_KEYDOWN, key, scan | 1);
+        PostMessageW(focused, WM_KEYUP, key, scan | 1 | LPARAM{3} << 30);
+    };
+    // The controls take keys once they are loaded, which is sooner than anybody can press one.
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto picture = part<xaml::Controls::Border>(content, L"PicturePlace").Child().as<xaml::Controls::Control>();
+    CHECK(editor.until([&] { return picture.FocusState() != xaml::FocusState::Unfocused; }));
+    press(VK_DELETE);
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }, 5s));
+    press(VK_RIGHT);
+    CHECK(editor.until([&] { return editor.model().current() == 1; }, 5s));
+}
+
 // Enter and Esc end typing, and then the keys are for the frames again.
 void givesTheKeysBackAfterATime() {
     Editor editor(recordedFrames(4));
@@ -513,6 +536,7 @@ const std::map<std::string, void (*)()> Tests{
     {"fitsWhateverTheSize", fitsWhateverTheSize},
     {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
     {"showsTheFocusOnlyToTheKeyboard", showsTheFocusOnlyToTheKeyboard},
+    {"takesKeysAsSoonAsItIsOpen", takesKeysAsSoonAsItIsOpen},
     {"givesTheKeysBackAfterATime", givesTheKeysBackAfterATime},
     {"saysWhatIsMeant", saysWhatIsMeant},
     {"cropsAndFreezes", cropsAndFreezes},

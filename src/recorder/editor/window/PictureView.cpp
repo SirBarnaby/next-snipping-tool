@@ -76,6 +76,8 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
       cropFrame_(part<xaml::Controls::Canvas>(window, L"CropFrame")),
       maker_(PicturesKept, [this, later] { later([this] { showLatest(); }); }) {
     whole_ = putIntoControl(part<xaml::Controls::Border>(window, L"PicturePlace"));
+    // The keys are for the frames from the start. Before this moment nothing can take the focus.
+    whole_.Loaded([this](const auto&, const auto&) { focus(); });
     room_.SizeChanged([this](const auto&, const auto&) { fit(); });
     ground_.PointerPressed([this](const auto&, const auto& pointer) { press(pointer); });
     ground_.PointerMoved([this](const auto&, const auto& pointer) { move(pointer); });
