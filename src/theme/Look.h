@@ -160,7 +160,6 @@ inline constexpr int LeastBelow = 240;  // what scrolls below an example that st
 inline constexpr int FolderName = 380;
 inline constexpr int Choice = 120;
 inline constexpr int Keys = 200;  // the button with a shortcut on it
-inline constexpr double Quiet = 0.6;  // of second lines
 }  // namespace settings
 
 namespace font {
