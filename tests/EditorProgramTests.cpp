@@ -40,6 +40,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -153,6 +154,36 @@ struct Stage {
         }
         const auto bytes = contentsOf(files.front());
         return bytes.empty() ? 0 : readGif(bytes).frames.size();
+    }
+    // For when a GIF isn't what it should be, so that one failure in hundreds of runs is enough to know why.
+    void sayWhatIsThere(const Handle& editor, HWND window) {
+        for (const fs::path& place : {work, folder / L"own", recordings}) {
+            for (const auto& each : fs::directory_iterator(place)) {
+                const auto bytes = each.is_regular_file() ? contentsOf(each.path()) : std::vector<std::byte>{};
+                const bool isGif = each.path().extension() == L".gif" && !bytes.empty();
+                std::size_t frames = 0;
+                try {
+                    frames = isGif ? readGif(bytes).frames.size() : 0;
+                } catch (const std::exception&) {
+                    frames = 0;
+                }
+                std::fprintf(stderr, "  %ls: %zu bytes, %zu frames, stamp %llu\n", each.path().wstring().c_str(), bytes.size(), frames,
+                             static_cast<unsigned long long>(files::stampOf(each.path().wstring())));
+            }
+        }
+        const auto card = app ? app->card() : std::nullopt;
+        for (const std::wstring& line : card ? card->lines : std::vector<std::wstring>{L"no card"}) {
+            std::fprintf(stderr, "  the card says: %ls\n", line.c_str());
+        }
+        const bool runs = WaitForSingleObject(editor.get(), 0) == WAIT_TIMEOUT;
+        std::fprintf(stderr, "  the editor %s, and its window is %s\n", runs ? "runs" : "has ended",
+                     !IsWindow(window) ? "gone" : IsWindowVisible(window) ? "there" : "hidden");
+        if (runs && IsWindow(window)) {
+            asNarrator(window, [](const Reader& reader) {
+                std::fprintf(stderr, "  it says: %ls\n", reader.allWords().c_str());
+                return true;
+            });
+        }
     }
     [[nodiscard]] std::ptrdiff_t leftInRecordings() const { return std::distance(fs::directory_iterator(recordings), {}); }
 
@@ -552,7 +583,11 @@ void goesOnAfterTheEditorIsKilled() {
     CHECK(journey.asNarrator(again, [](const Reader& reader) {
         return reader.isOn(L"Undo") && deleteOneFrame(reader) && reader.press(L"Save");
     }));
-    CHECK(journey.until([&] { return journey.framesSaved() == 2; }) && journey.gifs() == 1);
+    const bool isSaved = journey.until([&] { return journey.framesSaved() == 2; }, 20000) && journey.gifs() == 1;
+    if (!isSaved) {
+        journey.sayWhatIsThere(second, again);
+    }
+    CHECK(isSaved);
     PostMessageW(again, WM_CLOSE, 0, 0);
     CHECK(journey.hasEnded(second));
 }
@@ -659,31 +694,42 @@ void setupAsksAboutChanges() {
     CHECK(journey.until([&] { return journey.framesSaved() == 3; }));
 }
 
+// `--only <test> [times]` runs one of them, as often as that.
+const std::vector<std::pair<std::wstring_view, void (*)()>> Tests{
+    {L"savesOverTheOldGif", savesOverTheOldGif},
+    {L"savesAfterTheWindowIsClosed", savesAfterTheWindowIsClosed},
+    {L"saysThatTheFileIsInUse", saysThatTheFileIsInUse},
+    {L"opensOnce", opensOnce},
+    {L"startsTheAppAgain", startsTheAppAgain},
+    {L"doesNotHoldUpWindows", doesNotHoldUpWindows},
+    {L"hasWindowsWaitForChanges", hasWindowsWaitForChanges},
+    {L"recordsEditsAndSaves", recordsEditsAndSaves},
+    {L"editsAGifWithoutItsRecording", editsAGifWithoutItsRecording},
+    {L"neverSavesAPartOverTheWhole", neverSavesAPartOverTheWhole},
+    {L"savesTheSameGifAsItIs", savesTheSameGifAsItIs},
+    {L"opensRightAfterTheOneBefore", opensRightAfterTheOneBefore},
+    {L"letsGoOfWhatWasHidden", letsGoOfWhatWasHidden},
+    {L"goesOnAfterTheEditorIsKilled", goesOnAfterTheEditorIsKilled},
+    {L"goesOnAfterEditWasPressedTwice", goesOnAfterEditWasPressedTwice},
+    {L"opensAgainRightAfterItIsClosed", opensAgainRightAfterItIsClosed},
+    {L"cancelsAndTakesItBack", cancelsAndTakesItBack},
+    {L"setupAsksAboutChanges", setupAsksAboutChanges},
+};
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc > 1) {
-        const std::vector<std::wstring> words(argv + 2, argv + argc);
-        return app::run(readStartOrder(words), setupFor(argv[1]));
+    const std::vector<std::wstring> words(argv + 1, argv + argc);
+    const bool isOne = words.size() > 1 && words[0] == L"--only";
+    if (!words.empty() && !isOne) {
+        return app::run(readStartOrder({words.begin() + 1, words.end()}), setupFor(words[0]));
     }
     CHECK(endAllWithThis());
-    savesOverTheOldGif();
-    savesAfterTheWindowIsClosed();
-    saysThatTheFileIsInUse();
-    opensOnce();
-    startsTheAppAgain();
-    doesNotHoldUpWindows();
-    hasWindowsWaitForChanges();
-    recordsEditsAndSaves();
-    editsAGifWithoutItsRecording();
-    neverSavesAPartOverTheWhole();
-    savesTheSameGifAsItIs();
-    opensRightAfterTheOneBefore();
-    letsGoOfWhatWasHidden();
-    goesOnAfterTheEditorIsKilled();
-    goesOnAfterEditWasPressedTwice();
-    opensAgainRightAfterItIsClosed();
-    cancelsAndTakesItBack();
-    setupAsksAboutChanges();
+    for (const auto& [name, test] : Tests) {
+        const int times = !isOne ? 1 : words[1] != name ? 0 : words.size() > 2 ? std::stoi(words[2]) : 1;
+        for (int i = 0; i < times; ++i) {
+            test();
+        }
+    }
     return checkResult();
 }
