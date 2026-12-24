@@ -6,16 +6,14 @@
 //
 //   AdministratorJourney <folder for the results> <Snipping.exe>
 
+#include "FewerRights.h"
 #include "Journey.h"
 #include "win/Handle.h"
-
-#include <sddl.h>
-#include <shellapi.h>
-
-#include <memory>
+#include "win/Rights.h"
 
 using namespace probe;
 using snip::Handle;
+using snip::rightsOf;
 
 namespace {
 
@@ -23,48 +21,13 @@ constexpr wchar_t AskWord[] = L"--may-send-to";
 constexpr wchar_t ShowWord[] = L"--show-a-window";
 constexpr wchar_t OrdinaryWindow[] = L"ProbeOrdinary";
 
-DWORD rightsOf(HANDLE process) {
-    HANDLE opened = nullptr;
-    if (!OpenProcessToken(process, TOKEN_QUERY, &opened)) {
-        return 0;
-    }
-    const Handle token(opened);
-    alignas(TOKEN_MANDATORY_LABEL) BYTE label[128]{};
-    DWORD size = 0;
-    if (!GetTokenInformation(token.get(), TokenIntegrityLevel, label, sizeof label, &size)) {
-        return 0;
-    }
-    PSID const level = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(label)->Label.Sid;
-    return *GetSidSubAuthority(level, static_cast<DWORD>(*GetSidSubAuthorityCount(level) - 1));
-}
-
-// As an ordinary program of a person has them.
-Handle startWithFewerRights(const fs::path& program, const std::wstring& words) {
-    HANDLE own = nullptr;
-    HANDLE copied = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT, &own)) {
-        throw Missing("our own rights can't be read");
-    }
-    const Handle token(own);
-    if (!DuplicateTokenEx(token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, &copied)) {
-        throw Missing("our own rights can't be copied");
-    }
-    const Handle fewer(copied);
-    PSID medium = nullptr;
-    ConvertStringSidToSidW(L"S-1-16-8192", &medium);
-    TOKEN_MANDATORY_LABEL label{.Label = {.Sid = medium, .Attributes = SE_GROUP_INTEGRITY}};
-    const BOOL isLower = SetTokenInformation(fewer.get(), TokenIntegrityLevel, &label, sizeof label + GetLengthSid(medium));
-    LocalFree(medium);
-    std::wstring line = L"\"" + program.wstring() + L"\" " + words;
-    STARTUPINFOW how{};
-    how.cb = sizeof how;
-    PROCESS_INFORMATION started{};
-    if (!isLower || !CreateProcessAsUserW(fewer.get(), program.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &how, &started)) {
+Handle startAsAPerson(const fs::path& program, const std::wstring& words) {
+    Handle started = startWithFewerRights(program.wstring(), words, OrdinaryRights);
+    if (!started) {
         say("        Windows says %lu\n", GetLastError());
         throw Missing("a program can't be started with fewer rights");
     }
-    CloseHandle(started.hThread);
-    return Handle(started.hProcess);
+    return started;
 }
 
 fs::path ownProgram() {
@@ -75,7 +38,8 @@ fs::path ownProgram() {
 
 // ---- This program once more, with fewer rights
 
-int maySendTo(HWND window) { return PostMessageW(window, WM_NULL, 0, 0) ? 0 : static_cast<int>(GetLastError()); }
+// Windows lets some messages through, but never a key.
+int maySendTo(HWND window) { return PostMessageW(window, WM_KEYDOWN, 0, 0) ? 0 : static_cast<int>(GetLastError()); }
 
 int showAWindow() {
     WNDCLASSW description{};
@@ -120,16 +84,29 @@ void leaveTheView() {
     sleepFor(500);
 }
 
-// Windows' own tool may have come instead.
-std::wstring kindInFront() {
-    wchar_t kind[128]{};
-    GetClassNameW(GetForegroundWindow(), kind, 128);
-    return kind;
+// Windows' own tool may have come instead. It mustn't stay for whatever is tried next.
+void leaveWindowsTool() {
+    const auto isThere = [] {
+        HWND const tool = FindWindowW(nullptr, L"Screen Snipping");
+        return tool && IsWindowVisible(tool);
+    };
+    (void)waitUntil(isThere, 1500);
+    say("        Windows' own tool %s\n", isThere() ? "comes instead" : "doesn't come either");
+    for (int i = 0; i < 10 && isThere(); ++i) {
+        tap(VK_ESCAPE);
+        sleepFor(500);
+    }
+    if (isThere()) {
+        PostMessageW(FindWindowW(nullptr, L"Screen Snipping"), WM_CLOSE, 0, 0);
+        sleepFor(1000);
+    }
+    expect(!isThere(), "Windows' own tool is closed again");
 }
 
 struct Heard {
     bool snip = false;
     bool gif = false;
+    bool escape = false;  // closes the view that came for a GIF
 };
 Heard triesTheShortcuts(HWND inFront, const char* who) {
     Heard heard;
@@ -138,10 +115,7 @@ Heard triesTheShortcuts(HWND inFront, const char* who) {
     heard.snip = comesUp(L"SnippingView");
     say("        %s in front, Win+Shift+S: %s\n", who, heard.snip ? "our view comes" : "our view doesn't come");
     if (!heard.snip) {
-        sleepFor(1500);
-        say("        in front is now \"%ls\"\n", kindInFront().c_str());
-        tap(VK_ESCAPE, 2);
-        sleepFor(1000);
+        leaveWindowsTool();
     }
     leaveTheView();
     beInFront(inFront);
@@ -149,27 +123,17 @@ Heard triesTheShortcuts(HWND inFront, const char* who) {
     heard.gif = comesUp(L"SnippingView");
     say("        %s in front, Win+Shift+G: %s\n", who, heard.gif ? "our view comes" : "our view doesn't come");
     if (heard.gif) {
+        sleepFor(500);
         tap(VK_ESCAPE);
-        const bool isClosed = waitUntil([] { return seenWindow(L"SnippingView") == nullptr; }, 2000);
-        say("        and Esc %s\n", isClosed ? "closes it" : "doesn't reach it");
+        heard.escape = waitUntil([] { return seenWindow(L"SnippingView") == nullptr; }, 2000);
+        say("        and Esc %s\n", heard.escape ? "closes it" : "doesn't reach it");
+        sleepFor(300);
+        say("        after that %s\n", GetForegroundWindow() == inFront ? "the same program is in front again" : "another program is in front");
     }
     leaveTheView();
     return heard;
 }
 
-Rect placeOfTheIcon() {
-    NOTIFYICONIDENTIFIER icon{};
-    icon.cbSize = sizeof icon;
-    icon.hWnd = FindWindowW(L"SnippingTray", nullptr);
-    icon.uID = 1;
-    RECT place{};
-    const HRESULT result = Shell_NotifyIconGetRect(&icon, &place);
-    if (FAILED(result)) {
-        say("        Windows doesn't say where the icon is: %08lX\n", static_cast<unsigned long>(result));
-        throw Missing("the icon isn't in the notification area");
-    }
-    return {place.left, place.top, place.right, place.bottom};
-}
 bool isMenuOpen() {
     for (HWND menu = nullptr; (menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr;) {
         if (IsWindowVisible(menu)) {
@@ -179,21 +143,20 @@ bool isMenuOpen() {
     return false;
 }
 
-void usesTheIcon(const Journey& journey, HWND inFront) {
-    beInFront(inFront);
-    // Hidden behind the arrow, the first click only brings it out.
-    for (int i = 0; i < 2 && !isMenuOpen(); ++i) {
-        const Rect icon = placeOfTheIcon();
-        say("        the icon is at %d, %d to %d, %d\n", icon.left, icon.top, icon.right, icon.bottom);
-        clickAt(middleOf(icon));
-        (void)waitUntil(isMenuOpen, 2500);
-    }
+// Beside it on the screen is still the administrator's window. The taskbar belongs to File Explorer, which
+// has all rights on GitHub's machine and lets no icon of ours in. So this does what the taskbar does: it
+// comes to the front with the click, with the rights of a person, and tells our program.
+void usesTheIcon(const Journey& journey, HWND taskbar) {
+    beInFront(taskbar);
+    glideTo({1500, 1000});
+    PostMessageW(FindWindowW(L"SnippingTray", nullptr), WM_APP, MAKEWPARAM(1500, 1000), MAKELPARAM(WM_CONTEXTMENU, 1));
+    (void)waitUntil(isMenuOpen, 3000);
     if (!expect(isMenuOpen(), "a click on our icon opens its menu")) {
         return;
     }
     clickAt(middleOf(lineIn(journey, L"New snip").place));
     if (expect(comesUp(L"SnippingView"), "New snip in it opens the view")) {
-        drag({260, 260}, {520, 430});
+        drag({1100, 300}, {1360, 470});  // on the administrator's window
         expect(comesUp(L"SnippingPreview"), "and the snip is taken");
         const auto picture = pictureOnTheClipboard();
         expect(picture && picture->width() == 260 && picture->height() == 170, "and is on the clipboard");
@@ -208,33 +171,36 @@ void withFewerRights(const Journey& journey) {
         throw Missing("the program doesn't end");
     }
     sleepFor(1000);
-    const Handle app = startWithFewerRights(journey.program(), snip::QuietWord);
+    const Handle app = startAsAPerson(journey.program(), snip::QuietWord);
     if (!waitUntil([] { return Link::find(Role::App) != nullptr; }, 20000)) {
         throw Missing("the program doesn't start with fewer rights");
     }
     sleepFor(2500);
-    say("        we have the rights %lu, and the program %lu\n", rightsOf(GetCurrentProcess()), rightsOf(app.get()));
-    expect(rightsOf(app.get()) < rightsOf(GetCurrentProcess()), "the program has fewer rights than we have");
+    const DWORD ours = rightsOf(GetCurrentProcess()).value_or(0);
+    const DWORD its = rightsOf(app.get()).value_or(0);
+    say("        we have the rights %lX, and the program %lX\n", ours, its);
+    expect(its != 0 && its < ours, "the program has fewer rights than we have");
 
     const WithoutPaper withoutPaper;
+    const Handle ordinary = startAsAPerson(ownProgram(), ShowWord);
+    HWND const person = journey.window(OrdinaryWindow, "the ordinary window doesn't come");
+    const Heard first = triesTheShortcuts(person, "an ordinary program");
+    expect(first.snip && first.gif && first.escape, "with an ordinary program in front both shortcuts work, and Esc");
     {
-        const Handle ordinary = startWithFewerRights(ownProgram(), ShowWord);
-        HWND const window = journey.window(OrdinaryWindow, "the ordinary window doesn't come");
-        const Heard heard = triesTheShortcuts(window, "an ordinary program");
-        expect(heard.snip && heard.gif, "with an ordinary program in front both shortcuts work");
-        PostMessageW(window, WM_CLOSE, 0, 0);
-        WaitForSingleObject(ordinary.get(), 5000);
+        const Paper sheet({1000, 200, 1700, 700});
+        HWND const administrator = FindWindowW(L"ProbePaper", nullptr);
+        const Handle asker = startAsAPerson(ownProgram(), std::wstring(AskWord) + L" " + std::to_wstring(reinterpret_cast<std::uintptr_t>(administrator)));
+        WaitForSingleObject(asker.get(), 5000);
+        DWORD answer = 0;
+        GetExitCodeProcess(asker.get(), &answer);
+        say("        a program with fewer rights that sends it a key is told %lu\n", answer);
+        expect(answer == ERROR_ACCESS_DENIED, "Windows keeps the two apart here, as on a person's PC");
+        const Heard second = triesTheShortcuts(administrator, "an administrator's program");
+        expect(second.gif && second.escape, "with that one in front Win+Shift+G works, and Esc closes the view");
+        usesTheIcon(journey, person);
     }
-    const Paper administrator({200, 200, 900, 700});
-    HWND const window = FindWindowW(L"ProbePaper", nullptr);
-    const Handle asker = startWithFewerRights(ownProgram(), std::wstring(AskWord) + L" " + std::to_wstring(reinterpret_cast<std::uintptr_t>(window)));
-    WaitForSingleObject(asker.get(), 5000);
-    DWORD answer = 0;
-    GetExitCodeProcess(asker.get(), &answer);
-    say("        a program with fewer rights that sends it a message is told %lu\n", answer);
-    expect(answer == ERROR_ACCESS_DENIED, "Windows keeps the two apart here, as on a person's PC");
-    (void)triesTheShortcuts(window, "an administrator's program");
-    usesTheIcon(journey, window);
+    PostMessageW(person, WM_CLOSE, 0, 0);
+    WaitForSingleObject(ordinary.get(), 5000);
 }
 
 }  // namespace

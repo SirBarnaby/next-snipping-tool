@@ -161,9 +161,27 @@ void hasTheEdgeOfWindows(const graphics::Device& device) {
         }
         CHECK(isRight);
     }
+    // Around a window it lies on the last pixels too, and not beyond them.
+    layers.dim(Rect{4100, 200, 4200, 250}, true, true);
+    layers.show();
+    seen = tested.print();
+    CHECK(pixel(seen, 100, 125) == 0xFFFFFF && pixel(seen, 199, 125) == 0xFFFFFF && pixel(seen, 200, 125) != 0xFFFFFF);
+    CHECK(pixel(seen, 150, 100) == 0xFFFFFF && pixel(seen, 150, 149) == 0xFFFFFF && pixel(seen, 150, 150) != 0xFFFFFF);
     layers.dim(std::nullopt, true);
     layers.show();
     CHECK(pixel(tested.print(), 100, 10) == 0x5D070E);
+
+    // At 300% the line has three pixels, still inside of the same place. The glow goes on for longer.
+    layers.setLines({.line = look::rgb(Line), .edge = look::rgb(Edge), .likeWindows = 300});
+    layers.dim(Rect{4100, 200, 4200, 250}, true);
+    layers.show();
+    seen = tested.print();
+    for (int i = 96; i < 105; ++i) {
+        const bool isOnLine = i >= 100 && i < 103;
+        CHECK((pixel(seen, i, 125) == 0xFFFFFF) == isOnLine && (pixel(seen, 300 - i, 125) == 0xFFFFFF) == isOnLine);
+        CHECK((pixel(seen, 150, i) == 0xFFFFFF) == isOnLine && (pixel(seen, 150, 250 - i) == 0xFFFFFF) == isOnLine);
+    }
+    CHECK(isLike(87, 125, 0x5D070E) && pixel(seen, 94, 125) != 0x5D070E);
 }
 
 void movesWhatWasDrawnOnce(const graphics::Device& device) {

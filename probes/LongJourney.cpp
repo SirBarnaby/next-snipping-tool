@@ -44,10 +44,11 @@ Load loadOf(DWORD process) {
     load.gdi = GetGuiResources(opened.get(), GR_GDIOBJECTS);
     load.user = GetGuiResources(opened.get(), GR_USEROBJECTS);
     FILETIME none{};
-    ULARGE_INTEGER kernel{};
-    ULARGE_INTEGER user{};
-    GetProcessTimes(opened.get(), &none, &none, reinterpret_cast<FILETIME*>(&kernel), reinterpret_cast<FILETIME*>(&user));
-    load.processorMs = static_cast<double>(kernel.QuadPart + user.QuadPart) / 10'000;
+    FILETIME kernel{};
+    FILETIME user{};
+    GetProcessTimes(opened.get(), &none, &none, &kernel, &user);
+    const auto msOf = [](const FILETIME& time) { return static_cast<double>(std::uint64_t{time.dwHighDateTime} << 32 | time.dwLowDateTime) / 10'000; };
+    load.processorMs = msOf(kernel) + msOf(user);
     const Handle all(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
     THREADENTRY32 thread{};
     thread.dwSize = sizeof thread;
@@ -80,11 +81,6 @@ Rect nextArea() {
     const int left = 100 + number * 37 % 500;
     const int top = 120 + number * 53 % 300;
     return {left, top, left + 120 + number * 71 % 500, top + 90 + number * 43 % 300};
-}
-
-void saveInto(const Journey& journey, const fs::path& folder) {
-    journey.start(std::wstring(snip::FolderWord) + L" \"" + folder.wstring() + L"\"");
-    sleepFor(1000);
 }
 
 HWND card(const Journey& journey) { return journey.window(L"SnippingPreview", "the preview isn't there"); }
@@ -179,7 +175,7 @@ constexpr int Rounds = 7;
 constexpr int SnipsInARow = 30;
 
 void goRound(const Journey& journey) {
-    saveInto(journey, journey.saved);
+    journey.saveInto(journey.saved);
     const std::size_t before = journey.filesIn(journey.saved).size();
     std::vector<Rect> areas;
     for (int i = 0; i < SnipsInARow; ++i) {
@@ -197,11 +193,6 @@ void goRound(const Journey& journey) {
     journey.take(nextArea());  // brings the card back
     drawOnLast(journey);
     lookAtSettings(journey);
-    record(journey, 4);
-    editLast(journey);
-    HWND const pin = pinLast(journey);
-    sleepFor(5000);
-    unpin(pin);
     // Without a folder for a while
     journey.take(nextArea());
     journey.click(card(journey), L"Stop saving");
@@ -233,16 +224,47 @@ void holdsOnToNothing(const Journey& journey) {
     const auto grownBy = [](DWORD from, DWORD to) { return static_cast<int>(to) - static_cast<int>(from); };
     say("        in %d rounds: %+.1f MB, %+d handles, %+d GDI, %+d USER, %+d threads\n", Rounds - 2, late.megabytes - early.megabytes,
         grownBy(early.handles, late.handles), grownBy(early.gdi, late.gdi), grownBy(early.user, late.user), late.threads - early.threads);
-    expect(late.megabytes - early.megabytes < 10, "it takes no more memory");
-    expect(grownBy(early.handles, late.handles) < 15, "and holds no more handles");
+    expect(late.megabytes - early.megabytes < 5, "it takes no more memory");
+    expect(grownBy(early.handles, late.handles) < 6, "and holds no more handles");
     expect(grownBy(early.gdi, late.gdi) < 5 && grownBy(early.user, late.user) < 5, "nor GDI or USER objects");
     expect(late.threads - early.threads < 4, "nor threads");
 }
 
+// The recorded pictures of a GIF stay on the disk, so that it can be edited again. For that the program keeps
+// their files open, and that is all it may hold on to.
+void keepsWhatAGifNeeds(const Journey& journey) {
+    const DWORD process = processOfTheApp();
+    constexpr int Gifs = 5;
+    std::vector<Load> loads;
+    for (int i = 0; i <= Gifs; ++i) {  // Windows loads what the first one needs
+        journey.saveInto(journey.saved);
+        record(journey, 4);
+        editLast(journey);
+        HWND const pin = pinLast(journey);
+        sleepFor(3000);
+        unpin(pin);
+        rest();
+        loads.push_back(loadOf(process));
+        sayLoad(("after GIF " + std::to_string(i + 1)).c_str(), loads.back());
+    }
+    const auto each = [&](DWORD Load::* what) { return (static_cast<double>(loads.back().*what) - static_cast<double>(loads.front().*what)) / Gifs; };
+    const double megabytes = (loads.back().megabytes - loads.front().megabytes) / Gifs;
+    say("        for each GIF: %+.2f MB, %+.1f handles, %+.1f GDI, %+.1f USER\n", megabytes, each(&Load::handles), each(&Load::gdi), each(&Load::user));
+    expect(megabytes < 3 && each(&Load::handles) <= 6, "a GIF that can be edited again takes little");
+    expect(each(&Load::gdi) < 1 && each(&Load::user) < 1, "and no GDI or USER objects");
+}
+
 void playsForLong(const Journey& journey) {
-    saveInto(journey, journey.saved);
+    journey.saveInto(journey.saved);
     record(journey, 4);
     HWND const pin = pinLast(journey);
+    // Without movement in Windows, as on GitHub's machine, it stands still until it is clicked.
+    BOOL moves = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
+    if (!moves) {
+        clickAt(middleOf(placeOf(pin)));
+    }
+    glideTo({1500, 900});
     rest();
     const DWORD process = processOfTheApp();
     const Load before = loadOf(process);
@@ -252,6 +274,7 @@ void playsForLong(const Journey& journey) {
     const Load after = loadOf(process);
     sayLoad("two minutes later", after);
     say("        it took %.2f%% of one processor\n", (after.processorMs - before.processorMs) / (Seconds * 10.0));
+    expect(after.processorMs > before.processorMs, "it really plays");
     expect(after.megabytes - before.megabytes < 5 && after.handles < before.handles + 10 && after.gdi < before.gdi + 3, "a pinned GIF that plays takes no more over time");
     unpin(pin);
 }
@@ -277,6 +300,9 @@ void restsWhenNothingHappens(const Journey& journey) {
 
 int wmain(int argc, wchar_t** argv) {
     return play(argc, argv,
-                {{"Many rounds", holdsOnToNothing}, {"A GIF that plays for long", playsForLong}, {"Nothing at all", restsWhenNothingHappens}},
+                {{"Many rounds", holdsOnToNothing},
+                 {"GIFs, and edits of them", keepsWhatAGifNeeds},
+                 {"A GIF that plays for long", playsForLong},
+                 {"Nothing at all", restsWhenNothingHappens}},
                 static_cast<std::size_t>(Rounds) * SnipsInARow);
 }
