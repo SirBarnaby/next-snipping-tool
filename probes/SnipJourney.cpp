@@ -665,7 +665,7 @@ void drawsOnOne(const Journey& journey) {
     }
     const auto on = [&](int x, int y) { return Point{sheet->place.left + x * sheet->place.width() / 600, sheet->place.top + y * sheet->place.height() / 400}; };
     const auto choose = [&](const wchar_t* tool) {
-        const auto button = journey.reader.find(window, UIA_RadioButtonControlTypeId, tool);
+        const auto button = journey.reader.find(window, UIA_RadioButtonControlTypeId, tool, false);
         if (!button) {
             for (const auto& each : journey.reader.all(window, UIA_RadioButtonControlTypeId)) {
                 say("        there is \"%ls\"\n", each.name.c_str());
@@ -675,6 +675,27 @@ void drawsOnOne(const Journey& journey) {
         clickAt(middleOf(button->place));
         sleepFor(400);
     };
+    // Ctrl+Z and Ctrl+Y right after each kind of stroke, without a click in between.
+    const auto isOn = [&](const wchar_t* button) {
+        const auto found = journey.reader.find(window, UIA_ButtonControlTypeId, button);
+        return found && found->isOn;
+    };
+    for (const auto& [tool, words] : {std::pair{L"Ballpoint pen", "a line with the pen"}, std::pair{L"Arrow", "an arrow"}, std::pair{L"Blur", "a blur"}}) {
+        choose(tool);
+        drag(on(60, 250), on(260, 340));
+        sleepFor(400);
+        const bool isDrawn = isOn(L"Undo") && !isOn(L"Redo");
+        tapWith({VK_LCONTROL}, 'Z');
+        sleepFor(300);
+        const bool isBack = !isOn(L"Undo") && isOn(L"Redo");
+        tapWith({VK_LCONTROL}, 'Y');
+        sleepFor(300);
+        const bool isAgain = isOn(L"Undo") && !isOn(L"Redo");
+        tapWith({VK_LCONTROL}, 'Z');
+        sleepFor(300);
+        say("        %s: drawn %d, Ctrl+Z %d, Ctrl+Y %d\n", words, isDrawn, isBack, isAgain);
+        expect(isDrawn && isBack && isAgain, "Ctrl+Z and Ctrl+Y right after it");
+    }
     choose(L"Arrow");
     drag(on(40, 60), on(200, 60));
     choose(L"Box");

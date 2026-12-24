@@ -248,6 +248,8 @@ private:
     void keepFolders();
     void cleanUpDaily(std::uint64_t now);
     void dropUnneeded();
+    // Whether they are needed or not, since nobody could do it later.
+    void dropDeleted();
     void dropOldVersions(Known& known);
     void readSettingsAgain();
     void readLookAgain();

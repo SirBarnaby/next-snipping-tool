@@ -122,7 +122,13 @@ App::App(Places places, Doors doors)
     }
     // What was still waiting when the app ended, or crashed, is tried again at once.
     for (const auto& left : files_->leftFromBefore()) {
-        known_[left.snip] = {.recording = left.recording, .taken = left.taken, .stem = left.stem, .ownFile = left.ownFile};
+        const bool isGif = left.recording != 0;
+        known_[left.snip] = {.recording = left.recording,
+                             .taken = isGif ? 0 : left.taken,
+                             .stem = left.stem,
+                             .ownFile = left.ownFile,
+                             .versions = {left.ownFile},
+                             .stopped = {.fileTime = left.taken, .wall = {}}};
         saving_.goOn({.snip = left.snip, .folder = left.folder});
         files_->save({.snip = left.snip, .folder = left.folder});
     }
@@ -147,6 +153,7 @@ App::App(Places places, Doors doors)
 void App::run() {
     while (step(INFINITE)) {
     }
+    dropDeleted();
 }
 
 bool App::step(DWORD longestWaitMs) {
@@ -185,6 +192,7 @@ bool App::step(DWORD longestWaitMs) {
 
 void App::finish() {
     isClosed_ = true;
+    dropDeleted();
     // Whatever isn't on our own disk yet, or only promised to the clipboard.
     constexpr std::chrono::milliseconds Longest{2000};
     files_->finish(Longest);
@@ -244,10 +252,12 @@ void App::dropUnneeded() {
     const bool dropsAll = !settings_.keepSnipsForADay && !saving_.card();
     bool hasDropped = false;
     for (auto& [snip, known] : known_) {
-        const bool goes = !known.ownFile.empty() && (dropsAll || known.isDeleted);
+        if (known.ownFile.empty() || (!dropsAll && !known.isDeleted)) {
+            continue;
+        }
         const bool isNeeded = known.isDrawn || known.editor || pins_.find(snip) || clipboard_->holds() == snip || saving_.isWaiting(snip) ||
                               saving_.isFinishing(snip) || saving_.hasOwnCard(snip);
-        if (goes && !isNeeded) {
+        if (!isNeeded) {
             files_->dropOwn(snip, std::exchange(known.versions, {}));
             known.ownFile.clear();
             known.unchangedFile.clear();
@@ -256,6 +266,15 @@ void App::dropUnneeded() {
     }
     if (hasDropped) {
         rememberRecent();
+    }
+}
+
+void App::dropDeleted() {
+    for (auto& [snip, known] : known_) {
+        if (known.isDeleted && !known.ownFile.empty()) {
+            files_->dropOwn(snip, std::exchange(known.versions, {}));
+            known.ownFile.clear();
+        }
     }
 }
 
@@ -529,14 +548,17 @@ void App::copyWords(SnipNumber snip) {
     if (!picture) {
         return;
     }
-    reading_.add([this, snip, picture] {
+    reading_.add([this, snip, picture, before = next_] {
         std::wstring words;
         try {
             words = doors_.textIn(*picture);
         } catch (...) {
             words.clear();  // Windows couldn't, which is the same for the person
         }
-        inbox_.add([this, snip, words = std::move(words)] {
+        inbox_.add([this, snip, before, words = std::move(words)] {
+            if (next_ != before) {
+                return;  // another snip was taken since, and that one belongs on the clipboard
+            }
             const Text result = words.empty() ? Text::NoTextFound : Text::TextCopied;
             if (!words.empty()) {
                 copyText(words);

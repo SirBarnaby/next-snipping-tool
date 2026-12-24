@@ -240,6 +240,7 @@ void theFolderIsGoneInTheMiddle() {
     {
         Tested later(place);
         CHECK(later.waitFor([&] { return later.app.trayState().waiting == 3; }));
+        CHECK(later.app.recentLines().size() >= 3);
         later.snip();  // a number that none of the waiting ones has
         CHECK(later.waitFor([&] { return later.app.trayState().waiting == 4; }));
         moveFolder(moved, place.at(L"Client work").path);
@@ -1120,6 +1121,12 @@ void deletingLeavesNothingBehind() {
     tested.app.editorEnded(taken, false, true);
     CHECK(tested.waitFor([&] { return copies() == 1; }));
     CHECK(tested.app.recentLines().size() == 1);
+
+    // It is still on the clipboard when the app ends, and nobody would delete it later.
+    deleteShown();
+    CHECK(copies() == 1);
+    tested.app.finish();
+    CHECK(copies() == 0);
 }
 
 void copiesWhatIsWritten() {
@@ -1150,6 +1157,13 @@ void copiesWhatIsWritten() {
     tested.app.cardClosed();
     CHECK(tested.waitForCard(L"Text copied") && tested.board->words() == L"Late" && tested.app.preview().isVisible());
     tested.app.cardClosed();
+
+    // A newer snip stays on the clipboard, however long Windows takes.
+    const SnipNumber older = tested.snip();
+    tested.written = L"Too late";
+    choose();
+    const SnipNumber newer = tested.snip();
+    CHECK(!tested.waitFor([&] { return !tested.board->words().empty(); }, 300) && tested.board->holds() == newer && newer != older);
 
     tested.canRead = false;
     tested.snip();
