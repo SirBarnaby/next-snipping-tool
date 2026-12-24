@@ -44,19 +44,13 @@ Owned<HBITMAP, DeleteObject> menuPicture(const Image& picture, UINT dpi, Pencil&
 // a menu is light, as in most programs.
 class DarkMenus {
 public:
-    explicit DarkMenus(bool isDark) : isOn_(isDark && all().choose && all().flush) {
-        if (isOn_) {
-            constexpr int Dark = 2;
-            all().choose(Dark);
-            all().flush();
-        }
+    explicit DarkMenus(bool isDark) : isOn_(isDark) {
+        constexpr int Dark = 2;
+        use(Dark);
     }
     ~DarkMenus() {
-        if (isOn_) {
-            constexpr int AsUsual = 0;  // or windows such as the one for choosing a folder would be half dark
-            all().choose(AsUsual);
-            all().flush();
-        }
+        constexpr int AsUsual = 0;  // or windows such as the one for choosing a folder would be half dark
+        use(AsUsual);
     }
     DarkMenus(const DarkMenus&) = delete;
     DarkMenus& operator=(const DarkMenus&) = delete;
@@ -66,6 +60,13 @@ private:
         int(WINAPI* choose)(int shade) = nullptr;
         void(WINAPI* flush)() = nullptr;
     };
+    void use(int shade) const {
+        const auto [choose, flush] = all();
+        if (isOn_ && choose && flush) {
+            choose(shade);
+            flush();
+        }
+    }
     static const Functions& all() {
         static const Functions found = [] {
             Functions functions;
@@ -148,7 +149,7 @@ std::optional<std::size_t> showMenu(HWND owner, POINT at, const std::vector<Menu
     }
     const UINT side = GetSystemMetrics(SM_MENUDROPALIGNMENT) != 0 ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
     const auto chosen = static_cast<std::size_t>(
-        TrackPopupMenuEx(made.menu.get(), side | (options.opensBelow ? TPM_TOPALIGN : TPM_BOTTOMALIGN) | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+        TrackPopupMenuEx(made.menu.get(), side | (options.opensAbove ? TPM_BOTTOMALIGN : TPM_TOPALIGN) | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
                          at.x, at.y, owner, nullptr));
     PostMessageW(owner, WM_NULL, 0, 0);
     return chosen > 0 && chosen <= lines.size() ? std::optional(chosen - 1) : std::nullopt;

@@ -195,7 +195,7 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
                            ? delayMenu(wish.number != 0)
                            : toolbarMenu(fromApp<std::vector<RecentLine>>([this] { return app_.recentLines(); }));
     const auto chosen = showMenu(owner, {wish.below.left, wish.below.bottom}, linesOf(items),
-                                 {.isDark = isDark, .opensBelow = true, .comesForward = false});
+                                 {.isDark = isDark, .comesForward = false});
     if (!chosen) {
         return;
     }

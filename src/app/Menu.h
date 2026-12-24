@@ -38,7 +38,7 @@ template <typename Item>
 // Windows' own menu. Returns which line was chosen, once it is closed. `owner` is a real window of ours.
 struct MenuOptions {
     bool isDark = false;
-    bool opensBelow = false;
+    bool opensAbove = false;  // as beside the taskbar. Without room on that side, Windows takes the other
     // Only then the menu gets the keys, and closes with a click somewhere else. Otherwise `owner` covers the
     // whole screen, and gets each key as a WM_KEYDOWN from whoever hears it. After a key Windows doesn't let
     // us come to the front, and a menu of the program that is there would close.
