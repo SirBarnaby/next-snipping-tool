@@ -319,6 +319,18 @@ inline std::optional<Image> pictureOnTheClipboard() {
     return picture;
 }
 
+inline std::wstring wordsOnClipboard() {
+    std::wstring words;
+    if (OpenClipboard(nullptr)) {
+        if (HANDLE const data = GetClipboardData(CF_UNICODETEXT)) {
+            words = static_cast<const wchar_t*>(GlobalLock(data));
+            GlobalUnlock(data);
+        }
+        CloseClipboard();
+    }
+    return words;
+}
+
 // A menu opens where the pointer is. Pictures of the screen have it, though not our view behind it.
 inline Reader::Part lineIn(const Journey& journey, const wchar_t* begins) {
     std::optional<Reader::Part> line;
