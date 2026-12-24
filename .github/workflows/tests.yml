@@ -7,31 +7,33 @@ permissions:
   contents: read
 
 jobs:
-  large:
+  journeys:
     runs-on: windows-2022
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: edit, probe: LongJourney, program: Snipping, steps: edit, rounds: ""}
+          - {which: edit again, probe: LongJourney, program: Snipping, steps: edit, rounds: ""}
+          - {which: stays, probe: LongJourney, program: Snipping, steps: stays, rounds: ""}
+          - {which: looks, probe: LooksJourney, program: SnippingInPictures, steps: "", rounds: ""}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target SnippingInPictures LooksJourney
+          cmake --build build --config Release --parallel --target ${{ matrix.program }} ${{ matrix.probe }}
           exit $LASTEXITCODE
-      - name: Add a second screen
-        timeout-minutes: 10
-        run: |
-          $script = Get-Content probes\screens\Add-Screen.ps1 -Raw
-          $script = $script -replace "'IDD_SAMPLE_MONITOR_COUNT = 1' \| Set-Content", "'IDD_SAMPLE_MONITOR_COUNT = 1' -replace '2560,\s*1440,\s*\d+', '3840, 2160, 60' | Set-Content"
-          Set-Content probes\screens\Add-Screen.ps1 $script -NoNewline
-          Select-String -Path probes\screens\Add-Screen.ps1 -Pattern 3840
-          .\probes\screens\Add-Screen.ps1 -Side right -Percent 100
-      - name: Measure
+      - name: Run
         continue-on-error: true
-        timeout-minutes: 30
+        timeout-minutes: 50
         env:
-          SNIP_STEPS: large
+          SNIP_STEPS: ${{ matrix.steps }}
+          SNIP_ROUNDS: ${{ matrix.rounds }}
         run: |
-          build\probes\Release\LooksJourney.exe snips build\probes\Release\SnippingInPictures.exe
+          $program = Get-ChildItem build -Recurse -Filter "${{ matrix.program }}.exe" | Where-Object FullName -Like '*Release*' | Select-Object -First 1
+          & "build\probes\Release\${{ matrix.probe }}.exe" snips $program.FullName
           exit $LASTEXITCODE
       - name: The same as text
         if: ${{ !cancelled() }}
@@ -40,3 +42,24 @@ jobs:
           Compress-Archive -Path snips\* -DestinationPath snips.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+
+  editor:
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel
+          exit $LASTEXITCODE
+      - name: The editor again and again, beside others
+        timeout-minutes: 55
+        run: |
+          $end = (Get-Date).AddMinutes(45)
+          for ($i = 1; (Get-Date) -lt $end; $i++) {
+            "---- round $i"
+            ctest --test-dir build -C Release --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS -R "EditorProgramTests|EditorWindowTests|WholeAppTests|RecorderBarTests|SnipViewTests|RecordingsTests" | Select-String -Pattern "Failed|failed|stayed|tests passed"
+          }
+          exit 0
+
