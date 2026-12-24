@@ -13,7 +13,8 @@ namespace snip {
 struct PageRow {
     enum class Kind {
         Heading,
-        Help,         // a line by itself
+        Help,         // below the title it is about the whole page, and otherwise about the row above it
+        FoldersHelp,  // says something else as long as there is no folder
         Switch,       // `value`
         TwoChoices,   // `value`: off is `label`, on is `other`
         Look,

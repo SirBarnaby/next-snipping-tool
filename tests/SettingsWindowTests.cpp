@@ -7,6 +7,7 @@
 
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
 #include <winrt/Windows.UI.Xaml.Automation.Provider.h>
+#include <winrt/Windows.UI.Xaml.Media.h>
 
 #include <algorithm>
 #include <chrono>
@@ -71,6 +72,29 @@ struct Tested {
                           key.name(),
                           {.unseen = true}};
 };
+
+bool isInside(const xaml::DependencyObject& inner, const xaml::DependencyObject& outer) {
+    auto each = inner;
+    while (each && each != outer) {
+        each = xaml::Media::VisualTreeHelper::GetParent(each);
+    }
+    return each != nullptr;
+}
+xaml::Controls::ScrollViewer scrollAround(const xaml::DependencyObject& control) {
+    auto each = control;
+    while (each && !each.try_as<xaml::Controls::ScrollViewer>()) {
+        each = xaml::Media::VisualTreeHelper::GetParent(each);
+    }
+    return each ? each.as<xaml::Controls::ScrollViewer>() : xaml::Controls::ScrollViewer{nullptr};
+}
+bool shows(const xaml::DependencyObject& all, const std::wstring& words) {
+    const auto block = all.try_as<xaml::Controls::TextBlock>();
+    bool isThere = block && block.Text() == words;
+    for (int i = 0; i < xaml::Media::VisualTreeHelper::GetChildrenCount(all) && !isThere; ++i) {
+        isThere = shows(xaml::Media::VisualTreeHelper::GetChild(all, i), words);
+    }
+    return isThere;
+}
 
 void everySwitchDoesWhatItSays(Tested& tested) {
     int count = 0;
@@ -139,7 +163,10 @@ void looksAfterFolders(Tested& tested) {
         tested.press(Text::AddFolder);
     };
     CHECK(tested.window.lists().empty());
+    const auto says = [&](Text words) { return shows(tested.window.window().root(), std::wstring(text(words))); };
+    CHECK(tested.waitFor([&] { return says(Text::FoldersHelpEmpty); }) && !says(Text::FoldersHelp));
     add(L"C:\\Windows");
+    CHECK(says(Text::FoldersHelp) && !says(Text::FoldersHelpEmpty));
     add(L"C:\\Not there");
     add(L"C:\\");
     add(L"C:\\Windows");  // it is there already
@@ -171,6 +198,32 @@ void looksAfterFolders(Tested& tested) {
     CHECK(!tested.buttons(Text::AddFolder).at(0).IsEnabled());  // there is no tenth number key
     CHECK(std::ranges::none_of(tested.other.loadFolders().numbered, &std::wstring::empty));
     CHECK(tested.other.loadFolders().numbered[1] == L"C:\\Folder 0" && tested.window.lists().size() == 9);
+}
+
+// What a switch changes can be seen while it is pressed, also far down on the page.
+void keepsTheExampleInSight(Tested& tested) {
+    HWND const window = tested.window.window().window();
+    RECT usual{};
+    GetWindowRect(window, &usual);
+    const auto resize = [&](int height) {
+        SetWindowPos(window, nullptr, 0, 0, usual.right - usual.left, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    };
+    for (const auto& [page, last] : {std::pair(SettingsPage::Panel, &Settings::useAccent), std::pair(SettingsPage::Preview, &Settings::previewMove)}) {
+        tested.window.showPage(page);
+        const auto scroll = [&] { return scrollAround(tested.window.switchOf(last)); };
+        CHECK(tested.waitFor([&] { return scroll() && scroll().ActualHeight() > 0 && !isInside(tested.window.example(), scroll()); }));
+        const auto above = [&] { return tested.window.example().TransformToVisual(tested.window.window().root()).TransformPoint({}).Y; };
+        const float before = above();
+        CHECK(tested.waitFor([&] { return scroll().ScrollableHeight() > 0 || page == SettingsPage::Preview; }));
+        scroll().ChangeView(nullptr, scroll().ScrollableHeight(), nullptr, true);
+        tested.handle();
+        CHECK(above() == before && before > 0);
+        // A window that is too low for both scrolls it all.
+        resize(GetDpiForWindow(window) * 500 / 96);
+        CHECK(tested.waitFor([&] { return isInside(tested.window.example(), scroll()); }));
+        resize(usual.bottom - usual.top);
+        CHECK(tested.waitFor([&] { return !isInside(tested.window.example(), scroll()); }));
+    }
 }
 
 void changesShortcuts(Tested& tested) {
@@ -265,6 +318,7 @@ int main() {
             showsWhatOthersChange(tested);
             changesTheLookInOneClick(tested);
             looksAfterFolders(tested);
+            keepsTheExampleInSight(tested);
             changesShortcuts(tested);
             theRest(tested);
         }  // removes its registry place

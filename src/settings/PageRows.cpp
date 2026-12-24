@@ -23,7 +23,7 @@ constexpr PageRow General[] = {
     {Kind::Switch, Text::ShowTrayIcon, &Settings::trayIcon},
 };
 constexpr PageRow Folders[] = {
-    {Kind::Help, Text::FoldersHelp},
+    {Kind::FoldersHelp},
     {Kind::Folders},
     {Kind::Switch, Text::KeepSnips, &Settings::keepSnipsForADay, Text::KeepSnipsHelp},
     {Kind::Switch, Text::ExplorerMenu, &Settings::explorerMenu},
@@ -34,9 +34,9 @@ constexpr PageRow Panel[] = {
     {Kind::Heading, Text::InPanelGroup},
     {Kind::Switch, Text::Magnifier, &Settings::panelMagnifier},
     {Kind::Switch, Text::PanelPosition, &Settings::panelPosition},
-    {Kind::Switch, Text::PanelSize, &Settings::panelSize},
     {Kind::Switch, Text::PanelColor, &Settings::panelColor, Text::PanelColorHelp},
     {Kind::Switch, Text::PanelFolder, &Settings::panelFolder},
+    {Kind::Switch, Text::PanelSize, &Settings::panelSize},
     {Kind::Heading, Text::PanelPlaceGroup},
     {Kind::TwoChoices, Text::BesidePointer, &Settings::panelInCorner, {}, Text::InCorner},
     {Kind::Heading, Text::LinesGroup},
@@ -51,14 +51,15 @@ constexpr PageRow Preview[] = {
     {Kind::Switch, Text::Move, &Settings::previewMove},
 };
 constexpr PageRow Pins[] = {
-    {Kind::Switch, Text::PinEverywhere, &Settings::pinOnEveryDesktop},
     {Kind::Help, Text::PinsHelp},
+    {Kind::Switch, Text::PinEverywhere, &Settings::pinOnEveryDesktop},
 };
 constexpr PageRow Gif[] = {
     {Kind::Switch, Text::GifPointer, &Settings::gifPointer, Text::GifPointerHelp},
     {.kind = Kind::GifRate, .label = Text::GifRate, .help = Text::GifRateHelp},
 };
 constexpr PageRow Shortcuts[] = {
+    {Kind::Help, Text::ShortcutsHelp},
     {.kind = Kind::Shortcut, .label = Text::TakeASnip, .help = Text::TakeASnipHelp, .keys = &Settings::takeKeys},
     {Kind::Help, Text::LastAreaHelp},
     {.kind = Kind::Shortcut, .label = Text::PinLastSnip, .keys = &Settings::pinKeys},
