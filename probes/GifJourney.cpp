@@ -806,8 +806,8 @@ void playsSlower(const Editor& editor) {
     }
     clickAt(middleOf(more->place));
     const auto speed = inAnyList(editor, L"Speed");
+    editor.journey.picture(L"more commands");
     if (!expect(speed.has_value(), "Speed is among them")) {
-        editor.journey.picture(L"more commands");
         tap(VK_ESCAPE);
         return;
     }
