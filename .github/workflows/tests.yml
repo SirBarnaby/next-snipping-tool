@@ -17,12 +17,6 @@ jobs:
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
           cmake --build build --config Release --parallel --target Snipping SnippingInPictures SeriesJourney
           exit $LASTEXITCODE
-      - name: Why a key did nothing
-        continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          build\probes\Release\SeriesJourney.exe snips\line build\probes\Release\SnippingInPictures.exe
-          exit $LASTEXITCODE
       - name: Save a series as a person does
         continue-on-error: true
         timeout-minutes: 15

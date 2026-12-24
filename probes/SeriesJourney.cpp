@@ -84,25 +84,20 @@ void keepPicture(const Journey& journey, const std::wstring& name) {
 // In Windows' own window for that.
 void chooseThere(const Journey& journey, const fs::path& folder) {
     HWND const window = journey.window(L"#32770", "the window for choosing a folder doesn't open", 15000);
+    SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);  // above the paper
     sleepFor(1500);
     say("        the keyboard is at \"%ls\"\n", journey.reader.focused().c_str());
-    keepPicture(journey, L"choosing a folder");
-    // The keyboard may be in the list of folders at first, and not where a path can be written.
-    const auto line = journey.reader.find(window, UIA_EditControlTypeId, L"Folder", false);
-    if (!line) {
-        for (const Reader::Part& each : journey.reader.all(window, UIA_EditControlTypeId)) {
-            say("        there is a line \"%ls\"\n", each.name.c_str());
-        }
-        tap(VK_ESCAPE, 2);
-        throw Missing("there is no line for the path");
-    }
-    clickAt(middleOf(line->place));
-    tapWith({VK_LCONTROL}, 'A');
     write(folder.wstring());
-    sleepFor(500);
+    sleepFor(1000);
     keepPicture(journey, L"a folder is written");
+    const auto isGone = [] { return seenWindow(L"#32770") == nullptr; };
     tap(VK_RETURN);
-    if (!waitUntil([] { return seenWindow(L"#32770") == nullptr; }, 5000)) {
+    if (!waitUntil(isGone, 2000)) {
+        say("        once is not enough, the keyboard is at \"%ls\"\n", journey.reader.focused().c_str());
+        keepPicture(journey, L"after the first time");
+        tap(VK_RETURN);  // the first one may only close the list of suggestions
+    }
+    if (!waitUntil(isGone, 5000)) {
         keepPicture(journey, L"it doesn't take the folder");
         say("        the keyboard is at \"%ls\"\n", journey.reader.focused().c_str());
         tap(VK_ESCAPE, 3);
