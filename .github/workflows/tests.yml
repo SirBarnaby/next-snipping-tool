@@ -7,55 +7,34 @@ permissions:
   contents: read
 
 jobs:
-  second-screen:
+  in-front:
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        turn: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Build Microsoft's own sample of a made-up screen
+      - name: Build
         run: |
-          git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/microsoft/Windows-driver-samples samples
-          git -C samples sparse-checkout set video/IndirectDisplay
-          cd samples\video\IndirectDisplay
-          Get-ChildItem -Recurse -File | ForEach-Object FullName
-          Select-String -Path IddSampleDriver\Driver.cpp -Pattern 'MONITOR_COUNT' | ForEach-Object Line
-          $file = 'IddSampleDriver\Driver.cpp'
-          (Get-Content $file -Raw) -replace 'IDD_SAMPLE_MONITOR_COUNT\s*=\s*\d+', 'IDD_SAMPLE_MONITOR_COUNT = 1' | Set-Content $file -NoNewline
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-          & $vs IddSampleDriver.sln /m /v:minimal /p:Configuration=Release /p:Platform=x64
-          Get-ChildItem -Recurse -Include *.inf, *.cat, *.cer, *.dll, *.exe | ForEach-Object FullName
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target Snipping SnipJourney
           exit $LASTEXITCODE
-      - name: Add it to this machine, which is thrown away afterwards
+      - name: Try it
+        continue-on-error: true
+        timeout-minutes: 25
         run: |
-          $out = "$PWD\samples\video\IndirectDisplay\x64\Release"
-          Get-Content "$out\IddSampleDriver\IddSampleDriver.inf" | Select-String -Pattern 'IddSampleDriver|Install|UmdfExt' | ForEach-Object Line
-          Select-String -Path samples\video\IndirectDisplay\IddSampleApp\main.cpp -Pattern 'L"' | ForEach-Object Line
-          Import-Certificate -FilePath "$out\IddSampleDriver.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
-          Import-Certificate -FilePath "$out\IddSampleDriver.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
-          & 'C:\Program Files (x86)\Windows Kits\10\Tools\10.0.26100.0\x64\devcon.exe' install "$out\IddSampleDriver\IddSampleDriver.inf" 'Root\IddSampleDriver'
-          Start-Sleep 10
-          pnputil /enum-devices /class Display
-          pnputil /enum-devices /class Monitor
-          Get-PnpDevice -Class Display | Format-List FriendlyName, Status, Problem, InstanceId
-          Get-Content C:\Windows\INF\setupapi.dev.log -Tail 40
-          Get-WinEvent -LogName 'Microsoft-Windows-DriverFrameworks-UserMode/Operational' -MaxEvents 15 -ErrorAction SilentlyContinue | ForEach-Object Message
+          build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
+          exit $LASTEXITCODE
+      - name: What fell over
+        if: ${{ !cancelled() }}
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Application Hang','Windows Error Reporting'} -MaxEvents 12 -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated; $_.Message }
           exit 0
-      - name: Look at the screens
-        shell: powershell
+      - name: The pictures as text
+        if: ${{ !cancelled() }}
         run: |
-          Add-Type -Path try\Screens.cs -ReferencedAssemblies System.Drawing
-          [Screens]::Aware()
-          [Screens]::Tell()
-          [Screens]::Extend()
-          Start-Sleep 5
-          [Screens]::Tell()
-          foreach ($steps in 1, 2, 3) {
-            [Screens]::ScaleOthers($steps)
-            Start-Sleep 5
-            [Screens]::Tell()
-          }
-          New-Item snips -ItemType Directory -Force | Out-Null
-          [Screens]::Picture("$PWD\snips\both screens.png")
-          Compress-Archive -Path snips\* -DestinationPath snips.zip
+          Compress-Archive -Path snips\*.png, snips\journey.txt -DestinationPath snips.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }

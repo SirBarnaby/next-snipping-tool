@@ -28,12 +28,14 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <set>
@@ -650,25 +652,6 @@ int redIn(const Image& picture, const Rect& area) {
 }
 
 // If something went wrong, its window would lie over all that comes next, or ask a question.
-// Where a program hangs, from outside.
-bool tellIfHung(HWND window) {
-    DWORD_PTR answer = 0;
-    if (!window || SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 4000, &answer) != 0) {
-        return false;
-    }
-    static bool isTold = false;
-    if (!isTold) {
-        isTold = true;
-        DWORD id = 0;
-        GetWindowThreadProcessId(window, &id);
-        say("        it hangs, process %lu\n", id);
-        const std::wstring command = L"\"\"C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe\" -pv -p " + std::to_wstring(id) +
-                                     L" -c \"~*k 60;q\" > hung.txt 2>&1\"";
-        _wsystem(command.c_str());
-    }
-    return true;
-}
-
 void closeDrawing() {
     HWND const window = seenWindow(L"SnippingControls");
     if (!window) {
@@ -712,7 +695,6 @@ void drawsOnOne(const Journey& journey) {
         }
         clickAt(middleOf(button->place));
         sleepFor(400);
-        tellIfHung(window);
     };
     // Ctrl+Z and Ctrl+Y right after each kind of stroke, without a click in between.
     const auto isOn = [&](const wchar_t* button) {
@@ -740,78 +722,10 @@ void drawsOnOne(const Journey& journey) {
     choose(L"Arrow");
     glideTo(on(40, 60));
     sleepFor(200);
-    const auto tellPointer = [](const char* where) {
-        CURSORINFO pointer{};
-        pointer.cbSize = sizeof pointer;
-        GetCursorInfo(&pointer);
-        const std::pair<const wchar_t*, const char*> known[]{{IDC_ARROW, "arrow"}, {IDC_CROSS, "cross"}, {IDC_IBEAM, "text"}, {IDC_HAND, "hand"},
-            {IDC_SIZEALL, "all ways"}, {IDC_SIZENWSE, "nwse"}, {IDC_SIZENESW, "nesw"}, {IDC_SIZEWE, "we"}, {IDC_SIZENS, "ns"}, {IDC_WAIT, "wait"}, {IDC_APPSTARTING, "starting"}};
-        const char* name = "another";
-        for (const auto& [id, words] : known) {
-            if (pointer.hCursor == LoadCursorW(nullptr, id)) {
-                name = words;
-            }
-        }
-        say("        %-32s %s, handle %p\n", where, name, static_cast<void*>(pointer.hCursor));
-    };
-    const auto tellAll = [&](const char* where, Point from) {
-        say("      %s\n", where);
-        for (int i = 0; i < 10; ++i) {
-            glideTo({from.x + i * 5, from.y + i * 2}, 30);
-        }
-        tellPointer("moving");
-        sleepFor(500);
-        tellPointer("half a second later");
-    };
-    const auto tellHeld = [&](Point from) {
-        glideTo(from);
-        press();
-        glideTo({from.x + 100, from.y + 60});
-        tellPointer("held down");
-        letGo();
-        sleepFor(300);
-        tellPointer("let go");
-        say("        drawn: %d\n", isOn(L"Undo"));
-        tapWith({VK_LCONTROL}, 'Z');
-        sleepFor(300);
-    };
-    const std::pair<int, const char*> tries[]{{0, "as it is"}, {7, "SetCursor on the ink's thread"}, {4, "set with WM_SETCURSOR in the islands"}, {2, "SetCursor on our thread"},
-                                              {3, "an empty canvas above"}, {8, "an empty canvas above, and no ink"}, {0, "as it is, again"}};
-    bool isBox = false;
-    for (const auto& [number, words] : tries) {
-        std::FILE* file2 = nullptr;
-        if (fopen_s(&file2, "C:\\pointer-try.txt", "w") == 0 && file2) {
-            std::fprintf(file2, "%d", number);
-            std::fclose(file2);
-        }
-        choose(isBox ? L"Box" : L"Arrow");
-        isBox = !isBox;
-        tellAll(words, on(40, 60));
-        tellHeld(on(100, 100));
-        glideTo({sheet->place.left - 40, sheet->place.top + 60});
-        sleepFor(300);
-        tellPointer("beside the snip");
-        if (tellIfHung(window)) {
-            throw Missing("the window for drawing hangs");
-        }
-    }
-    for (const wchar_t* tool : {L"Ballpoint pen", L"Eraser", L"Text"}) {
-        say("      %ls\n", tool);
-        choose(tool);
-        tellAll("as it is", on(40, 60));
-    }
-    // The frame for cropping is ours, on a canvas of its own.
-    journey.click(window, L"Crop");
-    sleepFor(800);
-    for (const auto& [at, where] : {std::pair{on(200, 150), "inside the frame for cropping"}, std::pair{on(1, 1), "on its corner"}, std::pair{on(1, 200), "on its left edge"}}) {
-        glideTo(at);
-        sleepFor(300);
-        tellPointer(where);
-    }
-    (void)snip::files::writeNew((journey.results / L"cropping.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
-    tap(VK_ESCAPE);
-    sleepFor(500);
-    choose(L"Arrow");
+    CURSORINFO pointer{};
+    pointer.cbSize = sizeof pointer;
+    GetCursorInfo(&pointer);
+    expect(pointer.hCursor == LoadCursorW(nullptr, IDC_CROSS), "the pointer is a cross over the snip");
     drag(on(40, 60), on(200, 60));
     choose(L"Box");
     drag(on(260, 40), on(420, 120));
@@ -872,13 +786,68 @@ void drawsOnOne(const Journey& journey) {
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "and it closes without a question");
 }
 
-// Many tools in quick turns, with strokes between them.
-void changesToolsOften(const Journey& journey) {
+// ---- An experiment: who comes to the front, and when ----
+
+std::mutex eventLock;
+std::vector<std::string> events;
+Time startedAt;
+
+std::string nameOf(HWND window) {
+    if (!window) {
+        return "nothing";
+    }
+    wchar_t kind[80]{};
+    wchar_t title[60]{};
+    GetClassNameW(window, kind, 80);
+    if (GetWindowThreadProcessId(window, nullptr) != 0) {
+        InternalGetWindowText(window, title, 60);
+    }
+    DWORD id = 0;
+    GetWindowThreadProcessId(window, &id);
+    char text[400]{};
+    std::snprintf(text, sizeof text, "%ls \"%ls\" of %lu (%p, style %lX)", kind, title, id, static_cast<void*>(window), static_cast<unsigned long>(GetWindowLongPtrW(window, GWL_EXSTYLE)));
+    return text;
+}
+void note(const std::string& words) {
+    char time[32]{};
+    std::snprintf(time, sizeof time, "%9.3f  ", std::chrono::duration<double>(snip::now() - startedAt).count());
+    const std::scoped_lock lock(eventLock);
+    events.push_back(time + words);
+}
+void CALLBACK hear(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD) {
+    if (object != OBJID_WINDOW || child != CHILDID_SELF || (event != EVENT_SYSTEM_FOREGROUND && GetAncestor(window, GA_ROOT) != window)) {
+        return;
+    }
+    const char* what = event == EVENT_SYSTEM_FOREGROUND ? "front  " : event == EVENT_OBJECT_SHOW ? "shown  " : event == EVENT_OBJECT_HIDE ? "hidden " : event == EVENT_OBJECT_DESTROY ? "gone   " : event == EVENT_SYSTEM_MINIMIZESTART ? "small  " : nullptr;
+    if (what) {
+        note(what + nameOf(window));
+    }
+}
+void hearAll() {
+    std::thread([] {
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, nullptr, hear, 0, 0, WINEVENT_OUTOFCONTEXT);
+        SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, hear, 0, 0, WINEVENT_OUTOFCONTEXT);
+        MSG message;
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+            DispatchMessageW(&message);
+        }
+    }).detach();
+}
+void tellEvents(std::size_t count) {
+    const std::scoped_lock lock(eventLock);
+    for (std::size_t i = events.size() > count ? events.size() - count : 0; i < events.size(); ++i) {
+        say("        %s\n", events[i].c_str());
+    }
+}
+
+// The first strokes of drawsOnOne, and whether the window stays in front. False if it doesn't.
+bool staysInFront(const Journey& journey, int turn) {
     const auto before = journey.filesIn(journey.saved).size();
     journey.take({300, 300, 900, 700});
     if (journey.waitForFiles(before + 1, journey.saved) != before + 1) {
         throw Missing("the snip to draw on isn't saved");
     }
+    note("---- turn " + std::to_string(turn));
     journey.click(journey.window(L"SnippingPreview", "the preview doesn't come"), L"Draw");
     HWND const window = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
     SetWindowPos(window, HWND_TOPMOST, 60, 60, 1100, 760, SWP_SHOWWINDOW);
@@ -888,31 +857,60 @@ void changesToolsOften(const Journey& journey) {
         throw Missing("the snip isn't in the window");
     }
     const auto on = [&](int x, int y) { return Point{sheet->place.left + x * sheet->place.width() / 600, sheet->place.top + y * sheet->place.height() / 400}; };
-    std::vector<Point> tools;
-    for (const wchar_t* tool : {L"Arrow", L"Box", L"Blur", L"Pencil", L"Highlighter", L"Eraser", L"Ballpoint pen", L"Text"}) {
-        const auto button = journey.reader.find(window, UIA_CustomControlTypeId, tool, false);
-        if (button) {
-            tools.push_back(middleOf(button->place));
+    bool isThere = true;
+    const auto check = [&](const std::string& when) {
+        if (!isThere) {
+            return;
         }
-    }
-    say("        %zu tools\n", tools.size());
-    for (int i = 0; i < 60; ++i) {
-        glideTo(tools[static_cast<std::size_t>(i) % tools.size()], 60);
+        const Point at = on(300, 200);
+        HWND const top = GetAncestor(WindowFromPoint({at.x, at.y}), GA_ROOT);
+        RECT place{};
+        GetWindowRect(window, &place);
+        if (top != window) {
+            isThere = false;
+            note("COVERED " + when + " by " + nameOf(top) + ", in front is " + nameOf(GetForegroundWindow()) + ", ours is " + nameOf(window) + " at " +
+                 std::to_string(place.left) + " " + std::to_string(place.top) + " " + std::to_string(place.right) + " " + std::to_string(place.bottom));
+        }
+    };
+    const auto choose = [&](const wchar_t* tool) {
+        const auto button = journey.reader.find(window, UIA_CustomControlTypeId, tool, false);
+        if (!button) {
+            throw Missing("a tool is missing");
+        }
+        const Point at = middleOf(button->place);
+        glideTo(at);
+        HWND const under = WindowFromPoint({at.x, at.y});
+        char text[200]{};
+        std::snprintf(text, sizeof text, "click on %ls at %d %d, over ", tool, at.x, at.y);
+        note(text + nameOf(under));
+        check("before the click");
         press();
         letGo();
-        for (int k = 0; k < 6; ++k) {
-            glideTo(on(60 + 40 * k, 80 + 30 * k), 20);
-        }
-        if (i % 3 == 0) {
-            drag(on(60, 250), on(260, 340), 100);
-        }
-        if (tellIfHung(window) || !IsWindow(window)) {
-            say("        after %d changes\n", i + 1);
-            throw Missing("the window for drawing is gone or hangs");
+        sleepFor(400);
+        check(std::string("after the click"));
+    };
+    check("at the start");
+    for (int round = 0; round < 3; ++round) {
+        for (const wchar_t* tool : {L"Ballpoint pen", L"Arrow", L"Blur", L"Box"}) {
+            if (round > 0 || std::wstring_view(tool) != L"Ballpoint pen") {
+                choose(tool);
+            }
+            note("stroke");
+            drag(on(60, 250), on(260, 340));
+            check("after the stroke");
+            sleepFor(400);
+            check("after the stroke and a while");
+            for (const WORD key : {WORD{'Z'}, WORD{'Y'}, WORD{'Z'}}) {
+                tapWith({VK_LCONTROL}, key);
+                sleepFor(300);
+                check(key == 'Z' ? "after Ctrl+Z" : "after Ctrl+Y");
+            }
+            if (!isThere) {
+                return false;
+            }
         }
     }
-    expect(true, "60 quick changes of the tool");
-    closeDrawing();
+    return true;
 }
 
 void timesBoth() {
@@ -988,24 +986,34 @@ int wmain(int argc, wchar_t** argv) {
         journey.start();
         expect(waitUntil([] { return Link::find(Role::App) != nullptr; }, 20000), "the program starts");
         sleepFor(2000);
-        wchar_t which[32]{};
-        const bool isOften = GetEnvironmentVariableW(L"SNIP_TRY", which, 32) != 0 && std::wstring_view(which) == L"often";
-        if (isOften) {
-            takesAllOfIt(journey);
-            for (int i = 0; i < 8; ++i) {
-                say("Many tools in turn, %d\n", i + 1);
-                try {
-                    changesToolsOften(journey);
-                } catch (const std::exception& error) {
-                    expect(false, error.what());
-                    closeDrawing();
+        startedAt = snip::now();
+        hearAll();
+        takesAllOfIt(journey);
+        for (int i = 1; i <= 22; ++i) {
+            try {
+                const bool isGood = staysInFront(journey, i);
+                say("turn %d: %s\n", i, isGood ? "stays in front" : "COVERED");
+                if (!isGood) {
+                    tellEvents(40);
+                    (void)snip::files::writeNew((journey.results / (L"covered " + std::to_wstring(i) + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
                 }
+            } catch (const std::exception& error) {
+                say("turn %d: %s\n", i, error.what());
+                tellEvents(40);
             }
-            say("%d failed\ndone\n", failures);
-            return failures;
+            closeDrawing();
         }
+        say("%d failed\ndone\n", failures);
+        std::fflush(nullptr);
+        std::_Exit(0);
         const std::pair<const char*, std::function<void()>> steps[]{
+            {"One snip", [&] { takesOne(journey); }},
+            {"A quick series into a folder", [&] { savesASeries(journey); }},
             {"The whole screen, and nothing", [&] { takesAllOfIt(journey); }},
+            {"A pin", [&] { pinsOne(journey); }},
+            {"From the preview into File Explorer", [&] { dragsOutOfThePreview(journey); }},
+            {"One of the recent snips", [&] { bringsOneBack(journey); }},
+            {"The same area, and a color", [&] { pressesItsKeys(journey); }},
             {"Drawing", [&] {
                  try {
                      drawsOnOne(journey);
@@ -1015,6 +1023,9 @@ int wmain(int argc, wchar_t** argv) {
                  }
                  closeDrawing();
              }},
+            {"What is written on a snip", [&] { readsOne(journey); }},
+            {"The pointer", [&] { takesThePointer(journey); }},
+            {"Beside Windows' own tool, in turns", [] { timesBoth(); }},
         };
         for (const auto& [name, step] : steps) {
             say("%s\n", name);
