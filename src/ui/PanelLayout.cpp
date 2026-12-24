@@ -2,7 +2,6 @@
 
 #include "core/Settings.h"
 #include "text/Text.h"
-#include "theme/AccentLine.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -28,13 +27,6 @@ std::vector<Fact> factsToShow(const Settings& settings, const PanelFacts& facts)
                           .value = std::to_wstring(facts.position.x) + L", " + std::to_wstring(facts.position.y),
                           .widest = L"-00000, -00000"});
     }
-    if (settings.panelSize) {
-        result.push_back({.label = Text::PanelSize,
-                          // Without an area it is 0 x 0, because an empty line looks broken.
-                          .value = text(Text::AreaSize, {std::to_wstring(facts.area ? facts.area->width : 0),
-                                                         std::to_wstring(facts.area ? facts.area->height : 0)}),
-                          .widest = L"00000 x 00000"});
-    }
     if (settings.panelColor) {
         result.push_back({.label = Text::PanelColor,
                           .value = colorWords(facts.color()),
@@ -45,6 +37,13 @@ std::vector<Fact> factsToShow(const Settings& settings, const PanelFacts& facts)
         result.push_back({.label = Text::PanelFolder,
                           .value = facts.folder.value_or(std::wstring(text(Text::ClipboardOnly))),
                           .widest = text(Text::ClipboardOnly)});
+    }
+    // The last one, so that nothing else moves when it comes.
+    if (settings.panelSize) {
+        result.push_back({.label = Text::PanelSize,
+                          .value = facts.area ? text(Text::AreaSize, {std::to_wstring(facts.area->width), std::to_wstring(facts.area->height)})
+                                              : std::wstring{},
+                          .widest = L"00000 x 00000"});
     }
     return result;
 }
@@ -68,10 +67,7 @@ PanelLayout layOutPanel(const Settings& settings, const PanelFacts& facts, unsig
 
     PanelLayout layout;
     layout.fontSize = look::scaledText(look::font::Small, dpi, textPercent);
-    const std::vector<Fact> shown = factsToShow(settings, facts);
-    if (shown.empty() && magnifier == 0) {
-        return layout;
-    }
+    std::vector<Fact> shown = factsToShow(settings, facts);
     const auto room = [&](std::wstring_view words) { return measure(words, layout.fontSize, 10000); };
     int labels = 0;
     int values = 0;
@@ -79,13 +75,23 @@ PanelLayout layOutPanel(const Settings& settings, const PanelFacts& facts, unsig
         labels = std::max(labels, room(text(fact.label)).width);
         values = std::max(values, room(fact.widest).width);
     }
-    const int swatch = px(sizes::Swatch);
+    const int swatch = layout.fontSize * 3 / 4;  // as high as a capital letter
     const int rowHeight = room(L"0").height;
     // The swatch stands before its value, so all values start behind the room for it.
-    const int swatchRoom = settings.panelColor ? swatch + gap / 2 : 0;
+    const int swatchRoom = settings.panelColor ? swatch + layout.fontSize * 5 / 12 : 0;
     const int rowsWidth = shown.empty() ? 0 : labels + gap + swatchRoom + values;
 
     const int start = line + padding;
+    const auto heightWith = [&](std::size_t rows) {
+        const int count = static_cast<int>(rows);
+        return 2 * start + magnifier + (count == 0 ? 0 : (magnifier > 0 ? gap : 0) + count * rowHeight + (count - 1) * px(sizes::BetweenRows));
+    };
+    const std::size_t sometime = shown.size();
+    std::erase_if(shown, [](const Fact& fact) { return fact.value.empty(); });
+    if (shown.empty() && magnifier == 0) {
+        return layout;
+    }
+    layout.comes = heightWith(sometime) - heightWith(shown.size());
     const int contentWidth = std::max(magnifier, rowsWidth);
     int y = start;
     if (magnifier > 0) {
@@ -98,9 +104,8 @@ PanelLayout layOutPanel(const Settings& settings, const PanelFacts& facts, unsig
                     {.place = place, .color = facts.pixels[static_cast<std::size_t>(row * PanelFacts::Side + column)]});
             }
         }
-        const auto frame = look::outlineAround(layout.cells[layout.cells.size() / 2].place, line).line;
-        layout.middle.assign(frame.begin(), frame.end());
-        y += magnifier + (shown.empty() ? 0 : gap);
+        layout.middle = look::doubleOutlineAround(layout.cells[layout.cells.size() / 2].place, line);
+        y += magnifier + gap;
     }
     for (const Fact& fact : shown) {
         const int value = start + labels + gap + swatchRoom;
@@ -116,10 +121,7 @@ PanelLayout layOutPanel(const Settings& settings, const PanelFacts& facts, unsig
         layout.rows.push_back(std::move(row));
         y += rowHeight + px(sizes::BetweenRows);
     }
-    if (!shown.empty()) {
-        y -= px(sizes::BetweenRows);
-    }
-    layout.size = {contentWidth + 2 * start, y + start};
+    layout.size = {contentWidth + 2 * start, heightWith(shown.size())};
     layout.inside = {line, line, layout.size.width - line, layout.size.height - line};
     return layout;
 }

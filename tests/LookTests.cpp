@@ -67,7 +67,7 @@ void picksTheEdge() {
 }
 
 // Frames around an area, from the inside out, without gaps, overlaps or a pixel inside it.
-void checkFrames(const Rect& area, int width, const std::vector<std::array<Rect, 4>>& frames) {
+void checkFrames(const Rect& area, int wholeWidth, const std::vector<std::array<Rect, 4>>& frames) {
     std::vector<Rect> parts;
     for (const auto& frame : frames) {
         parts.insert(parts.end(), frame.begin(), frame.end());
@@ -80,7 +80,7 @@ void checkFrames(const Rect& area, int width, const std::vector<std::array<Rect,
             CHECK(parts[i].intersected(parts[other]).empty());
         }
     }
-    const int side = area.width() + 2 * width * static_cast<int>(frames.size());
+    const int side = area.width() + 2 * wholeWidth;
     CHECK(pixels == side * side - area.width() * area.height());
 }
 
@@ -88,10 +88,13 @@ void drawsAroundAndNeverInside() {
     const Rect area{100, 100, 500, 500};
     for (const int width : {1, 2, 3}) {
         const Outline single = outlineAround(area, width);
-        checkFrames(area, width, {single.line, single.edge});
+        checkFrames(area, width + 1, {single.line, single.edge});
         const DoubleOutline both = doubleOutlineAround(area, width);
-        checkFrames(area, width, {both.inner, both.line, both.outer});
+        checkFrames(area, DoubleOutline::wholeWidth(width), {both.inner, both.line, both.outer});
         CHECK(both.inner[0].bottom == area.top && both.line[0].bottom == both.inner[0].top);
+        // Only the line gets wider, or its edges would look stronger than the line itself.
+        CHECK(single.line[0].height() == width && single.edge[0].height() == 1);
+        CHECK(both.line[0].height() == width && both.inner[0].height() == 1 && both.outer[0].height() == 1);
     }
 }
 

@@ -44,13 +44,13 @@ double contrast(Color a, Color b) noexcept {
 }
 
 Outline outlineAround(const Rect& area, int width) noexcept {
-    return {.line = frameAround(area, width), .edge = frameAround(grown(area, width), width)};
+    return {.line = frameAround(area, width), .edge = frameAround(grown(area, width), EdgeWidth)};
 }
 
 DoubleOutline doubleOutlineAround(const Rect& area, int width) noexcept {
-    return {.inner = frameAround(area, width),
-            .line = frameAround(grown(area, width), width),
-            .outer = frameAround(grown(area, 2 * width), width)};
+    return {.inner = frameAround(area, EdgeWidth),
+            .line = frameAround(grown(area, EdgeWidth), width),
+            .outer = frameAround(grown(area, EdgeWidth + width), EdgeWidth)};
 }
 
 }  // namespace snip::look

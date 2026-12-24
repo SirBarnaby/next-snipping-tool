@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Rect.h"
+#include "theme/AccentLine.h"
 #include "theme/Look.h"
 #include "ui/Measure.h"
 
@@ -47,11 +48,12 @@ struct PanelLayout {
         friend bool operator==(const Row&, const Row&) = default;
     };
 
-    Size size;  // nothing if every part is switched off
+    Size size;      // nothing if every part is switched off
+    int comes = 0;  // how much higher it gets with the size of an area, which is its last row
     int fontSize = 0;
     Rect inside;
     std::vector<Cell> cells;
-    std::vector<Rect> middle;  // the line around the pixel that points
+    look::DoubleOutline middle;  // around the pixel that points
     std::vector<Row> rows;
 
     friend bool operator==(const PanelLayout&, const PanelLayout&) = default;

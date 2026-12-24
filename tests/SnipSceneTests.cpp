@@ -46,18 +46,20 @@ ToolbarButton focusOf(const SnipScene& scene) {
     return scene.toolbar().buttons.at(scene.focusedButton().value_or(99)).button;
 }
 
+using Shape = SnipScene::Pointer;
+
 const SnipScene::ColorsAround White = [](Point, std::span<std::uint32_t> colors) { std::ranges::fill(colors, 0xFFFFFFU); };
 
 void drawsAnArea() {
     SnipScene scene(factsFor());
-    CHECK(scene.guides() == Point(960, 540) && !scene.area() && scene.showsToolbar() && !scene.hasArrowPointer());
+    CHECK(scene.guides() == Point(960, 540) && !scene.area() && scene.showsToolbar() && scene.pointerShape() == Shape::OwnCross);
     scene.moveTo({200, 300});
     scene.press();
     CHECK(!scene.showsToolbar());  // it may be in the way
     scene.moveTo({960, 20});       // where the toolbar was
-    CHECK(!scene.hasArrowPointer() && scene.guides() == Point(960, 20));
+    CHECK(scene.pointerShape() == Shape::OwnCross && scene.guides() == Point(960, 20));
     CHECK(scene.area() == (Rect{200, 20, 960, 300}));
-    CHECK(scene.panel(White)->layout.rows[1].valueWords == L"760 x 280");
+    CHECK(scene.panel(White)->layout.rows.back().valueWords == L"760 x 280");
     CHECK(!scene.release() && scene.state() == State::Done);
     CHECK(scene.area() == (Rect{200, 20, 960, 300}));
 }
@@ -65,7 +67,7 @@ void drawsAnArea() {
 void theToolbarTakesItsClicks() {
     SnipScene scene(factsFor());
     scene.moveTo(middleOf(scene, ToolbarButton::Window));
-    CHECK(scene.hasArrowPointer() && !scene.guides() && !scene.panel(White));
+    CHECK(scene.pointerShape() == Shape::Arrow && !scene.guides() && !scene.panel(White));
     scene.press();
     scene.moveTo({300, 700});  // away again
     CHECK(!scene.isButtonPressed() && !scene.release());
@@ -74,9 +76,9 @@ void theToolbarTakesItsClicks() {
     // Thrown against the edge of the screen above it, the mouse still means the button.
     const Point window = middleOf(scene, ToolbarButton::Window);
     scene.moveTo({window.x, 0});
-    CHECK(scene.hasArrowPointer() && scene.toolbar().buttons[*scene.hoveredButton()].button == ToolbarButton::Window);
+    CHECK(scene.pointerShape() == Shape::Arrow && scene.toolbar().buttons[*scene.hoveredButton()].button == ToolbarButton::Window);
     scene.moveTo({10, 0});
-    CHECK(!scene.hasArrowPointer());
+    CHECK(scene.pointerShape() != Shape::Arrow);
 
     CHECK(!click(scene, ToolbarButton::Window) && scene.kind() == SnipKind::Window);
     CHECK(!scene.area());  // not while the pointer is on the toolbar
@@ -219,6 +221,7 @@ void copiesTheColor() {
 void likeWindowsHasNoExtras() {
     SnipScene scene(factsFor(Look::LikeWindows));
     CHECK(!scene.guides() && !scene.panel(White) && scene.toolbar().buttons.size() == 5);
+    CHECK(scene.pointerShape() == Shape::WindowsCross && scene.toolbarPlace().top == 1);
     CHECK(!scene.act({.kind = Kind::Panel}));  // Tab goes to the toolbar
     CHECK(focusOf(scene) == ToolbarButton::Rectangle && !scene.settings().showPanel);
 }
@@ -244,7 +247,7 @@ void fitsEachScreen() {
     facts.pointer = {3000, 1000};
     SnipScene scene(facts);
     const Rect bar = scene.toolbarPlace();
-    CHECK(bar.left > 1920 && bar.top == 16 && bar.height() == 112);  // twice as large there
+    CHECK(bar.left > 1920 && bar.top == 2 && bar.height() == 112);  // twice as large there
     const auto large = scene.panel(White);
     scene.moveTo({500, 500});
     const auto small = scene.panel(White);
@@ -259,6 +262,24 @@ void fitsEachScreen() {
         CHECK(panel && panel->place.intersected(screen) == panel->place && !panel->place.contains(at));
     }
     CHECK(!scene.panel({}));  // nothing that isn't known yet
+
+    // The size comes with the first move of a drag. The panel gets higher by it and stays where it is, also
+    // where it stands above the pointer.
+    for (const Point at : {Point{500, 500}, Point{500, 1000}}) {
+        scene.moveTo(at);
+        const auto before = scene.panel(White);
+        CHECK((before->place.bottom < at.y) == (at.y == 1000));
+        scene.press();
+        CHECK(!scene.area() || !scene.area()->empty());
+        scene.moveTo({at.x + 1, at.y + 1});
+        const auto during = scene.panel(White);
+        CHECK(during->layout.rows.size() == before->layout.rows.size() + 1);
+        CHECK(during->place.top == before->place.top + 1 && during->place.left == before->place.left + 1);
+        CHECK(during->place.bottom == before->place.bottom + 1 + before->layout.comes && during->place.intersected({0, 0, 1920, 1080}) == during->place);
+        CHECK((during->place.bottom < at.y) == (at.y == 1000));
+        (void)scene.pressRight();
+        scene = SnipScene(facts);
+    }
 
     facts.settings.panelInCorner = true;
     SnipScene corner(facts);

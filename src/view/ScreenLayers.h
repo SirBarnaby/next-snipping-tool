@@ -20,7 +20,7 @@ public:
     struct Lines {
         look::Color line;
         look::Color edge;  // beside it, so that it can be seen on every background
-        int width = 1;
+        int width = 1;    // of the line. Its edge is always as thin as it can be
     };
     // `window` covers `screen` and nothing else. The device must be the one that takes the
     // pictures of that screen.

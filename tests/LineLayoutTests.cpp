@@ -44,7 +44,7 @@ void surroundsTheArea() {
     for (const unsigned dpi : {96U, 192U, 288U}) {
         const int width = static_cast<int>(dpi / 96);
         const auto pixels = drawn(Area, dpi);
-        const int side = 3 * width;
+        const int side = DoubleOutline::wholeWidth(width);  // the edges are as thin at every scaling
         CHECK(pixels.size() ==
               static_cast<std::size_t>((Area.width() + 2 * side) * (Area.height() + 2 * side) - Area.width() * Area.height()));
         // From the area outwards: white, the accent, black. Also in the corners.
@@ -53,7 +53,7 @@ void surroundsTheArea() {
                                    std::pair(Area.left - 1, Area.top - 1)}) {
             CHECK(pixels.at({x, y}) == DoubleOutline::InnerColor);
         }
-        CHECK(pixels.at({-280, Area.top - width - 1}) == Accent);
+        CHECK(pixels.at({-280, Area.top - 2}) == Accent && pixels.at({-280, Area.top - width - 1}) == Accent);
         CHECK(pixels.at({Area.left - width - 1, Area.top - width - 1}) == Accent);
         CHECK(pixels.at({-280, Area.top - side}) == DoubleOutline::OuterColor);
         CHECK(pixels.at({Area.right + side - 1, Area.bottom + side - 1}) == DoubleOutline::OuterColor);

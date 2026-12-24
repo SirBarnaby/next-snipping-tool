@@ -76,21 +76,31 @@ void thePanelStaysStill() {
     facts.position = {-1204, 1079};
     facts.area = Size{1920, 1080};
     const auto after = layOutPanel({}, facts, 96, 100, measure);
-    CHECK(before.size.width == after.size.width && before.size.height == after.size.height);
-    CHECK(after.rows.size() == 4 && after.cells.size() == 81 && after.middle.size() == 4);
+    CHECK(after.rows.size() == 4 && after.cells.size() == 81 && !after.middle.line[0].empty());
     CHECK(after.rows[0].valueWords == L"-1204, 1079");
-    CHECK(before.rows[1].valueWords == L"0 x 0" && after.rows[1].valueWords == L"1920 x 1080");
-    CHECK(after.rows[2].valueWords == L"#000000" && !after.rows[2].swatch.empty());
-    CHECK(after.rows[3].valueWords == L"Clipboard only");
+    CHECK(after.rows[1].valueWords == L"#000000" && !after.rows[1].swatch.empty());
+    CHECK(after.rows[2].valueWords == L"Clipboard only");
+    // The size comes with the area, below everything else, so nothing moves.
+    CHECK(before.rows.size() == 3 && after.rows[3].valueWords == L"1920 x 1080");
+    CHECK(before.comes > 0 && after.comes == 0 && before.size.width == after.size.width);
+    CHECK(before.size.height + before.comes == after.size.height && before.cells == after.cells);
+    for (std::size_t i = 0; i < before.rows.size(); ++i) {
+        CHECK(before.rows[i].label == after.rows[i].label && before.rows[i].value == after.rows[i].value);
+    }
 }
 
 void eachPartOfThePanelCanGo() {
     Settings settings;
     settings.panelMagnifier = settings.panelColor = false;
     const auto some = layOutPanel(settings, {}, 96, 100, measure);
-    CHECK(some.cells.empty() && some.middle.empty() && some.rows.size() == 3);
-    settings.panelPosition = settings.panelSize = settings.panelFolder = false;
-    CHECK(layOutPanel(settings, {}, 96, 100, measure).size.width == 0);
+    CHECK(some.cells.empty() && some.middle == look::DoubleOutline{} && some.rows.size() == 2);
+    settings.panelPosition = settings.panelFolder = false;
+    PanelFacts drawing;
+    drawing.area = Size{20, 10};
+    CHECK(layOutPanel(settings, {}, 96, 100, measure).size.width == 0);  // nothing to say until then
+    CHECK(layOutPanel(settings, drawing, 96, 100, measure).rows.size() == 1);
+    settings.panelSize = false;
+    CHECK(layOutPanel(settings, drawing, 96, 100, measure).size.width == 0);
     settings.panelMagnifier = true;
     const auto only = layOutPanel(settings, {}, 96, 100, measure);
     CHECK(only.size.width == only.size.height && only.rows.empty());

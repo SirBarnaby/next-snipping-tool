@@ -1,5 +1,5 @@
-// Draws the preview in each of its states, the toolbar, the panel and the recording bar into PNG
-// files, to judge their look by eye.
+// Draws the preview in each of its states, the toolbar, the panel, the pointer and the recording bar into
+// PNG files, to judge their look by eye.
 //
 //   Pictures <folder>
 
@@ -7,11 +7,15 @@
 
 #include "core/Saving.h"
 #include "core/Settings.h"
+#include "files/Png.h"
 #include "recorder/BarPaint.h"
+#include "theme/AccentLine.h"
 #include "ui/Paint.h"
 #include "ui/Sample.h"
+#include "win/CrossPointer.h"
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -133,6 +137,46 @@ void saveToolbars(const std::filesystem::path& file) {
     }
     probe::require(target->EndDraw(), "drawing the page");
     probe::savePng(*factory.Get(), *page.Get(), file.c_str());
+}
+
+// The pointer on the guide lines, five times as large: at three scalings, over what is dimmed and what
+// isn't, with an accent, without one and with a light one.
+void saveCrosses(const std::filesystem::path& file) {
+    constexpr int Room = 72;
+    constexpr int Times = 5;
+    Fonts fonts;
+    const Image crosses = drawImage({12 * Room, 3 * Room}, fonts, [&](const Canvas& canvas, ID2D1RenderTarget& target) {
+        int row = 0;
+        for (const auto& [side, line] : {std::pair(32, 1), std::pair(48, 2), std::pair(64, 2)}) {
+            int column = 0;
+            for (const std::uint32_t behind : {0x000000U, 0x666666U, 0xFFFFFFU, 0x0078D7U}) {
+                for (const look::Color color : {look::rgb(0x0078D7), look::rgb(0xFFFFFF), look::rgb(0xFFB900)}) {
+                    const Rect room{column * Room, row * Room, (column + 1) * Room - 2, (row + 1) * Room - 2};
+                    const Point at{room.left + Room / 2, room.top + Room / 2};
+                    canvas.fill(room, look::rgb(behind));
+                    const look::Color edge = look::edgeBeside(color);
+                    canvas.fill({room.left, at.y + line, room.right, at.y + line + look::EdgeWidth}, edge);
+                    canvas.fill({at.x + line, room.top, at.x + line + look::EdgeWidth, room.bottom}, edge);
+                    canvas.fill({room.left, at.y, room.right, at.y + line}, color);
+                    canvas.fill({at.x, room.top, at.x + line, room.bottom}, color);
+                    const Point corner{at.x - crossingIn(side), at.y - crossingIn(side)};
+                    canvas.picture({corner.x, corner.y, corner.x + side, corner.y + side}, toBitmap(target, crossPicture(side, line, color)).Get());
+                    ++column;
+                }
+            }
+            ++row;
+        }
+    });
+    Image large(crosses.width() * Times, crosses.height() * Times);
+    for (std::uint32_t y = 0; y < large.height(); ++y) {
+        const auto from = crosses.row(y / Times);
+        const auto to = large.row(y);
+        for (std::size_t x = 0; x < to.size(); ++x) {
+            to[x] = from[x / 4 / Times * 4 + x % 4];
+        }
+    }
+    const auto bytes = files::toPng(large);
+    std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 }
 
 // The recording bar in its states, one row for each way to show it.
@@ -273,6 +317,7 @@ int wmain(int argc, wchar_t** argv) {
         save(variants, {1200, 760}, folder / L"preview-variants.png");
         save(large, {300, 500}, folder / L"preview-large-text.png");
         saveToolbars(folder / L"toolbar-and-panel.png");
+        saveCrosses(folder / L"pointer.png");
         saveBars(folder / L"recording-bar.png");
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

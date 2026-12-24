@@ -277,14 +277,17 @@ std::optional<SnipScene::Panel> SnipScene::panel(const ColorsAround& colorsAroun
 
     const Screen& screen = screenAt(pointer());
     Panel panel{.layout = ui::layOutPanel(facts_.settings, facts, screen.dpi, facts_.textPercent, facts_.measure)};
-    const auto [width, height] = panel.layout.size;
+    const int width = panel.layout.size.width;
     if (width == 0) {
-        return std::nullopt;  // every part of it is switched off
+        return std::nullopt;  // there is nothing to say, or not yet
     }
+    // It stands where it has room for everything, so that it only grows downward and nothing in it moves.
+    const int height = panel.layout.size.height + panel.layout.comes;
     panel.place = facts_.settings.panelInCorner
                       ? placePanelInCorner(screen.area, pointer(), width, height,
                                            look::scaled(look::panel::FromScreenEdge, screen.dpi))
                       : placePanel(screen.area, pointer(), width, height, look::scaled(look::panel::FromPointer, screen.dpi));
+    panel.place.bottom -= panel.layout.comes;
     return panel;
 }
 

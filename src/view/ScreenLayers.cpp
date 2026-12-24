@@ -62,8 +62,9 @@ void ScreenLayers::guide(const std::optional<Point>& crossing) {
     if (crossing && screen_.contains(*crossing)) {
         const auto [x, y] = *crossing;
         const int width = lines_.width;
-        parts = {Rect{screen_.left, y, screen_.right, y + width}, Rect{screen_.left, y + width, screen_.right, y + 2 * width},
-                 Rect{x, screen_.top, x + width, screen_.bottom}, Rect{x + width, screen_.top, x + 2 * width, screen_.bottom}};
+        const int whole = width + look::EdgeWidth;
+        parts = {Rect{screen_.left, y, screen_.right, y + width}, Rect{screen_.left, y + width, screen_.right, y + whole},
+                 Rect{x, screen_.top, x + width, screen_.bottom}, Rect{x + width, screen_.top, x + whole, screen_.bottom}};
     }
     // The edges first, so that the lines cross on top of them.
     fill(guides_[0], edgeColor_, parts[1]);
