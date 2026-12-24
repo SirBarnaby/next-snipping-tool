@@ -3,9 +3,11 @@
 #include "app/Inbox.h"
 #include "app/Menu.h"
 #include "app/Pins.h"
+#include "app/SmallPictures.h"
 #include "app/TrayIcon.h"
 #include "clipboard/Board.h"
 #include "core/FileNames.h"
+#include "core/RecentSnips.h"
 #include "core/Saving.h"
 #include "core/Settings.h"
 #include "core/StartOrder.h"
@@ -22,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace snip::app {
 
@@ -119,6 +122,14 @@ public:
     void saveLast();
     void showPanel(bool shown);  // as chosen while an area is, and it is remembered
     void pinLast();  // the snip or GIF that the last card was about, whether that still shows or not
+    // The newest ones of the last day, for a menu.
+    [[nodiscard]] std::vector<RecentLine> recentLines();
+    // Copies one of them and shows its card again.
+    void bringBack(SnipNumber snip);
+    // The last one that was taken before the app was started.
+    [[nodiscard]] std::optional<Rect> areaBefore() const noexcept { return areaBefore_; }
+    // Says something only if it doesn't work.
+    void copyText(std::wstring words);
     void setSnipping(bool snipping);
     // An area for a recording was chosen. The card from before doesn't come back, unless somebody has
     // to see it.
@@ -127,9 +138,9 @@ public:
     void setRecordingBar(const Rect& place) { preview_.keepClearOf(place); }
     void setAway(bool away);
     void setScreenOff(bool isOff) { rest(Pins::Rest::ScreenIsOff, isOff); }
-    // The process of an editor is gone. One that ended by a fault has lost what was changed.
     // Its window is there now. The card about the same snip or GIF steps aside until it is closed.
     void editorOpened(std::uint64_t recording, bool isSnip);
+    // The process of an editor is gone. One that ended by a fault has lost what was changed.
     void editorEnded(std::uint64_t recording, bool crashed, bool wasSnip = false);
 
     [[nodiscard]] const Saving& saving() const noexcept { return saving_; }
@@ -155,6 +166,7 @@ private:
         std::wstring ownFile;
         // Our copy as it was taken or last saved. What an editor has only copied since is in ownFile.
         std::wstring unchangedFile;
+        std::vector<std::wstring> versions;  // all of our copies there have been
         SavedFile saved;
         Rect place;                // where on the desktop it was snipped
         bool isOpen = false;       // in a window for drawing or in the GIF editor
@@ -167,6 +179,7 @@ private:
         std::shared_ptr<const Image> still;  // as long as a card may need it
         std::function<void()> keepEdited;    // once the GIF that an editor has sent is safe, see Doors
         bool isReleased = false;
+        bool isDeleted = false;  // by the person, from its card
         // Only for a snip
         bool isDrawn = false;  // a window for drawing reads our own copy
     };
@@ -199,6 +212,11 @@ private:
     void copied(SnipNumber snip, bool worked);
     void copyAgain(SnipNumber snip, CopyFor whom = CopyFor::Person);
     void remove(SnipNumber snip);
+    [[nodiscard]] static std::uint64_t momentOf(const Known& known) noexcept;
+    // Those of the last day that have a file, the newest first.
+    [[nodiscard]] std::vector<SnipNumber> recent() const;
+    void rememberRecent();
+    void showPicture(SnipNumber snip, std::shared_ptr<const Image> picture);
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     void saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited);
@@ -252,12 +270,16 @@ private:
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
     std::shared_ptr<const Image> latestPicture_;  // of shown_. For a GIF one picture of it
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
+    std::optional<SnipNumber> toBringBack_;       // the same
+    std::optional<SnipNumber> broughtBack_;       // while the card is about it
+    std::optional<Rect> areaBefore_;
     std::uint64_t cleanedUp_ = 0;                 // when, as Windows keeps the time of files
     std::deque<EditorTrouble> troubles_;  // the first one has the card
     std::optional<Notice> notice_;        // has it next
     std::shared_ptr<const Image> inPreview_;
     std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
 
+    SmallPictures smallPictures_;
     ui::PreviewWindow preview_;
     std::unique_ptr<ShownGif> cardGif_;  // plays in the preview, as long as the card is about it
     std::wstring cardGifFile_;

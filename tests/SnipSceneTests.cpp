@@ -166,6 +166,50 @@ void keysReachEverything() {
     CHECK(closed.state() == State::Closed);
 }
 
+void takesTheLastAreaAgain() {
+    SnipScene first(factsFor());
+    CHECK(!first.act({.kind = Kind::Again}) && first.state() == State::Open);  // there was none yet
+    auto facts = factsFor();
+    facts.last = TakenArea{.area = {100, 200, 300, 260}, .line = {}};
+    SnipScene scene(facts);
+    (void)scene.act({.kind = Kind::Toolbar});  // wherever the keyboard is
+    CHECK(!scene.act({.kind = Kind::Again}) && scene.state() == State::Done && (scene.area() == Rect{100, 200, 300, 260}));
+    facts.isRecording = true;
+    SnipScene recording(facts);
+    CHECK(!recording.act({.kind = Kind::Again}) && recording.isRecording() && recording.state() == State::Done);
+    SnipScene drawing(facts);
+    drawing.moveTo({500, 500});
+    drawing.press();
+    CHECK(!drawing.act({.kind = Kind::Again}) && drawing.state() == State::Open);  // that area is wanted now
+}
+
+void copiesTheColor() {
+    const SnipScene::ColorsAround colors = [](Point at, std::span<std::uint32_t> all) {
+        std::ranges::fill(all, 0xFFFFFFu);
+        all[all.size() / 2] = at.x == 700 ? 0x1A2B3Cu : 0u;
+    };
+    SnipScene scene(factsFor());
+    scene.moveTo({700, 600});
+    CHECK((scene.copyColor(colors) == SnipScene::Wish{.what = Do::CopyColor, .number = 0x1A2B3C}) && scene.state() == State::Closed);
+    CHECK(ui::colorWords(look::rgb(0x1A2B3C)) == L"#1A2B3C" && ui::colorWords(look::rgb(0)) == L"#000000");
+
+    // Never one that nobody sees.
+    SnipScene early(factsFor());
+    CHECK(!early.copyColor({}) && early.state() == State::Open);
+    auto facts = factsFor();
+    facts.settings.panelColor = false;
+    SnipScene without(facts);
+    CHECK(!without.copyColor(colors) && without.state() == State::Open);
+    SnipScene hidden(factsFor());
+    (void)hidden.act({.kind = Kind::Panel});
+    CHECK(!hidden.copyColor(colors));
+    SnipScene like(factsFor(Look::LikeWindows));
+    CHECK(!like.copyColor(colors));
+    SnipScene onToolbar(factsFor());
+    onToolbar.moveTo({960, 20});
+    CHECK(!onToolbar.copyColor(colors));
+}
+
 void likeWindowsHasNoExtras() {
     SnipScene scene(factsFor(Look::LikeWindows));
     CHECK(!scene.guides() && !scene.panel(White) && scene.toolbar().buttons.size() == 5);
@@ -222,6 +266,8 @@ int main() {
     theToolbarTakesItsClicks();
     choosesForARecording();
     keysReachEverything();
+    takesTheLastAreaAgain();
+    copiesTheColor();
     likeWindowsHasNoExtras();
     followsTheFolder();
     fitsEachScreen();

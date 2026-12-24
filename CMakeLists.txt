@@ -73,6 +73,7 @@ add_library(snip_core STATIC
   src/core/PinShape.cpp
   src/core/PreviewMenu.cpp
   src/core/PreviewStay.cpp
+  src/core/RecentSnips.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp
   src/core/Shortcut.cpp
@@ -189,6 +190,7 @@ if(MSVC)
     src/app/Session.cpp
     src/app/Shell.cpp
     src/app/Shortcuts.cpp
+    src/app/SmallPictures.cpp
     src/app/ShownGif.cpp
     src/app/SnipSide.cpp
     src/app/TrayIcon.cpp)

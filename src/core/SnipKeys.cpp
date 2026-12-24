@@ -66,6 +66,8 @@ std::optional<KeyAction> meaning(const KeyEvent& event, const SnipKeys::View& vi
         }
         switch (event.key) {
             case 'E': return KeyAction{.kind = Kind::ExplorerFolder};
+            case 'R': return KeyAction{.kind = Kind::Again};
+            case 'C': return KeyAction{.kind = Kind::Color};
             case key::Tab: return KeyAction{.kind = Kind::Panel};
             case key::F6: return KeyAction{.kind = Kind::Toolbar};
             case key::Escape: return KeyAction{.kind = Kind::Close};

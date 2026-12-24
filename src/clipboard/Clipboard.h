@@ -39,7 +39,7 @@ public:
     void copyFile(SnipNumber snip, std::wstring path) override;
     void fileReady(SnipNumber snip, std::wstring path) override;
     void noFile(SnipNumber snip) override;
-    void copyText(std::wstring words);
+    void copyText(std::wstring words, std::function<void(bool worked)> done = {}) override;
 
     [[nodiscard]] std::optional<SnipNumber> holds() const override;
     [[nodiscard]] std::wstring file() const override;

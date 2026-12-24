@@ -32,7 +32,16 @@ std::vector<TrayItem> trayMenu(const TrayState& state) {
     }
     add(Do::ChooseFolder, std::wstring(text(Text::ChooseFolderMenu)));
 
-    add(Do::Settings, std::wstring(text(Text::Settings)), true);
+    if (!state.recent.empty()) {
+        add(Do::Recent, std::wstring(text(Text::RecentSnips)), true);
+        for (const RecentLine& line : state.recent) {
+            TrayItem& item = add(Do::Recent, line.words);
+            item.number = static_cast<int>(line.snip);
+            item.isInside = true;
+            item.picture = line.picture;
+        }
+    }
+    add(Do::Settings, std::wstring(text(Text::Settings)), state.recent.empty());
     add(Do::Exit, std::wstring(text(Text::Exit)));
     return items;
 }

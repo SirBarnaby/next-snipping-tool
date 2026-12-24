@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <future>
 #include <utility>
 
 namespace snip::app {
@@ -72,7 +73,7 @@ SnipSide::~SnipSide() {
 }
 
 SnipView::Known SnipSide::known() const {
-    return {.settings = app_.settings(), .folder = app_.trayState().chosen, .look = app_.look()};
+    return {.settings = app_.settings(), .folder = app_.trayState().chosen, .look = app_.look(), .areaBefore = app_.areaBefore()};
 }
 
 SnipView::Doors SnipSide::viewDoors() {
@@ -148,8 +149,17 @@ void SnipSide::doWish(const SnipScene::Wish& wish) {
             }
             return;
         case Do::KeepPanel: app_.showPanel(wish.number != 0); return;
+        case Do::CopyColor: app_.copyText(ui::colorWords(look::rgb(static_cast<std::uint32_t>(wish.number)))); return;
         default: return;
     }
+}
+
+// On the view's thread. The app is hardly ever busy for this long, and then the menu does without.
+std::vector<RecentLine> SnipSide::recent() {
+    const auto answer = std::make_shared<std::promise<std::vector<RecentLine>>>();
+    auto lines = answer->get_future();
+    app_.later([this, answer] { answer->set_value(app_.recentLines()); });
+    return lines.wait_for(400ms) == std::future_status::ready ? lines.get() : std::vector<RecentLine>{};
 }
 
 // On the view's thread, which waits for the menu.
@@ -160,7 +170,9 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
         const std::scoped_lock lock(mutex_);
         state = state_;
     }
-    const auto items = wish.what == Do::FolderMenu ? folderMenu(state) : wish.what == Do::DelayMenu ? delayMenu() : toolbarMenu();
+    const auto items = wish.what == Do::FolderMenu  ? folderMenu(state)
+                       : wish.what == Do::DelayMenu ? delayMenu()
+                                                    : toolbarMenu(recent());
     const auto chosen = showMenu(owner, {wish.below.left, wish.below.bottom}, linesOf(items), Opens::Below);
     if (!chosen) {
         return;
@@ -179,6 +191,10 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
             if (const auto path = pickFolder(owner)) {
                 app_.later([this, folder = folderAt(*path)] { app_.chooseFolder(folder); });
             }
+            return;
+        case ViewItem::Do::Recent:
+            view_->close();
+            app_.later([this, snip = static_cast<SnipNumber>(item.number)] { app_.bringBack(snip); });
             return;
         case ViewItem::Do::SnipLater: view_->openLater(std::chrono::seconds(item.number)); return;
         default:

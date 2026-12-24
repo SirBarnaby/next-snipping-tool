@@ -17,6 +17,14 @@ struct SnipWindow {
     Rect area;
 };
 
+// One that was taken, to take it again. Only a freeform snip has a line.
+struct TakenArea {
+    Rect area;
+    std::vector<Point> line;
+
+    friend bool operator==(const TakenArea&, const TakenArea&) = default;
+};
+
 // Choosing what to snip: with the mouse, a pen, a finger or the arrow keys. It draws nothing and
 // asks Windows nothing. It is told what happens and says what is chosen.
 class Choosing {
@@ -33,6 +41,9 @@ public:
     void press();
     void release();
     void leave() noexcept { state_ = State::Closed; }  // the right button, or Esc
+    // Takes this one at once. Only the part of it that a screen shows, since a screen may be gone or
+    // smaller by now. Without any it changes nothing.
+    void takeAgain(const TakenArea& last);
     // The arrow keys, Enter and Space, and Esc. Others are for the toolbar and the folders. True
     // if the pointer has to follow to pointer().
     bool act(KeyAction::Kind action, bool isRepeat);
@@ -57,6 +68,7 @@ private:
     Point pointer_;
     std::optional<Point> start_;
     std::vector<Point> line_;
+    std::optional<Rect> again_;
     int steps_ = 0;  // how often an arrow key has repeated
     State state_ = State::Open;
 };

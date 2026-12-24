@@ -58,6 +58,8 @@ public:
         Settings settings;
         std::optional<std::wstring> folder;  // the name of the one in use
         WindowsLook look;
+        // The last one of before the app was started. After that the view knows it by itself.
+        std::optional<Rect> areaBefore = {};
 
         friend bool operator==(const Known&, const Known&) = default;
     };
@@ -118,6 +120,7 @@ private:
     void add(std::function<void()> work) { inbox_->add([this, work = std::move(work)] { attempt(work); }); }
 
     void act(const KeyAction& action);
+    [[nodiscard]] SnipScene::ColorsAround colorsHere() const;
     void answer();
     void prepare();
     void release();
@@ -164,6 +167,7 @@ private:
     bool isPrepared_ = false;  // the keys for it are held
     std::optional<Open> open_;
     std::vector<Pending> pending_;
+    std::optional<TakenArea> last_;
     std::optional<Time> opensAt_;
     std::optional<Time> looksAgainAt_;  // after a fault of the graphics chip
     bool isDirty_ = false;

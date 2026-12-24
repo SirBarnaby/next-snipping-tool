@@ -191,7 +191,8 @@ bool isAsItWas(const Image& snip, const Rect& area, const Image& screen) {
 
 class Journey {
 public:
-    Journey(const fs::path& folder, fs::path program) : saved(folder / L"Client work"), elsewhere(folder / L"Elsewhere"), program_(std::move(program)) {
+    Journey(const fs::path& its, fs::path program)
+        : results(its), saved(its / L"Client work"), elsewhere(its / L"Elsewhere"), program_(std::move(program)) {
         fs::create_directories(saved);
         fs::create_directories(elsewhere);
     }
@@ -241,6 +242,7 @@ public:
         return filesIn(folder).size();
     }
 
+    fs::path results;
     fs::path saved;
     fs::path elsewhere;
     Reader reader;
@@ -343,7 +345,11 @@ void takesAllOfIt(const Journey& journey) {
     if (expect(journey.waitForFiles(before + 1, journey.saved) == before + 1, "the whole screen is saved")) {
         const auto picture = journey.pictureIn(journey.filesIn(journey.saved).back());
         const Rect whole{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
-        expect(picture && isCutFrom(*picture, whole), "without the toolbar, the preview or the pointer in it");
+        // The taskbar lies above the paper.
+        RECT work{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        const auto wanted = [&](int x, int y) { return snip::capture::toRect(work).contains({x, y}) ? colorAt(x, y) : pixelOf(*picture, x, y); };
+        expect(picture && isLike(*picture, whole, "the paper", wanted), "without the toolbar, the preview or the pointer in it");
     }
     // Esc takes nothing.
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
@@ -414,7 +420,9 @@ struct Speed {
     double window = 0;
     double dimmed = 0;
 };
-Speed timeOne(const std::function<bool()>& isThere) {
+// `isSeen` if pictures of the screen show it. Ours is missing from them, so that it is never in a snip.
+// It comes with the screen dimmed already, so that is there with the next picture Windows shows.
+Speed timeOne(const std::function<bool()>& isThere, bool isSeen) {
     HDC const screen = GetDC(nullptr);
     const Point place{150, 600};  // nothing of either tool ever lies there
     const auto brightness = [&] { return GetGValue(GetPixel(screen, place.x, place.y)); };
@@ -434,6 +442,10 @@ Speed timeOne(const std::function<bool()>& isThere) {
         if (speed.window == 0 && isThere()) {
             speed.window = since();
         }
+        if (!isSeen && speed.window != 0) {
+            DwmFlush();
+            speed.dimmed = since();
+        }
         if (speed.dimmed == 0 && brightness() < bright * 6 / 10) {
             speed.dimmed = since();
         }
@@ -446,6 +458,103 @@ Speed timeOne(const std::function<bool()>& isThere) {
     tap(VK_ESCAPE);
     sleepFor(1200);
     return speed;
+}
+
+// A menu opens where the pointer is. Pictures of the screen have it, though not our view behind it.
+Reader::Part lineIn(const Journey& journey, const wchar_t* begins) {
+    std::optional<Reader::Part> line;
+    waitUntil([&] {
+        for (HWND menu = nullptr; (menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr;) {
+            if (const auto all = journey.reader.all(menu, UIA_MenuItemControlTypeId, begins); IsWindowVisible(menu) && !all.empty()) {
+                line = all.front();
+                return true;
+            }
+        }
+        return false;
+    }, 4000);
+    if (!line) {
+        throw Missing("a line of a menu is missing");
+    }
+    return *line;
+}
+
+void bringsOneBack(const Journey& journey) {
+    const auto before = journey.filesIn(journey.saved).size();
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    const auto button = journey.reader.find(journey.window(L"SnippingView", "the view doesn't come"), UIA_ButtonControlTypeId, L"Full screen snip");
+    if (!button) {
+        throw Missing("the toolbar isn't there");
+    }
+    glideTo(middleOf(button->place));
+    sendMouse(MOUSEEVENTF_RIGHTDOWN);
+    sendMouse(MOUSEEVENTF_RIGHTUP);
+    glideTo(middleOf(lineIn(journey, L"Recent snips").place));
+    // The newest one. Every time has a colon or a point in it, so any line of that menu is one of them.
+    Rect list;
+    const bool hasOpened = waitUntil([&] {
+        for (HWND menu = nullptr; (menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr;) {
+            const auto all = journey.reader.all(menu, UIA_MenuItemControlTypeId);
+            if (IsWindowVisible(menu) && !all.empty() && all.front().name != L"Recent snips") {
+                list = placeOf(menu);
+                say("        %zu lines, the first \"%ls\"\n", all.size(), all.front().name.c_str());
+                expect(all.size() == 10, "the list has the newest ten");
+                return true;
+            }
+        }
+        return false;
+    }, 4000);
+    if (!expect(hasOpened, "the list opens")) {
+        tap(VK_ESCAPE, 4);
+        return;
+    }
+    sleepFor(500);
+    const auto picture = snip::files::toPng(pictureOfTheScreen());
+    (void)snip::files::writeNew((journey.results / L"recent snips.png").wstring(), picture);
+    glideTo({(list.left + list.right) / 2, list.top + 20});
+    clickAt({(list.left + list.right) / 2, list.top + 20});
+    expect(waitUntil([] { return seenWindow(L"SnippingView") == nullptr; }), "choosing one closes the view");
+    HWND const card = journey.window(L"SnippingPreview", "its card doesn't come back");
+    expect(journey.reader.find(card, UIA_TextControlTypeId, L"Copied", false).has_value(), "its card comes back and says that it is copied");
+    expect(journey.filesIn(journey.saved).size() == before, "and nothing new is saved");
+}
+
+// R takes the last area again, and C copies the color under the pointer.
+void pressesItsKeys(const Journey& journey) {
+    const Rect area{420, 330, 640, 470};
+    auto before = journey.filesIn(journey.saved).size();
+    journey.take(area);
+    (void)journey.waitForFiles(before + 1, journey.saved);
+    before = journey.filesIn(journey.saved).size();
+    glideTo({1200, 800});
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    (void)journey.window(L"SnippingView", "the view doesn't come");
+    tap('R');
+    if (expect(journey.waitForFiles(before + 1, journey.saved) == before + 1, "R takes the last area again")) {
+        const auto picture = journey.pictureIn(journey.filesIn(journey.saved).back());
+        expect(picture && isCutFrom(*picture, area), "exactly that one");
+    }
+    const Point at{777, 555};
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    (void)journey.window(L"SnippingView", "the view doesn't come");
+    glideTo(at);
+    sleepFor(300);  // until the panel shows it
+    const Point here = pointerNow();
+    tap('C');
+    expect(waitUntil([] { return seenWindow(L"SnippingView") == nullptr; }, 3000), "C closes the view");
+    sleepFor(300);
+    std::wstring words;
+    if (OpenClipboard(nullptr)) {
+        if (HANDLE const data = GetClipboardData(CF_UNICODETEXT)) {
+            words = static_cast<const wchar_t*>(GlobalLock(data));
+            GlobalUnlock(data);
+        }
+        CloseClipboard();
+    }
+    wchar_t wanted[8]{};
+    std::swprintf(wanted, std::size(wanted), L"#%06X", colorAt(here.x, here.y) & 0xFFFFFF);
+    say("        the clipboard has \"%ls\", and there is %ls\n", words.c_str(), wanted);
+    expect(words == wanted, "and has copied the color under the pointer");
+    expect(journey.filesIn(journey.saved).size() == before + 1, "without taking a snip");
 }
 
 void timesBoth() {
@@ -465,7 +574,7 @@ void timesBoth() {
         for (const bool isOurs : {true, false}) {
             isOurs ? store.save(ours, windows) : store.save(windows, ours);
             sleepFor(600);
-            speeds[isOurs ? 0 : 1].push_back(timeOne(isOurs ? std::function<bool()>(isOursThere) : isWindowsThere));
+            speeds[isOurs ? 0 : 1].push_back(timeOne(isOurs ? std::function<bool()>(isOursThere) : isWindowsThere, !isOurs));
         }
     }
     store.save(ours, windows);
@@ -527,6 +636,8 @@ int wmain(int argc, wchar_t** argv) {
             {"The whole screen, and nothing", [&] { takesAllOfIt(journey); }},
             {"A pin", [&] { pinsOne(journey); }},
             {"From the preview into File Explorer", [&] { dragsOutOfThePreview(journey); }},
+            {"One of the recent snips", [&] { bringsOneBack(journey); }},
+            {"The same area, and a color", [&] { pressesItsKeys(journey); }},
             {"Beside Windows' own tool, in turns", [] { timesBoth(); }},
         };
         for (const auto& [name, step] : steps) {

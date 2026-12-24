@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Image.h"
+#include "core/RecentSnips.h"
 #include "core/Saving.h"
 #include "files/Disk.h"
 
@@ -69,8 +70,13 @@ public:
     SnipFiles& operator=(const SnipFiles&) = delete;
 
     [[nodiscard]] const std::vector<Left>& leftFromBefore() const noexcept { return left_; }
-    // Numbers below this are taken by what was left.
-    [[nodiscard]] SnipNumber firstFreeNumber() const noexcept { return static_cast<SnipNumber>(left_.size()) + 1; }
+    // What remember() was given last, before the app was started again. Those have numbers too, and
+    // everything can be done with them. What was left isn't in here once more.
+    [[nodiscard]] const std::vector<RecentSnip>& recentFromBefore() const noexcept { return recent_; }
+    // Numbers below this are taken.
+    [[nodiscard]] SnipNumber firstFreeNumber() const noexcept {
+        return static_cast<SnipNumber>(left_.size() + recent_.size()) + 1;
+    }
 
     // A new snip. `stem` is its name without the ending.
     void add(SnipNumber snip, std::shared_ptr<const Image> picture, std::wstring stem, Moment taken,
@@ -96,9 +102,13 @@ public:
     void keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& saved);
 
     // Nobody needs our own copy any more. It stays all the same if it still waits for its folder.
-    void dropOwn(SnipNumber snip);
+    // `versions` are all that kept() has told of, since an older one can still lie there.
+    void dropOwn(SnipNumber snip, std::vector<std::wstring> versions = {});
     // The person has deleted the file that it was saved as.
     void forgetSaved(SnipNumber snip);
+
+    // Writes the list of what can still be brought back, for the next start.
+    void remember(std::vector<RecentSnip> recent);
 
     // Removes our own copies that are older than a day, or all but the last minute's. What waits
     // to be saved stays, and so do the files that are still needed, such as the clipboard's.
@@ -121,6 +131,9 @@ private:
     void hand(std::function<void()> work);
     void run() noexcept;
     void findLeft();
+    void findRecent();
+    // A small file of ours, which is there whole or not at all.
+    [[nodiscard]] DWORD writeWords(const std::wstring& path, const std::wstring& words);
 
     // `folder` is where it is still to be saved, or null.
     [[nodiscard]] DWORD putOwn(SnipNumber snip, Item& item, Version version, const std::wstring& ending, const Folder* folder,
@@ -142,11 +155,13 @@ private:
     Events events_;
     WriteNew write_;
     std::vector<Left> left_;
+    std::vector<RecentSnip> recent_;
     std::map<SnipNumber, Item> items_;  // only on the thread, once it runs
 
     std::mutex mutex_;
     std::condition_variable changed_;
     std::deque<std::function<void()>> work_;
+    std::optional<std::vector<RecentSnip>> toRemember_;  // the newest list, once for all that wait
     bool isBusy_ = false;
     bool isEnding_ = false;
     // The program ends, so only what isn't on our own disk yet is still written.

@@ -209,6 +209,38 @@ void takesWhatIsDragged(const graphics::Device& device) {
     CHECK(tested.taken.size() == 2);
 }
 
+void takesTheSameAreaAgain(const graphics::Device& device) {
+    Tested tested(device);
+    tested.key(Kind::Snip);
+    tested.key(Kind::Again);
+    CHECK(tested.isOpen);  // nothing was taken yet
+    tested.showBoth();
+    tested.drag({6100, 200}, {6400, 350});
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }));
+    tested.key(Kind::Snip);
+    tested.showBoth();
+    tested.key(Kind::Again);
+    CHECK(tested.until([&] { return tested.taken.size() == 2; }) && !tested.isOpen);
+    CHECK((tested.taken[1].where == Rect{6100, 200, 6400, 350}) && isCutFrom(tested.taken[1]));
+}
+
+void copiesAColor(const graphics::Device& device) {
+    Tested tested(device);
+    tested.key(Kind::Snip);
+    tested.mouse(WM_MOUSEMOVE, {6300, 400});
+    tested.key(Kind::Color);
+    CHECK(tested.isOpen && tested.wishes.empty());  // there is no picture yet to read it from
+    tested.showBoth();
+    // The panel comes once the picture was read back from the graphics chip.
+    CHECK(test::waitFor(
+        [&] {
+            tested.key(Kind::Color);
+            return !tested.isOpen;
+        },
+        test::sleepBriefly));
+    CHECK(tested.wishes.size() == 1 && tested.wishes[0].what == Do::CopyColor && tested.taken.empty());
+}
+
 void waitsForItsPictures(const graphics::Device& device) {
     // S comes before any picture, and the mouse is let go before too.
     Tested tested(device);
@@ -464,6 +496,8 @@ int main() {
     if (!screens.empty()) {
         const auto device = graphics::createDevice(screens.front().adapter.Get());
         takesWhatIsDragged(device);
+        takesTheSameAreaAgain(device);
+        copiesAColor(device);
         waitsForItsPictures(device);
         showsWhatIsChosen(device);
         drawsByHand(device);

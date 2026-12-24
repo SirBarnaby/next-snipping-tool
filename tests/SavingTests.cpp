@@ -460,6 +460,51 @@ void aLateGifHasACardOfItsOwn() {
     CHECK(saving.ownCard() == 3 && (saving.saveShown() == SaveJob{3, Screenshots}));
 }
 
+void bringsAnOlderOneBack() {
+    Saving saving(Screenshots);
+    saving.choose(ClientWork);
+    (void)take(saving, 1);
+    (void)take(saving, 2);
+    CHECK(shown(saving) == L"2 saved to Client work | Stop saving, Pin, Draw, Move");
+    saving.cameBack(1, true);
+    CHECK(shown(saving) == L"Copied | Pin, Draw, Move" && saving.ownCard() == 1);
+    saving.copied(false);
+    CHECK(shown(saving).starts_with(L"Couldn't copy."));
+    saving.cardClosed();
+    CHECK(shown(saving) == L"nothing" && saving.chosen() == ClientWork);  // the card from before isn't news any more
+
+    saving.choose(std::nullopt);
+    saving.cardClosed();
+    (void)take(saving, 3);
+    (void)take(saving, 4);
+    saving.cameBack(3, false);  // it is only a copy so far
+    CHECK(shown(saving) == L"Copied | Save to Client work, Pin, Draw");
+    const auto job = saving.saveShown();
+    CHECK((job == SaveJob{3, ClientWork}) && !saving.chosen());
+    CHECK(shown(saving) == L" | Pin, Draw, Move");
+    saving.saved(3);
+    CHECK(shown(saving) == L"Saved to Client work | Pin, Draw, Move");
+    saving.moved(3, Receipts);
+    CHECK(shown(saving) == L"Saved to Receipts | Pin, Draw, Move");
+    saving.moved(3, Screenshots);
+    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move");
+    saving.failed(3, SaveFailure::DiskFull);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Screenshots."));
+
+    // It lies over that card, and gives way to a new snip.
+    CHECK(saving.failing() == 3);
+    saving.cameBack(4, false);
+    CHECK(shown(saving).starts_with(L"Copied |") && !saving.failing());
+    saving.cardClosed();
+    CHECK(shown(saving).starts_with(L"Couldn't save to Screenshots.") && saving.failing() == 3);
+    saving.cardClosed();
+    saving.cameBack(4, false);
+    (void)take(saving, 5);
+    CHECK(shown(saving) == L"Copied | Save to Screenshots, Pin, Draw" && !saving.ownCard());
+    saving.cardClosed();
+    CHECK(shown(saving) == L"nothing");
+}
+
 void aRecordingCanComeToNothing() {
     Saving saving(Screenshots);
     saving.gifStopped(1, {});
@@ -507,5 +552,6 @@ int main() {
     aGifCountsInItsSeries();
     aLateGifHasACardOfItsOwn();
     aRecordingCanComeToNothing();
+    bringsAnOlderOneBack();
     return snip::test::checkResult();
 }
