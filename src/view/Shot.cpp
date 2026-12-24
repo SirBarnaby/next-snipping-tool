@@ -120,11 +120,26 @@ void Shot::fix() {
     }
 }
 
+Image Shot::pixelsOf(const Part& part, const capture::ScreenPicture& picture) {
+    capture::PictureReader& reader = readerFor(part.device);
+    if (picture.hasPointer) {
+        try {
+            return part.readApart ? part.readApart(part.area) : reader.read(picture, picture.whole());
+        } catch (const std::exception&) {
+            // The PC was locked just now, or Windows asks for an administrator. A snip with the pointer in it
+            // is better than none.
+            capture::ScreenPicture asItCame = picture;
+            asItCame.hasPointer = false;
+            return reader.read(asItCame, picture.whole());
+        }
+    }
+    return reader.read(picture, picture.whole());
+}
+
 void Shot::read(std::size_t screen) {
     const Part& part = parts_[screen];
     const auto picture = part.picture->picture();
-    auto pixels = std::make_shared<const Image>(picture->hasPointer && part.readApart ? part.readApart(part.area)
-                                                                                      : readerFor(part.device).read(*picture, picture->whole()));
+    auto pixels = std::make_shared<const Image>(pixelsOf(part, *picture));
     auto shown = isShownAsItCame(*picture) ? nullptr : toShow(part, *pixels);
     {
         const std::scoped_lock lock(mutex_);

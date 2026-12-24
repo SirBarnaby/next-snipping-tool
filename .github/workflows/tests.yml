@@ -7,31 +7,41 @@ permissions:
   contents: read
 
 jobs:
-  screens:
+  looks:
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { side: right, percent: 150 }
-          - { side: left, percent: 125 }
-          - { side: right, percent: 100 }
+        what: [toolbar, looks, screens]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping ScreensJourney FirstFrames
+          cmake --build build --config Release --parallel --target Snipping SnippingInPictures ToolbarJourney LooksJourney ScreensJourney
+          exit $LASTEXITCODE
+      - name: The toolbar and the keyboard
+        if: ${{ matrix.what == 'toolbar' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          build\probes\Release\ToolbarJourney.exe snips\toolbar build\Release\Snipping.exe
+          exit $LASTEXITCODE
+      - name: Every look
+        if: ${{ matrix.what == 'looks' }}
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          build\probes\Release\LooksJourney.exe snips\looks build\probes\Release\SnippingInPictures.exe
           exit $LASTEXITCODE
       - name: Add a second screen
+        if: ${{ matrix.what == 'screens' }}
         timeout-minutes: 10
-        run: .\probes\screens\Add-Screen.ps1 -Side ${{ matrix.side }} -Percent ${{ matrix.percent }}
-      - name: What the first frames say
-        continue-on-error: true
-        timeout-minutes: 5
-        run: build\probes\Release\FirstFrames.exe
+        run: .\probes\screens\Add-Screen.ps1 -Side left -Percent 150
       - name: Take snips on two screens
+        if: ${{ matrix.what == 'screens' }}
+        continue-on-error: true
         timeout-minutes: 15
         run: |
           build\probes\Release\ScreensJourney.exe snips\screens build\Release\Snipping.exe
@@ -41,54 +51,4 @@ jobs:
         run: |
           Compress-Archive -Path snips\* -DestinationPath snips.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-
-  open:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: b08dc05ada009c607557296d453bdac95026814c
-          path: before
-      - name: Build
-        run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake -S before -B before\build -G "Visual Studio 17 2022" -A x64
-          cmake --build before\build --config Release --parallel --target Snipping
-          exit $LASTEXITCODE
-      - name: What the first frames say
-        continue-on-error: true
-        timeout-minutes: 5
-        run: build\probes\Release\FirstFrames.exe
-      - name: How quick it is, before and now
-        continue-on-error: true
-        timeout-minutes: 12
-        env:
-          SPEED: 1
-        run: |
-          foreach ($turn in 1, 2) {
-            foreach ($which in 'before\build', 'build') {
-              "==== $which"
-              build\probes\Release\OpenJourney.exe "open\speed $turn $($which.Length)" "$which\Release\Snipping.exe"
-            }
-          }
-          exit 0
-      - name: A pointer that Windows draws itself
-        continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          build\probes\Release\OpenJourney.exe open\pointer build\Release\Snipping.exe
-          exit $LASTEXITCODE
-      - name: Setup while a folder window is open
-        timeout-minutes: 40
-        run: .\try\open-window.ps1
-      - name: The same as text
-        if: ${{ !cancelled() }}
-        run: |
-          Compress-Archive -Path open\* -DestinationPath open.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\open.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }

@@ -16,6 +16,7 @@
 #include "files/Png.h"
 #include "recorder/RecordingFiles.h"
 #include "settings/SettingsStore.h"
+#include "win/PcLock.h"
 
 #include <windows.h>
 
@@ -396,7 +397,7 @@ void tellsWhenThePersonIsAway(const std::wstring& name) {
     std::vector<bool> heard;
     int endings = 0;
     const Session session({.away = [&](bool away) { heard.push_back(away); }, .ending = [&] { ++endings; }}, name + L"away");
-    if (isLocked()) {
+    if (isPcLocked()) {
         CHECK(heard == std::vector{true});
         SendMessageW(session.window(), WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK, 0);
     }

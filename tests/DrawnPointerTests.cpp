@@ -14,6 +14,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -180,6 +182,16 @@ void saysThatItIsInThePicture() {
     CHECK(drawn.picture->hasPointer && namesAll(drawn) && drawn.pointer.visible);
 }
 
+// The PC was locked before anybody could read it.
+void givesNoPixelsOfSomethingElse() {
+    const graphics::Device device = graphics::createDevice();
+    capture::PictureReader reader(device, [](const Rect&) -> Image { throw std::system_error(ERROR_ACCESS_DENIED, std::system_category()); });
+    const capture::ScreenPicture picture{.texture = graphics::makeTexture(device, 300, 200, false), .screen = Place, .hasPointer = true};
+    const Rect part{1, 2, 3, 4};
+    CHECK(throws<std::system_error>([&] { (void)reader.read(picture, part); }));
+    CHECK(throws<std::system_error>([&] { reader.read(picture, std::span(&part, 1), [](const Rect&, const std::byte*, std::size_t) { CHECK(false); }); }));
+}
+
 void waitsWhileItIsInDoubt() {
     // Long redraws, so that this holds on a busy PC as well.
     Desk desk(20s);
@@ -190,6 +202,7 @@ void waitsWhileItIsInDoubt() {
     // It has come from another screen, and Windows says so a little later.
     desk.put(Point{50, 60});
     desk.show(0x0000F0, RECT{5, 6, 7, 8});
+    desk.show(0x0000F1, RECT{100, 110, 120, 130});
     while (!desk.duplication->isTaken()) {
         std::this_thread::sleep_for(1ms);
     }
@@ -197,7 +210,9 @@ void waitsWhileItIsInDoubt() {
     CHECK(listener.count() == 1);
     desk.duplication->add({.pointer = POINT{50, 60}});
     const auto after = listener.waitFor(2);
-    CHECK(after.pictureChanged && !after.picture->hasPointer && isOnly(after, Rect(5, 6, 7, 8)));
+    CHECK(after.pictureChanged && !after.picture->hasPointer);
+    // Everything that was new meanwhile, and nothing else
+    CHECK(after.changed.size() == 2 && after.changed[0] == Rect(5, 6, 7, 8) && after.changed[1] == Rect(100, 110, 120, 130));
     CHECK(after.pointer.visible && after.pointer.corner == Point(50, 60));
 }
 
@@ -210,5 +225,6 @@ int main() {
     tellsThemApart();
     saysThatItIsInThePicture();
     waitsWhileItIsInDoubt();
+    givesNoPixelsOfSomethingElse();
     return checkResult();
 }

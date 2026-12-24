@@ -134,7 +134,8 @@ public:
     // After a screen has come or gone, when Windows may have moved it.
     void coverAll() const {
         const Rect place = allScreens();
-        SetWindowPos(window_, nullptr, place.left, place.top, place.width(), place.height(), SWP_NOACTIVATE | SWP_NOZORDER);  // pins stay above it
+        // It stays below whatever lies above it, such as a pin.
+        SetWindowPos(window_, nullptr, place.left, place.top, place.width(), place.height(), SWP_NOACTIVATE | SWP_NOZORDER);
         sleepFor(1000);
     }
 

@@ -305,8 +305,7 @@ void movesAPin(const Journey& journey) {
         journey.paper.coverAll();
         if (expect(left.size() == 1, "the second screen is off")) {
             sayWhere("the pin", placeOf(pin));
-            const Rect seen = placeOf(pin).intersected(left[0].area);
-            expect(IsWindowVisible(pin) && seen.width() >= 40 && seen.height() >= 40, "the pin comes to the screen that is left");
+            expect(IsWindowVisible(pin) && isIn(pictureOfPin(pin, area), left[0].area), "the pin comes to the screen that is left, as a whole");
             startOn(journey, left[0]);
             takeAndCompare(journey, left[0].inside({121, 133, 383, 295}), "a snip there works as before");
             expectCardOn(journey, left[0]);
@@ -320,6 +319,8 @@ void movesAPin(const Journey& journey) {
     expect(button && isIn(button->place, again[1].area), "once it is on again, the toolbar comes there");
     takeAndCompare(journey, again[1].inside({641, 653, 1012, 905}), "and a snip there is right, pixel by pixel");
     expectCardOn(journey, again[1]);
+    sayWhere("the pin", placeOf(pin));
+    expect(pictureOfPin(pin, area) == area, "and the pin is back in its place");
     const Rect last = placeOf(pin);
     clickAt(middleOf(last));  // it has the keyboard then
     tap(VK_ESCAPE);

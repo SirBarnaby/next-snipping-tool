@@ -1,11 +1,11 @@
 #include "app/Session.h"
 
 #include "win/HiddenWindow.h"
+#include "win/PcLock.h"
 
 #include <wtsapi32.h>
 
 #include <cstring>
-#include <memory>
 #include <utility>
 
 namespace snip::app {
@@ -16,16 +16,6 @@ constexpr wchar_t WindowClass[] = L"SnippingSession";
 
 }  // namespace
 
-bool isLocked() noexcept {
-    wchar_t* memory = nullptr;
-    DWORD size = 0;
-    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx, &memory, &size)) {
-        return false;
-    }
-    const Owned<wchar_t*, WTSFreeMemory> owned(memory);
-    return reinterpret_cast<const WTSINFOEXW*>(owned.get())->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
-}
-
 Session::Session(Events events, const std::wstring& apart)
     : events_(std::move(events)),
       // A message-only window wouldn't hear that Windows shuts down.
@@ -34,7 +24,7 @@ Session::Session(Events events, const std::wstring& apart)
     // Windows says at once how it is now.
     screen_.reset(RegisterPowerSettingNotification(window_, &GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE));
     // It may have been started again after a fault while the PC is locked.
-    set(Locked, isLocked());
+    set(Locked, isPcLocked());
 }
 
 Session::~Session() {

@@ -75,8 +75,8 @@ snip_add_probe(SeriesJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 sh
 # The toolbar and its menus, and everything with the keyboard alone.
 snip_add_probe(ToolbarJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
 
+# The settings with the mouse, and pictures of all our windows in every look that Windows can have.
+snip_add_probe(LooksJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
+
 # Two screens at different scalings. The second one has to be there.
 snip_add_probe(ScreensJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shcore shell32 uiautomationcore windowscodecs)
-
-snip_add_probe(OpenJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
-snip_add_probe(FirstFrames snip_link d3d11 dxgi)
