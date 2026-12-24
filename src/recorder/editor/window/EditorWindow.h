@@ -3,6 +3,7 @@
 #include "app/Inbox.h"
 #include "controls/ControlsWindow.h"
 #include "controls/SaveQuestion.h"
+#include "recorder/Background.h"
 #include "recorder/editor/EditorLife.h"
 #include "recorder/editor/EditorModel.h"
 #include "recorder/editor/EditorWords.h"
@@ -117,6 +118,7 @@ private:
     xaml::Controls::Grid content_;
     app::Inbox inbox_;
     EditorModel model_;
+    BackgroundThreads background_;
     gif::EncodingThreads threads_;
     FinishedGif gif_;
     EditorLife life_;

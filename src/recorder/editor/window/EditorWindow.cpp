@@ -81,9 +81,9 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app)
       content_(load(WindowMarkup)),
       model_(setup.recording.clip, setup.recording.edited),
       threads_(std::min(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), MostThreads),
-               workInTheBackground),
+               [this] { background_.join(); }),
       gif_(setup.recording.latest(), setup.recording.gifBytes, setup.newFile, threads_,
-           [this] { inbox_.add([this] { showFinished(); }); }, FinishedGif::ShortestWait, workInTheBackground),
+           [this] { inbox_.add([this] { showFinished(); }); }, FinishedGif::ShortestWait, [this] { background_.join(); }),
       life_(model_,
             {.recording = setup.recording.number,
              .recorded = setup.recording.latest(),
@@ -654,6 +654,7 @@ void EditorWindow::show() {
 void EditorWindow::end() { window_.close(); }
 
 void EditorWindow::tellAboutSaving() {
+    background_.hurry(life_.isBusy());
     window_.setTitle(titleWords(life_.place()));
     showButtons();
     showProblem();

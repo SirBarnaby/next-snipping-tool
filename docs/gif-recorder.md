@@ -283,8 +283,10 @@ The encoder reads frames from this store. When it falls behind, the recording go
 | The capture's | The app's | Notes the look and wakes the reader. The capture holds its lock meanwhile, so nothing is read here |
 | Reader | Normal | Brings the recorded area into memory and hands it on. Only this thread tells the pipeline that nothing more comes |
 | Storing | Normal | Packs the pictures. A picture that finds no room is lost, so this one doesn't step back for others |
-| Writing, encoding | Below normal | The GIF can wait |
+| Writing, encoding | Below normal, and normal from Stop on | The GIF can wait until somebody waits for it |
 | The app's | | Makes the session and gets its reports, one at a time, through a window that nobody sees. It may let go of the session in one |
+
+After Stop the priority matters: while other programs keep every core busy, Windows hardly ever runs a thread that steps back. A clip of 18 frames took 33 seconds to finish then, and takes half a second now. The editor does the same while a GIF is being saved or copied.
 
 All but one of the PC's cores encode, at least two. While pictures still come, about half of them rest, or they would slow down the storing.
 

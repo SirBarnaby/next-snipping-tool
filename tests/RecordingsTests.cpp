@@ -8,6 +8,10 @@
 #include "OnWindows.h"
 #include "recorder/Recordings.h"
 #include "win/Clock.h"
+#include "win/Handle.h"
+
+#include <windows.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -339,6 +343,44 @@ void forgetsWhatWasCanceled(const std::filesystem::path& folder) {
     CHECK(app.files() == 0);
 }
 
+// How many threads of this process step back for others.
+int backgroundThreads() {
+    int count = 0;
+    THREADENTRY32 entry{.dwSize = sizeof entry};
+    const Handle all(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
+    for (BOOL isThere = Thread32First(all.get(), &entry); isThere; isThere = Thread32Next(all.get(), &entry)) {
+        const Handle thread(entry.th32OwnerProcessID == GetCurrentProcessId() ? OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ThreadID)
+                                                                              : nullptr);
+        count += thread && GetThreadPriority(thread.get()) == THREAD_PRIORITY_BELOW_NORMAL ? 1 : 0;
+    }
+    return count;
+}
+
+// While other programs keep every core busy, a thread that steps back hardly ever gets to run.
+void hurriesOnceSomebodyWaits(const std::filesystem::path& folder) {
+    App app(folder);
+    MadeUpScreen screen;
+    CHECK(app.start(screen));
+    screen.show({Red, Green});
+    CHECK(backgroundThreads() >= 3);  // those that encode, and the one that writes
+    auto held = screen.hold();
+    screen.show({Blue});
+    app->trayChosen(app->trayLines()[1].number);
+    CHECK(backgroundThreads() >= 3);  // paused, and nobody waits for anything
+    CHECK(app->stop(now()));
+    CHECK(backgroundThreads() == 0);
+    held.unlock();
+    CHECK(app.hears("finished"));
+
+    // Nobody waits for one that is canceled, until it is taken back.
+    CHECK(app.start(screen));
+    screen.show({Red});
+    app->trayChosen(app->trayLines()[2].number);
+    CHECK(app.hears("canceled") && backgroundThreads() >= 3);
+    CHECK(app->undoCancel(app.last("canceled").number));
+    CHECK(app.hears("finished", 2));
+}
+
 void finishesSeveralAtOnce(const std::filesystem::path& folder) {
     App app(folder);
     MadeUpScreen first;
@@ -593,7 +635,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     try {
         for (const auto test : {stopsAndHandsOver, recordsOneAtATime, saysThatItCannotStart, saysThatNothingWasRecorded,
-                                saysWhyItEnded, takesCancelBack, forgetsWhatWasCanceled, finishesSeveralAtOnce,
+                                saysWhyItEnded, takesCancelBack, forgetsWhatWasCanceled, hurriesOnceSomebodyWaits, finishesSeveralAtOnce,
                                 keepsWhatCouldBeWritten, pausesFromTheTray, rescuesWhileTheAppHangs, doesNotWaitForeverToRescue,
                                 finishesBeforeTheAppEnds, finishesBeforeWindowsEnds, cleansUpWhatIsNoGif, keepsItWhileItsEditorIsOpen}) {
             const OwnFolder folder;

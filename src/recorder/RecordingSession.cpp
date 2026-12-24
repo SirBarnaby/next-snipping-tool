@@ -1,7 +1,5 @@
 #include "recorder/RecordingSession.h"
 
-#include "recorder/Background.h"
-
 #include <algorithm>
 #include <exception>
 #include <stdexcept>
@@ -59,7 +57,7 @@ RecordingSession::RecordingSession(ScreenSource source, const Request& request, 
     : source_(std::move(source)),
       events_(std::make_shared<const Events>(std::move(events))),
       window_([this](NoticeWindow::Notice notice) { hear(notice); }),
-      threads_(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), workInTheBackground),
+      threads_(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), [this] { background_.join(); }),
       gif_(request.folder) {
     const Rect part = partOfPicture(request.area, source_.screen.area);
     auto store = std::make_shared<PictureStore>(static_cast<std::uint32_t>(part.width()),
@@ -71,10 +69,11 @@ RecordingSession::RecordingSession(ScreenSource source, const Request& request, 
                         .step = request.step,
                         .redraw = source_.screen.redraw,
                         .now = [this] { return Recorder::Moment{.time = now(), .asleep = sleepClock_.asleep()}; },
-                        .prepareWriting = workInTheBackground},
+                        .prepareWriting = [this] { background_.join(); }},
         *gif_.file, threads_,
         Events{.ended =
                    [this](RecordingEnd reason) {
+                       background_.hurry(true);
                        report([this, events = events_, reason] {
                            leaveScreen();
                            events->ended(reason);
@@ -132,6 +131,7 @@ void RecordingSession::resume() {
 }
 
 void RecordingSession::stop(Time pressed) {
+    background_.hurry(true);  // from now on somebody waits for the GIF
     recorder_->stop(pressed);
     leaveScreen();
 }
@@ -148,11 +148,15 @@ void RecordingSession::cancel(Time pressed) {
 void RecordingSession::takeBackCancel() {
     if (recorder_->isCanceled()) {
         gif_.file->goWithTheApp(false);
+        background_.hurry(true);
         recorder_->takeBackCancel();
     }
 }
 
-Recorder::Rescue RecordingSession::rescue(std::chrono::milliseconds longest) { return recorder_->rescue(longest); }
+Recorder::Rescue RecordingSession::rescue(std::chrono::milliseconds longest) {
+    background_.hurry(true);
+    return recorder_->rescue(longest);
+}
 
 void RecordingSession::hear(NoticeWindow::Notice notice) {
     using Notice = NoticeWindow::Notice;

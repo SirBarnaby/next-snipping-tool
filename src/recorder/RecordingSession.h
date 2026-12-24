@@ -4,6 +4,7 @@
 #include "capture/Screens.h"
 #include "core/Image.h"
 #include "core/Rect.h"
+#include "recorder/Background.h"
 #include "recorder/Hundredths.h"
 #include "recorder/KeepAwake.h"
 #include "recorder/NoticeWindow.h"
@@ -119,6 +120,7 @@ private:
     // They go from the last to the first: nothing comes from the screen any more, then the
     // recorder ends, and after it what its threads use.
     NoticeWindow window_;
+    BackgroundThreads background_;
     gif::EncodingThreads threads_;
     OwnGif gif_;
     std::unique_ptr<ScreenFollower> follower_;
