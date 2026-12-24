@@ -47,9 +47,7 @@ void takesOne(const Journey& journey) {
 }
 
 void savesASeries(const Journey& journey) {
-    // As from the menu of File Explorer.
-    journey.start(std::wstring(snip::FolderWord) + L" \"" + journey.saved.wstring() + L"\"");
-    sleepFor(1000);
+    journey.saveInto(journey.saved);
     std::vector<Rect> areas;
     for (int i = 0; i < 20; ++i) {
         areas.push_back({200 + 40 * i, 200 + 15 * i, 420 + 45 * i, 340 + 18 * i});
@@ -79,21 +77,22 @@ void savesASeries(const Journey& journey) {
     expect(journey.filesIn(journey.saved).size() == count, "0 stops saving");
 }
 
+// The whole main screen. The taskbar lies above the paper.
+bool isAllOfThePaper(const Image& snip) {
+    const Rect work = workArea();
+    const Rect whole{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    return isLike(snip, whole, "the paper", [&](int x, int y) { return work.contains({x, y}) ? colorAt(x, y) : pixelOf(snip, x, y); });
+}
+
 void takesAllOfIt(const Journey& journey) {
-    journey.start(std::wstring(snip::FolderWord) + L" \"" + journey.saved.wstring() + L"\"");
-    sleepFor(1000);
+    journey.saveInto(journey.saved);
     const auto before = journey.filesIn(journey.saved).size();
     glideTo({900, 600});
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
     journey.click(journey.window(L"SnippingView", "the view doesn't come"), L"Full screen snip");
     if (expect(journey.waitForFiles(before + 1, journey.saved) == before + 1, "the whole screen is saved")) {
         const auto picture = journey.pictureIn(journey.filesIn(journey.saved).back());
-        const Rect whole{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
-        // The taskbar lies above the paper.
-        RECT work{};
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-        const auto wanted = [&](int x, int y) { return snip::capture::toRect(work).contains({x, y}) ? colorAt(x, y) : pixelOf(*picture, x, y); };
-        expect(picture && isLike(*picture, whole, "the paper", wanted), "without the toolbar, the preview or the pointer in it");
+        expect(picture && isAllOfThePaper(*picture), "without the toolbar, the preview or the pointer in it");
     }
     // Esc takes nothing.
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
@@ -157,7 +156,7 @@ void dragsOutOfThePreview(const Journey& journey) {
     sleepFor(1000);
 }
 
-// ---- Beside Windows' own tool ----
+// ---- What comes after a snip ----
 
 void bringsOneBack(const Journey& journey) {
     const auto before = journey.filesIn(journey.saved).size();
@@ -447,6 +446,167 @@ void drawsOnOne(const Journey& journey) {
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "and it closes without a question");
 }
 
+// ---- What is ours and lies on the screen isn't in a snip, but a pin is, see pinsOne()
+
+// The next snip into the folder. If it has more than the paper in it, it stays beside the other results.
+class NextSnip {
+public:
+    explicit NextSnip(const Journey& journey) : journey_(journey), before_(journey.filesIn(journey.saved).size()) {}
+
+    bool hasOnlyThePaper(const wchar_t* name, const std::function<bool(const Image&)>& isPaper, std::size_t count = 1) const {
+        if (journey_.waitForFiles(before_ + count, journey_.saved) != before_ + count) {
+            throw Missing("a snip isn't saved");
+        }
+        const fs::path file = journey_.filesIn(journey_.saved).back();
+        const auto picture = journey_.pictureIn(file);
+        if (picture && isPaper(*picture)) {
+            return true;
+        }
+        std::error_code error;
+        fs::copy_file(file, journey_.results / (std::wstring(L"with ") + name + L" in it.png"), fs::copy_options::overwrite_existing, error);
+        return false;
+    }
+    bool hasOnlyThePaper(const wchar_t* name, const Rect& area, std::size_t count = 1) const {
+        return hasOnlyThePaper(name, [&](const Image& picture) { return isCutFrom(picture, area); }, count);
+    }
+
+private:
+    const Journey& journey_;
+    std::size_t before_;
+};
+
+// Somebody in a hurry.
+void takeQuickly(const Journey& journey, const Rect& area) {
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    (void)journey.window(L"SnippingView", "the view doesn't come");
+    glideTo({area.left, area.top}, 80);
+    press();
+    glideTo({area.right, area.bottom}, 80);
+    letGo();
+}
+
+Rect cornerOfTheCard() {
+    const Rect work = workArea();
+    return {work.right - 700, work.bottom - 600, work.right - 4, work.bottom};
+}
+bool isCardThere() {
+    HWND const card = seenWindow(L"SnippingPreview");
+    const Rect place = card ? placeOf(card) : Rect{};
+    return !place.empty() && place.intersected(cornerOfTheCard()) == place;
+}
+
+// Two snips within two seconds, the second over the lower right corner, where the card of the first one is.
+void leavesOutTheCard(const Journey& journey) {
+    journey.saveInto(journey.saved);
+    constexpr int Rounds = 10;
+    int covered = 0;
+    int clean = 0;
+    double longest = 0;
+    for (int i = 0; i < Rounds; ++i) {
+        const NextSnip next(journey);
+        const Time began = snip::now();
+        takeQuickly(journey, {300 + 20 * i, 200, 520 + 20 * i, 330});
+        if (i % 2 == 0) {  // in the other rounds it is still on its way
+            covered += waitUntil(isCardThere, 3000) ? 1 : 0;
+        }
+        takeQuickly(journey, cornerOfTheCard());
+        longest = std::max(longest, std::chrono::duration<double>(snip::now() - began).count());
+        clean += next.hasOnlyThePaper(L"the card", cornerOfTheCard(), 2) ? 1 : 0;
+        journey.click(journey.window(L"SnippingPreview", "the preview doesn't come"), L"Close");
+        waitUntil([] { return seenWindow(L"SnippingPreview") == nullptr; });
+    }
+    say("        two snips took %.1f s at most, and %d of %d are clean\n", longest, clean, Rounds);
+    expect(covered == Rounds / 2, "the card of the first snip is there when the second one begins");
+    expect(longest < 2, "within two seconds");
+    expect(clean == Rounds, "and never in it");
+}
+
+// 9 has no folder, and a line below the toolbar says so.
+void leavesOutTheToolbar(const Journey& journey) {
+    journey.saveInto(journey.saved);
+    int clean = 0;
+    int whole = 0;
+    constexpr int Rounds = 3;
+    for (int i = 0; i < Rounds; ++i) {
+        const auto openAndPressNine = [&] {
+            glideTo({900, 600}, 80);
+            tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+            (void)journey.window(L"SnippingView", "the view doesn't come");
+            tap('9');
+            sleepFor(300);
+        };
+        const Rect top{560, 0, 1360, 240};
+        const NextSnip first(journey);
+        openAndPressNine();
+        drag({top.left, top.top}, {top.right, top.bottom});
+        clean += first.hasOnlyThePaper(L"the toolbar", top) ? 1 : 0;
+        // All of it at once, right after the line was there, and with the card of the snip before
+        const NextSnip second(journey);
+        openAndPressNine();
+        tap(VK_ESCAPE);
+        waitUntil([] { return seenWindow(L"SnippingView") == nullptr; });
+        tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+        journey.click(journey.window(L"SnippingView", "the view doesn't come"), L"Full screen snip");
+        whole += second.hasOnlyThePaper(L"something of ours", isAllOfThePaper) ? 1 : 0;
+    }
+    expect(clean == Rounds, "neither the toolbar nor the line below it is in a snip over them");
+    expect(whole == Rounds, "nor in one of the whole screen, and the card isn't either");
+}
+
+// Whatever happens, it doesn't go on in what comes next.
+class Recording {
+public:
+    Recording(const Journey& journey, const Rect& area) {
+        tapWith({VK_LWIN, VK_LSHIFT}, 'G');
+        (void)journey.window(L"SnippingView", "the view for the area doesn't come");
+        drag({area.left, area.top}, {area.right, area.bottom});
+        bar = placeOf(journey.window(L"SnipRecordingBar", "the bar doesn't come"));
+    }
+    ~Recording() { stop(); }
+    Recording(const Recording&) = delete;
+    Recording& operator=(const Recording&) = delete;
+
+    [[nodiscard]] static bool isOn() { return seenWindow(L"SnipRecordingBar") != nullptr; }
+    static void stop() {
+        if (isOn()) {
+            tapWith({VK_LWIN, VK_LSHIFT}, 'G');
+            waitUntil([] { return !isOn(); });
+        }
+    }
+
+    Rect bar;
+};
+
+void leavesOutTheRecorder(const Journey& journey) {
+    journey.saveInto(journey.saved);
+    const Rect area{500, 300, 900, 560};
+    const Recording recording(journey, area);
+    glideTo({600, 400});
+    glideTo({800, 500}, 1000);  // so that something moves in it
+    const Rect& bar = recording.bar;
+    const Rect around{std::min(area.left, bar.left) - 30, std::min(area.top, bar.top) - 30, std::max(area.right, bar.right) + 30,
+                      std::max(area.bottom, bar.bottom) + 30};
+    expect(seenWindow(L"SnipRecordingLine") != nullptr, "there is a line around the recorded area, and the bar beside it");
+    const NextSnip over(journey);
+    journey.take(around);
+    expect(over.hasOnlyThePaper(L"the recording", around), "neither is in a snip over them");
+    expect(Recording::isOn(), "and the recording goes on");
+    Recording::stop();
+    // Its card plays the GIF.
+    const bool isSaved = waitUntil([&] {
+        std::error_code none;
+        const fs::directory_iterator files(journey.saved, none);
+        return std::ranges::any_of(files, [](const auto& each) { return each.path().extension() == L".gif"; });
+    }, 15000);
+    expect(isSaved && waitUntil(isCardThere), "the GIF is saved, and its card is there");
+    sleepFor(1000);
+    const NextSnip corner(journey);
+    takeQuickly(journey, cornerOfTheCard());
+    expect(corner.hasOnlyThePaper(L"the card of a GIF", cornerOfTheCard()), "which isn't in the next snip either");
+}
+
+// ---- Beside Windows' own tool ----
+
 void timesBoth() {
     const snip::SettingsStore store(L"Software\\Snipping");
     const Settings ours = store.load();
@@ -472,7 +632,6 @@ void timesBoth() {
     expect(own.dimmed > 0 && own.dimmed < theirs.dimmed, "ours is quicker than Windows' own");
 }
 
-// Such a machine starts with a very small one, on which our windows would lie over each other.
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -496,6 +655,9 @@ int wmain(int argc, wchar_t** argv) {
                   }},
                  {"What is written on a snip", readsOne},
                  {"The pointer", takesThePointer},
+                 {"The card and the next snip", leavesOutTheCard},
+                 {"The toolbar and the next snip", leavesOutTheToolbar},
+                 {"A recording and the next snip", leavesOutTheRecorder},
                  {"Beside Windows' own tool, in turns", [](const Journey&) { timesBoth(); }}},
                 20);
 }
