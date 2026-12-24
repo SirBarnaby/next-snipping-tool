@@ -391,6 +391,10 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
     saveLayer(L"07 sizes");
     part<xaml::Controls::MenuFlyout>(content, L"Sizes").Hide();
     editor.wait(400);
+    part<xaml::Controls::MenuFlyout>(content, L"Speeds").ShowAt(part<xaml::FrameworkElement>(content, L"Resize"));
+    saveLayer(L"07 speeds");
+    part<xaml::Controls::MenuFlyout>(content, L"Speeds").Hide();
+    editor.wait(400);
     const auto bar = part<xaml::Controls::CommandBar>(content, L"EditBar");
     bar.IsOpen(true);
     saveLayer(L"08 more commands");

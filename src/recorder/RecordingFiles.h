@@ -28,6 +28,7 @@ public:
 
     std::span<std::byte> newBlock() override;
 
+    [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
     // For another process. As long as it has this, the file stays.
     [[nodiscard]] Handle shareForReading() const { return copyForReading(file_.get(), GENERIC_READ); }
     // Where something in one of the blocks is in the file. Throws std::invalid_argument if it is

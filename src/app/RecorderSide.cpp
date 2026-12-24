@@ -69,6 +69,8 @@ App::Doors::Recorder recorderDoors(std::function<Recordings*()> recordings,
                 },
             .release = [recordings](std::uint64_t number) { recordings()->release(number); },
             .keep = [recordings](std::uint64_t number) { return recordings()->keep(number); },
+            .bytesOf = [recordings](std::uint64_t number) { return recordings()->bytesOf(number); },
+            .freeBytes = [recordings] { return recordings()->freeBytes(); },
             .undoCancel = [recordings](std::uint64_t number) { (void)recordings()->undoCancel(number); },
             .forgetCanceled = [recordings](std::uint64_t number) { recordings()->forgetCanceled(number); },
             .trayLines =

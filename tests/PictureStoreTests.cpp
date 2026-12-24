@@ -56,6 +56,28 @@ void givesBackEveryPicture() {
     }
 }
 
+void canStillBeReadWhileItRests() {
+    Random random(7);
+    PictureStore store(200, 129);
+    const Image first = mixedPicture(random, 200, 129);
+    const Image second = mixedPicture(random, 200, 129);
+    const StoredPicture stored = store.add(first);
+    store.rest();
+    Image read(200, 129);
+    store.read(stored, store.area(), read);
+    CHECK(sameColors(read, first));
+    snip::recorder::Patch part;
+    snip::recorder::TileSet one(store.grid());
+    one.add({.left = 0, .top = 0, .right = 1, .bottom = 1});
+    part.begin(one);
+    CHECK(throws<std::invalid_argument>([&] { (void)store.add(part); }));  // it doesn't know the rest any more
+    const StoredPicture later = store.add(second);
+    store.read(later, store.area(), read);
+    CHECK(sameColors(read, second));
+    store.read(stored, store.area(), read);
+    CHECK(sameColors(read, first));
+}
+
 void keepsTheSameTileOnce() {
     Random random(6);
     PictureStore store(640, 384);
@@ -235,6 +257,7 @@ void refusesAnotherSize() {
 
 int main() {
     givesBackEveryPicture();
+    canStillBeReadWhileItRests();
     keepsTheSameTileOnce();
     sharesTheListsOfTiles();
     packsFlatPicturesSmall();

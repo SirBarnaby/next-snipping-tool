@@ -69,6 +69,7 @@ add_library(snip_core STATIC
   src/core/FileNames.cpp
   src/core/Freeform.cpp
   src/core/Image.cpp
+  src/core/KeptRecordings.cpp
   src/core/Panel.cpp
   src/core/PinShape.cpp
   src/core/PreviewMenu.cpp
@@ -112,6 +113,7 @@ if(MSVC)
     src/view/ScreenLayers.cpp
     src/view/Shot.cpp
     src/view/SnipPicture.cpp
+    src/win/Alarm.cpp
     src/win/Inbox.cpp
     src/win/OutOfPictures.cpp
     src/win/SeenWatch.cpp

@@ -94,6 +94,67 @@ void changesDelays() {
     CHECK(throws<std::invalid_argument>([&] { clip.setDelay({.first = 0}, Hundredths{1}); }));
 }
 
+// The first number is the GIF's own time for each frame, the second what stays of it.
+void changesItsSpeed() {
+    const auto clipOf = [](const std::vector<int>& delays) {
+        Clip clip = Recording(static_cast<std::uint32_t>(delays.size())).clip;
+        for (std::size_t i = 0; i < delays.size(); ++i) {
+            clip.frames[i].delay = Hundredths{delays[i]};
+        }
+        return clip;
+    };
+    const auto delaysOf = [](const Clip& clip) {
+        std::vector<int> delays;
+        for (const auto& frame : clip.frames) {
+            delays.push_back(frame.delay.count());
+        }
+        return delays;
+    };
+    using Places = std::vector<std::size_t>;
+    Clip clip = clipOf({5, 10, 40, 7});
+    CHECK((clip.changeSpeed(50) == Places{0, 1, 2, 3} && delaysOf(clip) == std::vector{10, 20, 80, 14}));
+    clip = clipOf({5, 5, 5, 5, 5, 5});  // 2.5 each, and all together 15
+    CHECK((clip.changeSpeed(200) == Places{0, 1, 2, 3, 4, 5} && delaysOf(clip) == std::vector{3, 2, 3, 2, 3, 2}));
+    clip = clipOf({2, 2, 2, 2, 2, 2, 2});  // the quickest there is, so every other frame goes
+    CHECK((clip.changeSpeed(200) == Places{0, 2, 4} && delaysOf(clip) == std::vector{2, 2, 3}));
+    clip = clipOf({100, 2, 2, 100});  // what goes was too short to be seen, and the rest stays in time
+    CHECK((clip.changeSpeed(200) == Places{0, 1, 3} && delaysOf(clip) == std::vector{50, 2, 50}));
+    clip = clipOf({30, 2});  // the last one would be too short
+    CHECK((clip.changeSpeed(200) == Places{0} && delaysOf(clip) == std::vector{16}));
+    clip = clipOf({2});
+    CHECK((clip.changeSpeed(200) == Places{0} && delaysOf(clip) == std::vector{2}));
+    CHECK(throws<std::invalid_argument>([&] { clip.changeSpeed(0); }));
+
+    // Whatever the times: nothing drifts, nothing is too short, and nothing changes its place.
+    Random random(4);
+    for (int round = 0; round < 60; ++round) {
+        std::vector<int> delays(1 + random.below(40));
+        for (int& delay : delays) {
+            delay = 2 + static_cast<int>(random.below(random.below(2) ? 4 : 60));
+        }
+        const Clip before = clipOf(delays);
+        const std::uint32_t percent = std::vector{50U, 75U, 150U, 200U}[random.below(4)];
+        Clip after = before;
+        const Places stayed = after.changeSpeed(percent);
+        CHECK(!stayed.empty() && stayed.front() == 0 && std::ranges::is_sorted(stayed) && stayed.size() == after.frames.size());
+        const auto exact = [&](std::size_t until) {
+            double time = 0;
+            for (std::size_t i = 0; i < until; ++i) {
+                time += delays[i] * 100.0 / percent;
+            }
+            return time;
+        };
+        int start = 0;
+        for (std::size_t i = 0; i < stayed.size(); ++i) {
+            CHECK(std::abs(start - exact(stayed[i])) <= 0.5 && after.frames[i].delay >= Hundredths{2});
+            CHECK(after.frames[i].picture == before.frames[stayed[i]].picture);
+            start += after.frames[i].delay.count();
+        }
+        CHECK(std::abs(after.length().count() - exact(delays.size())) <= 0.5 || after.length() == Hundredths{2});
+        CHECK(percent > 100 || after.frames.size() == before.frames.size());
+    }
+}
+
 void playsBack() {
     Clip clip = Recording(4).clip;
     CHECK(clip.playOrder() == std::vector<std::size_t>({0, 1, 2, 3}));
@@ -319,6 +380,7 @@ int main() {
     removesAndTrims();
     keepsTheSpeedWithoutEveryOther();
     changesDelays();
+    changesItsSpeed();
     playsBack();
     freezesAPart();
     showsCropPointerAndSize();

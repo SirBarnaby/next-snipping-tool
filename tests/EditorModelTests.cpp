@@ -172,6 +172,31 @@ void nudgesInOneStep() {
     CHECK(!isOn(model, Command::Undo));
 }
 
+void changesTheSpeedOfAllOfIt() {
+    EditorModel model(recorded(6));  // 2, 3, 4, 5, 6 and 7 hundredths
+    model.changeSpeed(50);
+    CHECK(model.clip().length() == Hundredths{54} && model.clip().frames.size() == 6);
+    model.changeSpeed(100);  // not one of the choices
+    model.changeSpeed(75);   // from what it is now
+    CHECK(model.clip().length() == Hundredths{72});
+    model.run(Command::Undo, Now);
+    model.run(Command::Undo, Now);
+    CHECK(model.clip().length() == Hundredths{27} && !isOn(model, Command::Undo));
+
+    // The second and the fourth frame go, and the third stays the one that shows.
+    model.selectAll();
+    model.select(2);
+    model.changeSpeed(200);
+    CHECK(model.clip().length() == Hundredths{14} && colorsOf(model).front() == 1);
+    const auto left = colorsOf(model);
+    CHECK(left.size() < 6 && left[model.current()] <= 3 && model.selectedCount() == 1);
+    model.run(Command::Crop, Now);
+    CHECK(!isOn(model, Command::Speed));
+    const Clip before = model.clip();
+    model.changeSpeed(50);
+    CHECK(model.clip() == before);
+}
+
 void playsAtTheRightTimes() {
     EditorModel model(recorded(3));  // 20, 30 and 40 ms
     CHECK(!model.play(Now) && model.look(Command::Play).words == L"Play");
@@ -450,7 +475,7 @@ void goesOnFromWhatWasSaved() {
 
 void staysCalmWithOneFrame() {
     EditorModel model(recorded(1));
-    for (const Command off : {Command::Delete, Command::DeleteEveryOther, Command::PlayBackAndForth, Command::Play,
+    for (const Command off : {Command::Delete, Command::DeleteEveryOther, Command::Speed, Command::PlayBackAndForth, Command::Play,
                               Command::NextFrame, Command::PreviousFrame, Command::ShowChanges, Command::Undo, Command::Freeze}) {
         CHECK(!isOn(model, off));
         model.run(off, Now);
@@ -513,6 +538,7 @@ int main() {
     deletesFrames();
     changesHowLongFramesShow();
     nudgesInOneStep();
+    changesTheSpeedOfAllOfIt();
     playsAtTheRightTimes();
     trimsBothEnds();
     crops();

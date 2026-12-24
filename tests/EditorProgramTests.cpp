@@ -378,9 +378,14 @@ void recordsEditsAndSaves() {
     PostMessageW(last, WM_CLOSE, 0, 0);
     CHECK(journey.hasEnded(third));
 
-    // Nobody needs the recording any more when its card goes.
+    // Its card goes, and it can still come back from the recent snips, with everything that was cut.
     journey.app->cardClosed();
-    CHECK(journey.until([&] { return journey.leftInRecordings() == 0; }));
+    CHECK(!journey.app->card() && journey.leftInRecordings() > 0);
+    journey.app->bringBack(journey.app->recentLines().at(0).snip);
+    const auto [fourth, back] = journey.edit();
+    CHECK(journey.asNarrator(back, [](const Reader& reader) { return reader.has(L"Frame 1 of 4", UIA_TextControlTypeId); }));
+    PostMessageW(back, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(fourth));
 }
 
 // The one before is gone, but Windows still has things of it to clear away.
@@ -455,8 +460,9 @@ void cancelsAndTakesItBack() {
 
     recordAndCancel();
     journey.app->cardClosed();
-    journey.until([&] { return journey.leftInRecordings() == 0; }, 3000);
-    CHECK(journey.leftInRecordings() == 0 && journey.gifs() == 1);
+    // Nothing is left of this one. The pictures of the first stay, since that can come back.
+    journey.until([&] { return journey.leftInRecordings() == 1; }, 3000);
+    CHECK(journey.leftInRecordings() == 1 && journey.gifs() == 1);
 }
 
 // Windows is in a hurry when it shuts down, and setup isn't.

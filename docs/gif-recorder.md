@@ -33,6 +33,8 @@ The words are in `src/text/English.inc`.
 
 If the area fills the screen there is no line, and the bar goes away after two seconds.
 
+The bar can be dragged by everything on it that isn't a button, for example when it lies over a maximized window. It stays whole on its screen, beside the taskbar, and where it was dropped until the recording ends.
+
 Rules:
 
 - Every key goes to the recorded app, also Esc. Only the app's own shortcuts are taken. The tray menu has Stop, Pause and Cancel, so the keyboard reaches them.
@@ -75,7 +77,8 @@ The app has one `Recordings`, on its main thread. It keeps the recordings by num
 | `undoCancel`, `forgetCanceled` | Undo on the card, and when that card goes |
 | `openEditor`, `canEdit` | Edit on the card or a pin |
 | `takeEdited` | When the editor hands over a new GIF, and what comes back once that is safe |
-| `release`, `keep` | When no card, pin or anything else needs the recording, and when the editor has saved a new GIF of one that was released |
+| `release`, `keep` | When nothing needs the recording any more, not even the recent snips, and when a card does again |
+| `bytesOf`, `freeBytes` | To decide which recordings stay for the recent snips |
 | `findLeftBehind` | Once at the start |
 | `finishAll`, `finishWithin` | Exit, and when Windows ends |
 | `rescue` | The watchdog, on a thread of its own |
@@ -111,6 +114,7 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - A large picture at its real size, or fitted when larger, with a strip of frames below it. The strip shows each frame's time.
 - Play, step, trim both ends by dragging.
 - Delete frames, delete every other frame, change how long a frame shows, crop, resize, play back and forth.
+- Speed: all of the GIF at 50, 75, 150 or 200% of what it is now. Times are rounded from the start of the GIF, so nothing drifts. No frame may show for less than 2 hundredths, because browsers then show it for 10, so at a high speed some go. Each choice says how long the GIF will be and how many frames fewer it will have.
 - Pointer on or off.
 - Show changes: unchanged parts are painted green, as in GifCam. Turned on at the first frame it goes on to the second, because everything in the first one is new. Back there, the words over the picture say so.
 - Frames are chosen as files are in File Explorer: a click, Shift for all up to there, Ctrl for single ones. Every edit counts for all that are chosen, but see Freeze.
@@ -126,7 +130,7 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - An editor whose window is closed holds nothing up. A new GIF that is finished but not taken yet is found at the next start.
 - The process ends only once the app has said what became of the new GIF, or has had three seconds to say that it had no room for it. Then the changes are still there, and the app's card leads back to them.
 
-The unedited frames are kept as long as the preview card, a pin or the editor needs them, and no longer.
+The unedited frames are kept as long as the preview card, a pin or the editor needs them. After that they stay for as long as the GIF can come back from the recent snips, which is a day, so that Edit is there again. All of these together take 1 GB at most, and the oldest go first (`core/KeptRecordings`). With less than 5 GB free on the drive none are kept, and with "Keep copied snips for a day" off only those whose GIF is saved. One that is deleted goes at once, and with the app all of them go.
 
 | Key | What it does |
 |---|---|
@@ -197,8 +201,8 @@ The pictures that `EditGif` makes have been looked at: 16 states in light and da
 ## Native look
 
 - The line around the area is drawn outside it, 1 pixel wide at 100% scaling, 2 at 200%, 3 at 300%, in the accent color, with an edge of 1 pixel on both sides: white inside, black outside. Nothing is dimmed there, so one edge alone could vanish. It is the app's shared part (`doubleOutlineAround` in `src/theme/AccentLine.h`), not our own drawing.
-- The bar sits 8 pixels below the area, aligned to its right side, with buttons of 40 pixels, in the scaling of the screen it is on. It moves above or into the area when there is no room.
-- The bar and the line stay out of the recording through the app's shared helper. They are layered windows, or DirectComposition windows that stay shown and are only cloaked. They are never hidden with `SW_HIDE`: measured on the test PC, an ordinary window leaves a black area after that, also when it is marked with `WDA_EXCLUDEFROMCAPTURE` again each time it is shown. See [stage0.md](stage0.md).
+- The bar sits 8 pixels below the area, aligned to its right side, with buttons of 40 pixels, in the scaling of the screen it is on. It starts above or in the area when there is no room. Once it was dragged, the buttons stay where they are, whatever the bar has to say. The bar and the line follow when Windows' scaling changes.
+- The mouse pointer isn't recorded either while it is on the bar or drags it. The bar and the line stay out of the recording through the app's shared helper. They are layered windows, or DirectComposition windows that stay shown and are only cloaked. They are never hidden with `SW_HIDE`: measured on the test PC, an ordinary window leaves a black area after that, also when it is marked with `WDA_EXCLUDEFROMCAPTURE` again each time it is shown. See [stage0.md](stage0.md).
 - Nothing in the bar moves while its numbers grow or when it is paused: "Paused" takes the place of the size. Only at 100 minutes it gets wider once, on the side away from the buttons.
 - The line is four thin windows. One window over the whole area would lie on what is recorded, and games and videos could run slower under it. Not measured yet.
 - In a full-screen recording the bar goes after 2 seconds, but not under the pointer. It comes back while paused, and for 5 seconds when a window doesn't allow recording.
@@ -459,6 +463,6 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
 - `WholeAppTests` goes through the real program, with its app, view, recorder and editor. Only the screen is made up: from the shortcut over the area and the card to the editor and the file in the folder, with a snip in the middle, Cancel and Undo, no folder, a window as the area, and Exit while it records.
-- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, and edited with the mouse and with the keyboard alone. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, with `SnippingInPictures`, whose windows don't stay out of pictures.
+- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar dragged over the area, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, with `SnippingInPictures`, whose windows don't stay out of pictures.
 - `GifFrames` against `GifReader`, on our own GIFs and on hand-made ones with everything the format allows, and on about 1,000 damaged files.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.

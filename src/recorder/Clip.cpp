@@ -1,6 +1,7 @@
 #include "recorder/Clip.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
 #include <numeric>
 #include <stdexcept>
@@ -75,6 +76,37 @@ void Clip::setDelay(FrameRange range, Hundredths delay) {
     for (std::size_t i = range.first; i < range.first + range.count; ++i) {
         frames[i].delay = delay;
     }
+}
+
+std::vector<std::size_t> Clip::changeSpeed(std::uint32_t percent) {
+    if (percent == 0) {
+        throw std::invalid_argument("A clip has to go on");
+    }
+    // Rounded from the start each time, so that nothing adds up over thousands of frames.
+    std::int64_t time = 0;
+    const auto now = [&] { return Hundredths{static_cast<Hundredths::rep>((time * 100 + percent / 2) / percent)}; };
+    std::vector<std::size_t> stays;
+    std::vector<Hundredths> starts;
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        if (stays.empty() || now() - starts.back() >= ShortestDelay) {
+            stays.push_back(i);
+            starts.push_back(now());
+        }
+        time += frames[i].delay.count();
+    }
+    if (stays.size() > 1 && now() - starts.back() < ShortestDelay) {
+        stays.pop_back();
+        starts.pop_back();
+    }
+    starts.push_back(std::max(now(), starts.back() + ShortestDelay));
+    std::vector<ClipFrame> next;
+    next.reserve(stays.size());
+    for (std::size_t i = 0; i < stays.size(); ++i) {
+        next.push_back(std::move(frames[stays[i]]));
+        next.back().delay = starts[i + 1] - starts[i];
+    }
+    frames = std::move(next);
+    return stays;
 }
 
 void Clip::freeze(FrameRange range, const Mask& mask) {

@@ -31,6 +31,13 @@ struct GifWords {
 };
 [[nodiscard]] GifWords gifWords(Extent pixels, Hundredths length, std::uint64_t bytes, wchar_t decimalPoint);
 
+// What the GIF would be at another speed, and how many frames go because it can't show them so quickly.
+struct SpeedWords {
+    std::wstring shown;
+    std::wstring name;  // for Narrator
+};
+[[nodiscard]] SpeedWords speedWords(std::uint32_t percent, Hundredths length, std::size_t fewer, wchar_t decimalPoint);
+
 struct ProblemWords {
     std::wstring what;
     std::wstring why;  // or what to do

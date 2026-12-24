@@ -27,6 +27,7 @@ Names namesOf(Command command, bool isPlaying) {
         case Command::ShowPointer: return {Text::ShowPointer, Text::ShowPointer};
         case Command::ShowChanges: return {Text::ShowChanges, Text::ShowChanges};
         case Command::DeleteEveryOther: return {Text::DeleteEveryOther, Text::DeleteEveryOther};
+        case Command::Speed: return {Text::Speed, Text::Speed};
         case Command::PlayBackAndForth: return {Text::BackAndForth, Text::BackAndForth};
         case Command::Copy: return {Text::Copy, Text::Copy};
         case Command::Save: return {Text::Save, Text::Save};
@@ -73,7 +74,8 @@ bool EditorModel::isOn(Command command) const {
                        return frame.pointer.shape != nullptr;
                    });
         case Command::ShowChanges: return mode_ != Mode::Cropping && frames > 1;
-        case Command::DeleteEveryOther: return usual && frames > 1;
+        case Command::DeleteEveryOther:
+        case Command::Speed: return usual && frames > 1;
         case Command::PlayBackAndForth: return usual && frames > 2;  // two are the same both ways
         case Command::Copy:
         case Command::Save: return mode_ != Mode::Cropping;
@@ -178,7 +180,8 @@ void EditorModel::run(Command command, Time now) {
         case Command::Cancel:
             endMode(false);
             break;
-        case Command::Resize:  // needs to know how much
+        case Command::Resize:  // these two need to know how much
+        case Command::Speed:
         case Command::Copy:
         case Command::Save:
             break;
@@ -189,6 +192,17 @@ void EditorModel::resize(std::uint32_t percent) {
     if (isOn(Command::Resize) && std::ranges::find(Percents, percent) != Percents.end()) {
         change([percent](Clip& clip) { clip.view.percent = percent; });
     }
+}
+
+void EditorModel::changeSpeed(std::uint32_t percent) {
+    if (!isOn(Command::Speed) || std::ranges::find(Speeds, percent) == Speeds.end()) {
+        return;
+    }
+    std::vector<std::size_t> stayed;
+    change([&](Clip& clip) { stayed = clip.changeSpeed(percent); });
+    // The frame that shows, or the one that took its time.
+    const auto after = std::ranges::upper_bound(stayed, current_);
+    select(static_cast<std::size_t>(after - stayed.begin()) - 1);
 }
 
 // Playing and a drag that isn't finished end with every edit, because the frames may be others

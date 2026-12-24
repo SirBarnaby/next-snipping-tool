@@ -221,6 +221,9 @@ void stopsAndHandsOver(const std::filesystem::path& folder) {
     CHECK(app.story() == "stopped finished" && app.last("finished").number == stopped.number);
     CHECK((colorsOf(app.last("finished").file) == Colors{Red, Green, Blue}));
     CHECK(app->canEdit(stopped.number));
+    // So the app can decide how many of them it keeps.
+    CHECK(app->bytesOf(stopped.number) >= snip::recorder::BlockSource::BlockSize && app->bytesOf(stopped.number + 1) == 0);
+    CHECK(app->freeBytes() > 0);
 
     // The file is the app's, and nothing else stays once nobody needs the recording.
     std::filesystem::remove(app.last("finished").file);

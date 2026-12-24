@@ -73,6 +73,17 @@ GifWords gifWords(Extent pixels, Hundredths length, std::uint64_t bytes, wchar_t
             .name = text(Text::FinishedGifName, {width, height, seconds, size})};
 }
 
+SpeedWords speedWords(std::uint32_t percent, Hundredths length, std::size_t fewer, wchar_t decimalPoint) {
+    const std::wstring speed = std::to_wstring(percent);
+    const std::wstring seconds = secondsWords(length, decimalPoint);
+    if (fewer == 0) {
+        return {.shown = text(Text::SpeedOption, {speed, seconds}), .name = text(Text::SpeedOptionName, {speed, seconds})};
+    }
+    const std::wstring gone = countedText(fewer, Text::FramesFewerOne, Text::FramesFewerOther);
+    return {.shown = text(Text::SpeedOptionFewer, {speed, seconds, gone}),
+            .name = text(Text::SpeedOptionFewerName, {speed, seconds, gone})};
+}
+
 ProblemWords problemWords(const EditorLife::Problem& problem, const std::wstring& place) {
     return problemWords(problem.task == SaveDesk::Task::Copy ? Text::CouldNotCopyGif : Text::ChangesNotSaved, problem.why,
                         place);

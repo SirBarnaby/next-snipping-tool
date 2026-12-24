@@ -196,13 +196,14 @@ void takesBackWhatTheAppHasNoRoomFor() {
     CHECK(desk.told.empty());
     desk.lose(Task::Save, SaveFailure::DiskFull);
     CHECK(desk.told.size() == 1 && desk.told[0].failure == Failure::Writing && desk.told[0].why == SaveFailure::DiskFull);
-    CHECK(desk.files->given == 0 && desk.files->deleted == 1 && desk.desk.isAllHandedOver());
+    // The thread that wrote the file lets go of it a moment after it has said so.
+    CHECK(desk.until([&] { return desk.files->deleted == 1; }) && desk.files->given == 0 && desk.desk.isAllHandedOver());
     desk.answer(What::GifSaved, L"another.gif");  // the app doesn't try this one again
     CHECK(desk.told.size() == 1 && desk.desk.saved().place == L"first.gif");
     desk.desk.ask(Task::Save, edited);
     CHECK(desk.untilSent(2));
     desk.answer(What::GifSaved, L"first.gif");
-    CHECK(desk.told.size() == 2 && !desk.told[1].failure && desk.files->given == 1);
+    CHECK(desk.told.size() == 2 && !desk.told[1].failure && desk.until([&] { return desk.files->given == 1; }));
 }
 
 // The file is all right, so it isn't written once more.

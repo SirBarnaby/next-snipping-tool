@@ -167,6 +167,24 @@ void resizes() {
     CHECK(editor.until([&] { return editor.window.picture().shown()->width() == 160; }));
 }
 
+// Each choice says what becomes of the GIF before anybody chooses it.
+void playsFasterAndSlower() {
+    using namespace xaml::Automation;
+    Clip clip = recordedFrames(4);
+    clip.frames[1].delay = clip.frames[2].delay = Hundredths{2};
+    Editor editor(clip);
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto speeds = part<xaml::Controls::MenuFlyout>(content, L"Speeds").Items();
+    const auto itemAt = [&](std::uint32_t i) { return speeds.GetAt(i).as<xaml::Controls::MenuFlyoutItem>(); };
+    CHECK(speeds.Size() == 4 && itemAt(0).Text() == L"50% (0.24 s)" && itemAt(3).Text() == L"200% (0.06 s, 1 frame fewer)");
+    CHECK(AutomationProperties::GetName(itemAt(3)) == L"200 percent, 0.06 seconds, 1 frame fewer");
+    Peers::FrameworkElementAutomationPeer::CreatePeerForElement(itemAt(3)).as<Provider::IInvokeProvider>().Invoke();
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }));
+    CHECK(editor.model().clip().length() == Hundredths{6} && itemAt(0).Text() == L"50% (0.12 s)");
+    CHECK(editor.window.press(VirtualKey::Z, true, false) && editor.model().clip().frames.size() == 4);
+    CHECK(itemAt(3).Text() == L"200% (0.06 s, 1 frame fewer)");
+}
+
 void knowsTheKeys() {
     Editor editor(recordedFrames(8));
     const auto press = [&](VirtualKey key, bool ctrl = false, bool shift = false) { return editor.window.press(key, ctrl, shift); };
@@ -579,6 +597,7 @@ const std::map<std::string, void (*)()> Tests{
     {"tellsNarratorWhatThereIs", tellsNarratorWhatThereIs},
     {"editsWithNarrator", editsWithNarrator},
     {"resizes", resizes},
+    {"playsFasterAndSlower", playsFasterAndSlower},
     {"knowsTheKeys", knowsTheKeys},
     {"saysWhatHappens", saysWhatHappens},
     {"savesWhatWasBegun", savesWhatWasBegun},

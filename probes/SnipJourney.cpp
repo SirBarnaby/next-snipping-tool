@@ -397,8 +397,8 @@ void drawsOnOne(const Journey& journey) {
     }
     const fs::path file = journey.filesIn(journey.saved).back();
     journey.click(journey.window(L"SnippingPreview", "the preview doesn't come"), L"Draw");
+    const WithoutPaper withoutPaper;  // it stays where it opens, as for a person
     HWND const window = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
-    SetWindowPos(window, HWND_TOPMOST, 60, 60, 1100, 760, SWP_SHOWWINDOW);  // above the paper
     sleepFor(2500);
     const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
     if (!sheet) {

@@ -132,6 +132,13 @@ StoredPicture PictureStore::add(const Image& image) {
     return add(whole);
 }
 
+void PictureStore::rest() noexcept {
+    latest_ = {};
+    latestTiles_ = {};
+    packed_ = {};
+    known_ = {};
+}
+
 StoredPicture PictureStore::list(std::span<const Tile> tiles) {
     StoredPicture picture;
     picture.parts.reserve((tiles.size() - 1) / TileLists::PartSize + 1);

@@ -48,10 +48,21 @@ void ScreenFollower::take(const capture::Frame& frame) noexcept {
             appeared = frame.picture->appeared;
             news.read = [read = read_, part = part_, picture = frame.picture](Patch& tiles) { (*read)(*picture, part, tiles); };
         }
-        recorder_.look(appeared, pointers_.placeOf(frame.pointer), std::move(news));
+        recorder_.look(appeared, isLeftOut(frame.pointer) ? PointerPlace{} : pointers_.placeOf(frame.pointer), std::move(news));
     } catch (...) {  // no memory
         recorder_.fail(std::current_exception());
     }
+}
+
+void ScreenFollower::leaveOutPointerIn(const Rect& where) {
+    const std::scoped_lock lock(mutex_);
+    withoutPointer_ = where.moved(-screen_.left, -screen_.top);
+}
+
+bool ScreenFollower::isLeftOut(const capture::Pointer& pointer) {
+    const Point tip = pointer.shape ? pointer.shape->hotspot : Point{};
+    const std::scoped_lock lock(mutex_);
+    return withoutPointer_.contains({pointer.corner.x + tip.x, pointer.corner.y + tip.y});
 }
 
 // In the recorded area.

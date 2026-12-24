@@ -2,6 +2,7 @@
 
 #include "clipboard/MemoryBoard.h"
 #include "core/FileNames.h"
+#include "core/KeptRecordings.h"
 #include "core/PreviewMenu.h"
 #include "files/Png.h"
 #include "recorder/gif/GifFrames.h"
@@ -161,32 +162,9 @@ bool App::step(DWORD longestWaitMs) {
     if (isClosed_) {
         return false;
     }
-    if (looksForFoldersAt_) {
-        const ULONGLONG time = GetTickCount64();
-        if (time >= *looksForFoldersAt_) {
-            lookForFolders();
-        } else {
-            longestWaitMs = std::min(longestWaitMs, static_cast<DWORD>(*looksForFoldersAt_ - time));
-        }
-    }
-    if (takesLongAt_) {
-        const ULONGLONG time = GetTickCount64();
-        if (time >= *takesLongAt_) {
-            takesLongAt_.reset();
-            saving_.gifTakesLong();
-            refreshCard();
-        } else {
-            longestWaitMs = std::min(longestWaitMs, static_cast<DWORD>(*takesLongAt_ - time));
-        }
-    }
-    const HANDLE changes[] = {store_.watch().changed(), look_.changed()};
-    const DWORD got = MsgWaitForMultipleObjectsEx(static_cast<DWORD>(std::size(changes)), changes, longestWaitMs, QS_ALLINPUT,
-                                                  MWMO_INPUTAVAILABLE);
-    if (got == WAIT_OBJECT_0) {
-        readSettingsAgain();
-    } else if (got == WAIT_OBJECT_0 + 1) {
-        readLookAgain();
-    }
+    // Everything comes as a message. In the loops of Windows' own windows this one stands still, so nothing
+    // may hang on it.
+    MsgWaitForMultipleObjectsEx(0, nullptr, longestWaitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     MSG message;
     while (!isClosed_ && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
         if (message.message == WM_QUIT) {
@@ -315,8 +293,7 @@ SnipNumber App::gifStopped(std::uint64_t recording, std::shared_ptr<const Image>
     const SnipNumber snip = addGif(recording, std::move(still), where);
     begin(snip);
     saving_.gifStopped(snip, std::move(note));
-    constexpr ULONGLONG LongMs = 1000;
-    takesLongAt_ = GetTickCount64() + LongMs;
+    takesLong_.set(std::chrono::seconds(1));
     update();
     return snip;
 }
@@ -332,7 +309,7 @@ void App::gifFinished(std::uint64_t recording, const std::wstring& file) {
     const auto job = saving_.gifFinished(*snip, known.mustCopy ? Saving::Clipboard::Copied : Saving::Clipboard::HasNewer);
     files_->addFile(*snip, recording, file, known.stem, known.stopped, job ? std::optional(job->folder) : std::nullopt);
     if (*snip == shown_) {
-        takesLongAt_.reset();
+        takesLong_.stop();
     }
     update();
 }
@@ -345,7 +322,7 @@ void App::gifFailed(std::uint64_t recording, const Card& card) {
         saving_.gifFailed(*snip);
         known_.erase(*snip);
         if (*snip == shown_) {
-            takesLongAt_.reset();
+            takesLong_.stop();
         }
     }
     show(std::move(notice));
@@ -378,17 +355,38 @@ void App::dropNotice() {
     }
 }
 
-// An editor's pictures lie on the disk for as long as somebody could still open it.
+// An editor's pictures lie on the disk for as long as somebody could still open it. That is so with a
+// card and a pin, and as long as the GIF can be brought back from the recent ones, if there is room.
 void App::releaseUnneeded() {
     const bool hasCard = troubles_.empty() && !notice_ && saving_.card();
+    const std::uint64_t now = files::Moment::now().fileTime;
+    const auto letGo = [this](Known& known) {
+        known.isReleased = true;
+        doors_.recorder.release(known.recording);
+    };
+    std::vector<KeptRecording> onlyRecent;
     for (auto& [snip, known] : known_) {
         const bool isNeeded = known.recording == 0 || known.isReleased || saving_.isFinishing(snip) || saving_.hasOwnCard(snip) ||
                               (hasCard && snip == shown_) || pins_.find(snip);
-        if (!isNeeded) {
-            known.isReleased = true;
-            doors_.recorder.release(known.recording);
+        if (isNeeded) {
+            continue;
+        }
+        // Without our own copies only what the person has saved is kept.
+        if (isRecent(snip, known, now) && (settings_.keepSnipsForADay || !known.saved.place.empty())) {
+            onlyRecent.push_back({.snip = snip, .moment = momentOf(known), .bytes = doors_.recorder.bytesOf(known.recording)});
+        } else {
+            letGo(known);
         }
     }
+    looksAgain_.stop();
+    if (onlyRecent.empty()) {
+        return;
+    }
+    for (const SnipNumber snip : toLetGo(std::move(onlyRecent), doors_.recorder.freeBytes())) {
+        letGo(known_[snip]);
+    }
+    // The day passes, and others fill the disk, also while nobody does anything here.
+    looksAgain_.set(std::chrono::minutes(10));
 }
 
 // Whatever else wants one reads it from the file.
@@ -639,12 +637,16 @@ void App::copyAgain(SnipNumber snip, CopyFor whom) {
 
 std::uint64_t App::momentOf(const Known& known) noexcept { return known.recording != 0 ? known.stopped.fileTime : known.taken; }
 
+bool App::isRecent(SnipNumber snip, const Known& known, std::uint64_t now) const {
+    const bool hasFile = !known.ownFile.empty() || !known.saved.place.empty();
+    return hasFile && !known.isDeleted && momentOf(known) + files::Day > now && !saving_.isFinishing(snip);
+}
+
 std::vector<SnipNumber> App::recent() const {
     const std::uint64_t now = files::Moment::now().fileTime;
     std::vector<std::pair<std::uint64_t, SnipNumber>> all;
     for (const auto& [snip, known] : known_) {
-        const bool hasFile = !known.ownFile.empty() || !known.saved.place.empty();
-        if (hasFile && !known.isDeleted && momentOf(known) + files::Day > now && !saving_.isFinishing(snip)) {
+        if (isRecent(snip, known, now)) {
             all.emplace_back(momentOf(known), snip);
         }
     }
@@ -1051,7 +1053,7 @@ std::optional<Card> App::card() const {
 }
 
 void App::lookForFolders() {
-    looksForFoldersAt_.reset();
+    looksForFolders_.stop();
     const auto wanted = saving_.waitedFor();
     if (wanted.empty() || std::exchange(isLookingForFolders_, true)) {
         return;
@@ -1079,9 +1081,8 @@ void App::update() {
     refreshTray();
     releaseUnneeded();
     dropPictures();
-    constexpr ULONGLONG BetweenLooks = 10'000;
-    if (saving_.waiting() > 0 && !looksForFoldersAt_ && !isLookingForFolders_) {
-        looksForFoldersAt_ = GetTickCount64() + BetweenLooks;
+    if (saving_.waiting() > 0 && !looksForFolders_.isSet() && !isLookingForFolders_) {
+        looksForFolders_.set(std::chrono::seconds(10));
     }
 }
 
@@ -1285,6 +1286,7 @@ void App::remove(SnipNumber snip) {
             saving_.cardClosed();  // there is nothing left that the card could say or do
             update();
         }
+        releaseUnneeded();
         dropUnneeded();
     }
 }
@@ -1368,6 +1370,7 @@ void App::keepFolders() {
 
 void App::readSettingsAgain() {
     store_.watch().listenAgain();
+    settingsChange_.again();
     const bool wasInExplorer = settings_.explorerMenu;
     settings_ = store_.load();
     if (settings_.explorerMenu != wasInExplorer) {
@@ -1383,11 +1386,14 @@ void App::readSettingsAgain() {
     showLook();
     refreshCard();
     refreshTray();
+    releaseUnneeded();
     dropUnneeded();
 }
 
 void App::readLookAgain() {
-    if (look_.readAgain()) {
+    const bool isOther = look_.readAgain();
+    lookChange_.again();
+    if (isOther) {
         showLook();
         refreshTray();
     }

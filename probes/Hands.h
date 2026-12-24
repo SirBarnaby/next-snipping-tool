@@ -84,8 +84,9 @@ inline void sendMouse(DWORD what, Point at = {}) {
     input.type = INPUT_MOUSE;
     input.mi.dwFlags = what;
     if ((what & MOUSEEVENTF_ABSOLUTE) != 0) {
+        // Of all screens together
         const auto part = [](int place, int size) { return static_cast<LONG>((static_cast<long long>(place) * 65536 + 32768) / size); };
-        input.mi.dwFlags |= MOUSEEVENTF_VIRTUALDESK;  // all screens together
+        input.mi.dwFlags |= MOUSEEVENTF_VIRTUALDESK;
         input.mi.dx = part(at.x - GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN));
         input.mi.dy = part(at.y - GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
     }

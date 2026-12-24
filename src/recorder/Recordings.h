@@ -104,6 +104,10 @@ public:
     void release(std::uint64_t number);
     // Takes release() back, for a GIF that the editor has saved since. False if it is gone.
     bool keep(std::uint64_t number);
+    // How much of the disk the unedited pictures of a finished one take, with those that an editor has
+    // made, and how much is free there. If nobody knows, there is plenty.
+    [[nodiscard]] std::uint64_t bytesOf(std::uint64_t number) const;
+    [[nodiscard]] std::uint64_t freeBytes() const;
 
     // For the start of the app: finishes the GIFs that a crash left. Doesn't wait for that.
     void findLeftBehind();

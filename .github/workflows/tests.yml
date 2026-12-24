@@ -14,78 +14,53 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { side: right, steps: 2 }
-          - { side: left, steps: 2 }
+          - { side: right, percent: 150 }
+          - { side: left, percent: 125 }
+          - { side: right, percent: 100 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping SnippingInPictures ScreensJourney
+          cmake --build build --config Release --parallel --target Snipping ScreensJourney
           exit $LASTEXITCODE
-      - name: Build Microsoft's own sample of a made-up screen
-        run: |
-          git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/microsoft/Windows-driver-samples samples
-          git -C samples sparse-checkout set video/IndirectDisplay
-          cd samples\video\IndirectDisplay
-          Get-ChildItem -Recurse -File | ForEach-Object FullName
-          Select-String -Path IddSampleDriver\Driver.cpp -Pattern 'MONITOR_COUNT' | ForEach-Object Line
-          $file = 'IddSampleDriver\Driver.cpp'
-          (Get-Content $file -Raw) -replace 'IDD_SAMPLE_MONITOR_COUNT\s*=\s*\d+', 'IDD_SAMPLE_MONITOR_COUNT = 1' | Set-Content $file -NoNewline
-          $inf = 'IddSampleDriver\IddSampleDriver.inf'
-          $was = Get-Content $inf -Raw
-          $was -replace '10\.0\.\.\.\d+', '10.0...17763' | Set-Content $inf -NoNewline
-          Get-Content $inf | Where-Object { $_ -match '10\.0\.\.\.|Umdf|IddCx' }
-          Select-String -Path IddSampleDriver\IddSampleDriver.vcxproj -Pattern 'UMDF_|IDDCX_|KMDF_' | ForEach-Object Line | Select-Object -Unique
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-          & $vs IddSampleDriver.sln /m /v:minimal /p:Configuration=Release /p:Platform=x64
-          Get-ChildItem -Recurse -Include *.inf, *.cat, *.cer, *.dll, *.exe | ForEach-Object FullName
-          exit $LASTEXITCODE
-      - name: Add it to this machine, which is thrown away afterwards
-        run: |
-          $out = "$PWD\samples\video\IndirectDisplay\x64\Release"
-          Get-Content "$out\IddSampleDriver\IddSampleDriver.inf" | Select-String -Pattern 'IddSampleDriver|Install|UmdfExt' | ForEach-Object Line
-          Select-String -Path samples\video\IndirectDisplay\IddSampleApp\main.cpp -Pattern 'L"' | ForEach-Object Line
-          Import-Certificate -FilePath "$out\IddSampleDriver.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
-          Import-Certificate -FilePath "$out\IddSampleDriver.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
-          & 'C:\Program Files (x86)\Windows Kits\10\Tools\10.0.26100.0\x64\devcon.exe' install "$out\IddSampleDriver\IddSampleDriver.inf" 'Root\IddSampleDriver'
-          Start-Sleep 10
-          pnputil /enum-devices /class Display
-          pnputil /enum-devices /class Monitor
-          Get-PnpDevice -Class Display | Format-List FriendlyName, Status, Problem, InstanceId
-          Get-Content C:\Windows\INF\setupapi.dev.log -Tail 40
-          Get-WinEvent -LogName 'Microsoft-Windows-DriverFrameworks-UserMode/Operational' -MaxEvents 15 -ErrorAction SilentlyContinue | ForEach-Object Message
-          exit 0
-      - name: Scale the second screen
-        shell: powershell
-        run: |
-          Add-Type -Path try\Screens.cs -ReferencedAssemblies System.Drawing
-          [Screens]::Aware()
-          [Screens]::Tell()
-          [Screens]::Extend()
-          Start-Sleep 5
-          [Screens]::ScaleOthers(${{ matrix.steps }})
-          Start-Sleep 5
-          [Screens]::Tell()
-      - name: Two screens
-        continue-on-error: true
+      - name: Add a second screen
         timeout-minutes: 10
-        env:
-          SECOND: ${{ matrix.side }}
+        run: .\probes\screens\Add-Screen.ps1 -Side ${{ matrix.side }} -Percent ${{ matrix.percent }}
+      - name: Take snips on two screens
+        timeout-minutes: 15
         run: |
-          build\probes\Release\ScreensJourney.exe snips\real build\Release\Snipping.exe
-          exit $LASTEXITCODE
-      - name: Two screens, with our windows in the pictures
-        continue-on-error: true
-        timeout-minutes: 10
-        env:
-          SECOND: ${{ matrix.side }}
-        run: |
-          build\probes\Release\ScreensJourney.exe snips\seen build\probes\Release\SnippingInPictures.exe
+          build\probes\Release\ScreensJourney.exe snips\screens build\Release\Snipping.exe
           exit $LASTEXITCODE
       - name: The same as text
         if: ${{ !cancelled() }}
         run: |
           Compress-Archive -Path snips\* -DestinationPath snips.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+
+  open:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel
+          exit $LASTEXITCODE
+      - name: A pointer that Windows draws itself
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          build\probes\Release\OpenJourney.exe open\pointer build\Release\Snipping.exe
+          exit $LASTEXITCODE
+      - name: Setup while a folder window is open
+        timeout-minutes: 40
+        run: .\try\open-window.ps1
+      - name: The same as text
+        if: ${{ !cancelled() }}
+        run: |
+          Compress-Archive -Path open\* -DestinationPath open.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\open.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }

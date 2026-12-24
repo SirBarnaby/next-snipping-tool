@@ -11,7 +11,6 @@
 
 #include "Journey.h"
 
-#include "files/Png.h"
 #include "win/Handle.h"
 
 #include <string>
@@ -76,28 +75,8 @@ bool endsWith(const Journey& journey, const fs::path& folder, const std::vector<
     return isRight;
 }
 
-void keepPicture(const Journey& journey, const std::wstring& name) {
-    static int number = 0;
-    (void)snip::files::writeNew((journey.results / (std::to_wstring(++number) + L" " + name + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
-}
-
-// The paper is always on top, so it would lie over a window of Windows'. It is away as long as this lives.
-class WithoutPaper {
-public:
-    WithoutPaper() { ShowWindow(paper_, SW_HIDE); }
-    ~WithoutPaper() {
-        ShowWindow(paper_, SW_SHOWNA);
-        sleepFor(500);
-    }
-    WithoutPaper(const WithoutPaper&) = delete;
-    WithoutPaper& operator=(const WithoutPaper&) = delete;
-
-private:
-    HWND paper_ = FindWindowW(L"ProbePaper", nullptr);
-};
-
 // In Windows' own window for that. Other programs may have a window of the same kind open.
-void chooseThere(const Journey& journey, const fs::path& folder) {
+void chooseThere(const fs::path& folder) {
     const WithoutPaper withoutPaper;
     DWORD ours = 0;
     GetWindowThreadProcessId(Link::find(Role::App), &ours);
@@ -120,11 +99,9 @@ void chooseThere(const Journey& journey, const fs::path& folder) {
     sleepFor(1500);
     write(folder.wstring());  // the keyboard is there already
     sleepFor(1000);
-    keepPicture(journey, L"a folder is written");
     // With the Enter key it often only opens the folder, or stays as it is when that is open already.
     clickAt(middleOf(placeOf(button)));
     if (!waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }, 10000)) {
-        keepPicture(journey, L"it doesn't take the folder");
         tap(VK_ESCAPE, 3);
         throw Missing("the window for choosing a folder doesn't take it");
     }
@@ -167,7 +144,7 @@ void leavesWithAClick(const Journey& journey) {
     expect(journey.waitForFiles(8, journey.saved) == 8 && endsWith(journey, journey.saved, last), "Save puts that one there");
     expectCard(journey, L"Saved to Client work", "and the card says so");
     clickOnTheCard(journey, L"Move");
-    chooseThere(journey, journey.elsewhere);
+    chooseThere(journey.elsewhere);
     expect(journey.waitForFiles(1, journey.elsewhere) == 1 && endsWith(journey, journey.elsewhere, last), "Move takes it to another folder");
     expect(journey.filesIn(journey.saved).size() == 7, "and out of the one before");
     expectCard(journey, L"Saved to Elsewhere", "and the card says where it is now");
@@ -202,7 +179,7 @@ void goesElsewhere(const Journey& journey) {
     auto areas = takeSome(journey, 2);
     expectCard(journey, L"Couldn't save to Client work. / The folder was moved or deleted. / 2 not saved yet", "the folder is gone again");
     clickOnTheCard(journey, L"Choose a folder");
-    chooseThere(journey, journey.elsewhere);
+    chooseThere(journey.elsewhere);
     expect(journey.waitForFiles(there + 2, journey.elsewhere) == there + 2, "both go into the folder that is chosen on the card");
     areas.push_back(takeSome(journey, 1).front());
     expect(journey.waitForFiles(there + 3, journey.elsewhere) == there + 3, "and so does the next one");
@@ -235,29 +212,9 @@ void crashesMeanwhile(const Journey& journey) {
     expect(journey.waitForFiles(before + 3, journey.saved) == before + 3, "the series goes on where it was");
 }
 
-// Only with the program whose windows are in pictures.
-void saysWhyNot(const Journey& journey) {
-    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
-    (void)journey.window(L"SnippingView", "the view doesn't come");
-    glideTo({500, 500});
-    sleepFor(1000);
-    for (const auto& [code, name] : {std::pair<WORD, const wchar_t*>{WORD{'R'}, L"R"}, {WORD{'E'}, L"E"}, {WORD{'7'}, L"7"}}) {
-        tap(code);
-        sleepFor(700);
-        keepPicture(journey, std::wstring(L"short line after ") + name);
-        sleepFor(3500);
-    }
-    keepPicture(journey, L"without a short line");
-    tap(VK_ESCAPE);
-    sleepFor(500);
-}
-
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc == 3 && std::wstring_view(argv[2]).find(L"InPictures") != std::wstring_view::npos) {
-        return play(argc, argv, {{"Why a key did nothing", saysWhyNot}}, 0);
-    }
     return play(argc, argv,
                 {{"Leaving a series", leavesWithAClick},
                  {"The folder is moved away and comes back", losesItsFolder},

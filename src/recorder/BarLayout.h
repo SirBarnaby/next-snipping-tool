@@ -74,4 +74,9 @@ enum class BarSide { Below, Above, Inside };
 // in the work area.
 [[nodiscard]] Rect placeBar(BarSide side, const Rect& area, ui::Size bar, const Rect& workArea, unsigned dpi) noexcept;
 
+// Once somebody has dragged the bar, the upper right corner of its row with the buttons is what stays,
+// whatever the bar has to say. This is where that corner is, and where the bar goes for it.
+[[nodiscard]] Point rowCorner(const BarLayout& layout, const Rect& bar) noexcept;
+[[nodiscard]] Rect placeBarAt(Point corner, const BarLayout& layout, const Rect& workArea) noexcept;
+
 }  // namespace snip::recorder

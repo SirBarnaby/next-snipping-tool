@@ -612,6 +612,38 @@ void takesASnipMeanwhile(Journey& journey) {
     }
 }
 
+// By its left end, into the area. Neither the bar nor the pointer that moves it belongs into the GIF.
+void dragsTheBar(Journey& journey) {
+    const Rect area = journey.clipPlace();
+    const Rect strip = journey.strip();
+    journey.beginRecording(area);
+    const HWND bar = journey.window(L"SnipRecordingBar", "the bar is gone");
+    const Rect before = placeOf(bar);
+    const Point from{before.left + 6, middleOf(before).y};
+    glideTo(from);
+    const Time began = snip::now();
+    drag(from, {strip.left + 200, middleOf(strip).y}, 1200);
+    const Rect after = placeOf(bar);
+    journey.picture(L"the bar over the area");
+    expect(after.width() == before.width() && after.intersected(strip) == after, "the bar can be dragged into the area");
+    sleepFor(800);
+    journey.stopWithKeys();
+    const auto file = needed(journey.newFile(L".gif"), "no GIF was saved");
+    if (!journey.keepsPictures) {
+        const GifFacts gif = factsOf(GifFrames(file), area, area);
+        std::size_t since = 0;
+        std::size_t strangers = 0;
+        for (const FrameFacts& frame : gif.frames) {
+            if (frame.clock && static_cast<std::int16_t>(*frame.clock - onTheClock(began)) >= 0) {
+                ++since;
+                strangers += frame.pointer ? 1U : 0U;
+            }
+        }
+        say("        something lies on the strip in %zu of %zu frames since then\n", strangers, since);
+        expect(since > 10 && strangers == 0, "neither the bar nor the pointer that drags it is in the GIF");
+    }
+}
+
 // The card comes where the bar is. Both have to stay in reach.
 void keepsTheCardOffTheBar(Journey& journey) {
     const Rect clip = journey.clipPlace();
@@ -927,6 +959,33 @@ void editsAgain(Journey& journey) {
     expect(second.counts(all), "one Ctrl+Z brings back all that was recorded");
     tapWith({VK_LCONTROL}, 'S');
     expect(isSaved(all) && closeIt(second.window), "and that can be saved too");
+
+    // Long after its card has gone. One more cut, so that there is something to take back.
+    {
+        Editor third(journey);
+        tap(VK_DELETE);
+        tapWith({VK_LCONTROL}, 'S');
+        expect(isSaved(all - 1) && closeIt(third.window), "a frame is cut out once more");
+    }
+    glideTo({10, 10});
+    expect(waitUntil([] { return seenWindow(L"SnippingPreview") == nullptr; }, 20000), "the card goes by itself");
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    const auto button = needed(journey.reader.find(journey.window(L"SnippingView", "the view doesn't come"), UIA_ButtonControlTypeId, L"Full screen snip"),
+                               "the toolbar isn't there");
+    glideTo(middleOf(button.place));
+    sendMouse(MOUSEEVENTF_RIGHTDOWN);
+    sendMouse(MOUSEEVENTF_RIGHTUP);
+    glideTo(middleOf(needed(journey.reader.lineOfMenu(L"Recent snips"), "there are no recent snips").place));
+    const Rect newest = needed(journey.reader.lineOfMenu(L"GIF, "), "the GIF isn't among them").place;
+    glideTo({middleOf(newest).x, middleOf(newest).y});
+    journey.picture(L"recent snips");
+    clickAt(middleOf(newest));
+    Editor fourth(journey);
+    expect(fourth.count() == all - 1, "a GIF that comes back from the recent snips can be edited");
+    tapWith({VK_LCONTROL}, 'Z');
+    expect(fourth.counts(all), "and Ctrl+Z still brings back all that was recorded");
+    tapWith({VK_LCONTROL}, 'S');
+    expect(isSaved(all) && closeIt(fourth.window), "and it is saved in its place");
 }
 
 // From the choice of the area on, but for the way from the card to the editor.
@@ -1093,6 +1152,7 @@ void goAllTheWay(Journey& journey) {
     journey.step("Pause, Resume, and Stop with the keys", [&] { pausesAndGoesOn(journey); });
     journey.step("Cancel, and Undo", [&] { cancelsAndTakesItBack(journey); });
     journey.step("A snip while it records", [&] { takesASnipMeanwhile(journey); });
+    journey.step("Drag the bar", [&] { dragsTheBar(journey); });
     journey.step("A card where the bar is", [&] { keepsTheCardOffTheBar(journey); });
     journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
     journey.step("Edit again", [&] { editsAgain(journey); });

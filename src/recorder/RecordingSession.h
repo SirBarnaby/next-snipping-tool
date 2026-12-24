@@ -71,6 +71,9 @@ public:
     void cancel(Time pressed);
     void takeBackCancel();
 
+    // See ScreenFollower.
+    void leaveOutPointerIn(const Rect& where) { follower_->leaveOutPointerIn(where); }
+
     // See Recorder. The session must stay until this has answered, so whoever calls it and
     // whoever destroys the session need a lock of their own.
     [[nodiscard]] Recorder::Rescue rescue(std::chrono::milliseconds longest);

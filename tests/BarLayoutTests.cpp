@@ -8,6 +8,7 @@
 #include <vector>
 
 using namespace snip::recorder;
+using snip::Point;
 using snip::Rect;
 using snip::ui::Size;
 
@@ -144,6 +145,26 @@ void staysOnItsSide() {
     CHECK(rowOnScreen(false) == rowOnScreen(true));
 }
 
+// Dragged somewhere, the buttons stay where they are, whichever way the message grows and however wide
+// the bar gets.
+void staysWhereItWasDragged() {
+    const auto buttonsAt = [&](Point corner, bool message, bool growsUp, int length) {
+        const BarLayout layout = layOutBar({.length = seconds(length), .cannotRecordWindow = message}, {.growsUp = growsUp}, measure);
+        const Rect bar = placeBarAt(corner, layout, Work);
+        CHECK(bar.intersected(Work) == bar && rowCorner(layout, bar) == corner);
+        return layout.buttons.back().place.moved(bar.left, bar.top);
+    };
+    constexpr Point Corner{1500, 600};
+    const Rect cancel = buttonsAt(Corner, false, false, 5);
+    CHECK(cancel.right == Corner.x && cancel.top == Corner.y);
+    CHECK(buttonsAt(Corner, true, false, 5) == cancel && buttonsAt(Corner, true, true, 5) == cancel);
+    CHECK(buttonsAt(Corner, false, false, 60 * 100) == cancel);
+
+    const BarLayout layout = layOutBar({}, {}, measure);
+    const Rect far = placeBarAt({-3000, 9000}, layout, Work);
+    CHECK(far.left == Work.left && far.bottom == Work.bottom && far.width() == layout.size.width);
+}
+
 // Whatever the area, the screen, its scaling and its taskbar.
 void alwaysLiesWholeOnItsScreen() {
     std::mt19937 numbers(3);
@@ -177,6 +198,7 @@ int main() {
     hasRoomForEverything();
     standsBesideTheArea();
     staysOnItsSide();
+    staysWhereItWasDragged();
     alwaysLiesWholeOnItsScreen();
     return snip::test::checkResult();
 }

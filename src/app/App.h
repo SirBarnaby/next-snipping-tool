@@ -16,6 +16,7 @@
 #include "settings/SettingsStore.h"
 #include "ui/PreviewWindow.h"
 #include "text/Text.h"
+#include "win/Alarm.h"
 #include "win/WindowsLook.h"
 #include "win/Worker.h"
 
@@ -64,9 +65,12 @@ public:
             // Takes what the editor has made of it. To be called once the GIF of it is safe, or never.
             std::function<std::function<void()>(std::uint64_t recording, HWND editor, const link::Message::Edited& edited)>
                 takeEdited;
-            // Neither a card nor a pin needs it any more, and then one does again. False if it is gone.
+            // Nothing needs it any more, and then a card does again. False if it is gone.
             std::function<void(std::uint64_t recording)> release;
             std::function<bool(std::uint64_t recording)> keep;
+            // How much of the disk its unedited pictures take, and how much is free there.
+            std::function<std::uint64_t(std::uint64_t recording)> bytesOf;
+            std::function<std::uint64_t()> freeBytes;
             std::function<void(std::uint64_t recording)> undoCancel;
             std::function<void(std::uint64_t recording)> forgetCanceled;
             std::function<std::vector<TrayItem>()> trayLines;
@@ -231,6 +235,7 @@ private:
     [[nodiscard]] static std::uint64_t momentOf(const Known& known) noexcept;
     // Those of the last day that have a file, the newest first.
     [[nodiscard]] std::vector<SnipNumber> recent() const;
+    [[nodiscard]] bool isRecent(SnipNumber snip, const Known& known, std::uint64_t now) const;
     void rememberRecent();
     void copyWords(SnipNumber snip);  // those written on it
 
@@ -294,6 +299,8 @@ private:
     Settings settings_;
     FolderSettings folders_;
     WindowsLookWatch look_;
+    EventWatch settingsChange_{store_.watch().changed(), [this] { inbox_.add([this] { readSettingsAgain(); }); }};
+    EventWatch lookChange_{look_.changed(), [this] { inbox_.add([this] { readLookAgain(); }); }};
 
     Saving saving_;
     FileNames names_;
@@ -315,9 +322,14 @@ private:
     std::deque<EditorTrouble> troubles_;  // the first one has the card
     std::optional<Notice> notice_;        // has it next
     std::shared_ptr<const Image> inPreview_;
-    std::optional<ULONGLONG> takesLongAt_;  // when the card says that a GIF is still being finished
+    // When the card says that a GIF is still being finished
+    Alarm takesLong_{[this] {
+        saving_.gifTakesLong();
+        refreshCard();
+    }};
+    Alarm looksAgain_{[this] { releaseUnneeded(); }};  // whether recordings that only a recent GIF needs may stay
 
-    std::optional<ULONGLONG> looksForFoldersAt_;  // only as long as snips wait for one
+    Alarm looksForFolders_{[this] { lookForFolders(); }};  // only set as long as snips wait for one
     bool isLookingForFolders_ = false;
 
     SmallPictures smallPictures_;

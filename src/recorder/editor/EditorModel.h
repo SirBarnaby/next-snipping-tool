@@ -26,6 +26,7 @@ enum class Command {
     ShowPointer,
     ShowChanges,
     DeleteEveryOther,
+    Speed,
     PlayBackAndForth,
     Copy,
     Save,
@@ -53,6 +54,7 @@ public:
     using Time = Player::Time;
 
     static constexpr std::array<std::uint32_t, 4> Percents = {100, 75, 50, 25};
+    static constexpr std::array<std::uint32_t, 4> Speeds = {50, 75, 150, 200};  // in percent of now
     static constexpr int SmallestBrush = 4;
     static constexpr int LargestBrush = 200;
 
@@ -69,6 +71,7 @@ public:
     // Does nothing if the command is off. Copy and Save are up to the window.
     void run(Command command, Time now);
     void resize(std::uint32_t percent);
+    void changeSpeed(std::uint32_t percent);
 
     // ---- Frames ----
 

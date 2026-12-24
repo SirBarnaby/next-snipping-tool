@@ -114,6 +114,19 @@ public:
         }, longestMs);
         return result;
     }
+    // A line of any menu that is open, whose name begins like this.
+    [[nodiscard]] std::optional<Part> lineOfMenu(const std::wstring& begins, int longestMs = 4000) const {
+        std::optional<Part> line;
+        waitUntil([&] {
+            for (HWND menu = nullptr; !line && (menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr;) {
+                if (const auto lines = all(menu, UIA_MenuItemControlTypeId, begins); IsWindowVisible(menu) && !lines.empty()) {
+                    line = lines.front();
+                }
+            }
+            return line.has_value();
+        }, longestMs);
+        return line;
+    }
     // Where the keyboard is.
     [[nodiscard]] std::wstring focused() const {
         snip::ComPtr<IUIAutomationElement> element;
@@ -132,18 +145,18 @@ private:
 
 // All of the main screen, as Windows puts it together. Windows that stay out of pictures aren't in it.
 inline snip::Image pictureOfTheScreen() {
-    const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    const int width = GetSystemMetrics(SM_CXSCREEN);
+    const int height = GetSystemMetrics(SM_CYSCREEN);
     snip::Image image(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
     HDC const screen = GetDC(nullptr);
     HDC const memory = CreateCompatibleDC(screen);
     HBITMAP const bitmap = CreateCompatibleBitmap(screen, width, height);
     HGDIOBJ const before = SelectObject(memory, bitmap);
-    BitBlt(memory, 0, 0, width, height, screen, GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), SRCCOPY | CAPTUREBLT);
+    BitBlt(memory, 0, 0, width, height, screen, 0, 0, SRCCOPY | CAPTUREBLT);
     CURSORINFO cursor{.cbSize = sizeof cursor};
     ICONINFO about{};
     if (GetCursorInfo(&cursor) && cursor.flags == CURSOR_SHOWING && GetIconInfo(cursor.hCursor, &about)) {
-        DrawIconEx(memory, cursor.ptScreenPos.x - GetSystemMetrics(SM_XVIRTUALSCREEN) - static_cast<int>(about.xHotspot), cursor.ptScreenPos.y - GetSystemMetrics(SM_YVIRTUALSCREEN) - static_cast<int>(about.yHotspot),
+        DrawIconEx(memory, cursor.ptScreenPos.x - static_cast<int>(about.xHotspot), cursor.ptScreenPos.y - static_cast<int>(about.yHotspot),
                    cursor.hCursor, 0, 0, 0, nullptr, DI_NORMAL);
         DeleteObject(about.hbmMask);
         DeleteObject(about.hbmColor);
