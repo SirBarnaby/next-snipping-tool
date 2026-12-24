@@ -410,6 +410,11 @@ bool App::canEdit(SnipNumber snip) const {
 
 void App::edit(SnipNumber snip) {
     const Known& known = known_[snip];
+    if (known.change) {
+        toEdit_ = snip;  // an editor has just saved it, and the next one has to go on from there
+        return;
+    }
+    toEdit_.reset();
     if (doors_.recorder.canEdit(known.recording)) {
         doors_.recorder.openEditor(known.recording, known.saved);
     } else if (canEdit(snip)) {
@@ -511,6 +516,9 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     if (toDraw_ == snip) {
         draw(snip);
     }
+    if (toEdit_ == snip) {
+        edit(snip);
+    }
     rememberRecent();
     dropPictures();
 }
@@ -595,6 +603,9 @@ void App::refused(SnipNumber snip, SaveFailure why, files::SnipFiles::Version ve
         return;
     }
     answer(known_[snip], {.what = What::GifNotSaved, .why = why, .isCopy = isCopy, .isLost = true});
+    if (toEdit_ == snip) {
+        edit(snip);  // from the version before
+    }
     update();
 }
 

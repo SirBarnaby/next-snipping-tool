@@ -123,6 +123,7 @@ struct Tested {
                                             .openEditor =
                                                 [this](std::uint64_t recording, const SavedFile&) {
                                                     opened.push_back(L"editor " + std::to_wstring(recording));
+                                                    openedWith = edits.contains(recording) ? edits[recording] : 0;
                                                 },
                                             .openFile =
                                                 [this](std::uint64_t recording, const StartOrder::Gif& gif) {
@@ -188,6 +189,7 @@ struct Tested {
     clipboard::MemoryBoard* board = nullptr;
     std::set<std::uint64_t> gone;  // recordings that can't be edited
     std::map<std::uint64_t, std::uint64_t> edits;  // what was kept for the next editor of a recording
+    std::uint64_t openedWith = 0;                  // what the last one got of that
     std::map<std::uint64_t, bool> hiding;  // what the recorder was told last
     StartOrder::Gif fromFile;  // the last one that was opened like this
     std::vector<std::uint64_t> released;
@@ -1640,6 +1642,25 @@ void copiesTheGifThatIsMeant() {
     CHECK(dragged() == "saved" && wordsIn(saved.place) == "saved");
 }
 
+// The editor ends right after it has saved, and Edit is pressed before the app has everything.
+void editsWhatWasSavedLast() {
+    const Place place(L"editlast");
+    Tested tested(place);
+    Editor editor(place.name());
+    fs::create_directories(place.folder() / L"own");
+    const auto opened = [&] { return std::ranges::find(tested.opened, L"editor 42") != tested.opened.end(); };
+    tested.app.gifTaken(42, gifOf(place, {0x10}, 40, 30), stillOf(0x10), {10, 10, 50, 40});
+    CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin] [Edit]"));
+    for (const bool isThere : {true, false}) {
+        tested.opened.clear();
+        const std::wstring file = isThere ? gifOf(place, {0x20}, 40, 30) : place.at(L"nothing").path + L"\\gone.gif";
+        CHECK(editor.link.send(editor.app, {.what = What::SaveGif, .recording = 42, .file = file, .edited = {1, isThere ? 5U : 6U}}));
+        tested.app.later([&] { tested.app.pressed(Button::Draw); });  // right after it has heard of the GIF
+        // If the GIF couldn't be taken, the version before is the last one.
+        CHECK(tested.waitFor(opened) && tested.openedWith == 5);
+    }
+}
+
 void showsTheGifThatIsMeant() {
     // Cut to a smaller size and copied. Then that is undone, and it is copied as it was.
     const Place place(L"backagain");
@@ -1795,6 +1816,7 @@ int main() {
     savesWhatTheEditorHandsOver();
     saysWhatWentWrongWithAnEditedGif();
     copiesTheGifThatIsMeant();
+    editsWhatWasSavedLast();
     showsTheGifThatIsMeant();
     keepsNothingThatWasHidden();
     isntAlwaysAboutTheLastSnip();

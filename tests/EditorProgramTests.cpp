@@ -277,7 +277,10 @@ struct WholeJourney : Stage {
         CHECK(all->stop(now()));
         CHECK(says(L"Saved to Client work") && framesSaved() == 4);
     }
-    [[nodiscard]] std::ptrdiff_t gifs() const { return std::distance(fs::directory_iterator(work), {}); }
+    // While Windows replaces one, the old one is still there for a moment under another name.
+    [[nodiscard]] std::ptrdiff_t gifs() const {
+        return std::count_if(fs::directory_iterator(work), {}, [](const auto& each) { return each.path().extension() == L".gif"; });
+    }
 
     MadeUpScreen screen;
     std::optional<Recordings> all;
