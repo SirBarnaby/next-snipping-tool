@@ -90,16 +90,10 @@ void chooseThere(const Journey& journey, const fs::path& folder) {
     write(folder.wstring());
     sleepFor(1000);
     keepPicture(journey, L"a folder is written");
-    const auto isGone = [] { return seenWindow(L"#32770") == nullptr; };
-    tap(VK_RETURN);
-    if (!waitUntil(isGone, 2000)) {
-        say("        once is not enough, the keyboard is at \"%ls\"\n", journey.reader.focused().c_str());
-        keepPicture(journey, L"after the first time");
-        tap(VK_RETURN);  // the first one may only close the list of suggestions
-    }
-    if (!waitUntil(isGone, 5000)) {
+    // With the Enter key it often only opens the folder, or stays as it is when that is open already.
+    journey.click(window, L"Select Folder");
+    if (!waitUntil([] { return seenWindow(L"#32770") == nullptr; }, 5000)) {
         keepPicture(journey, L"it doesn't take the folder");
-        say("        the keyboard is at \"%ls\"\n", journey.reader.focused().c_str());
         tap(VK_ESCAPE, 3);
         throw Missing("the window for choosing a folder doesn't take it");
     }
