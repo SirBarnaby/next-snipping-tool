@@ -150,8 +150,9 @@ void EditorWindow::change(const std::function<void()>& how) {
     ownProblem_.reset();
     try {
         how();
-    } catch (const std::exception&) {  // only freezing needs new room on the disk
-        ownProblem_ = problemWords(Text::CouldNotFreeze, knownFailure(std::current_exception()));
+    } catch (const std::exception&) {  // only these two need new room on the disk
+        const Text what = model_.mode() == Mode::Blurring ? Text::CouldNotBlur : Text::CouldNotFreeze;
+        ownProblem_ = problemWords(what, knownFailure(std::current_exception()));
     }
     refresh();
 }

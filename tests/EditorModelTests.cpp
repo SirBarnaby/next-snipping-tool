@@ -9,7 +9,9 @@
 #include <initializer_list>
 #include <memory>
 #include <random>
+#include <span>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -426,6 +428,40 @@ void blursOnlyTheChosenFrames() {
     CHECK(isOn(single, Command::Blur) && !isOn(single, Command::Freeze));
 }
 
+// Room for what was recorded, and for nothing more.
+class FullDisk final : public BlockSource {
+public:
+    std::span<std::byte> newBlock() override {
+        if (!room_.empty()) {
+            throw std::system_error(std::make_error_code(std::errc::no_space_on_device));
+        }
+        room_.resize(1500);
+        return room_;
+    }
+
+private:
+    std::vector<std::byte> room_;
+};
+
+// Then nothing may look as if it were hidden.
+void hidesNothingOnAFullDisk() {
+    Clip start = recorded(3);
+    start.store = std::make_shared<PictureStore>(Width, Height, std::make_unique<FullDisk>());
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        start.frames[i].picture = std::make_shared<const StoredPicture>(start.store->add(plain(Width, Height, i + 1)));
+    }
+    EditorModel model(start);
+    model.run(Command::Blur, Now);
+    for (int i = 0; i < 2; ++i) {
+        model.beginStroke({0, 0});
+        model.moveStroke({5000, 5000});
+        CHECK(throws<std::system_error>([&] { model.endStroke(true, 1); }));
+        CHECK(model.clip() == start && !model.clip().hides && !model.isDragging() && !isOn(model, Command::Undo));
+    }
+    model.run(Command::Done, Now);
+    CHECK(model.mode() == Mode::Usual && !model.hasUnsavedChanges());
+}
+
 void showsWhatChanged() {
     EditorModel model(recorded(3));
     CHECK(!model.comparedWith());
@@ -620,6 +656,7 @@ int main() {
     freezesStrokeByStroke();
     blursAPlaceInAllFrames();
     blursOnlyTheChosenFrames();
+    hidesNothingOnAFullDisk();
     showsWhatChanged();
     knowsWhatIsNotSaved();
     freezesTheWholeGifFromOneFrame();

@@ -185,6 +185,7 @@ SNIP_TEXT(SaveChangesQuestion, L"Do you want to save changes to this GIF?")
 SNIP_TEXT(GifNotSavedYet, L"Your GIF isn't saved yet.")
 SNIP_TEXT(CouldNotCopyGif, L"Couldn't copy the GIF.")
 SNIP_TEXT(CouldNotFreeze, L"Couldn't freeze this part.")
+SNIP_TEXT(CouldNotBlur, L"Couldn't blur this part.")
 // While a GIF is read again whose recording is gone
 SNIP_TEXT(OpeningGif, L"Opening the GIF")
 SNIP_TEXT(CouldNotOpenGif, L"Couldn't open the GIF.")
