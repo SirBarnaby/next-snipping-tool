@@ -51,6 +51,15 @@ jobs:
           build\probes\Release\StuckWindow.exe anyway
           build\probes\Release\StuckWindow.exe anyway noghosts
 
+      # Takes snips with real keys and a real mouse, and times them beside Windows' own tool.
+      - name: Take snips as a person does
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true  # until it has shown that it finds mistakes and makes none
+        timeout-minutes: 15
+        run: |
+          build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
+          exit $LASTEXITCODE
+
       # Installs the app, updates it and removes it again.
       - name: Test the setup file
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
