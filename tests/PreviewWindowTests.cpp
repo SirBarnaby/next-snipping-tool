@@ -187,21 +187,31 @@ void doesntHearTheSecondOfTwoClicks() {
     tested.click(middle);
     CHECK((tested.heard == std::vector{buttonName(Card::Button::Draw)}));
 
-    // It had only stepped aside, and comes back under the pointer.
-    comesUpUnder({-5000, -5000});
-    tested.window.setAside(true);
-    handleMessages(300ms);
-    tested.pointer = {middle.x + corner.x, middle.y + corner.y};
-    tested.window.setAside(false);
-    CHECK(tested.window.isVisible());
-    tested.click(middle);
-    CHECK(tested.heard.empty());
-
     // Under the pointer lies the cross that closes it.
     const Point close = Tested::middle(tested.window.layout().close);
     comesUpUnder(close);
     tested.click(close);
     CHECK(tested.heard.empty() && tested.window.isVisible());
+}
+
+// It had only stepped aside, for the editor or while a snip was chosen. Who has closed that with the keyboard
+// has the pointer still on the button.
+void hearsAClickAsItComesBack() {
+    Tested tested;
+    tested.window.show(seriesCard(), picture(), Snipped);
+    const Point draw = Tested::middle(tested.window.layout().buttons[2].place);
+    tested.pointer = tested.onDesktop(draw);
+    Sleep(GetDoubleClickTime() + 30);
+    for (const auto stepAside : {&PreviewWindow::setAside, &PreviewWindow::setSnipping}) {
+        tested.heard.clear();
+        (tested.window.*stepAside)(true);
+        handleMessages(100ms);
+        CHECK(!tested.window.isVisible());
+        (tested.window.*stepAside)(false);
+        CHECK(tested.window.isVisible());
+        tested.click(draw);
+        CHECK((tested.heard == std::vector{buttonName(Card::Button::Draw)}));
+    }
 }
 
 // The first of two clicks was on "Stop saving", and the second one hits what is there now: Undo, or the card itself.
@@ -568,6 +578,7 @@ int main() {
     hearsEachButtonOnce();
     hearsAQuickClick();
     doesntHearTheSecondOfTwoClicks();
+    hearsAClickAsItComesBack();
     doesntHitWhatTookThePlace();
     keepsAPressThatIsUnderWay();
     tellsClicksSwipesAndDrags();
