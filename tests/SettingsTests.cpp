@@ -110,6 +110,27 @@ void readsWhatOtherVersionsWrote() {
     CHECK(loadFrom({{L"Panel", 2}, {L"GifFramesPerSecond", 60}, {L"GuideLines", 0xFFFFFFFF}, {L"PinKeys", 7}}) == Settings{});
 }
 
+void staysLikeWindowsWithLaterExtras() {
+    Settings like;
+    applyLook(like, Look::LikeWindows);
+    Values values = saved(like, {});
+    CHECK(lookOf(loadFrom(values)) == Look::LikeWindows);
+    values.erase(L"DrawTools");  // as from a version that didn't have them yet
+    CHECK(loadFrom(values) == like);
+
+    // Who turned most of them off by hand has not asked for that look.
+    Settings nearly = like;
+    nearly.drawTools = true;
+    values = saved(nearly, {});
+    CHECK(!values.contains(L"DrawTools") && loadFrom(values) == nearly);
+    // And after leaving the look, nothing is turned off any more.
+    Values now = saved(like, {});
+    for (const auto& [name, value] : saved(nearly, like)) {
+        now[name] = value;
+    }
+    CHECK(loadFrom(now) == nearly);
+}
+
 }  // namespace
 
 int main() {
@@ -119,5 +140,6 @@ int main() {
     resetsOnePage();
     writesOnlyWhatChangedAndReadsItBack();
     readsWhatOtherVersionsWrote();
+    staysLikeWindowsWithLaterExtras();
     return snip::test::checkResult();
 }

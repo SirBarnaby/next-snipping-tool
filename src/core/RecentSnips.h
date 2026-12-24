@@ -20,6 +20,8 @@ struct RecentSnip {
     std::uint64_t taken = 0;      // when, as Windows keeps the time of files
     std::wstring stem;            // its name without the ending
     std::wstring ownFile;         // our own copy, or empty
+    // All of our copies, since one of them may show what was hidden later. They have to go with it.
+    std::vector<std::wstring> versions;
     SavedFile saved;
     Rect place;                   // where on the desktop it was
 

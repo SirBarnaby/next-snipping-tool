@@ -8,6 +8,7 @@
 #include "draw/DrawLife.h"
 #include "draw/Drawing.h"
 #include "draw/InkPicture.h"
+#include "win/Clock.h"
 #include "win/Registry.h"
 
 #include <winrt/Windows.UI.Input.Inking.Core.h>
@@ -75,6 +76,9 @@ public:
     void drag(Point from, Point to, bool isEven = false);
     void type(std::wstring_view words);  // where it was just begun
     void rubOutAt(Point at, bool isPress) { eraseAt(at, isPress); }
+    void hold(Point at) { press(at); }  // the button goes down, and stays there
+    void moveHeld(Point at) { moveTo(at, false); }
+    void release() { letGo(); }
     [[nodiscard]] Rect chosenBlurPlace() const;
     void dragCrop(CropGrip grip, int right, int down);
     void answer(DrawLife::Answer answer);
@@ -99,10 +103,12 @@ private:
     void showButtons() const;
     void fit();
     void goOn();
+    void hearKey(const controls::xaml::Input::KeyRoutedEventArgs& key);
     [[nodiscard]] bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
     void takeStrokes(const Strokes& strokes);
     [[nodiscard]] std::vector<StrokeNumber> numbersOf(const Strokes& strokes) const;
     [[nodiscard]] StrokeOf strokeOf() const;
+    [[nodiscard]] Rect boundsOf(const Mark& mark) const { return draw::boundsOf(mark, strokeOf(), drawing_.picture(), fonts_); }
 
     // ---- our own tools
     void addTools();
@@ -112,12 +118,16 @@ private:
     void moveTo(Point at, bool isEven);
     void letGo();
     void showMaking();
+    void showPointer() const;  // over the sheet, for the tool that is chosen
     void addLine(Tool tool, std::span<const Spot> points);
     void beginWriting(const Words& words, std::optional<std::size_t> instead);
     void endWriting();
     void showWriting() const;  // in the color and size that are chosen
     [[nodiscard]] Words written() const;
-    [[nodiscard]] bool isWriting() const { return writing_ && !written().text.empty(); }
+    // Whether something would be lost or changed.
+    [[nodiscard]] bool isWriting() const {
+        return writing_ && (writing_->instead ? drawing_.now().marks[*writing_->instead] != Mark(written()) : !written().text.empty());
+    }
     void chooseBlur(std::optional<std::size_t> which);
     void removeBlur();
     void eraseAt(Point at, bool isPress);
@@ -126,6 +136,9 @@ private:
     [[nodiscard]] std::optional<std::size_t> markAt(Point at) const;
     [[nodiscard]] const controls::xaml::Controls::InkToolbarToolButton& buttonOf(Tool tool) const { return own_[static_cast<std::size_t>(tool)]; }
     [[nodiscard]] std::pair<std::uint32_t, int> penOf(Tool tool) const;  // its color and size
+    // The place in the palette that comes nearest.
+    [[nodiscard]] static int nearestTo(const winrt::Windows::Foundation::Collections::IVector<controls::xaml::Media::Brush>& palette,
+                                         winrt::Windows::UI::Color wanted);
     [[nodiscard]] std::vector<std::pair<controls::xaml::Controls::InkToolbarPenButton, std::wstring>> pens() const;
 
     void loadPen();
@@ -177,6 +190,8 @@ private:
     std::optional<Writing> writing_;
     controls::xaml::Media::SolidColorBrush writingColor_;
     std::optional<std::size_t> chosenBlur_;
+    bool hasErasedBlur_ = false;  // with this touch of the eraser
+    Time windowsErasedAt_{};      // when its own eraser took something
     winrt::Windows::UI::Input::Inking::Core::CoreInkIndependentInputSource eraserInput_{nullptr};
     std::shared_ptr<std::atomic<bool>> isErasing_ = std::make_shared<std::atomic<bool>>(false);  // read on Windows' own thread
     controls::SaveQuestion question_;

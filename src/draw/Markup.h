@@ -81,7 +81,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
 inline constexpr wchar_t WritingMarkup[] = LR"(
 <TextBox xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-         AcceptsReturn="True" TextWrapping="Wrap" IsSpellCheckEnabled="False" Padding="0" BorderThickness="0"
+         AcceptsReturn="True" TextWrapping="Wrap" IsSpellCheckEnabled="False" IsTextScaleFactorEnabled="False" Padding="0" BorderThickness="0"
          MinWidth="24" MinHeight="0" Background="Transparent" UseSystemFocusVisuals="False"
          ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.VerticalScrollMode="Disabled"
          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">

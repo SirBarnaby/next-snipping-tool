@@ -67,11 +67,18 @@ void write(ID2D1DeviceContext& context, const Words& words, const Rect& place, u
                      brush.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 }
 
-Rect placeOf(const Words& words, int right, ui::Fonts& fonts) {
-    const int width = std::max(1, right - words.at.x);
-    const ui::Size size = fonts.measure(words.text, words.size, width);
-    // Some letters reach a little over their own width.
-    return {words.at.x, words.at.y, std::min(right, words.at.x + size.width + words.size / 4), words.at.y + size.height};
+// Where the lines break. The same on the screen and in the file.
+Rect roomOf(const Words& words, const Rect& whole) {
+    return {words.at.x, words.at.y, std::max(words.at.x + 1, whole.right), std::max(words.at.y + 1, whole.bottom)};
+}
+
+// Only what is on the picture, since nobody ever sees the rest, and a long text would need more room
+// than the graphics chip has.
+Rect placeOf(const Words& words, const Rect& whole, ui::Fonts& fonts) {
+    const ui::Size size = fonts.measure(words.text, words.size, std::max(1, whole.right - words.at.x));
+    // Some letters reach over their own place, such as a j to the left.
+    const int over = words.size / 4;
+    return Rect{words.at.x - over, words.at.y, words.at.x + size.width + over, words.at.y + size.height}.intersected(whole);
 }
 
 Image readBack(ID2D1DeviceContext& context, ID2D1Bitmap1& target, D2D1_SIZE_U size) {
@@ -89,9 +96,9 @@ Image readBack(ID2D1DeviceContext& context, ID2D1Bitmap1& target, D2D1_SIZE_U si
 Image draw(const Image& picture, const StrokeOf& strokeOf, const Sheet& sheet, const Rect& part, bool withRest) {
     const Image source = multipliedByAlpha(picture);
     const D2D1_SIZE_U size{static_cast<UINT32>(part.width()), static_cast<UINT32>(part.height())};
-    const int right = static_cast<int>(picture.width());
+    const Rect whole{0, 0, static_cast<int>(picture.width()), static_cast<int>(picture.height())};
     ui::Fonts fonts;
-    const auto isGround = groundOf(sheet, [&](const Mark& mark) { return boundsOf(mark, strokeOf, right, fonts); });
+    const auto isGround = groundOf(sheet, [&](const Mark& mark) { return boundsOf(mark, strokeOf, whole, fonts); });
     const auto places = blurredPlaces(sheet);
 
     const auto context = makeContext();
@@ -105,7 +112,7 @@ Image draw(const Image& picture, const StrokeOf& strokeOf, const Sheet& sheet, c
         require(ink->Draw(context.Get(), all.as<::IUnknown>().get(), FALSE), "drawing the strokes");
     };
     const auto drawWords = [&](const Words& words) {
-        write(*context.Get(), words, {words.at.x, words.at.y, std::max(words.at.x + 1, right), static_cast<int>(picture.height())}, fonts);
+        write(*context.Get(), words, roomOf(words, whole), fonts);
     };
 
     context->SetTarget(target.Get());
@@ -154,29 +161,32 @@ Image draw(const Image& picture, const StrokeOf& strokeOf, const Sheet& sheet, c
 
 }  // namespace
 
-Rect boundsOf(const Mark& mark, const StrokeOf& strokeOf, int right, ui::Fonts& fonts) {
+Rect boundsOf(const Mark& mark, const StrokeOf& strokeOf, const Rect& whole, ui::Fonts& fonts) {
     if (const auto* const blur = std::get_if<Blur>(&mark)) {
         return blur->area;
     }
     if (const auto* const words = std::get_if<Words>(&mark)) {
-        return placeOf(*words, right, fonts);
+        return placeOf(*words, whole, fonts);
     }
     const auto place = strokeOf(std::get<StrokeNumber>(mark)).BoundingRect();
     return {static_cast<int>(std::floor(place.X)), static_cast<int>(std::floor(place.Y)), static_cast<int>(std::ceil(place.X + place.Width)),
             static_cast<int>(std::ceil(place.Y + place.Height))};
 }
 
-WrittenWords writtenWords(const Words& words, int right) {
+WrittenWords writtenWords(const Words& words, const Rect& whole) {
     ui::Fonts fonts;
-    const Rect place = placeOf(words, right, fonts);
-    const D2D1_SIZE_U size{static_cast<UINT32>(std::max(1, place.width())), static_cast<UINT32>(std::max(1, place.height()))};
+    const Rect place = placeOf(words, whole, fonts);
+    if (place.empty()) {
+        return {.place = {}, .picture = Image(1, 1)};
+    }
+    const D2D1_SIZE_U size{static_cast<UINT32>(place.width()), static_cast<UINT32>(place.height())};
     const auto context = makeContext();
     const auto target = makeBitmap(*context.Get(), size, D2D1_BITMAP_OPTIONS_TARGET);
     context->SetTarget(target.Get());
     context->BeginDraw();
     context->Clear();
-    // As wide as when it is drawn on the picture, or it could break elsewhere.
-    write(*context.Get(), words, {0, 0, std::max(1, right - words.at.x), place.height()}, fonts);
+    context->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(-place.left), static_cast<float>(-place.top)));
+    write(*context.Get(), words, roomOf(words, whole), fonts);
     require(context->EndDraw(), "drawing the words");
     return {.place = place, .picture = readBack(*context.Get(), *target.Get(), size)};
 }

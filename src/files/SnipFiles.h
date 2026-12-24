@@ -60,6 +60,8 @@ public:
         std::uint64_t recording;  // 0 for a snip
         std::uint64_t taken;
         std::wstring stem;
+        Rect place = {};  // if it was in the list of recent ones
+        std::vector<std::wstring> versions = {};
     };
 
     // `usualFolder` is made if it isn't there. All others have to be.
@@ -116,7 +118,9 @@ public:
     // to be saved stays, and so do the files that are still needed, such as the clipboard's.
     void cleanUp(bool all, std::vector<std::wstring> needed);
 
-    // Whether everything was written in time. Nothing can be added afterwards.
+    // Whether everything that was handed over so far is done in time.
+    bool settle(std::chrono::milliseconds longest);
+    // The same, and nothing can be added afterwards.
     bool finish(std::chrono::milliseconds longest);
 
 private:
@@ -145,6 +149,8 @@ private:
     // Whether it is saved, or still to be. Then a copy leaves it alone.
     [[nodiscard]] static bool hasPlace(const Item& item);
     [[nodiscard]] std::wstring freePlace(const std::wstring& stem, const std::wstring& ending) const;
+    // Reads what lies in the person's folder. That can be a server that doesn't answer.
+    [[nodiscard]] std::optional<std::vector<std::byte>> readSaved(const Saved& saved);
     void dropWaiting(SnipNumber newOne, std::uint64_t recording);
     void deliver(SnipNumber snip, Item& item, const Folder& folder);
     void replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& given, Moment changed);

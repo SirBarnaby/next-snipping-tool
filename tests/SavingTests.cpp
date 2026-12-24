@@ -460,6 +460,32 @@ void aLateGifHasACardOfItsOwn() {
     CHECK(saving.ownCard() == 3 && (saving.saveShown() == SaveJob{3, Screenshots}));
 }
 
+void knowsWhatItsCardIsAbout() {
+    Saving saving(Screenshots);
+    CHECK(!saving.about());
+    (void)take(saving, 1);
+    (void)take(saving, 2);
+    CHECK(saving.about() == 2);
+    // An editor hands over an older one, and the card is about that.
+    (void)saving.saveOnce(1);
+    saving.saved(1);
+    CHECK(saving.about() == 1 && shown(saving).starts_with(L"Saved to Screenshots |"));
+    saving.moved(1, Receipts);
+    saving.moved(1, ClientWork);
+    CHECK(shown(saving).starts_with(L"Saved to Client work |"));
+    saving.cameBack(2, false);
+    CHECK(saving.about() == 2);
+    saving.cardClosed();
+    CHECK(!saving.about());
+    // A card that comes up under one that was brought back
+    saving.cameBack(2, false);
+    (void)saving.saveOnce(1);
+    CHECK(saving.about() == 2);
+    saving.saved(1);
+    saving.cardClosed();
+    CHECK(saving.about() == 1 && shown(saving).starts_with(L"Saved to Client work |"));
+}
+
 void bringsAnOlderOneBack() {
     Saving saving(Screenshots);
     saving.choose(ClientWork);
@@ -492,11 +518,11 @@ void bringsAnOlderOneBack() {
     CHECK(shown(saving).starts_with(L"Couldn't save to Screenshots."));
 
     // It lies over that card, and gives way to a new snip.
-    CHECK(saving.failing() == 3);
+    CHECK(saving.showsFailure() && saving.about() == 3);
     saving.cameBack(4, false);
-    CHECK(shown(saving).starts_with(L"Copied |") && !saving.failing());
+    CHECK(shown(saving).starts_with(L"Copied |") && !saving.showsFailure() && saving.about() == 4);
     saving.cardClosed();
-    CHECK(shown(saving).starts_with(L"Couldn't save to Screenshots.") && saving.failing() == 3);
+    CHECK(shown(saving).starts_with(L"Couldn't save to Screenshots.") && saving.about() == 3);
     saving.cardClosed();
     saving.cameBack(4, false);
     (void)take(saving, 5);
@@ -552,6 +578,7 @@ int main() {
     aGifCountsInItsSeries();
     aLateGifHasACardOfItsOwn();
     aRecordingCanComeToNothing();
+    knowsWhatItsCardIsAbout();
     bringsAnOlderOneBack();
     return snip::test::checkResult();
 }

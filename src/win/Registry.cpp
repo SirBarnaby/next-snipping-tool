@@ -72,7 +72,11 @@ RegistryWatch::RegistryWatch(std::vector<std::wstring> places)
 }
 
 void RegistryWatch::listenAgain() {
-    std::vector<RegistryKey> keys;
+    // Closing the old ones sets the event, so that comes before it is reset. And each key tells of one
+    // change only, so nothing may be reset once the new ones listen, or that one would be lost, and all
+    // that come after it.
+    keys_.clear();
+    ResetEvent(changed_.get());
     for (const std::wstring& place : places_) {
         auto [key, exact] = openNearest(place);
         if (key) {
@@ -82,12 +86,9 @@ void RegistryWatch::listenAgain() {
                                                        REG_NOTIFY_THREAD_AGNOSTIC,
                                                    changed_.get(), TRUE),
                            "RegNotifyChangeKeyValue");
-            keys.push_back(std::move(key));
+            keys_.push_back(std::move(key));
         }
     }
-    // Closing the old ones sets the event as well. What changed until here is read afterwards.
-    keys_ = std::move(keys);
-    ResetEvent(changed_.get());
 }
 
 }  // namespace snip

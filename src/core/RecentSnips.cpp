@@ -11,11 +11,35 @@ namespace snip {
 
 namespace {
 
-constexpr std::wstring_view FirstLine = L"recent snips, 1";
+constexpr std::wstring_view FirstLine = L"recent snips, 2";
 constexpr std::wstring_view LastLine = L"end";
-constexpr std::size_t LinesEach = 10;
+constexpr std::size_t LinesEach = 11;
+constexpr wchar_t BetweenNames = L'|';  // no file can have it in its name
 
 std::wstring nameOf(const std::wstring& path) { return path.substr(path.rfind(L'\\') + 1); }
+
+// Our own copies lie in our own folder and nowhere else.
+bool isName(std::wstring_view words) { return words.find_first_of(L"\\/:") == std::wstring_view::npos; }
+
+std::wstring namesOf(const std::vector<std::wstring>& paths) {
+    std::wstring names;
+    for (const std::wstring& path : paths) {
+        names += (names.empty() ? L"" : std::wstring(1, BetweenNames)) + nameOf(path);
+    }
+    return names;
+}
+
+std::vector<std::wstring> readNames(std::wstring_view words) {
+    std::vector<std::wstring> names;
+    while (!words.empty()) {
+        const std::size_t end = words.find(BetweenNames);
+        if (const auto name = words.substr(0, end); !name.empty()) {
+            names.emplace_back(name);
+        }
+        words = end == std::wstring_view::npos ? std::wstring_view{} : words.substr(end + 1);
+    }
+    return names;
+}
 
 // A screen can lie to the left of the main one, or above it.
 std::optional<std::int32_t> readSide(std::wstring_view words) {
@@ -39,15 +63,14 @@ std::optional<RecentSnip> readOne(const std::array<std::wstring_view, LinesEach>
             return std::nullopt;
         }
     }
-    // Our own copies lie in our own folder and nowhere else.
-    const bool isName = lines[3].find_first_of(L"\\/:") == std::wstring_view::npos;
-    if (!recording || !taken || !stamp || lines[2].empty() || !isName || (lines[3].empty() && lines[4].empty())) {
+    if (!recording || !taken || !stamp || lines[2].empty() || !isName(lines[3]) || !isName(lines[10]) || (lines[3].empty() && lines[4].empty())) {
         return std::nullopt;
     }
     return RecentSnip{.recording = *recording,
                       .taken = *taken,
                       .stem = std::wstring(lines[2]),
                       .ownFile = std::wstring(lines[3]),
+                      .versions = readNames(lines[10]),
                       .saved = {.place = std::wstring(lines[4]), .stamp = *stamp},
                       .place = {*sides[0], *sides[1], *sides[2], *sides[3]}};
 }
@@ -61,7 +84,7 @@ std::wstring write(const std::vector<RecentSnip>& all) {
         for (const std::wstring& line :
              {std::to_wstring(snip.recording), std::to_wstring(snip.taken), snip.stem, nameOf(snip.ownFile), snip.saved.place,
               std::to_wstring(snip.saved.stamp), std::to_wstring(snip.place.left), std::to_wstring(snip.place.top),
-              std::to_wstring(snip.place.right), std::to_wstring(snip.place.bottom)}) {
+              std::to_wstring(snip.place.right), std::to_wstring(snip.place.bottom), namesOf(snip.versions)}) {
             words += L"\n" + line;
         }
     }

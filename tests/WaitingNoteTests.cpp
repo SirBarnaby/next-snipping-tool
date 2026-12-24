@@ -54,6 +54,7 @@ void theRecentOnesComeBack() {
     const std::vector<RecentSnip> all{{.taken = 134'000'000'000'000'000ull,
                                        .stem = L"Screenshot 2026-12-22 211529_2",
                                        .ownFile = L"Screenshot 2026-12-22 211529_2.png",
+                                       .versions = {L"Screenshot 2026-12-22 211529_2.png", L"Screenshot 2026-12-22 211529_3.png"},
                                        .place = {-1920, -40, -1000, 300}},
                                       {.recording = 7,
                                        .taken = 5,
@@ -69,10 +70,12 @@ void theRecentOnesComeBack() {
     auto elsewhere = all;
     elsewhere[0].ownFile = L"C:\\Users\\me\\a.png";
     CHECK(readRecent(write(elsewhere))[0].ownFile == L"a.png");
+    elsewhere[0].versions = {L"C:\\Users\\me\\a.png", L"b.png"};
+    CHECK((readRecent(write(elsewhere))[0].versions == std::vector<std::wstring>{L"a.png", L"b.png"}));
     std::wstring changed = whole;
     changed.replace(changed.find(L"211529_2.png"), 12, L"..\\..\\a.png");
     CHECK(readRecent(changed).size() == 1);
-    CHECK(readRecent(L"").empty() && readRecent(std::wstring(200, L'\0')).empty() && readRecent(L"recent snips, 1\n\n\n\n\n\n\n\n\n\n\nend").empty());
+    CHECK(readRecent(L"").empty() && readRecent(std::wstring(200, L'\0')).empty() && readRecent(L"recent snips, 2\n\n\n\n\n\n\n\n\n\n\n\nend").empty());
 
     CHECK(recentWords(false, false, L"9:15 PM") == L"9:15 PM" && recentWords(true, false, L"9:15 PM") == L"GIF, 9:15 PM");
     CHECK(recentWords(false, true, L"9:15 PM") == L"Yesterday, 9:15 PM" && recentWords(true, true, L"9:15 PM") == L"GIF, yesterday, 9:15 PM");
