@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace snip::recorder::editor {
@@ -23,6 +24,7 @@ enum class Command {
     Crop,
     Resize,
     Freeze,
+    Blur,
     ShowPointer,
     ShowChanges,
     DeleteEveryOther,
@@ -33,7 +35,7 @@ enum class Command {
     PreviousFrame,
     Play,
     NextFrame,
-    Done,    // ends cropping or freezing
+    Done,    // ends cropping, freezing or blurring
     Cancel,  // the same, but takes back what was done. Redo brings it again
 };
 
@@ -45,7 +47,7 @@ struct CommandLook {
     bool isChecked = false;
 };
 
-enum class Mode { Usual, Cropping, Freezing };
+enum class Mode { Usual, Cropping, Freezing, Blurring };
 enum class TrimEnd { Start, End };
 
 // Everything the frame editor knows and does, apart from its window. For one thread at a time.
@@ -75,9 +77,9 @@ public:
 
     // ---- Frames ----
 
-    [[nodiscard]] std::size_t current() const noexcept { return current_; }  // the one that shows
+    [[nodiscard]] std::size_t current() const noexcept { return choice_.current; }  // the one that shows
     // In order, with a gap between any two. Never empty.
-    [[nodiscard]] const std::vector<FrameRange>& selection() const noexcept { return selection_; }
+    [[nodiscard]] const std::vector<FrameRange>& selection() const noexcept { return choice_.selection; }
     [[nodiscard]] std::size_t selectedCount() const noexcept;
     // With `extends` everything from where the selection began, as with Shift.
     void select(std::size_t frame, bool extends = false);
@@ -113,18 +115,21 @@ public:
     void setCropFrame(const Area& frame);
     void dragCrop(const Area& from, CropGrip grip, int right, int down);
 
-    // ---- Freeze: a stroke counts when it is let go ----
+    // ---- Freeze and Blur: a stroke, or a place that was dragged, counts when it is let go ----
 
-    // With one frame chosen, as when nobody has chosen any, a stroke is for the whole GIF, and what
-    // stays is the picture that shows. Several keep what was there before them.
-    [[nodiscard]] bool freezesAll() const noexcept { return selectedCount() == 1; }
+    // With one frame chosen, as when nobody has chosen any, it is for the whole GIF. Freeze keeps the
+    // picture that shows then, and with several what was there before them.
+    [[nodiscard]] bool isForAll() const noexcept { return choice_.isForAll; }
     [[nodiscard]] int brushSize() const noexcept { return brushSize_; }
     void setBrushSize(int size) noexcept;
     void beginStroke(Mask::Point at);
     void moveStroke(Mask::Point to);
-    void endStroke(bool counts);
+    void endStroke(bool counts, std::uint64_t chance = 0);  // see Blur
     // What has been painted so far, or null if nobody paints.
     [[nodiscard]] const Mask* stroke() const noexcept { return stroke_ ? &*stroke_ : nullptr; }
+    // What would be hidden if it were let go now. Nothing if nobody drags, or not far enough to mean it.
+    [[nodiscard]] std::optional<Area> hiding() const noexcept;
+    [[nodiscard]] bool isDragging() const noexcept { return stroke_ || hidesFrom_; }
 
     // ---- What shows ----
 
@@ -145,6 +150,9 @@ private:
     // `edit` changes a copy of the clip, which becomes the next step.
     template <typename Edit>
     void change(const Edit& edit);
+    [[nodiscard]] bool isPainting() const noexcept { return mode_ == Mode::Freezing || mode_ == Mode::Blurring; }
+    void freeze(const Mask& painted);
+    void hide(const Area& area, std::uint64_t chance);
     void setDelayIn(Clip& clip, Hundredths delay) const;
     void leaveOff() noexcept;
     void step(std::ptrdiff_t by);
@@ -156,9 +164,13 @@ private:
     Clip saved_;
     Mode mode_ = Mode::Usual;
     Player player_;
-    std::size_t current_ = 0;
-    std::size_t anchor_ = 0;  // where the selection began
-    std::vector<FrameRange> selection_{FrameRange{}};
+    struct Choice {
+        std::size_t current = 0;
+        std::size_t anchor = 0;  // where the selection began
+        std::vector<FrameRange> selection{FrameRange{}};
+        bool isForAll = true;  // as it was meant, also if several have become one since
+    };
+    Choice choice_;
     bool showsChanges_ = false;
     std::optional<FrameRange> trim_;
     bool isNudging_ = false;  // the last step was one of nudgeDelay()
@@ -167,9 +179,12 @@ private:
     int brushSize_ = 40;
     std::optional<Mask> stroke_;
     Mask::Point strokeAt_;
-    // Steps since freezing began: those that count now, and those that can be done again.
+    std::optional<Mask::Point> hidesFrom_;  // to strokeAt_
+    // Steps since freezing or blurring began: those that count now, and those that can be done again.
     std::size_t strokes_ = 0;
     std::size_t strokesUndone_ = 0;
+    // Blurring can make fewer frames, so for each of these steps what was chosen before and after it.
+    std::vector<std::pair<Choice, Choice>> choices_;
 };
 
 }  // namespace snip::recorder::editor

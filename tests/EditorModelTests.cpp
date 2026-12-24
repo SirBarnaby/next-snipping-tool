@@ -348,11 +348,79 @@ void freezesStrokeByStroke() {
     // Cancel takes back only what was painted since.
     model.run(Command::ShowPointer, Now);
     model.run(Command::Freeze, Now);
-    CHECK(!isOn(model, Command::Undo) && !model.freezesAll());
+    CHECK(!isOn(model, Command::Undo) && !model.isForAll());
     model.beginStroke({30, 20});
     model.endStroke(true);
     model.run(Command::Done, Now);
     CHECK(colorOf(model, 1, 30, 20) == 1 && isOn(model, Command::Undo));
+}
+
+// Six frames of a color each. Under the blur they are the same, so they can become one.
+void blursAPlaceInAllFrames() {
+    const Clip start = recorded(6);
+    EditorModel model(start);
+    const Area whole = start.store->area();
+    model.select(4);
+    model.run(Command::Blur, Now);
+    CHECK(model.mode() == Mode::Blurring && model.isForAll() && model.look(Command::Blur).isChecked);
+    CHECK(!isOn(model, Command::Undo) && !isOn(model, Command::Play) && !isOn(model, Command::Freeze));
+    model.beginStroke({20, 20});
+    CHECK(model.isDragging() && !model.hiding());
+    model.moveStroke({21, 22});
+    model.endStroke(true);
+    CHECK(model.clip() == start && !model.isDragging());  // that was a click
+    model.beginStroke({40, 30});
+    model.moveStroke({19.5, 9.5});  // in any direction
+    CHECK((model.hiding() == Area{19, 9, 40, 30}));
+    model.endStroke(false);
+    CHECK(model.clip() == start);
+
+    model.beginStroke({20, 10});
+    model.moveStroke({40, 30});
+    model.endStroke(true, 5);
+    CHECK(model.clip().hides && model.clip().frames.size() == 6 && model.current() == 4 && isOn(model, Command::Undo));
+    // All of the picture: nothing is left to tell the frames apart.
+    model.beginStroke({-50, -50});
+    model.moveStroke({5000, 5000});
+    CHECK(model.hiding() == whole);
+    model.endStroke(true, 6);
+    CHECK(model.clip().frames.size() == 1 && model.clip().length() == start.length() && isSelected(model, 0, 1));
+    model.run(Command::Undo, Now);
+    CHECK(model.clip().frames.size() == 6 && model.current() == 4 && isSelected(model, 4, 1));  // as before it
+    model.run(Command::Redo, Now);
+    CHECK(model.clip().frames.size() == 1 && isSelected(model, 0, 1));
+    model.run(Command::Cancel, Now);
+    CHECK(model.clip() == start && model.mode() == Mode::Usual && model.current() == 4 && !model.hasUnsavedChanges());
+}
+
+// Three chosen frames become one. They are still what was meant, and not the whole GIF.
+void blursOnlyTheChosenFrames() {
+    const Clip start = recorded(6);
+    EditorModel model(start);
+    model.select(1);
+    model.select(3, true);
+    model.run(Command::Blur, Now);
+    CHECK(!model.isForAll());
+    model.beginStroke({0, 0});
+    model.moveStroke({5000, 5000});
+    model.endStroke(true, 1);
+    CHECK(model.clip().frames.size() == 4 && isSelected(model, 1, 1) && model.current() == 1 && !model.isForAll());
+    const auto others = colorsOf(model);
+    CHECK(others[0] == 1 && others[2] == 5 && others[3] == 6);
+    model.beginStroke({10, 10});
+    model.moveStroke({30, 30});
+    model.endStroke(true, 2);
+    CHECK(colorsOf(model)[0] == 1 && colorsOf(model)[2] == 5 && model.clip().frames.size() == 4);
+    model.run(Command::Done, Now);
+    CHECK(model.mode() == Mode::Usual && model.clip().hides && model.clip().length() == start.length());
+    model.run(Command::Undo, Now);
+    model.run(Command::Undo, Now);
+    CHECK(model.clip() == start && !model.clip().hides);
+
+    model.select(2);  // from now on somebody means one frame, and so all of them
+    CHECK(model.isForAll());
+    EditorModel single(recorded(1));
+    CHECK(isOn(single, Command::Blur) && !isOn(single, Command::Freeze));
 }
 
 void showsWhatChanged() {
@@ -391,7 +459,7 @@ void freezesTheWholeGifFromOneFrame() {
     EditorModel model(recorded(4));
     model.setBrushSize(10);
     model.run(Command::Freeze, Now);
-    CHECK(model.current() == 0 && model.freezesAll());
+    CHECK(model.current() == 0 && model.isForAll());
     paintAt(model, 5);
     CHECK(colorsAt(model, 5) == std::vector<Rgb>({1, 1, 1, 1}) && colorsAt(model, 50) == std::vector<Rgb>({1, 2, 3, 4}));
 
@@ -403,7 +471,7 @@ void freezesTheWholeGifFromOneFrame() {
 
     model.select(1);
     model.select(2, true);
-    CHECK(!model.freezesAll());
+    CHECK(!model.isForAll());
     paintAt(model, 80);  // several keep what was there before them
     CHECK(colorsAt(model, 80) == std::vector<Rgb>({1, 1, 1, 4}));
     model.selectAll();
@@ -500,8 +568,11 @@ void standsAnyOrder() {
                 case 2: model.dragTrim(below(2) == 0 ? TrimEnd::Start : TrimEnd::End, static_cast<std::size_t>(below(14))); break;
                 case 3: model.endTrim(below(4) != 0); break;
                 case 4: model.dragCrop(model.cropFrame(), static_cast<CropGrip>(below(9)), below(60) - 30, below(60) - 30); break;
-                case 5: model.beginStroke({static_cast<double>(below(140)), static_cast<double>(below(90))}); break;
-                case 6: model.endStroke(below(4) != 0); break;
+                case 5:
+                    model.beginStroke({static_cast<double>(below(140)), static_cast<double>(below(90))});
+                    model.moveStroke({static_cast<double>(below(140)), static_cast<double>(below(90))});
+                    break;
+                case 6: model.endStroke(below(4) != 0, static_cast<std::uint64_t>(i)); break;
                 case 7: (void)model.play(time); break;
                 case 9: model.nudgeDelay(Hundredths{below(5) - 2}); break;
                 case 8:
@@ -509,7 +580,7 @@ void standsAnyOrder() {
                                   {.first = static_cast<std::size_t>(below(14))}},
                                  static_cast<std::size_t>(below(14)));
                     break;
-                default: model.run(static_cast<Command>(below(17)), time); break;
+                default: model.run(static_cast<Command>(below(19)), time); break;
             }
             const Clip& clip = model.clip();
             CHECK(!clip.frames.empty() && model.current() < clip.frames.size());
@@ -544,6 +615,8 @@ int main() {
     crops();
     neverLosesTheCropFrame();
     freezesStrokeByStroke();
+    blursAPlaceInAllFrames();
+    blursOnlyTheChosenFrames();
     showsWhatChanged();
     knowsWhatIsNotSaved();
     freezesTheWholeGifFromOneFrame();

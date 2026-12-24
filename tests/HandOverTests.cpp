@@ -81,6 +81,7 @@ Handed handOver() {
     }
     clip.view = {.crop = {.left = 3, .top = 5, .right = 95, .bottom = 66}, .percent = 75, .showsPointer = true};
     clip.playsBackAndForth = true;
+    clip.hides = true;
     handed.recording.gifBytes = 123'456'789'012;
     handed.recording.number = 42;
     handed.recording.saved = {.place = L"C:\\Client work\\Recording 2026-12-22 211529.gif", .stamp = 1234567890123};
@@ -137,6 +138,7 @@ HandedBack handBack(const Handed& handed) {
     editor.recording.edited->setDelay({.first = 0}, Hundredths{33});
     editor.recording.edited->view.percent = 50;
     editor.recording.edited->playsBackAndForth = false;
+    editor.recording.edited->hides = false;
     editor.recording.gifBytes = 4321;
     editor.list = packBack(editor.recording, handed.file, editor.file);
     return editor;
@@ -147,7 +149,7 @@ void arrivesAsItWas() {
     const Clip& sent = handed.recording.clip;
     Recording got = unpack(handed.list, handed.file);
     CHECK(got.gifBytes == handed.recording.gifBytes && got.number == 42 && got.saved == handed.recording.saved);
-    CHECK(got.clip.view == sent.view && got.clip.playsBackAndForth && got.clip.frames.size() == sent.frames.size());
+    CHECK(got.clip.view == sent.view && got.clip.playsBackAndForth && got.clip.hides && got.clip.frames.size() == sent.frames.size());
     FrameRenderer before(sent);
     FrameRenderer after(got.clip);
     for (std::size_t i = 0; i < sent.frames.size(); ++i) {
@@ -175,7 +177,7 @@ void editingGoesOnWhereItWasLeft() {
     const Recording& got = second.recording;
     CHECK(got.edited && got.gifBytes == 4321 && got.number == 42 && got.saved == handed.recording.saved);
     CHECK(sameFrames(got.clip, handed.recording.clip) && sameFrames(*got.edited, left) && left.frames.size() == 4);
-    CHECK(got.edited->view == left.view && !got.edited->playsBackAndForth && &got.latest() == &*got.edited);
+    CHECK(got.edited->view == left.view && !got.edited->playsBackAndForth && !got.edited->hides && &got.latest() == &*got.edited);
     // What wasn't changed is the very same, so it takes no room, and undoing shows only what differs.
     CHECK(got.edited->store == got.clip.store && got.edited->frames[0].picture == got.clip.frames[0].picture);
     CHECK(got.edited->frames[0].pointer.shape == got.clip.frames[0].pointer.shape);

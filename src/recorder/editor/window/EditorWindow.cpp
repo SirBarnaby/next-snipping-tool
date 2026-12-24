@@ -510,7 +510,7 @@ void EditorWindow::showMode() {
     const Area& crop = model_.cropFrame();
     part<xaml::Controls::TextBlock>(content_, L"ModeWords")
         .Text(mode == Mode::Freezing
-                  ? winrt::hstring(model_.freezesAll() ? std::wstring(text(Text::FreezeHelp))
+                  ? winrt::hstring(model_.isForAll() ? std::wstring(text(Text::FreezeHelp))
                                                        : text(Text::FreezeSome, {std::to_wstring(model_.selectedCount())}))
                   : winrt::hstring(text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())})));
     part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(model_.look(Command::ShowChanges).isChecked));
