@@ -73,4 +73,15 @@ struct ToolbarLayout {
                                           const ToolbarStyle& style, unsigned dpi, int textPercent,
                                           const MeasureWords& measure);
 
+// The line below the toolbar, which says why a key did nothing.
+struct NoteLayout {
+    Size size;
+    int fontSize = 0;
+    Rect place;  // of the words
+    std::wstring words;
+
+    friend bool operator==(const NoteLayout&, const NoteLayout&) = default;
+};
+[[nodiscard]] NoteLayout layOutNote(std::wstring words, int widest, unsigned dpi, int textPercent, const MeasureWords& measure);
+
 }  // namespace snip::ui

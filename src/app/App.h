@@ -126,7 +126,8 @@ public:
 
 
     void chooseFolder(std::optional<Folder> folder);
-    void chooseNumber(int number);  // 0 is the clipboard only
+    // 0 is the clipboard only. False if no folder has this number, and then nothing has changed.
+    bool chooseNumber(int number);
     void saveLast();
     void showPanel(bool shown);  // as chosen while an area is, and it is remembered
     void pinLast();  // the snip or GIF that was taken, saved from its editor or brought back last

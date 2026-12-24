@@ -98,6 +98,13 @@ inline constexpr double ColorShare = 0.4;  // of the colors behind it, how much 
 inline constexpr double Noise = 2;
 }  // namespace toolbar
 
+// The line below it, which says why a key did nothing
+namespace note {
+inline constexpr int Beside = 12;  // its words
+inline constexpr int Above = 7;
+inline constexpr int FromToolbar = 8;
+}  // namespace note
+
 namespace panel {
 inline constexpr int Cell = 12;  // one pixel in the magnifier
 inline constexpr int Padding = 8;

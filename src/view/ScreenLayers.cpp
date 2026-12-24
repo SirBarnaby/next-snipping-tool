@@ -25,6 +25,7 @@ ScreenLayers::ScreenLayers(graphics::Device device, HWND window, const Rect& scr
     std::ranges::for_each(outline_, add);
     add(freeform_);
     add(panel_);
+    add(note_);
     add(toolbar_);
     dimColor_ = layers_.makeColor(look::Dim);
     layers_.makeRoom(picture_, screen.width(), screen.height(), true);
@@ -119,7 +120,7 @@ void ScreenLayers::drawFreeform(const Image& part, Point corner) {
 }
 
 void ScreenLayers::clear() {
-    for (Layer* const layer : {&picture_, &freeform_, &panel_, &toolbar_}) {
+    for (Layer* const layer : {&picture_, &freeform_, &panel_, &note_, &toolbar_}) {
         layers_.remove(*layer);
     }
     for (Layer& layer : dimmed_) {

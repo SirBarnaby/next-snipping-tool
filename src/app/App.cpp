@@ -1306,15 +1306,16 @@ void App::chooseFolder(std::optional<Folder> folder) {
     update();
 }
 
-void App::chooseNumber(int number) {
+bool App::chooseNumber(int number) {
     if (number == 0) {
         chooseFolder(std::nullopt);
-    } else if (number <= static_cast<int>(FolderSettings::Most)) {
-        // A number without a folder does nothing, so a slip never changes where snips go.
-        if (const std::wstring& path = folders_.numbered[static_cast<std::size_t>(number) - 1]; !path.empty()) {
-            chooseFolder(folderAt(path));
-        }
+        return true;
     }
+    if (number > static_cast<int>(FolderSettings::Most) || folders_.numbered[static_cast<std::size_t>(number) - 1].empty()) {
+        return false;  // so a slip never changes where snips go
+    }
+    chooseFolder(folderAt(folders_.numbered[static_cast<std::size_t>(number) - 1]));
+    return true;
 }
 
 void App::saveLast() {
@@ -1452,7 +1453,7 @@ void App::trayChosen(const TrayItem& item) {
             return;
         case Do::NewSnip: doors_.startSnip(); return;
         case Do::ClipboardOnly: chooseFolder(std::nullopt); return;
-        case Do::Folder: chooseNumber(item.number > 0 ? item.number : 10); return;  // without one it is in use already
+        case Do::Folder: (void)chooseNumber(item.number > 0 ? item.number : 10); return;  // without one it is in use already
         case Do::ChooseFolder:
             if (const auto folder = pickFolder()) {
                 chooseFolder(*folder);

@@ -133,4 +133,15 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
     return layout;
 }
 
+NoteLayout layOutNote(std::wstring words, int widest, unsigned dpi, int textPercent, const MeasureWords& measure) {
+    const int beside = look::scaled(look::note::Beside, dpi);
+    const int above = look::scaled(look::note::Above, dpi);
+    const int fontSize = look::scaledText(look::font::Body, dpi, textPercent);
+    const Size room = measure(words, fontSize, widest - 2 * beside);
+    return {.size = {room.width + 2 * beside, room.height + 2 * above},
+            .fontSize = fontSize,
+            .place = {beside, above, beside + room.width, above + room.height},
+            .words = std::move(words)};
+}
+
 }  // namespace snip::ui

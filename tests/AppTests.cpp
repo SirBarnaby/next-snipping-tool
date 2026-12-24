@@ -305,11 +305,11 @@ void followsTheSettings() {
     folders.numbered[2] = place.at(L"Receipts").path;
     window.saveFolders(folders, {});
     CHECK(tested.waitFor([&] { return tested.app.trayState().folders.size() == 1; }));
-    tested.app.chooseNumber(1);  // nothing is there
+    CHECK(!tested.app.chooseNumber(1));  // nothing is there
     CHECK(!tested.app.saving().chosen());
-    tested.app.chooseNumber(3);
+    CHECK(tested.app.chooseNumber(3));
     CHECK(tested.app.saving().chosen() == place.at(L"Receipts") && tested.app.trayState().chosenNumber == 3);
-    tested.app.chooseNumber(0);
+    CHECK(tested.app.chooseNumber(0));
     CHECK(!tested.app.saving().chosen());
 
     HWND app = Link::find(link::Role::App, place.name());

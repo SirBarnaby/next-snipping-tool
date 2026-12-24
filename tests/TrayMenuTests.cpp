@@ -137,7 +137,7 @@ void saysTheSameWhileAnAreaIsChosen() {
     CHECK(items.size() == 5 && items[0].words == L"Clipboard only\t0" && !items[0].isChosen);
     CHECK(items[1].words == L"Client work\t1" && items[1].startsGroup && !items[1].isChosen);
     CHECK(items[2].what == ViewDo::Folder && items[2].number == 4 && items[2].isChosen && !items[2].startsGroup);
-    CHECK(items[3].words == L"Folder open in Explorer\tE" && items[3].startsGroup && items[4].what == ViewDo::ChooseFolder);
+    CHECK(items[3].words == L"Folder open in File Explorer\tE" && items[3].startsGroup && items[4].what == ViewDo::ChooseFolder);
     const auto elsewhere = folderMenu({.folders = {}, .chosen = L"Holiday"}, true);
     CHECK(elsewhere.size() == 4 && elsewhere[1].words == L"Holiday" && elsewhere[1].isChosen && elsewhere[1].number == 0);
     const auto withoutExplorer = folderMenu({}, false);

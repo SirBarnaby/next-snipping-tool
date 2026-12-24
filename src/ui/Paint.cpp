@@ -87,4 +87,9 @@ void paint(const Canvas& canvas, const PanelLayout& layout, const Colors& colors
     }
 }
 
+void paint(const Canvas& canvas, const NoteLayout& layout, const Colors& colors) {
+    canvas.clear(colors.palette.surface);
+    canvas.words(layout.place, layout.words, layout.fontSize, colors.palette.text, Align::Left, Lines::Break);
+}
+
 }  // namespace snip::ui

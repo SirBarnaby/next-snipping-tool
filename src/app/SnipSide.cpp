@@ -150,10 +150,16 @@ void SnipSide::setAway(bool away) {
 void SnipSide::doWish(const SnipScene::Wish& wish) {
     using Do = SnipScene::Wish::Do;
     switch (wish.what) {
-        case Do::ChooseNumber: app_.chooseNumber(wish.number); return;
+        case Do::ChooseNumber:
+            if (!app_.chooseNumber(wish.number)) {
+                view_->tell(text(Text::NoFolderWithNumber, {std::to_wstring(wish.number)}));
+            }
+            return;
         case Do::ExplorerFolder:
             if (const auto path = folderInExplorer()) {
                 app_.chooseFolder(folderAt(*path));
+            } else {
+                view_->tell(std::wstring(text(Text::NoFolderOpen)));
             }
             return;
         case Do::KeepPanel: app_.showPanel(wish.number != 0); return;
