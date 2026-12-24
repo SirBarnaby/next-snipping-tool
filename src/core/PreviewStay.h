@@ -26,6 +26,7 @@ public:
 
     [[nodiscard]] bool isOpen() const noexcept { return isOpen_; }
     // It hides while a snip is chosen, so that it never covers what is to be snipped.
+    [[nodiscard]] bool isAside() const noexcept { return isAside_; }
     [[nodiscard]] bool isVisible() const noexcept { return isOpen_ && !isSnipping_ && !isAside_; }
     // How long it still has, or nothing while its time stands still.
     [[nodiscard]] std::optional<Time> left(Time now) const noexcept;

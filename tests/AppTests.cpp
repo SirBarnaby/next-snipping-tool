@@ -839,14 +839,14 @@ void aRecordingThatComesToNothing() {
     tested.snip();
     CHECK(tested.forgotten.back() == 3 && tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");
     // What is behind such a card is still there after it.
-    tested.app.gifFailed(4, noGifCard(Text::CouldNotRecord, SaveFailure::NoPermission));
+    tested.app.gifFailed(4, noticeCard(Text::CouldNotRecord, SaveFailure::NoPermission));
     CHECK(tested.shown() == L"Couldn't start recording. / You don't have permission to save there.");
     tested.app.cardClosed();
     CHECK(tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");
     tested.app.cardClosed();
 
     (void)tested.app.gifStopped(5, stillOf(1), {0, 0, 40, 30});
-    tested.app.gifFailed(5, noGifCard(Text::CouldNotFinishGif, SaveFailure::DiskFull));
+    tested.app.gifFailed(5, noticeCard(Text::CouldNotFinishGif, SaveFailure::DiskFull));
     CHECK(tested.shown() == L"Couldn't finish the GIF. / The disk is full." && tested.app.card()->staysOpen);
     tested.app.gifFinished(5, place.gif("nobody waits for it"));
     tested.app.cardClosed();
@@ -1388,6 +1388,38 @@ void followsFileExplorer() {
     CHECK(tested.waitFor([&] { return tested.inExplorer == std::vector{true, false}; }));
 }
 
+// Some cards say something that has nothing to do with the snip before them.
+void isntAlwaysAboutTheLastSnip() {
+    const Place place(L"about");
+    Tested tested(place);
+    const auto click = [&] {
+        const Rect& picture = tested.app.preview().layout().picture;
+        const LPARAM middle = MAKELPARAM((picture.left + picture.right) / 2, (picture.top + picture.bottom) / 2);
+        SendMessageW(tested.app.preview().window(), WM_LBUTTONDOWN, MK_LBUTTON, middle);
+        SendMessageW(tested.app.preview().window(), WM_LBUTTONUP, 0, middle);
+    };
+    tested.snip();
+    click();
+    CHECK(tested.waitFor([&] { return tested.opened == std::vector<std::wstring>{L"draw"}; }));
+    const std::uint64_t drawn = tested.drawing.taken;
+    tested.app.dragOut();
+    CHECK(tested.opened.size() == 2);
+
+    tested.app.recordingCanceled(3, stillOf(1), {0, 0, 40, 30});
+    click();
+    tested.app.dragOut();
+    CHECK(tested.opened.size() == 2 && tested.shown() == L"Recording canceled [Undo]");
+    tested.app.cardClosed();
+
+    // The window for the first one ends by a fault, and its card shows that one.
+    (void)tested.app.snipTaken(std::make_shared<const Image>(40, 30), {0, 0, 40, 30});
+    CHECK(tested.app.preview().picture()->width() == 40);
+    tested.app.editorEnded(drawn, true, true);
+    CHECK(tested.shown().starts_with(L"Couldn't save the changes.") && tested.app.preview().picture()->width() == 80);
+    tested.app.cardClosed();
+    CHECK(tested.shown().starts_with(L"Copied") && tested.app.preview().picture()->width() == 40);
+}
+
 void copiesTheGifThatIsMeant() {
     // A frame is deleted and the GIF copied. Then that is undone, and it is copied again.
     const Place place(L"copies");
@@ -1489,6 +1521,7 @@ int main() {
     savesWhatTheEditorHandsOver();
     saysWhatWentWrongWithAnEditedGif();
     copiesTheGifThatIsMeant();
+    isntAlwaysAboutTheLastSnip();
     saysThatALateSaveFailed();
     looksAfterTwoEditorsInTrouble();
     worksWhileAFolderIsChosen();

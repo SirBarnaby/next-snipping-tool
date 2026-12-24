@@ -9,6 +9,7 @@
 #include "app/SnipSide.h"
 #include "clipboard/Clipboard.h"
 #include "clipboard/MemoryBoard.h"
+#include "controls/WindowClass.h"
 #include "draw/DrawWindow.h"
 #include "reader/TextReader.h"
 #include "files/Disk.h"
@@ -166,7 +167,7 @@ private:
     // Windows gives this nothing to tell the editors apart by but the window.
     static void CALLBACK onShown(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
         wchar_t kind[32]{};
-        if (!all_ || object != OBJID_WINDOW || GetClassNameW(window, kind, 32) == 0 || std::wstring_view(kind) != L"SnippingControls") {
+        if (!all_ || object != OBJID_WINDOW || GetClassNameW(window, kind, 32) == 0 || std::wstring_view(kind) != controls::WindowClass) {
             return;
         }
         DWORD process = 0;
@@ -204,7 +205,7 @@ std::optional<recorder::ScreenSource> sourceAt(const Rect& area, capture::Screen
 
 void record(const Rect& area, std::optional<recorder::ScreenSource> screen, App& app, recorder::Recordings& recordings) {
     if (!screen) {
-        app.gifFailed(0, noGifCard(Text::CouldNotRecord, std::nullopt));
+        app.gifFailed(0, noticeCard(Text::CouldNotRecord, std::nullopt));
         return;
     }
     const Settings& settings = app.settings();

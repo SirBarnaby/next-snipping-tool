@@ -2,6 +2,7 @@
 
 #include "theme/AccentLine.h"
 #include "ui/Sample.h"
+#include "win/Bitmap.h"
 #include "win/Handle.h"
 
 #include <d2d1_1.h>
@@ -83,15 +84,12 @@ void StillFace::bringPicture() {
 void StillFace::draw(const PinShape& shape, int edge, look::Color accent) {
     const Rect area = shape.area();
     SIZE size{area.width() + 2 * edge, area.height() + 2 * edge};
-    BITMAPINFO about{};
-    about.bmiHeader = {sizeof(BITMAPINFOHEADER), size.cx, -size.cy, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-    void* pixels = nullptr;
-    const Owned<HBITMAP, DeleteObject> bitmap(CreateDIBSection(nullptr, &about, DIB_RGB_COLORS, &pixels, nullptr, 0));
+    const Bitmap bitmap(size.cx, size.cy);
     const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(nullptr));
-    if (!bitmap || !memory) {
+    if (!bitmap.handle || !memory) {
         throwLastError("memory for a pin");
     }
-    const HGDIOBJ before = SelectObject(memory.get(), bitmap.get());
+    const HGDIOBJ before = SelectObject(memory.get(), bitmap.handle.get());
     const auto paint = [&] {
         bringPicture();
         ID2D1DCRenderTarget& target = painter_.target();

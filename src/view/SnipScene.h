@@ -7,6 +7,7 @@
 #include "ui/PanelLayout.h"
 #include "ui/ToolbarLayout.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -100,9 +101,11 @@ public:
         Rect place;
         ui::PanelLayout layout;
     };
+    // As many as the magnifier shows, row by row, with the pointer in the middle.
+    using Colors = std::array<std::uint32_t, ui::PanelFacts::Side * ui::PanelFacts::Side>;
     // `colorsAround` reads the frozen picture. Without it there is no panel, because it would say
     // something that isn't true.
-    using ColorsAround = std::function<void(Point at, std::span<std::uint32_t> colors)>;
+    using ColorsAround = std::function<void(Point at, Colors& colors)>;
     [[nodiscard]] std::optional<Panel> panel(const ColorsAround& colorsAround) const;
     // Wishes for the color under the pointer, and is closed then. Nothing if the panel doesn't show it.
     [[nodiscard]] std::optional<Wish> copyColor(const ColorsAround& colorsAround);

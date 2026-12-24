@@ -1,6 +1,7 @@
 #include "app/Removal.h"
 
 #include "app/Shell.h"
+#include "controls/WindowClass.h"
 #include "core/FileNames.h"
 #include "files/SnipFiles.h"
 #include "recorder/RecordingFiles.h"
@@ -55,7 +56,7 @@ std::vector<HWND> ofKind(const std::vector<HWND>& windows, const wchar_t* kind) 
 }
 
 // Those in which somebody can have something unsaved: a drawing, a GIF, and the settings too.
-std::vector<HWND> workIn(const std::vector<HWND>& windows) { return ofKind(windows, L"SnippingControls"); }
+std::vector<HWND> workIn(const std::vector<HWND>& windows) { return ofKind(windows, controls::WindowClass); }
 
 // False if there is nobody to ask yet, as in a program that is only just starting. The GIF editor has
 // a session as well, which would end it without a question.

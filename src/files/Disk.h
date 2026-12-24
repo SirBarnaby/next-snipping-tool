@@ -21,6 +21,7 @@ struct Moment {
     WallTime wall;
 
     [[nodiscard]] static Moment now() noexcept;
+    [[nodiscard]] static Moment at(std::uint64_t fileTime) noexcept;
 };
 
 // Puts bytes into a new file and closes it. Returns Windows' error, or 0. A test can put
