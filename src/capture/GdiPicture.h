@@ -10,8 +10,8 @@
 namespace snip::capture {
 
 // Reads part of the desktop the old way. Slow, but it works when a duplication gives no picture. The
-// mouse pointer is never in it, and windows kept out of pictures are left out here as well. Throws if the
-// desktop isn't on the screen, as while the PC is locked.
+// mouse pointer is never in it, and windows kept out of pictures are left out here as well. Throws
+// ScreenTaken while the PC is locked or Windows asks for an administrator.
 [[nodiscard]] Image readWithGdi(const Rect& area);
 // The mouse pointer on this screen, for the same case.
 [[nodiscard]] Pointer pointerWithGdi(const Rect& screen);

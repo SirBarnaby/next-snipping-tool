@@ -4,6 +4,7 @@
 #include "Check.h"
 #include "capture/GdiPicture.h"
 #include "capture/ScreenCapture.h"
+#include "capture/ScreenTaken.h"
 #include "win/PcLock.h"
 
 #include <algorithm>
@@ -161,7 +162,13 @@ void findsThePointerTheSlowWay() {
 // GDI itself says that all went well while the PC is locked, and gives something else than the desktop.
 void readsNoLockedPc() {
     const bool isShown = snip::isDesktopShown();
-    const bool hasFailed = snip::test::throws<std::system_error>([] { (void)snip::capture::readWithGdi({0, 0, 4, 4}); });
+    bool hasFailed = false;
+    try {
+        (void)snip::capture::readWithGdi({0, 0, 4, 4});
+    } catch (const snip::capture::ScreenTaken& taken) {
+        hasFailed = true;
+        CHECK(taken.isLocked() == snip::isPcLocked());
+    }
     CHECK(hasFailed != isShown || isShown != snip::isDesktopShown());  // unless it was locked or unlocked just now
     std::printf("the desktop is %s, and reading it %s\n", isShown ? "shown" : "not shown", hasFailed ? "is refused" : "works");
 }
