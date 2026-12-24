@@ -552,6 +552,26 @@ void tellsNarratorWhatThereIs(const graphics::Device& device) {
     CHECK(tested.until([&] { return !tested.isOpen; }));
 }
 
+void hasAnEdgeInHighContrast(const graphics::Device& device) {
+    Tested tested(device);
+    WindowsLook contrast;
+    contrast.highContrast = true;
+    contrast.seeThrough = false;
+    contrast.apps = look::Dark;
+    contrast.apps.surface = look::rgb(0x000000);
+    contrast.apps.edge = look::rgb(0xFFFF00);
+    tested.key(Kind::Snip);
+    tested.showBoth();
+    // The toolbar is in the middle and begins 8 pixels below the edge of the screen.
+    const auto topLine = [&] { return pixelOf(tested.print(0), Left.width() / 2 + 20, 8) & 0xFFFFFF; };
+    CHECK(tested.until([&] { return topLine() == 0xE6E6E6; }));
+    tested.view->know({.settings = {}, .folder = {}, .look = contrast});
+    CHECK(tested.until([&] { return topLine() == 0xFFFF00; }));
+    CHECK((pixelOf(tested.print(0), Left.width() / 2 + 20, 10) & 0xFFFFFF) == 0);
+    tested.view->tell(L"No folder is open in File Explorer.");
+    CHECK(tested.until([&] { return (pixelOf(tested.print(0), Left.width() / 2, 72) & 0xFFFFFF) == 0xFFFF00; }));
+}
+
 void saysWhyAKeyDidNothing(const graphics::Device& device) {
     Tested tested(device);
     tested.key(Kind::Snip);
@@ -688,6 +708,7 @@ int main() {
         asksWithAMenu(device);
         letsTheScreenShineThrough(device);
         tellsNarratorWhatThereIs(device);
+        hasAnEdgeInHighContrast(device);
         saysWhyAKeyDidNothing(device);
         comesBackAfterAFault(device);
         choosesForARecording(device);

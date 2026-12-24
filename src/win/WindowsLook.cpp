@@ -34,7 +34,8 @@ look::Palette highContrastPalette() noexcept {
             .chosen = back,
             .panelEdge = front,
             .hover = systemColor(COLOR_HIGHLIGHT, 0.4),
-            .pressed = systemColor(COLOR_HIGHLIGHT, 0.6)};
+            .pressed = systemColor(COLOR_HIGHLIGHT, 0.6),
+            .edge = front};
 }
 
 bool isHighContrast() noexcept {

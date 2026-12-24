@@ -45,6 +45,9 @@ struct Palette {
     Color panelEdge;
     Color hover;
     Color pressed;
+    // Around the toolbar, the preview and its buttons. Only high contrast has one, because everything else
+    // may have the same color there.
+    Color edge{0, 0, 0, 0};
 
     friend bool operator==(const Palette&, const Palette&) = default;
 };
