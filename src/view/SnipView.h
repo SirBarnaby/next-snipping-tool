@@ -76,7 +76,9 @@ public:
     // A key that belongs to it. `done` is called once it has been dealt with.
     void hear(const KeyAction& action, std::function<void()> done = {});
     void open(Purpose purpose);
-    void openLater(std::chrono::milliseconds wait);  // for a menu that has to be open in the snip
+    // For a menu that has to be open in the snip. If an area for a GIF was being chosen, it is for one
+    // again.
+    void openLater(std::chrono::milliseconds wait);
     void close();                                    // as when the PC is locked
     void know(Known known);
 
@@ -170,6 +172,7 @@ private:
     std::vector<Pending> pending_;
     std::optional<TakenArea> last_;
     std::optional<Time> opensAt_;
+    Purpose opensFor_ = Purpose::Snip;
     std::optional<Time> looksAgainAt_;  // after a fault of the graphics chip
     bool isDirty_ = false;
     bool isInMenu_ = false;

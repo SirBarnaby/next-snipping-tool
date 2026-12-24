@@ -267,7 +267,7 @@ void SnipView::loop() {
         }
         if (opensAt_ && time >= *opensAt_) {
             opensAt_.reset();
-            start(Purpose::Snip);
+            start(opensFor_);
         }
         deliver();
         const bool isToolbarDue = toolbarDue_ && time >= *toolbarDue_;
@@ -333,6 +333,7 @@ void SnipView::open(Purpose purpose) {
 
 void SnipView::openLater(std::chrono::milliseconds wait) {
     add([this, wait] {
+        opensFor_ = open_ && open_->scene.isRecording() ? Purpose::Recording : Purpose::Snip;
         hide();
         opensAt_ = now() + wait;
     });

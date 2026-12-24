@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <string>
+#include <thread>
 
 using namespace snip;
 
@@ -61,10 +62,52 @@ void hearsOfPlacesOldAndNew() {
     }
 }
 
+// Somebody writes all the time while the watch is renewed. Whoever listens has the last value in the
+// end, and hears of the next one.
+void missesNothingInBetween() {
+    const test::OwnKey own;
+    const std::wstring& place = own.name();
+    const auto write = [&](DWORD value) { RegSetKeyValueW(HKEY_CURRENT_USER, place.c_str(), L"Value", REG_DWORD, &value, sizeof value); };
+    write(0);
+    RegistryWatch watch({place});
+    int deaf = 0;
+    DWORD last = 0;
+    for (int round = 0; round < 300; ++round) {
+        std::thread other([&write, first = last] {
+            for (DWORD i = 1; i <= 12; ++i) {
+                write(first + i);
+            }
+        });
+        const DWORD wanted = last + 12;
+        while (last != wanted) {
+            if (!isSet(watch, 1000)) {
+                ++deaf;
+                last = wanted;
+                break;
+            }
+            watch.listenAgain();
+            last = readUserNumber(place.c_str(), L"Value").value_or(0);
+        }
+        other.join();
+        if (deaf > 0) {
+            break;
+        }
+        // Once everything is quiet, one more is heard too.
+        while (isSet(watch, 0)) {
+            watch.listenAgain();
+        }
+        write(++last);
+        deaf += isSet(watch, 1000) ? 0 : 1;
+        watch.listenAgain();
+    }
+    CHECK(deaf == 0);
+}
+
 }  // namespace
 
 int main() {
     readsWhatIsSet();
     hearsOfPlacesOldAndNew();
+    missesNothingInBetween();
     return snip::test::checkResult();
 }

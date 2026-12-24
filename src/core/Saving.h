@@ -95,8 +95,10 @@ public:
     // card lies over all others, and nothing about it counts as part of a series. `isSaved` if it
     // is in a folder already.
     void cameBack(SnipNumber snip, bool isSaved);
-    // The one that the card about a failure speaks of, while that shows.
-    [[nodiscard]] std::optional<SnipNumber> failing() const noexcept;
+    // The one that the card speaks of, so that its picture and its buttons are about that one too.
+    // Nothing without a card.
+    [[nodiscard]] std::optional<SnipNumber> about() const noexcept;
+    [[nodiscard]] bool showsFailure() const noexcept { return failureOpen_ && !ownCard(); }
 
     // Whether the newest snip got onto the clipboard. Without word of it, it did.
     void copied(bool worked) noexcept;
@@ -185,6 +187,7 @@ private:
 
     Showing showing_ = Showing::Nothing;
     bool failureOpen_ = false;
+    SnipNumber shownBelow_ = 0;  // the one that Copied, Counting or Stopped speak of
     bool isCopied_ = true;
     bool isSlow_ = false;  // the newest GIF
     std::deque<OwnCard> own_;

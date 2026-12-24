@@ -17,6 +17,9 @@ struct Choice {
     std::span<const int> allowed;
 };
 
+// The look is worked out from the switches. This only says what they meant when they were stored.
+constexpr wchar_t WasLikeWindows[] = L"LikeWindows";
+
 constexpr SettingSwitch Switches[] = {
     {L"GifButton", &Settings::gifButton, Page::General, true},
     {L"DelayButton", &Settings::delayButton, Page::General, true},
@@ -137,10 +140,16 @@ void resetPage(Settings& settings, SettingsPage page) noexcept {
 
 Settings loadSettings(const ReadValue& read) {
     Settings settings;
+    bool hasExtra = false;
     for (const SettingSwitch& each : Switches) {
         if (const auto value = read(each.name); value && *value <= 1) {
             settings.*each.value = *value == 1;
+            hasExtra = hasExtra || (each.isExtra && *value == 1);
         }
+    }
+    // It was stored by a version that didn't have all of today's extras. They have to be off too.
+    if (read(WasLikeWindows) == 1u && !hasExtra) {
+        applyLook(settings, Look::LikeWindows);
     }
     for (const Choice& each : Choices) {
         const auto value = read(each.name);
@@ -160,6 +169,10 @@ Settings loadSettings(const ReadValue& read) {
 }
 
 void saveSettings(const Settings& settings, const Settings& before, const WriteValue& write) {
+    const bool isLikeWindows = lookOf(settings) == Look::LikeWindows;
+    if (isLikeWindows != (lookOf(before) == Look::LikeWindows)) {
+        write(WasLikeWindows, isLikeWindows ? 1 : 0);
+    }
     for (const SettingSwitch& each : Switches) {
         if (settings.*each.value != before.*each.value) {
             write(each.name, settings.*each.value ? 1 : 0);

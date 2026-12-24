@@ -53,7 +53,23 @@ Pointer pointerWithGdi(const Rect& screen) {
     const Owned<HBITMAP, DeleteObject> colors(about.hbmColor);
     BITMAP size{};
     GetObjectW(mask.get(), sizeof size, &size);
-    const int side = std::max<int>(size.bmWidth, colors ? size.bmHeight : size.bmHeight / 2);
+    const Point corner{now.ptScreenPos.x - static_cast<int>(about.xHotspot) - screen.left,
+                       now.ptScreenPos.y - static_cast<int>(about.yHotspot) - screen.top};
+    auto shape = std::make_shared<PointerShape>();
+    shape->hotspot = {static_cast<int>(about.xHotspot), static_cast<int>(about.yHotspot)};
+    if (!colors) {
+        // Such as the one over text, which turns the colors around that it lies on.
+        shape->kind = PointerShape::Kind::Monochrome;
+        shape->width = static_cast<std::uint32_t>(size.bmWidth);
+        shape->height = static_cast<std::uint32_t>(size.bmHeight / 2);
+        shape->stride = static_cast<std::size_t>(size.bmWidthBytes);
+        shape->bytes.resize(shape->stride * static_cast<std::size_t>(size.bmHeight));
+        if (GetBitmapBits(mask.get(), static_cast<LONG>(shape->bytes.size()), shape->bytes.data()) != static_cast<LONG>(shape->bytes.size())) {
+            return {};
+        }
+        return {.shape = std::move(shape), .corner = corner, .visible = true};
+    }
+    const int side = std::max<int>(size.bmWidth, size.bmHeight);
     const std::unique_ptr<HDC, ScreenDcReleaser> desktop(GetDC(nullptr));
     const auto black = drawnOver(desktop.get(), now.hCursor, side, RGB(0, 0, 0));
     const auto white = drawnOver(desktop.get(), now.hCursor, side, RGB(255, 255, 255));
@@ -61,10 +77,8 @@ Pointer pointerWithGdi(const Rect& screen) {
         return {};
     }
     // What differs between the two shines through.
-    auto shape = std::make_shared<PointerShape>();
     shape->width = shape->height = static_cast<std::uint32_t>(side);
     shape->stride = static_cast<std::size_t>(side) * 4;
-    shape->hotspot = {static_cast<int>(about.xHotspot), static_cast<int>(about.yHotspot)};
     shape->bytes.resize(shape->stride * static_cast<std::size_t>(side));
     for (std::size_t i = 0; i < black.size(); ++i) {
         const int through = static_cast<int>(white[i] >> 8 & 0xFF) - static_cast<int>(black[i] >> 8 & 0xFF);
@@ -75,7 +89,6 @@ Pointer pointerWithGdi(const Rect& screen) {
         }
         std::memcpy(shape->bytes.data() + i * 4, &pixel, sizeof pixel);
     }
-    const Point corner{now.ptScreenPos.x - shape->hotspot.x - screen.left, now.ptScreenPos.y - shape->hotspot.y - screen.top};
     return {.shape = std::move(shape), .corner = corner, .visible = true};
 }
 

@@ -2,6 +2,7 @@
 // person would draw is put there as strokes. Its registry place is its own and is removed again.
 
 #include "Check.h"
+#include "KeysAndPresses.h"
 #include "OnWindows.h"
 #include "controls/Parts.h"
 #include "draw/DrawWindow.h"
@@ -9,6 +10,7 @@
 #include "ui/Sample.h"
 
 #include <winrt/Windows.Foundation.Numerics.h>
+#include <winrt/Windows.UI.Xaml.Automation.Provider.h>
 
 #include <array>
 #include <chrono>
@@ -152,6 +154,41 @@ void takesTheKeysAtOnce() {
     CHECK(test::waitFor([&] { return focused() == L"Room"; }, [&] { tested.handle(); return true; }));
 }
 
+// Until its tools have come, which takes Windows a moment.
+void waitForTools(Tested& tested) {
+    const auto tools = controls::findInside<xaml::Controls::InkToolbar>(tested.window.window().root());
+    CHECK(test::waitFor([&] { return tools.GetToolButton(xaml::Controls::InkToolbarTool::BallpointPen) != nullptr; },
+                        [&] {
+                            tested.handle();
+                            return true;
+                        }));
+    tested.handle();
+}
+
+void hearsItsKeysAfterAClickOnNothing() {
+    Tested tested;
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.draw(line(50));
+    test::clickOnNothing(window.window().root());
+    const auto press = [&](WORD key, std::initializer_list<int> held, auto holds) {
+        test::pressKey(window.window().window(), key, held);
+        return test::waitFor(holds, [&] {
+            tested.handle();
+            return true;
+        }, 3000);
+    };
+    CHECK(press('Z', {VK_CONTROL}, [&] { return window.shownStrokes() == 0; }));
+    CHECK(press('Y', {VK_CONTROL}, [&] { return window.shownStrokes() == 1; }));
+    window.choose(DrawWindow::Tool::Blur);
+    window.drag({100, 20}, {180, 80});
+    window.drag({120, 40}, {120, 40});
+    test::clickOnNothing(window.window().root());
+    CHECK(press(VK_DELETE, {}, [&] { return blurredPlaces(window.drawing().now()).empty(); }));
+    BYTE none[256]{};
+    SetKeyboardState(none);
+}
+
 void undoesStrokes() {
     Tested tested;
     DrawWindow& window = tested.window;
@@ -174,17 +211,6 @@ void undoesStrokes() {
     CHECK(window.shownStrokes() == 0 && !window.isOn(Command::Undo) && !window.isOn(Command::Save));
 }
 
-// Until its tools have come, which takes Windows a moment.
-void waitForTools(Tested& tested) {
-    const auto tools = controls::findInside<xaml::Controls::InkToolbar>(tested.window.window().root());
-    CHECK(test::waitFor([&] { return tools.GetToolButton(xaml::Controls::InkToolbarTool::BallpointPen) != nullptr; },
-                        [&] {
-                            tested.handle();
-                            return true;
-                        }));
-    tested.handle();
-}
-
 int redIn(const Image& image, const Rect& area) {
     int red = 0;
     for (int y = area.top; y < area.bottom; ++y) {
@@ -194,6 +220,36 @@ int redIn(const Image& image, const Rect& area) {
         }
     }
     return red;
+}
+
+// What Narrator says of a tool: its name, what it is, and whether it is chosen.
+std::wstring spokenOf(const xaml::Controls::InkToolbarToolButton& tool) {
+    using namespace xaml::Automation;
+    const auto peer = Peers::FrameworkElementAutomationPeer::CreatePeerForElement(tool);
+    const auto toggle = peer.GetPattern(Peers::PatternInterface::Toggle).try_as<Provider::IToggleProvider>();
+    const auto item = peer.GetPattern(Peers::PatternInterface::SelectionItem).try_as<Provider::ISelectionItemProvider>();
+    return std::wstring(peer.GetName()) + L", " + std::to_wstring(static_cast<int>(peer.GetAutomationControlType())) + L" " +
+           std::wstring(peer.GetLocalizedControlType()) + L", toggle " +
+           (toggle ? std::to_wstring(static_cast<int>(toggle.ToggleState())) : L"none") + L", item " +
+           (item ? std::to_wstring(item.IsSelected() ? 1 : 0) : L"none");
+}
+
+void tellsNarratorAboutItsTools() {
+    Tested tested;
+    waitForTools(tested);
+    const auto tools = controls::findInside<xaml::Controls::InkToolbar>(tested.window.window().root());
+    const auto pen = tools.GetToolButton(xaml::Controls::InkToolbarTool::BallpointPen);
+    tools.ActiveTool(pen);
+    const std::wstring chosen = spokenOf(pen);
+    tested.window.choose(DrawWindow::Tool::Box);
+    const std::wstring other = spokenOf(pen);
+    // Ours are the same kind of thing as Windows' own.
+    const auto like = [&](const std::wstring& words, const wchar_t* name) { return name + words.substr(words.find(L',')); };
+    std::vector<std::wstring> ours;
+    for (const auto& child : tools.Children()) {
+        ours.push_back(spokenOf(child.as<xaml::Controls::InkToolbarToolButton>()));
+    }
+    CHECK(chosen != other && (ours == std::vector<std::wstring>{like(other, L"Arrow"), like(chosen, L"Box"), like(other, L"Text"), like(other, L"Blur")}));
 }
 
 void drawsArrowsAndBoxes() {
@@ -286,13 +342,113 @@ void blursForGood() {
     window.drag({10, 190}, {10, 190});
     CHECK(window.chosenBlurPlace().empty());
     window.rubOutAt({200, 40}, false);  // rubbing over it isn't enough
-    window.rubOutAt({200, 78}, true);   // Windows' own eraser takes that line
+    window.rubOutAt({200, 78}, false);  // Windows' own eraser takes that line
     CHECK(window.drawing().now().marks.size() == 5);
+    window.rubOutAt({200, 78}, true);  // but not with a click, and then only the line on top goes
+    CHECK(window.drawing().now().marks.size() == 4 && window.shownStrokes() == 1 && redIn(window.result(), {100, 20, 300, 100}) == 0);
+    window.run(Command::Undo);
     window.rubOutAt({200, 40}, true);
     CHECK(window.drawing().now().marks.size() == 4 && redIn(window.result(), {100, 45, 300, 55}) > 1500 && window.shownStrokes() == 3);
     window.run(Command::Undo);
-    window.rubOutAt({40, 50}, false);  // the line that goes on beside it
+    window.rubOutAt({40, 50}, true);  // the line that goes on beside it
     CHECK(window.drawing().now().marks.size() == 4 && redIn(window.result(), {20, 45, 100, 55}) == 0);
+}
+
+void survivesAnUndoInTheMiddle() {
+    // Ctrl+Z while the mouse holds a mark that is gone then.
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Text);
+    window.drag({50, 60}, {50, 60});
+    window.type(L"Held");
+    window.run(Command::Copy);
+    CHECK(window.drawing().now().marks.size() == 1);
+    window.hold({60, 60});
+    window.run(Command::Undo);
+    window.moveHeld({100, 100});
+    window.release();
+    CHECK(window.drawing().now().marks.empty());
+    window.choose(DrawWindow::Tool::Blur);
+    window.drag({100, 20}, {300, 100});
+    window.hold({200, 60});
+    window.run(Command::Undo);
+    window.release();
+    CHECK(window.chosenBlurPlace().empty() && window.drawing().now().marks.empty());
+}
+
+void oneTouchTakesOneThing() {
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Text);
+    window.drag({120, 60}, {120, 60});
+    window.type(L"Hidden");
+    window.choose(DrawWindow::Tool::Blur);
+    window.drag({100, 20}, {300, 100});
+    window.rubOutAt({140, 60}, true);
+    window.rubOutAt({141, 60}, false);  // the same touch goes on
+    CHECK(window.drawing().now().marks.size() == 1 && std::holds_alternative<Words>(window.drawing().now().marks[0]));
+    window.rubOutAt({141, 60}, true);
+    CHECK(window.drawing().now().marks.empty());
+}
+
+void writesALotAndAtTheEdge() {
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Text);
+    window.drag({50, 60}, {50, 60});
+    std::wstring log;
+    for (int i = 0; i < 2000; ++i) {
+        log += L"line " + std::to_wstring(i) + L"\r";
+    }
+    window.type(log);
+    window.choose(DrawWindow::Tool::Arrow);
+    CHECK(window.drawing().now().marks.size() == 1 && redIn(window.result(), {50, 150, 400, 200}) > 50);
+    window.run(Command::Undo);
+    window.run(Command::Redo);
+    window.run(Command::Undo);
+
+    // Words can't be pushed out of reach.
+    window.choose(DrawWindow::Tool::Text);
+    window.drag({50, 60}, {50, 60});
+    window.type(L"jump");
+    window.drag({390, 190}, {390, 190});
+    window.drag({60, 60}, {5000, 5000});
+    CHECK(redIn(window.result(), {0, 0, 400, 200}) > 5);
+
+    // What was emptied is a change too, and what was only opened is none.
+    window.run(Command::Undo);
+    window.run(Command::Save);
+    CHECK(window.hear({.what = What::GifSaved, .recording = 7, .isSnip = true, .saved = {L"D:\\Work\\a.png", 6}}) && !window.isOn(Command::Save));
+    window.drag({60, 60}, {60, 60});
+    CHECK(!window.isOn(Command::Save));
+    window.type(L"");
+    CHECK(window.isOn(Command::Save));
+    window.run(Command::Save);
+    CHECK(window.drawing().now().marks.empty());
+}
+
+void showsAndSavesTheSameWords() {
+    // A j reaches to the left of its own place.
+    const Rect whole{0, 0, 300, 160};
+    const Words words{.at = {40, 10}, .text = L"just\njoin", .color = 0xE61B1B, .size = 48};
+    const Image white = plain(300, 160, 0xFFFFFFFF);
+    const Image saved = drawnOn(white, {}, {.marks = {words}, .crop = whole});
+    const WrittenWords shown = writtenWords(words, whole);
+    CHECK(shown.place.left < 40 && redIn(saved, {30, 0, 40, 160}) > 0);
+    int others = 0;
+    for (int y = 0; y < 160; ++y) {
+        for (int x = 0; x < 300; ++x) {
+            const bool isInside = shown.place.contains({x, y});
+            const bool isShown = isInside && (pixel(shown.picture, static_cast<std::uint32_t>(x - shown.place.left), static_cast<std::uint32_t>(y - shown.place.top)) >> 24) > 0x80;
+            const bool isSaved = (pixel(saved, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)) & 0xFF) < 0x80;
+            others += isShown != isSaved ? 1 : 0;
+        }
+    }
+    CHECK(others < 40);  // half covered pixels can fall on either side
+    CHECK(writtenWords({.at = {500, 10}, .text = L"away", .color = 0, .size = 20}, whole).place.empty());
 }
 
 void leavesTheToolsOutIfAsked() {
@@ -439,10 +595,16 @@ int main() {
         }
         drawsIntoThePicture();
         takesTheKeysAtOnce();
+        hearsItsKeysAfterAClickOnNothing();
         undoesStrokes();
+        tellsNarratorAboutItsTools();
         drawsArrowsAndBoxes();
         writesWords();
         blursForGood();
+        survivesAnUndoInTheMiddle();
+        oneTouchTakesOneThing();
+        writesALotAndAtTheEdge();
+        showsAndSavesTheSameWords();
         leavesTheToolsOutIfAsked();
         crops();
         savesAndCloses();

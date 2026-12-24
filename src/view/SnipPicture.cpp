@@ -6,10 +6,14 @@ bool SnipPicture::settle() {
     return isWanted_ && newest_ && !std::exchange(isReady_, true);
 }
 
-void SnipPicture::fix() {
+void SnipPicture::fix(const std::function<capture::Pointer()>& pointerNow) {
     const bool isNow = [&] {
         const std::scoped_lock lock(mutex_);
         isWanted_ = true;
+        if (!newest_ && pointerNow) {
+            pointer_ = pointerNow();
+            isPointerFixed_ = true;
+        }
         return settle();
     }();
     if (isNow) {
@@ -32,7 +36,9 @@ void SnipPicture::take(const capture::Frame& frame) noexcept {
         const std::scoped_lock lock(mutex_);
         if (!isReady_) {
             newest_ = frame.picture;
-            pointer_ = frame.pointer;
+            if (!isPointerFixed_) {
+                pointer_ = frame.pointer;
+            }
         }
         return settle();
     }();

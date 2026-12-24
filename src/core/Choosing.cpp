@@ -65,8 +65,7 @@ void Choosing::finish() noexcept {
 void Choosing::takeAgain(const TakenArea& last) {
     Rect shown;
     for (const Rect& screen : screens_) {
-        const Rect here = last.area.intersected(screen);
-        shown = here.empty() ? shown : shown.empty() ? here : shown.united(here);
+        shown = shown.united(last.area.intersected(screen));
     }
     if (state_ != State::Open || shown.empty()) {
         return;

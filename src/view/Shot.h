@@ -33,8 +33,9 @@ class Shot : public std::enable_shared_from_this<Shot> {
     struct Token {};
 
 public:
-    // Draws the mouse pointer onto the picture of its screen.
-    using DrawPointer = std::function<void(Image& screen, const capture::Pointer& pointer)>;
+    // Draws the mouse pointer onto a picture. Its corner is where that is in the picture, and may lie
+    // outside.
+    using DrawPointer = std::function<void(Image& picture, const capture::Pointer& pointer)>;
 
     // `news` is told whenever another picture is there, on any thread. It must be quick. Without
     // `drawPointer` the pointer is left out.
@@ -49,6 +50,7 @@ public:
 
     // Both by the number of the screen in `sights`, and null until they are there.
     [[nodiscard]] std::shared_ptr<const capture::ScreenPicture> picture(std::size_t screen) const;
+    // Always without the pointer, so that every color can be read.
     [[nodiscard]] std::shared_ptr<const Image> pixels(std::size_t screen) const;
 
     // Whether every screen that shows part of this area is in memory.
@@ -65,10 +67,11 @@ private:
         graphics::Device device;
         std::unique_ptr<SnipPicture> picture;
         std::shared_ptr<const Image> pixels;
-        std::shared_ptr<const capture::ScreenPicture> withPointer;
+        std::shared_ptr<const capture::ScreenPicture> withPointer;  // only if it is wanted
         std::shared_ptr<void> following;  // goes first, because it calls the picture
     };
     void read(std::size_t screen);
+    [[nodiscard]] std::shared_ptr<const capture::ScreenPicture> withPointer(const Part& part, const Image& pixels) const;
 
     Worker& reader_;
     std::function<void()> news_;
