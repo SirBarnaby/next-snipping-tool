@@ -1,5 +1,7 @@
 #include "capture/ScreenPicture.h"
 
+#include "capture/GdiPicture.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -8,8 +10,23 @@
 
 namespace snip::capture {
 
-PictureReader::PictureReader(graphics::Device device)
-    : device_(std::move(device)), done_(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {
+namespace {
+
+Rect allOf(const ScreenPicture& picture, std::span<const Rect> areas) {
+    Rect all;
+    for (const Rect& area : areas) {
+        if (area.empty() || area.intersected(picture.whole()) != area) {
+            throw std::invalid_argument("the area is not in the picture");
+        }
+        all = all.united(area);
+    }
+    return all;
+}
+
+}  // namespace
+
+PictureReader::PictureReader(graphics::Device device, ReadApart readApart)
+    : device_(std::move(device)), readApart_(readApart ? std::move(readApart) : readWithGdi), done_(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {
     if (!done_) {
         throwLastError("CreateEvent");
     }
@@ -27,14 +44,7 @@ void PictureReader::makeRoom(UINT width, UINT height) {
     readable_ = graphics::makeTexture(device_, width_, height_, true);
 }
 
-Rect PictureReader::askFor(const ScreenPicture& picture, std::span<const Rect> areas) {
-    Rect all;
-    for (const Rect& area : areas) {
-        if (area.empty() || area.intersected(picture.whole()) != area) {
-            throw std::invalid_argument("the area is not in the picture");
-        }
-        all = all.united(area);
-    }
+void PictureReader::askFor(const ScreenPicture& picture, std::span<const Rect> areas, const Rect& all) {
     makeRoom(static_cast<UINT>(all.width()), static_cast<UINT>(all.height()));
     for (const Rect& area : areas) {
         const D3D11_BOX box{static_cast<UINT>(area.left),  static_cast<UINT>(area.top),    0,
@@ -45,7 +55,6 @@ Rect PictureReader::askFor(const ScreenPicture& picture, std::span<const Rect> a
     // Starts the copy and tells when it is done. Waiting inside Map would keep everyone else from
     // the graphics chip, such as a snip while a recording reads.
     require(queue_->EnqueueSetEvent(done_.get()), "EnqueueSetEvent");
-    return all;
 }
 
 void PictureReader::waitAndTake(std::span<const Rect> areas, const Rect& all, const Take& take) {
@@ -66,15 +75,30 @@ void PictureReader::waitAndTake(std::span<const Rect> areas, const Rect& all, co
 }
 
 void PictureReader::read(const ScreenPicture& picture, std::span<const Rect> areas, const Take& take) {
-    if (!areas.empty()) {
-        const Rect all = askFor(picture, areas);
+    if (areas.empty()) {
+        return;
+    }
+    const Rect all = allOf(picture, areas);
+    if (!picture.hasPointer) {
+        askFor(picture, areas, all);
         waitAndTake(areas, all, take);
+        return;
+    }
+    // At once for all of them, so that they are of the same moment.
+    const Image image = readApart_(all.moved(picture.screen.left, picture.screen.top));
+    for (const Rect& area : areas) {
+        take(area, image.row(static_cast<std::uint32_t>(area.top - all.top)).data() + static_cast<std::size_t>(area.left - all.left) * Image::BytesPerPixel,
+             image.stride());
     }
 }
 
 Image PictureReader::read(const ScreenPicture& picture, const Rect& area) {
     const std::span<const Rect> one(&area, 1);
-    const Rect all = askFor(picture, one);
+    const Rect all = allOf(picture, one);
+    if (picture.hasPointer) {
+        return readApart_(all.moved(picture.screen.left, picture.screen.top));
+    }
+    askFor(picture, one, all);
     // Meanwhile there is time to get memory.
     Image image(static_cast<std::uint32_t>(area.width()), static_cast<std::uint32_t>(area.height()));
     waitAndTake(one, all, [&image](const Rect&, const std::byte* rows, std::size_t stride) {
