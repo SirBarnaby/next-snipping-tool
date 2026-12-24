@@ -389,7 +389,11 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
     editor.window.model().endStroke(true, 1);
     editor.window.run(Command::Done);
     editor.window.run(Command::Blur);
-    save(L"05 blurring");
+    editor.window.model().beginStroke({200, 230});
+    editor.window.model().moveStroke({330, 290});
+    editor.window.press(VirtualKey::Right, false, false);
+    save(L"05 blurring");  // one place is hidden, and another one is being dragged over
+    editor.window.model().endStroke(false);
     editor.window.run(Command::Cancel);
     editor.window.run(Command::Undo);
     editor.window.run(Command::ShowChanges);
