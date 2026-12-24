@@ -423,6 +423,7 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     known.versions.push_back(ownFile);
     if (version != Version::Copied) {
         known.unchangedFile = ownFile;
+        known.isChangeHere = known.editor != nullptr;
         if (const auto keepEdited = std::exchange(known.keepEdited, nullptr)) {
             keepEdited();
         }
@@ -430,6 +431,7 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     if (toBringBack_ == snip) {
         toBringBack_.reset();
         known.unchangedFile = ownFile;
+        known.picture.reset();  // the saved one can be another version
         bringBack(snip);
         return;
     }
@@ -468,6 +470,7 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
         draw(snip);
     }
     rememberRecent();
+    dropPictures();
 }
 
 // The snip was drawn on, and it looks like that wherever it shows.
@@ -489,7 +492,9 @@ void App::saved(SnipNumber snip, const SavedFile& where, const std::wstring& own
     }
     saving_.saved(snip);
     said_.reset();
-    answer(known, {.what = What::GifSaved});
+    if (std::exchange(known.isChangeHere, false)) {
+        answer(known, {.what = What::GifSaved});
+    }
     update();
     rememberRecent();
     dropOldVersions(known);
@@ -509,7 +514,9 @@ void App::dropOldVersions(Known& known) {
 
 void App::failed(SnipNumber snip, SaveFailure why) {
     saving_.failed(snip, why);
-    answer(known_[snip], {.what = What::GifNotSaved, .why = why});
+    if (Known& known = known_[snip]; known.isChangeHere) {
+        answer(known, {.what = What::GifNotSaved, .why = why});
+    }
     update();
 }
 
@@ -700,7 +707,6 @@ void App::bringBack(SnipNumber snip) {
     if (files::stampOf(known.ownFile) == 0) {
         known.ownFile.clear();
         known.unchangedFile.clear();
-        known.picture.reset();  // the saved one can be another version
         toBringBack_ = snip;
         files_->keepCopy(snip, known.recording, known.saved);  // it goes on as soon as that is there
         return;
@@ -814,7 +820,15 @@ void App::copyFromEditor(const link::Message& message, HWND from) {
     ask(known, from);
     if (message.file.empty() && files::stampOf(known.unchangedFile) != 0) {
         // It is as it was recorded or saved, and we have that.
-        known.ownFile = known.unchangedFile;
+        if (std::exchange(known.ownFile, known.unchangedFile) != known.unchangedFile) {
+            known.picture.reset();
+            known.picture = pictureOf(snip);
+            smallPictures_.make(snip, [picture = known.picture] { return picture; });
+            if (snip == shown_) {
+                refreshCard();
+            }
+            dropPictures();
+        }
         copyAgain(snip, CopyFor::Editor);
         return;
     }

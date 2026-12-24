@@ -378,12 +378,17 @@ void DrawWindow::showMarks() {
     if (!std::ranges::equal(layers.words, wordsShown_, {}, wordsAt, [](const auto& shown) -> const Words& { return shown.first; })) {
         const auto children = part<xaml::Controls::Canvas>(content_, L"Written").Children();
         children.Clear();
-        const auto before = std::exchange(wordsShown_, {});
+        auto before = std::exchange(wordsShown_, {});
         for (const std::size_t i : layers.words) {
             const Words& words = wordsAt(i);
+            // Two can look just the same, and each needs a picture of its own.
             const auto known = std::ranges::find(before, words, [](const auto& shown) -> const Words& { return shown.first; });
-            wordsShown_.emplace_back(words, known != before.end() ? known->second : pictureOf(words));
-            children.Append(wordsShown_.back().second);
+            const auto picture = known != before.end() ? known->second : pictureOf(words);
+            if (known != before.end()) {
+                before.erase(known);
+            }
+            children.Append(picture);
+            wordsShown_.emplace_back(words, picture);
         }
     }
 }
@@ -425,6 +430,10 @@ void DrawWindow::showInk(const std::vector<StrokeNumber>& wanted) {
 
 std::uint32_t DrawWindow::shownStrokes() const {
     return ink_.InkPresenter().StrokeContainer().GetStrokes().Size();
+}
+
+std::uint32_t DrawWindow::shownWords() const {
+    return part<xaml::Controls::Canvas>(content_, L"Written").Children().Size();
 }
 
 // ---- the sheet and the frame for cropping

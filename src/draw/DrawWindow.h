@@ -86,6 +86,7 @@ public:
     [[nodiscard]] const DrawLife& life() const noexcept { return life_; }
     [[nodiscard]] controls::ControlsWindow& window() noexcept { return window_; }
     [[nodiscard]] std::uint32_t shownStrokes() const;
+    [[nodiscard]] std::uint32_t shownWords() const;
     [[nodiscard]] bool isOn(Command command) const;
     [[nodiscard]] Image result() { return painter_.drawn(strokeOf(), drawing_.now()); }
 

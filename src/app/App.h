@@ -181,6 +181,9 @@ private:
         bool isAside = false;      // its card is, since its window for drawing or the GIF editor is open
         HWND editor = nullptr;     // waits to hear what became of it
         int asked = 0;             // how often it still waits for that
+        // What it has handed over to be saved is here. Whatever becomes of the snip before that is about
+        // the version before, which it must not take for its own.
+        bool isChangeHere = false;
         bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
         bool isDeleted = false;    // by the person, from its card
         // Only for a GIF

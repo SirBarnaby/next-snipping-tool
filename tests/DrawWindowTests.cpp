@@ -317,6 +317,32 @@ void writesWords() {
     CHECK(SendMessageW(window.window().window(), WM_QUERYENDSESSION, 0, 0) == FALSE);  // Windows waits for these too
 }
 
+void showsTwoThatLookTheSame() {
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Text);
+    for (const int x : {50, 200}) {
+        window.drag({x, 60}, {x, 60});
+        window.type(L"same");
+        window.drag({300, 150}, {300, 150});
+    }
+    // Both are pushed into the corner, where they lie exactly on top of each other.
+    for (const int x : {60, 210}) {
+        window.drag({x, 60}, {5000, 5000});
+    }
+    const auto& marks = window.drawing().now().marks;
+    CHECK(marks.size() == 2 && marks[0] == marks[1] && window.shownWords() == 2);
+    window.drag({50, 60}, {50, 60});
+    window.type(L"another");
+    window.drag({300, 100}, {300, 100});
+    CHECK(window.shownWords() == 3);
+    window.run(Command::Undo);
+    window.run(Command::Undo);
+    window.run(Command::Redo);
+    CHECK(window.drawing().now().marks.size() == 2 && window.shownWords() == 2);
+}
+
 void blursForGood() {
     Tested tested(ui::samplePage(400, 200));
     waitForTools(tested);
@@ -601,6 +627,7 @@ int main() {
         tellsNarratorAboutItsTools();
         drawsArrowsAndBoxes();
         writesWords();
+    showsTwoThatLookTheSame();
         blursForGood();
         survivesAnUndoInTheMiddle();
         oneTouchTakesOneThing();
