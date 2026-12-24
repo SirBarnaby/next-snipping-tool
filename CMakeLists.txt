@@ -91,6 +91,7 @@ add_library(snip_core STATIC
   src/settings/PageRows.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
+  src/theme/WindowsEdge.cpp
   src/ui/Frost.cpp
   src/ui/PanelLayout.cpp
   src/ui/PreviewLayout.cpp

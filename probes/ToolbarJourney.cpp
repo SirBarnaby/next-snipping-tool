@@ -115,6 +115,29 @@ void usesTheMenus(const Journey& journey) {
     expect(waitUntil([&] { return !IsWindow(settings) || !IsWindowVisible(settings); }), "and they can be closed again");
 }
 
+// Its edge has a line on the first pixels of the area and a glow inside it, so a snip could show if any of
+// that got into the picture.
+void takesOneLikeWindows(const Journey& journey) {
+    numberTheFolders(journey);
+    const snip::SettingsStore store(L"Software\\Snipping");
+    const snip::Settings before = store.load();
+    snip::Settings windows = before;
+    applyLook(windows, snip::Look::LikeWindows);
+    store.save(windows, before);
+    sleepFor(1000);
+    const Rect area{380, 330, 700, 560};
+    {
+        const NextIn next(journey, journey.saved);
+        openView(journey);
+        tap('1');
+        drag({area.left, area.top}, {area.right, area.bottom});
+        const auto picture = next.picture();
+        expect(picture && isCutFrom(*picture, area), "in Like Windows nothing of the edge around the area is in the snip");
+    }
+    store.save(before, windows);
+    sleepFor(1000);
+}
+
 void drawsFreely(const Journey& journey) {
     numberTheFolders(journey);
     const NextIn next(journey, journey.saved);
@@ -290,6 +313,7 @@ void savesTheLast(const Journey& journey) {
 int wmain(int argc, wchar_t** argv) {
     return play(argc, argv,
                 {{"The menus of the toolbar", usesTheMenus},
+                 {"An area in Like Windows", takesOneLikeWindows},
                  {"A line drawn by hand", drawsFreely},
                  {"A window", takesAWindow},
                  {"Only the keyboard", usesOnlyKeys},

@@ -26,6 +26,7 @@ public:
         int height = 0;
         IDCompositionSurface* shown = nullptr;
         Rect place;
+        std::optional<Rect> part;
     };
 
     Composition(Device device, HWND window);
@@ -44,6 +45,8 @@ public:
     void draw(Layer& layer, ID3D11Texture2D* picture, const Rect& place);
     // `corner` is where its corner goes, and as many pixels wide and high as `shownAs`, if given.
     void put(Layer& layer, Point corner, std::optional<Rect> shownAs = std::nullopt);
+    // Only this part of its picture shows from now on, or all of it.
+    void crop(Layer& layer, const std::optional<Rect>& part);
     void remove(Layer& layer);
     void setSmooth(Layer& layer, bool isSmooth);  // for a picture that isn't shown at its own size
 

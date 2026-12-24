@@ -21,6 +21,7 @@ public:
         look::Color line;
         look::Color edge;  // beside it, so that it can be seen on every background
         int width = 1;    // of the line. Its edge is always as thin as it can be
+        int likeWindows = 0;  // around an area the edge of Windows' own tool instead, for this scaling in percent
     };
     // `window` covers `screen` and nothing else. The device must be the one that takes the
     // pictures of that screen.
@@ -60,6 +61,8 @@ private:
     void drawWhole(Layer& layer, const Image& picture);
     void place(Layer& layer, std::optional<Point> corner);
     void outline(const std::optional<Rect>& area);
+    void drawWindowsEdge(int percent);
+    void placeWindowsEdge(const std::optional<Rect>& area);
 
     Rect screen_;
     graphics::Composition layers_;
@@ -73,6 +76,7 @@ private:
     std::array<Layer, 4> dimmed_;
     std::array<Layer, 4> guides_;   // the two edges, and then the two lines
     std::array<Layer, 8> outline_;  // four sides, and their edges
+    std::array<Layer, 8> windowsEdge_;  // as look::windowsEdgeAround() has them
     Layer freeform_;
     Layer panel_;
     Layer note_;

@@ -143,6 +143,21 @@ void Composition::put(Layer& layer, Point corner, std::optional<Rect> shownAs) {
     isNew_ = true;
 }
 
+void Composition::crop(Layer& layer, const std::optional<Rect>& part) {
+    if (part == layer.part) {
+        return;
+    }
+    if (part) {
+        require(layer.visual->SetClip(D2D_RECT_F{static_cast<float>(part->left), static_cast<float>(part->top), static_cast<float>(part->right),
+                                                 static_cast<float>(part->bottom)}),
+                "SetClip");
+    } else {
+        require(layer.visual->SetClip(nullptr), "SetClip");
+    }
+    layer.part = part;
+    isNew_ = true;
+}
+
 void Composition::setOpacity(double opacity) {
     if (!effect_) {
         require(composition_->CreateEffectGroup(&effect_), "CreateEffectGroup");
