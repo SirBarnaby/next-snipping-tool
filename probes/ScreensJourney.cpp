@@ -69,21 +69,6 @@ void sayWhere(const char* what, const Rect& place) {
 bool isIn(const Rect& place, const Rect& room) { return !place.empty() && place.intersected(room) == place; }
 bool isAbout(int a, int b) { return std::abs(a - b) <= 2; }
 
-// The view has a window on each screen, and the toolbar is in one of them.
-std::optional<Reader::Part> onTheToolbar(const Journey& journey, const wchar_t* button) {
-    std::optional<Reader::Part> result;
-    waitUntil([&] {
-        for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingView", nullptr)) != nullptr;) {
-            if (const auto parts = journey.reader.all(window, UIA_ButtonControlTypeId, button); !parts.empty()) {
-                result = parts.front();
-                return true;
-            }
-        }
-        return false;
-    }, 4000);
-    return result;
-}
-
 void startOn(const Journey& journey, const Screen& screen) {
     glideTo({screen.middle().x, screen.middle().y + 100});
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
@@ -170,13 +155,6 @@ void snipsAWindow(const Journey& journey) {
     const bool isSaved = journey.waitForFiles(before + 1, journey.saved) == before + 1;
     const auto picture = isSaved ? journey.pictureIn(journey.filesIn(journey.saved).back()) : std::nullopt;
     expect(picture && isCutFrom(*picture, place), "a window snip on the second screen is that window, pixel by pixel");
-    // The next ones are drawn again.
-    startOn(journey, second);
-    if (const auto rectangle = onTheToolbar(journey, L"Rectangular snip")) {
-        clickAt(middleOf(rectangle->place));
-    }
-    tap(VK_ESCAPE);
-    sleepFor(700);
 }
 
 // Where the picture of a pin lies, without the line around it.
