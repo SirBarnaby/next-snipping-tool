@@ -149,6 +149,8 @@ App::App(Places places, Doors doors)
     doors_.useShortcuts(settings_);
 }
 
+App::~App() { looking_.giveUp(); }
+
 void App::run() {
     while (step(INFINITE)) {
     }
@@ -158,6 +160,14 @@ void App::run() {
 bool App::step(DWORD longestWaitMs) {
     if (isClosed_) {
         return false;
+    }
+    if (looksForFoldersAt_) {
+        const ULONGLONG time = GetTickCount64();
+        if (time >= *looksForFoldersAt_) {
+            lookForFolders();
+        } else {
+            longestWaitMs = std::min(longestWaitMs, static_cast<DWORD>(*looksForFoldersAt_ - time));
+        }
     }
     if (takesLongAt_) {
         const ULONGLONG time = GetTickCount64();
@@ -491,6 +501,7 @@ void App::saved(SnipNumber snip, const SavedFile& where, const std::wstring& own
         known.unchangedFile = ownFile;
     }
     saving_.saved(snip);
+    save(saving_.tryOthers(snip));  // its folder can be reached
     said_.reset();
     if (std::exchange(known.isChangeHere, false)) {
         answer(known, {.what = What::GifSaved});
@@ -1039,6 +1050,28 @@ std::optional<Card> App::card() const {
     return card;
 }
 
+void App::lookForFolders() {
+    looksForFoldersAt_.reset();
+    const auto wanted = saving_.waitedFor();
+    if (wanted.empty() || std::exchange(isLookingForFolders_, true)) {
+        return;
+    }
+    looking_.add([this, wanted] {
+        std::vector<Folder> there;
+        std::ranges::copy_if(wanted, std::back_inserter(there),
+                             [](const Folder& folder) { return GetFileAttributesW(folder.path.c_str()) != INVALID_FILE_ATTRIBUTES; });
+        inbox_.add([this, there = std::move(there)] {
+            isLookingForFolders_ = false;
+            for (const Folder& folder : there) {
+                if (const auto job = saving_.tryAgain(folder)) {
+                    files_->save(*job);
+                }
+            }
+            update();
+        });
+    });
+}
+
 // Everything that depends on what was just done. Each of them knows if nothing is new to it.
 void App::update() {
     keepFolders();
@@ -1046,6 +1079,10 @@ void App::update() {
     refreshTray();
     releaseUnneeded();
     dropPictures();
+    constexpr ULONGLONG BetweenLooks = 10'000;
+    if (saving_.waiting() > 0 && !looksForFoldersAt_ && !isLookingForFolders_) {
+        looksForFoldersAt_ = GetTickCount64() + BetweenLooks;
+    }
 }
 
 void App::refreshCard() {
@@ -1362,8 +1399,8 @@ void App::setAway(bool away) {
         return;
     }
     doors_.useShortcuts(settings_);  // the app that had one may be gone
-    // A drive may be back, and Windows lets nobody have the clipboard while the PC is locked.
-    save(saving_.tryAgain());
+    lookForFolders();  // a drive may have come with the person
+    // Windows lets nobody have the clipboard while the PC is locked.
     if (const auto snip = std::exchange(notCopied_, std::nullopt)) {
         saving_.copied(true);
         copyAgain(*snip);

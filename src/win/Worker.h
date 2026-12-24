@@ -1,5 +1,7 @@
 #pragma once
 
+#include <windows.h>
+
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -16,6 +18,14 @@ public:
     Worker() : thread_([this](const std::stop_token& stop) { run(stop); }) {}
     // What is under way is finished, and the rest is dropped.
     ~Worker() = default;
+    // The same, but it doesn't wait for a disk or a network that takes long to answer. Nothing can be
+    // added afterwards.
+    void giveUp() noexcept {
+        thread_.request_stop();
+        while (WaitForSingleObject(thread_.native_handle(), 50) == WAIT_TIMEOUT) {
+            CancelSynchronousIo(thread_.native_handle());
+        }
+    }
     Worker(const Worker&) = delete;
     Worker& operator=(const Worker&) = delete;
 

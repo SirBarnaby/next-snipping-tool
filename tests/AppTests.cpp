@@ -256,6 +256,22 @@ void theFolderIsGoneInTheMiddle() {
     }
 }
 
+void waitingSnipsGoWhereTheyBelong() {
+    // Somebody moves the folder in the middle of a series, and puts it back. Nobody does anything else.
+    const Place place(L"back");
+    Tested tested(place);
+    tested.app.chooseFolder(place.at(L"Client work"));
+    moveFolder(place.at(L"Client work").path, place.at(L"moved").path);
+    for (int i = 0; i < 3; ++i) {
+        tested.snip();
+    }
+    CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 3; }));
+    CHECK(tested.shown().starts_with(L"Couldn't save to Client work."));
+    moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
+    CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 0; }, 20000));
+    CHECK(tested.shown() == L"3 saved to Client work [Stop saving] [Pin] [Draw] [Move]" && place.count(L"Client work") == 3);
+}
+
 void waitingSnipsGoElsewhereWhenAsked() {
     const Place place(L"else");
     Tested tested(place);
@@ -486,22 +502,18 @@ void hearsOnlyOfItsOwnSave() {
     const Place place(L"ownsave");
     Tested tested(place);
     Editor window(place.name());
-    tested.app.chooseFolder(place.at(L"Client work"));
-    moveFolder(place.at(L"Client work").path, place.at(L"moved").path);
     tested.snip();
-    CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 1; }));
     tested.app.pressed(Button::Draw);
     CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
-    moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
     const auto send = [&](What what, std::uint8_t shade) {
         CHECK(window.link.send(window.app, {.what = what, .recording = tested.drawing.taken, .isSnip = true, .file = drawnFile(place, shade)}));
     };
     send(What::SaveGif, 0x80);
-    tested.app.setAway(false);  // tries the snip again, before anything is done with the change
+    tested.app.saveLast();  // the snip is on its way before anything is done with the change
     send(What::CopyGif, 0x90);
     CHECK(tested.waitFor([&] { return window.heard.size() == 2; }));
     CHECK(window.heard[0].what == What::GifSaved && shadeOf(window.heard[0].saved.place) == 0x80);
-    CHECK(window.heard[1].what == What::GifCopied && place.count(L"Client work") == 1);
+    CHECK(window.heard[1].what == What::GifCopied && place.count(L"Screenshots") == 1);
 }
 
 // The folder is gone, and then the snip is drawn on and only copied. It still belongs there.
@@ -617,16 +629,15 @@ void anOlderVersionDoesntComeBack() {
         CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true,
                                             .file = drawnFile(place, 0x90)}));
         CHECK(tested.waitFor([&] { return window.heard.size() == 1; }) && window.heard[0].what == What::GifNotSaved);
-        // Tried again while the folder is still gone, and then once it is back. The window hears both.
+        // Nothing is tried while the folder is still gone. Once it is back, the window hears of it.
         tested.app.setAway(true);
         tested.app.setAway(false);
-        CHECK(tested.waitFor([&] { return window.heard.size() == 2; }) && window.heard[1].what == What::GifNotSaved);
-        CHECK(tested.app.saving().waiting() == 1);
+        CHECK(!tested.waitFor([&] { return window.heard.size() != 1; }, 300) && tested.app.saving().waiting() == 1);
         moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
         tested.app.setAway(true);
         tested.app.setAway(false);
-        CHECK(tested.waitFor([&] { return window.heard.size() == 3; }) && window.heard[2].what == What::GifSaved);
-        fs::remove(window.heard[2].saved.place);
+        CHECK(tested.waitFor([&] { return window.heard.size() == 2; }) && window.heard[1].what == What::GifSaved);
+        fs::remove(window.heard[1].saved.place);
 
         // The same once more, and this time the app ends before the folder is back.
         moveFolder(place.at(L"Client work").path, place.at(L"moved").path);
@@ -637,7 +648,7 @@ void anOlderVersionDoesntComeBack() {
         CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
         CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true,
                                             .file = drawnFile(place, 0x90)}));
-        CHECK(tested.waitFor([&] { return window.heard.size() == 4; }));
+        CHECK(tested.waitFor([&] { return window.heard.size() == 3; }));
     }
     moveFolder(place.at(L"moved").path, place.at(L"Client work").path);
     Tested later(place);
@@ -1558,6 +1569,7 @@ int main() {
     namesFolders();
     aSeriesAndThePrivateSnip();
     theFolderIsGoneInTheMiddle();
+    waitingSnipsGoWhereTheyBelong();
     waitingSnipsGoElsewhereWhenAsked();
     followsTheSettings();
     savesWhatTheEditorHandsOver();

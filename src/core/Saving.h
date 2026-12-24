@@ -125,8 +125,11 @@ public:
     void takenBack(SnipNumber snip);
     // One that was still waiting when the app ended. It is tried again like any other.
     void goOn(const SaveJob& left);
-    // Everything that waits, for another try.
-    [[nodiscard]] std::vector<SaveJob> tryAgain() const;
+    // The folders that snips wait for, each once. Without those that one is on its way to again.
+    [[nodiscard]] std::vector<Folder> waitedFor() const;
+    // Another try with the first that waits for this folder. If it gets there, so can the others.
+    [[nodiscard]] std::optional<SaveJob> tryAgain(const Folder& folder);
+    [[nodiscard]] std::vector<SaveJob> tryOthers(SnipNumber saved);
     [[nodiscard]] std::size_t waiting() const noexcept;
     // Opens the card about what waits again, from the notification area.
     void showWaiting() noexcept { failureOpen_ = waiting() > 0; }
@@ -152,6 +155,7 @@ private:
         State state;
         Folder folder;  // unless only kept
         SaveFailure why{};
+        bool isTried = false;  // it waits, and is on its way once more
         bool isAgain = false;  // its file is there, and only a newer version is on its way
         State before = State::Kept;  // a newer version came
         std::wstring note;           // the second line of its card, such as why a recording ended by itself
