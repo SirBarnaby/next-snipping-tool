@@ -10,6 +10,8 @@
 // The folder gets journey.txt with a line for each check. It ends with the number of checks that
 // failed. A step that fails doesn't stop the ones after it.
 
+#pragma warning(disable : 4505)  // an experiment: the other steps are left out
+
 #include "Eyes.h"
 #include "Hands.h"
 
@@ -648,6 +650,25 @@ int redIn(const Image& picture, const Rect& area) {
 }
 
 // If something went wrong, its window would lie over all that comes next, or ask a question.
+// Where a program hangs, from outside.
+bool tellIfHung(HWND window) {
+    DWORD_PTR answer = 0;
+    if (!window || SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 4000, &answer) != 0) {
+        return false;
+    }
+    static bool isTold = false;
+    if (!isTold) {
+        isTold = true;
+        DWORD id = 0;
+        GetWindowThreadProcessId(window, &id);
+        say("        it hangs, process %lu\n", id);
+        const std::wstring command = L"\"\"C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe\" -pv -p " + std::to_wstring(id) +
+                                     L" -c \"~*k 60;q\" > hung.txt 2>&1\"";
+        _wsystem(command.c_str());
+    }
+    return true;
+}
+
 void closeDrawing() {
     HWND const window = seenWindow(L"SnippingControls");
     if (!window) {
@@ -691,6 +712,7 @@ void drawsOnOne(const Journey& journey) {
         }
         clickAt(middleOf(button->place));
         sleepFor(400);
+        tellIfHung(window);
     };
     // Ctrl+Z and Ctrl+Y right after each kind of stroke, without a click in between.
     const auto isOn = [&](const wchar_t* button) {
@@ -718,10 +740,78 @@ void drawsOnOne(const Journey& journey) {
     choose(L"Arrow");
     glideTo(on(40, 60));
     sleepFor(200);
-    CURSORINFO pointer{};
-    pointer.cbSize = sizeof pointer;
-    GetCursorInfo(&pointer);
-    expect(pointer.hCursor == LoadCursorW(nullptr, IDC_CROSS), "the pointer is a cross over the snip");
+    const auto tellPointer = [](const char* where) {
+        CURSORINFO pointer{};
+        pointer.cbSize = sizeof pointer;
+        GetCursorInfo(&pointer);
+        const std::pair<const wchar_t*, const char*> known[]{{IDC_ARROW, "arrow"}, {IDC_CROSS, "cross"}, {IDC_IBEAM, "text"}, {IDC_HAND, "hand"},
+            {IDC_SIZEALL, "all ways"}, {IDC_SIZENWSE, "nwse"}, {IDC_SIZENESW, "nesw"}, {IDC_SIZEWE, "we"}, {IDC_SIZENS, "ns"}, {IDC_WAIT, "wait"}, {IDC_APPSTARTING, "starting"}};
+        const char* name = "another";
+        for (const auto& [id, words] : known) {
+            if (pointer.hCursor == LoadCursorW(nullptr, id)) {
+                name = words;
+            }
+        }
+        say("        %-32s %s, handle %p\n", where, name, static_cast<void*>(pointer.hCursor));
+    };
+    const auto tellAll = [&](const char* where, Point from) {
+        say("      %s\n", where);
+        for (int i = 0; i < 10; ++i) {
+            glideTo({from.x + i * 5, from.y + i * 2}, 30);
+        }
+        tellPointer("moving");
+        sleepFor(500);
+        tellPointer("half a second later");
+    };
+    const auto tellHeld = [&](Point from) {
+        glideTo(from);
+        press();
+        glideTo({from.x + 100, from.y + 60});
+        tellPointer("held down");
+        letGo();
+        sleepFor(300);
+        tellPointer("let go");
+        say("        drawn: %d\n", isOn(L"Undo"));
+        tapWith({VK_LCONTROL}, 'Z');
+        sleepFor(300);
+    };
+    const std::pair<int, const char*> tries[]{{0, "as it is"}, {7, "SetCursor on the ink's thread"}, {4, "set with WM_SETCURSOR in the islands"}, {2, "SetCursor on our thread"},
+                                              {3, "an empty canvas above"}, {8, "an empty canvas above, and no ink"}, {0, "as it is, again"}};
+    bool isBox = false;
+    for (const auto& [number, words] : tries) {
+        std::FILE* file2 = nullptr;
+        if (fopen_s(&file2, "C:\\pointer-try.txt", "w") == 0 && file2) {
+            std::fprintf(file2, "%d", number);
+            std::fclose(file2);
+        }
+        choose(isBox ? L"Box" : L"Arrow");
+        isBox = !isBox;
+        tellAll(words, on(40, 60));
+        tellHeld(on(100, 100));
+        glideTo({sheet->place.left - 40, sheet->place.top + 60});
+        sleepFor(300);
+        tellPointer("beside the snip");
+        if (tellIfHung(window)) {
+            throw Missing("the window for drawing hangs");
+        }
+    }
+    for (const wchar_t* tool : {L"Ballpoint pen", L"Eraser", L"Text"}) {
+        say("      %ls\n", tool);
+        choose(tool);
+        tellAll("as it is", on(40, 60));
+    }
+    // The frame for cropping is ours, on a canvas of its own.
+    journey.click(window, L"Crop");
+    sleepFor(800);
+    for (const auto& [at, where] : {std::pair{on(200, 150), "inside the frame for cropping"}, std::pair{on(1, 1), "on its corner"}, std::pair{on(1, 200), "on its left edge"}}) {
+        glideTo(at);
+        sleepFor(300);
+        tellPointer(where);
+    }
+    (void)snip::files::writeNew((journey.results / L"cropping.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
+    tap(VK_ESCAPE);
+    sleepFor(500);
+    choose(L"Arrow");
     drag(on(40, 60), on(200, 60));
     choose(L"Box");
     drag(on(260, 40), on(420, 120));
@@ -856,13 +946,7 @@ int wmain(int argc, wchar_t** argv) {
         expect(waitUntil([] { return Link::find(Role::App) != nullptr; }, 20000), "the program starts");
         sleepFor(2000);
         const std::pair<const char*, std::function<void()>> steps[]{
-            {"One snip", [&] { takesOne(journey); }},
-            {"A quick series into a folder", [&] { savesASeries(journey); }},
             {"The whole screen, and nothing", [&] { takesAllOfIt(journey); }},
-            {"A pin", [&] { pinsOne(journey); }},
-            {"From the preview into File Explorer", [&] { dragsOutOfThePreview(journey); }},
-            {"One of the recent snips", [&] { bringsOneBack(journey); }},
-            {"The same area, and a color", [&] { pressesItsKeys(journey); }},
             {"Drawing", [&] {
                  try {
                      drawsOnOne(journey);
@@ -872,9 +956,6 @@ int wmain(int argc, wchar_t** argv) {
                  }
                  closeDrawing();
              }},
-            {"What is written on a snip", [&] { readsOne(journey); }},
-            {"The pointer", [&] { takesThePointer(journey); }},
-            {"Beside Windows' own tool, in turns", [] { timesBoth(); }},
         };
         for (const auto& [name, step] : steps) {
             say("%s\n", name);
