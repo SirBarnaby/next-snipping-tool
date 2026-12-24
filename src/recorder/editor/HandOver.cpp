@@ -199,6 +199,11 @@ constexpr std::size_t BytesPerFrame = 2 * sizeof(std::uint32_t) + 3 * sizeof(std
 template <typename Shared>
 class Numbers {
 public:
+    Numbers() = default;
+    ~Numbers() = default;
+    Numbers(const Numbers&) = delete;
+    Numbers& operator=(const Numbers&) = delete;
+
     std::uint32_t of(const std::shared_ptr<const Shared>& each) {
         const auto [known, isNew] = numbers_.try_emplace(each.get(), static_cast<std::uint32_t>(all_.size()));
         if (isNew) {
@@ -214,23 +219,25 @@ private:
 };
 
 struct SharedParts {
+    SharedParts() = default;
+    explicit SharedParts(const Clip& clip) {
+        for (const ClipFrame& frame : clip.frames) {
+            pictures.of(frame.picture);
+            if (frame.pointer.shape) {
+                shapes.of(frame.pointer.shape);
+            }
+        }
+    }
+    ~SharedParts() = default;
+    SharedParts(const SharedParts&) = delete;
+    SharedParts& operator=(const SharedParts&) = delete;
+
     Numbers<StoredPicture> pictures;
     Numbers<PointerShape> shapes;
 };
 
-SharedParts partsOf(const Clip& clip) {
-    SharedParts parts;
-    for (const ClipFrame& frame : clip.frames) {
-        parts.pictures.of(frame.picture);
-        if (frame.pointer.shape) {
-            parts.shapes.of(frame.pointer.shape);
-        }
-    }
-    return parts;
-}
-
-// Whoever reads it knows what is in `known` already.
-void putClip(Writer& out, const Clip& clip, SharedParts known, const PlaceOf& placeOf) {
+// Whoever reads it knows already what is in `known`, which the rest of the clip is added to.
+void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& placeOf) {
     const std::size_t knownPictures = known.pictures.all().size();
     const std::size_t knownShapes = known.shapes.all().size();
     Writer frames;
@@ -335,7 +342,8 @@ std::vector<std::byte> packRecording(const Recording& recording, const PlaceOf& 
     out.put(Version);
     out.put(recording.clip.store->width());
     out.put(recording.clip.store->height());
-    putClip(out, recording.clip, {}, placeOf);
+    SharedParts nothing;
+    putClip(out, recording.clip, nothing, placeOf);
     out.put(recording.gifBytes);
     out.put(recording.number);
     out.put(recording.saved.place);
@@ -368,7 +376,8 @@ std::vector<std::byte> packEdited(const Clip& recorded, const Clip& edited, std:
     Writer out;
     out.put(EditedMark);
     out.put(Version);
-    putClip(out, edited, partsOf(recorded), placeOf);
+    SharedParts known(recorded);
+    putClip(out, edited, known, placeOf);
     out.put(gifBytes);
     out.put(EditedMark);
     return out.done();
@@ -379,7 +388,7 @@ void unpackEdited(Recording& recording, std::span<const std::byte> list, std::sp
     Reader in(list);
     requireStart(in, EditedMark);
     const std::shared_ptr<PictureStore>& store = recording.clip.store;
-    Clip clip = getClip(in, store, partsOf(recording.clip), TileFiles(*store, recorded, edited));
+    Clip clip = getClip(in, store, SharedParts(recording.clip), TileFiles(*store, recorded, edited));
     const auto gifBytes = in.get<std::uint64_t>();
     requireEnd(in, EditedMark);
     recording.edited = std::move(clip);
