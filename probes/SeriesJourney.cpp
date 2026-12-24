@@ -81,25 +81,51 @@ void keepPicture(const Journey& journey, const std::wstring& name) {
     (void)snip::files::writeNew((journey.results / (std::to_wstring(++number) + L" " + name + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
 }
 
-// In Windows' own window for that.
+// The paper is always on top, so it would lie over a window of Windows'. It is away as long as this lives.
+class WithoutPaper {
+public:
+    WithoutPaper() { ShowWindow(paper_, SW_HIDE); }
+    ~WithoutPaper() {
+        ShowWindow(paper_, SW_SHOWNA);
+        sleepFor(500);
+    }
+    WithoutPaper(const WithoutPaper&) = delete;
+    WithoutPaper& operator=(const WithoutPaper&) = delete;
+
+private:
+    HWND paper_ = FindWindowW(L"ProbePaper", nullptr);
+};
+
+// In Windows' own window for that. Other programs may have a window of the same kind open.
 void chooseThere(const Journey& journey, const fs::path& folder) {
-    HWND const window = journey.window(L"#32770", "the window for choosing a folder doesn't open", 15000);
-    HWND const paper = FindWindowW(L"ProbePaper", nullptr);
-    ShowWindow(paper, SW_HIDE);  // it is always on top, and would lie over that window
+    const WithoutPaper withoutPaper;
+    DWORD ours = 0;
+    GetWindowThreadProcessId(Link::find(Role::App), &ours);
+    HWND window = nullptr;
+    HWND button = nullptr;
+    const bool isOpen = waitUntil([&] {
+        for (HWND next = nullptr; (next = FindWindowExW(nullptr, next, L"#32770", nullptr)) != nullptr;) {
+            DWORD process = 0;
+            GetWindowThreadProcessId(next, &process);
+            if (process == ours && IsWindowVisible(next) && (button = GetDlgItem(next, IDOK)) != nullptr) {
+                window = next;
+                return true;
+            }
+        }
+        return false;
+    }, 15000);
+    if (!isOpen) {
+        throw Missing("the window for choosing a folder doesn't open");
+    }
     sleepFor(1500);
-    say("        the keyboard is at \"%ls\"\n", journey.reader.focused().c_str());
-    write(folder.wstring());
+    write(folder.wstring());  // the keyboard is there already
     sleepFor(1000);
     keepPicture(journey, L"a folder is written");
     // With the Enter key it often only opens the folder, or stays as it is when that is open already.
-    journey.click(window, L"Select Folder");
-    const bool isGone = waitUntil([] { return seenWindow(L"#32770") == nullptr; }, 10000);
-    if (!isGone) {
+    clickAt(middleOf(placeOf(button)));
+    if (!waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }, 10000)) {
         keepPicture(journey, L"it doesn't take the folder");
         tap(VK_ESCAPE, 3);
-    }
-    ShowWindow(paper, SW_SHOWNA);
-    if (!isGone) {
         throw Missing("the window for choosing a folder doesn't take it");
     }
 }
