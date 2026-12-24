@@ -287,6 +287,22 @@ void expectInFront(const Journey& journey, const wchar_t* line) {
     expect(true, "nothing lies over the menu");
 }
 
+// With Esc, but not once more than it takes: the next one is for the view.
+void closeMenu() {
+    const auto isOpen = [] {
+        for (HWND menu = nullptr; (menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr;) {
+            if (IsWindowVisible(menu)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (int i = 0; i < 3 && isOpen(); ++i) {
+        tap(VK_ESCAPE);
+        sleepFor(400);
+    }
+}
+
 // Something of each kind, and takes it back.
 void drawAndKeep(const Journey& journey, HWND window, const std::wstring& name) {
     const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
@@ -367,12 +383,10 @@ void showMore(const Journey& journey, const std::wstring& name) {
     openView(journey);
     clickOnTheToolbar(journey, L"Where snips go");
     keepMenu(L"Client work", L"folders", top);
-    tap(VK_ESCAPE);
-    sleepFor(400);
+    closeMenu();
     clickOnTheToolbar(journey, L"Delay");
     keepMenu(L"Snip in 3 seconds", L"delay", top);
-    tap(VK_ESCAPE);
-    sleepFor(400);
+    closeMenu();
     const auto button = onTheToolbar(journey, L"Full screen snip");
     if (!button) {
         throw Missing("the toolbar isn't there");
@@ -380,8 +394,7 @@ void showMore(const Journey& journey, const std::wstring& name) {
     clickRight(middleOf(button->place));
     clickAt(middleOf(lineIn(journey, L"Recent snips").place));
     keepMenu(L"Settings", L"toolbar", top);
-    tap(VK_ESCAPE, 2);
-    sleepFor(400);
+    closeMenu();
 
     tap('1');
     sleepFor(500);
@@ -389,8 +402,7 @@ void showMore(const Journey& journey, const std::wstring& name) {
     const Rect card = takeAndKeep(journey, L"folder " + name);
     clickRight(middleOf(card));
     keepMenu(L"Copy", L"card", {card.left - 300, card.top - 60, card.right + 30, card.bottom + 30});
-    tap(VK_ESCAPE);
-    sleepFor(300);
+    closeMenu();
     // As the icon beside the clock does it, which may be hidden there.
     glideTo({1500, 1060});
     HWND const icon = FindWindowW(L"SnippingTray", nullptr);
