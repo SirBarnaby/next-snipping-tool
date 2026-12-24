@@ -136,6 +136,17 @@ void drawsIntoThePicture() {
     CHECK(pixel(freeform, 3, 0) >> 24 == 0x80 && (pixel(freeform, 3, 0) >> 8 & 0xFF) - 0x3F <= 2);
 }
 
+void takesTheKeysAtOnce() {
+    Tested tested;
+    const auto focused = [&] {
+        const auto here = tested.window.window().root().XamlRoot();
+        const auto element = here ? xaml::Input::FocusManager::GetFocusedElement(here) : nullptr;
+        const auto part = element ? element.try_as<xaml::FrameworkElement>() : nullptr;
+        return part ? part.Name() : winrt::hstring();
+    };
+    CHECK(test::waitFor([&] { return focused() == L"Room"; }, [&] { tested.handle(); return true; }));
+}
+
 void undoesStrokes() {
     Tested tested;
     DrawWindow& window = tested.window;
@@ -280,6 +291,7 @@ int main() {
                         static_cast<long long>((std::chrono::steady_clock::now() - start) / std::chrono::milliseconds(1)));
         }
         drawsIntoThePicture();
+        takesTheKeysAtOnce();
         undoesStrokes();
         crops();
         savesAndCloses();

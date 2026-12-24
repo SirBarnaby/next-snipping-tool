@@ -46,7 +46,9 @@ public:
 
     // Frames in order, each with the time it starts to show. Throws std::invalid_argument for a
     // frame of another size or one that starts less than ShortestDelay after the one before.
-    void add(const Image& image, Hundredths start);
+    // Outside of `changed` it has to be the same as the one before, and nobody looks there.
+    void add(const Image& image, Hundredths start, const Area& changed);
+    void add(const Image& image, Hundredths start) { add(image, start, whole()); }
 
     // Writes every frame but the newest, which stays until it is known how long it shows.
     void writeStarted();
@@ -55,16 +57,23 @@ public:
     void finish(Hundredths end);
 
 private:
+    // A picture that was the latest once. When it is used again, only what it has missed since then
+    // has to be copied.
+    struct Older {
+        std::shared_ptr<Picture> picture;
+        Area missed;
+    };
     // A frame on its way to the file.
     struct Pending {
         Hundredths start{};
-        std::shared_ptr<Picture> before;  // free again when this frame is ready
+        Older before;  // free again when this frame is ready
         std::future<Bytes> frame;
     };
 
     [[nodiscard]] bool shareNewColors(const Picture& picture, const Area& area);
     [[nodiscard]] bool findMissingColors(const Picture& picture, const Area& area);
-    [[nodiscard]] std::shared_ptr<Picture> sparePicture();
+    [[nodiscard]] Area whole() const noexcept { return {.right = width_, .bottom = height_}; }
+    [[nodiscard]] Older spareOne();
     void startFile(const Picture& first, const Area& area);
     void checkTime(Hundredths time) const;
     void writeReady();
@@ -77,7 +86,7 @@ private:
     bool finished_ = false;
 
     std::shared_ptr<Picture> latest_;
-    std::vector<std::shared_ptr<Picture>> spare_;  // getting that much memory anew takes time
+    std::vector<Older> spare_;  // getting that much memory anew takes time
     std::shared_ptr<Picture> shown_;
     std::shared_ptr<const RowProgress> latestProgress_;
     std::optional<ColorTable> sharedTable_;

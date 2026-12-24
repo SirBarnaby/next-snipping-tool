@@ -24,13 +24,18 @@ PointerShape toShape(const DXGI_OUTDUPL_POINTER_SHAPE_INFO& info, std::vector<st
 
 }  // namespace
 
-Duplication::Duplication(const graphics::Device& device, const Screen& screen) {
+Duplication::Duplication(const graphics::Device& device, const Screen& screen)
+    : turn_(screen.turn),
+      width_(liesOnItsSide(turn_) ? screen.area.height() : screen.area.width()),
+      height_(liesOnItsSide(turn_) ? screen.area.width() : screen.area.height()) {
     require(screen.output->DuplicateOutput(device.device.Get(), &duplication_), "DuplicateOutput");
     DXGI_OUTDUPL_DESC desc{};
     duplication_->GetDesc(&desc);
-    if (static_cast<std::int32_t>(desc.ModeDesc.Width) != screen.area.width() ||
-        static_cast<std::int32_t>(desc.ModeDesc.Height) != screen.area.height()) {
-        // It was given another size since findScreens().
+    const auto width = static_cast<std::int32_t>(desc.ModeDesc.Width);
+    const auto height = static_cast<std::int32_t>(desc.ModeDesc.Height);
+    const bool hasItsSize = (width == screen.area.width() && height == screen.area.height()) || (width == width_ && height == height_);
+    if (!hasItsSize || toTurn(desc.Rotation) != turn_) {
+        // It was given another size, or was turned, since findScreens().
         require(DXGI_ERROR_ACCESS_LOST, "the size of the screen");
     }
 }
@@ -48,13 +53,20 @@ std::optional<Duplication::Loan> Duplication::next() {
     loan.pointerChanged = readPointer(info);
     if (info.LastPresentTime.QuadPart != 0) {
         require(resource.As(&loan.picture), "the picture of the screen");
+        D3D11_TEXTURE2D_DESC desc{};
+        loan.picture->GetDesc(&desc);
+        if (static_cast<std::int32_t>(desc.Width) != width_ || static_cast<std::int32_t>(desc.Height) != height_) {
+            require(DXGI_ERROR_ACCESS_LOST, "the size of the picture");
+        }
         loan.appeared = fromTicks(info.LastPresentTime.QuadPart);
         loan.changed = readChanges(info);
     }
     return loan;
 }
+
 std::vector<Rect> Duplication::readChanges(const DXGI_OUTDUPL_FRAME_INFO& info) {
     std::vector<Rect> changed;
+    const auto add = [&](const RECT& area) { changed.push_back(turned(toRect(area), turn_, width_, height_)); };
     if (info.TotalMetadataBufferSize == 0) {
         return changed;
     }
@@ -65,12 +77,12 @@ std::vector<Rect> Duplication::readChanges(const DXGI_OUTDUPL_FRAME_INFO& info) 
     auto* const moves = reinterpret_cast<DXGI_OUTDUPL_MOVE_RECT*>(details_.data());
     require(duplication_->GetFrameMoveRects(static_cast<UINT>(details_.size()), moves, &size), "GetFrameMoveRects");
     for (const DXGI_OUTDUPL_MOVE_RECT& move : std::span(moves, size / sizeof *moves)) {
-        changed.push_back(toRect(move.DestinationRect));
+        add(move.DestinationRect);
     }
     auto* const dirty = reinterpret_cast<RECT*>(details_.data());
     require(duplication_->GetFrameDirtyRects(static_cast<UINT>(details_.size()), dirty, &size), "GetFrameDirtyRects");
     for (const RECT& rect : std::span(dirty, size / sizeof *dirty)) {
-        changed.push_back(toRect(rect));
+        add(rect);
     }
     return changed;
 }

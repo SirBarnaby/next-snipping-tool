@@ -46,7 +46,7 @@ Rules:
 - Windows has each frame of the file as soon as it is packed, so a crash of the app loses nothing before it. At the next start the recording is saved if a folder is chosen; otherwise the preview offers Save. It isn't copied, because the clipboard may hold something newer, and it can't be edited.
 - If the GIF isn't ready one second after Stop, the preview says so until it is.
 - While paused nothing is recorded, so the bar comes back in a full-screen recording and stays until Resume.
-- A screen that is turned, such as an upright one, can't be recorded yet. The card says that the recording couldn't start. Snips of it work.
+- A screen that is turned, such as an upright one, is recorded as people see it. That is tested with pictures handed over the way Windows does it, in all four directions, but nobody has tried it on a real turned screen yet.
 - A window that doesn't allow recording comes out black. The bar says so when it happens, and comes back for it in a full-screen recording.
 - The name is `Recording 2026-12-22 211529.gif`, with the time of Stop. A second recording in the same second ends in _2, as in `Recording 2026-12-22 211529_2.gif`, because " (2)" sorts before the first one in Explorer.
 
@@ -268,7 +268,9 @@ GIF stores delays in hundredths of a second. Browsers play a delay of 2 or more 
 
 ## The recording in memory
 
-The capture says where the screen differs from the picture before. Only the tiles that this touches are read from the graphics chip, compared and stored. If a frame is left out, what it had changed goes to the next one.
+Windows hands out the picture of a turned screen as if it weren't turned, and names the changed areas like that too. Only the pointer's place is as people see it. The capture turns both once, on the graphics chip, so nobody after it has to know. Snips of a turned screen still ask GDI, until this has worked on a real one.
+
+The capture says where the screen differs from the picture before. If Windows names no place, that is everywhere. Only the tiles that this touches are read from the graphics chip, compared and stored. If a frame is left out, what it had changed goes to the next one.
 
 A frame is a grid of 64 by 64 pixel tiles. A tile that did not change is shared with the frame before, so a still screen costs nothing and deleting a frame never damages its neighbors, which it does in tools that store only differences. Tiles never change once stored, so undo keeps a list of frames, not pictures.
 
@@ -301,6 +303,8 @@ A recording ends from the outside in: first nothing comes from the screen any mo
 **Shared table.** All frames share one table of 255 colors that only grows: a color's place never changes, so frames written earlier stay right. The file reserves the full room for it and it is written again when it grows. As long as a recording has 255 colors in total, every pixel is exact and no frame pays for a table.
 
 **A frame's own table.** When its colors don't fit, a frame gets its own table if that is worth the bytes. Both choices have a price: the bytes of the table plus 0.02 bytes for each unit of color error. Tables of 255, 127, 63, 31, 15, 7 and 3 colors compete.
+
+**Only where something changed.** Whoever hands over a frame says which area can differ from the one before, and only that is copied and compared. The file is the same as when all of it is looked at.
 
 **Against what is shown.** A pixel is compared with what a viewer sees now, not with the frame before, so small errors never add up. If what is there is at least as close as the best color in the table, it stays.
 
@@ -389,12 +393,16 @@ Measured with the probe `RecordingCost` on the test PC while nothing else kept i
 
 | Clip | Processor for each frame, before | Now | Frames left out, before | Now |
 |---|---|---|---|---|
-| Someone types, 1920 by 1080 | 6.3 ms | 2.0 ms | 0 | 0 |
-| A page scrolls in half of the screen, 1920 by 1080 | 53.5 ms | 42.2 ms | 0 | 0 |
-| A photo moves over the whole screen, 1920 by 1080 | 94.2 ms | 73.0 ms | 63 of 303 | 32 of 302 |
-| Someone types, 3840 by 2160 | 40.4 ms | 20.5 ms | 106 of 303 | 7 of 304 |
-| A page scrolls in half of the screen, 3840 by 2160 | 88.0 ms | 74.9 ms | 166 of 301 | 17 of 301 |
-| A photo moves over the whole screen, 3840 by 2160 | 103.5 ms | 72.2 ms | 241 of 301 | 242 of 306 |
+| Only the pointer moves, 1920 by 1080 | 1.5 ms | 0.3 ms | 0 | 0 |
+| Someone types, 1920 by 1080 | 6.3 ms | 0.8 ms | 0 | 0 |
+| A page scrolls in half of the screen, 1920 by 1080 | 53.5 ms | 41.3 ms | 0 | 0 |
+| A photo moves over the whole screen, 1920 by 1080 | 94.2 ms | 103.7 ms | 63 of 303 | 30 of 304 |
+| Only the pointer moves, 3840 by 2160 | 12.7 ms | 1.8 ms | 4 of 302 | 5 of 305 |
+| Someone types, 3840 by 2160 | 40.4 ms | 2.4 ms | 106 of 303 | 1 of 304 |
+| A page scrolls in half of the screen, 3840 by 2160 | 88.0 ms | 109.4 ms | 166 of 301 | 36 of 304 |
+| A photo moves over the whole screen, 3840 by 2160 | 103.5 ms | 108.3 ms | 241 of 301 | 241 of 305 |
+
+One run each. Where a large part of the screen is new in every frame, there is nothing to save. Some of these take more time than before because fewer frames are left out, and what isn't encoded by Stop isn't counted.
 
 So a video over a whole 4K screen can't be recorded well: four of five frames are missing. As a GIF it would hardly be of use either, since even so a second of it takes about 35 MB.
 
@@ -446,6 +454,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - `RecordingPipeline` with a slow disk, a full disk, no memory left, and thrown away halfway. In each case the frames that were kept must be in the file or in the clip.
 - `FrameRenderer`: frames in any order must look the same as each on its own.
 - `ChangedAreasRecordingTests` records random screens, with windows that move, pages that scroll, a pointer and areas across every edge, while nobody keeps up. Each stored picture must be one that was shown, to the last pixel, and the GIF the same as from whole pictures.
+- `TurnedScreenTests` plays Windows with a screen turned in each of the four directions, from the picture it hands out to the finished clip. Every frame must be what people would have seen.
 - The editor's window: real, but unseen, and used the way Narrator does it, with what it would read out. Each test has a process of its own.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.

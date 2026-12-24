@@ -518,6 +518,45 @@ void bringsOneBack(const Journey& journey) {
     expect(journey.filesIn(journey.saved).size() == before, "and nothing new is saved");
 }
 
+// R takes the last area again, and C copies the color under the pointer.
+void pressesItsKeys(const Journey& journey) {
+    const Rect area{420, 330, 640, 470};
+    auto before = journey.filesIn(journey.saved).size();
+    journey.take(area);
+    (void)journey.waitForFiles(before + 1, journey.saved);
+    before = journey.filesIn(journey.saved).size();
+    glideTo({1200, 800});
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    (void)journey.window(L"SnippingView", "the view doesn't come");
+    tap('R');
+    if (expect(journey.waitForFiles(before + 1, journey.saved) == before + 1, "R takes the last area again")) {
+        const auto picture = journey.pictureIn(journey.filesIn(journey.saved).back());
+        expect(picture && isCutFrom(*picture, area), "exactly that one");
+    }
+    const Point at{777, 555};
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    (void)journey.window(L"SnippingView", "the view doesn't come");
+    glideTo(at);
+    sleepFor(300);  // until the panel shows it
+    const Point here = pointerNow();
+    tap('C');
+    expect(waitUntil([] { return seenWindow(L"SnippingView") == nullptr; }, 3000), "C closes the view");
+    sleepFor(300);
+    std::wstring words;
+    if (OpenClipboard(nullptr)) {
+        if (HANDLE const data = GetClipboardData(CF_UNICODETEXT)) {
+            words = static_cast<const wchar_t*>(GlobalLock(data));
+            GlobalUnlock(data);
+        }
+        CloseClipboard();
+    }
+    wchar_t wanted[8]{};
+    std::swprintf(wanted, std::size(wanted), L"#%06X", colorAt(here.x, here.y) & 0xFFFFFF);
+    say("        the clipboard has \"%ls\", and there is %ls\n", words.c_str(), wanted);
+    expect(words == wanted, "and has copied the color under the pointer");
+    expect(journey.filesIn(journey.saved).size() == before + 1, "without taking a snip");
+}
+
 void timesBoth() {
     const snip::SettingsStore store(L"Software\\Snipping");
     const Settings ours = store.load();
@@ -598,6 +637,7 @@ int wmain(int argc, wchar_t** argv) {
             {"A pin", [&] { pinsOne(journey); }},
             {"From the preview into File Explorer", [&] { dragsOutOfThePreview(journey); }},
             {"One of the recent snips", [&] { bringsOneBack(journey); }},
+            {"The same area, and a color", [&] { pressesItsKeys(journey); }},
             {"Beside Windows' own tool, in turns", [] { timesBoth(); }},
         };
         for (const auto& [name, step] : steps) {

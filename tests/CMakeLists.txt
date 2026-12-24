@@ -17,6 +17,7 @@ endfunction()
 
 snip_add_test(ImageTests)
 snip_add_test(RectTests)
+snip_add_test(TurnTests)
 snip_add_test(ChangedAreasTests)
 snip_add_test(ShortcutTests)
 snip_add_test(SnipKeysTests)

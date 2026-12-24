@@ -63,15 +63,18 @@ Resizer::Resizer(std::uint32_t fromWidth, std::uint32_t fromHeight, std::uint32_
       rows_(partsOf(fromHeight, toHeight)),
       mixed_(std::size_t{fromWidth} * Image::BytesPerPixel) {}
 
-void Resizer::resize(const Image& from, Image& to, std::uint32_t top, std::uint32_t bottom) {
-    for (std::size_t y = 0; y < rows_.size(); ++y) {
+Area Resizer::resize(const Image& from, Image& to, std::uint32_t top, std::uint32_t bottom) {
+    Area made;
+    for (std::uint32_t y = 0; y < to.height(); ++y) {
         const Part& rows = rows_[y];
         if (rows.first >= bottom || rows.first + rows.weights.size() <= top) {
             continue;
         }
         mixRows(from, rows);
-        mixColumns(to.row(static_cast<std::uint32_t>(y)));
+        mixColumns(to.row(y));
+        made = around(made, {.left = 0, .top = y, .right = to.width(), .bottom = y + 1});
     }
+    return made;
 }
 
 void Resizer::mixRows(const Image& from, const Part& rows) {

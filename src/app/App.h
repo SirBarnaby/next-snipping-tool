@@ -24,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace snip::app {
 
@@ -125,6 +126,10 @@ public:
     [[nodiscard]] std::vector<RecentLine> recentLines();
     // Copies one of them and shows its card again.
     void bringBack(SnipNumber snip);
+    // The last one that was taken before the app was started.
+    [[nodiscard]] std::optional<Rect> areaBefore() const noexcept { return areaBefore_; }
+    // Says something only if it doesn't work.
+    void copyText(std::wstring words);
     void setSnipping(bool snipping);
     // An area for a recording was chosen. The card from before doesn't come back, unless somebody has
     // to see it.
@@ -161,6 +166,7 @@ private:
         std::wstring ownFile;
         // Our copy as it was taken or last saved. What an editor has only copied since is in ownFile.
         std::wstring unchangedFile;
+        std::vector<std::wstring> versions;  // all of our copies there have been
         SavedFile saved;
         Rect place;                // where on the desktop it was snipped
         bool isOpen = false;       // in a window for drawing or in the GIF editor
@@ -266,6 +272,7 @@ private:
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
     std::optional<SnipNumber> toBringBack_;       // the same
     std::optional<SnipNumber> broughtBack_;       // while the card is about it
+    std::optional<Rect> areaBefore_;
     std::uint64_t cleanedUp_ = 0;                 // when, as Windows keeps the time of files
     std::deque<EditorTrouble> troubles_;  // the first one has the card
     std::optional<Notice> notice_;        // has it next

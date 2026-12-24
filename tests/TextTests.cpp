@@ -69,7 +69,7 @@ void usesNoForbiddenWords() {
 }
 
 void isPlainlyWritten() {
-    const std::set<std::wstring> names{L"GIF", L"GIFs", L"Explorer", L"Windows", L"PC", L"I", L"Win+Shift+S", L"Narrator", L"File", L"Ctrl+scroll", L"Win", L"Ctrl", L"Alt", L"Shift"};
+    const std::set<std::wstring> names{L"GIF", L"GIFs", L"Explorer", L"Windows", L"PC", L"I", L"Win+Shift+S", L"Narrator", L"File", L"Ctrl+scroll", L"Win", L"Ctrl", L"Alt", L"Shift", L"R", L"C"};
     for (const auto& [name, id] : All) {
         const std::wstring_view line = text(id);
         CHECK(!line.empty());

@@ -4,9 +4,11 @@
 #include "core/Saving.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace snip::clipboard {
 
@@ -24,6 +26,13 @@ public:
     // A GIF goes there as a file only. As a picture it would paste as a still.
     virtual void copyFile(SnipNumber snip, std::wstring path) = 0;
 
+    // `done` is called once, from any thread: whether it worked.
+    virtual void copyText(std::wstring words, std::function<void(bool worked)> done) = 0;
+
+    // Called from any thread once a snip or GIF isn't on the clipboard any more, because something
+    // else is. Set it before the first copy.
+    void whenLost(std::function<void()> lost) { lost_ = std::move(lost); }
+
     // The snip's file is closed and has its final name. It must stay as long as holds() names
     // the snip.
     virtual void fileReady(SnipNumber snip, std::wstring path) = 0;
@@ -35,6 +44,16 @@ public:
     [[nodiscard]] virtual std::wstring file() const = 0;
     // Another number whenever anyone has copied something.
     [[nodiscard]] virtual std::uint32_t changes() const = 0;
+
+protected:
+    void tellLost() const {
+        if (lost_) {
+            lost_();
+        }
+    }
+
+private:
+    std::function<void()> lost_;
 };
 
 }  // namespace snip::clipboard

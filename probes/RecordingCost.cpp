@@ -145,7 +145,7 @@ public:
     MadeUpScreen(Device device, Size size, Scene scene) : device_(std::move(device)), size_(size), scene_(std::move(scene)) {}
 
     ScreenSource source() {
-        return {.screen = {.name = L"made up", .area = size_.whole(), .redraw = 13ms, .turned = false, .adapter = {}, .output = {}},
+        return {.screen = {.name = L"made up", .area = size_.whole(), .redraw = 13ms, .turn = {}, .adapter = {}, .output = {}},
                 .follow = [this](snip::capture::Follower& follower) -> std::shared_ptr<void> {
                     return std::make_shared<std::jthread>([this, &follower](const std::stop_token& stop) { run(follower, stop); });
                 },

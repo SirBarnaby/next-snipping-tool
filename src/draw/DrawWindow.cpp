@@ -114,6 +114,7 @@ DrawWindow::DrawWindow(Setup setup)
     window_.setContent(content_);
     tools_.Loaded([this](const auto&, const auto&) {
         loadPen();  // it has no pens before that
+        room_.Focus(xaml::FocusState::Programmatic);  // nor does anything here take the keys
         // The window hears of another scaling before its controls do.
         content_.XamlRoot().Changed([this](const auto&, const auto&) {
             if (isFitted_) {
@@ -130,7 +131,6 @@ DrawWindow::~DrawWindow() {
 
 void DrawWindow::run() {
     window_.show();
-    room_.Focus(xaml::FocusState::Programmatic);
     while (!isEnding_ && window_.step(INFINITE)) {
         if (const auto given = std::exchange(given_, std::nullopt)) {
             answer(*given);

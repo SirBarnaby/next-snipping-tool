@@ -36,7 +36,7 @@ struct ScreenSource {
 };
 // Reads tiles of a part of a picture from the graphics chip, and nothing between them.
 void readTiles(capture::PictureReader& reader, const capture::ScreenPicture& picture, const Rect& part, Patch& tiles);
-// A real one. Following a turned screen throws std::runtime_error, because that can't be recorded yet.
+// A real one.
 [[nodiscard]] ScreenSource sourceFrom(const capture::Screens::One& screen);
 
 // Records a part of the screen, from when it is made until it is stopped or something else ends

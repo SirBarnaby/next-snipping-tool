@@ -190,6 +190,7 @@ void refusesWhatItCannotWrite() {
     GifEncoder encoder(5, 4, sink, threads);
     CHECK(throws<std::logic_error>([&] { encoder.finish(Hundredths{2}); }));
     CHECK(throws<std::invalid_argument>([&] { encoder.add(plain(4, 5, 0), Hundredths{2}); }));
+    CHECK(throws<std::invalid_argument>([&] { encoder.add(plain(5, 4, 0), Hundredths{0}, {.right = 6, .bottom = 4}); }));
     CHECK(sink.file.empty());
 
     encoder.add(plain(5, 4, 0), Hundredths{0});
@@ -260,6 +261,88 @@ void passesOnAFullDisk() {
 
 // The same recording must give the same file, however many threads there are and however they
 // happen to run.
+// Told where to look, it writes the same file as when it looks everywhere. What it is told can be
+// more than what changed, and sometimes nothing did.
+void looksOnlyWhereItIsTold() {
+    Random random(8);
+    for (int round = 0; round < 60; ++round) {
+        const std::uint32_t colorCount = round % 3 == 0 ? 4000 : 1 + random.below(300);
+        const std::vector<TimedPicture> clip = randomClip(random, colorCount);
+        const std::uint32_t width = clip.front().picture.width();
+        const std::uint32_t height = clip.front().picture.height();
+        MemorySink sink;
+        EncodingThreads threads(1 + random.below(4));
+        GifEncoder encoder(width, height, sink, threads);
+        Hundredths start{0};
+        const Image* before = nullptr;
+        for (const auto& [picture, delay] : clip) {
+            snip::recorder::Area changed{.right = width, .bottom = height};
+            if (before) {
+                changed = {};
+                for (std::uint32_t y = 0; y < height; ++y) {
+                    for (std::uint32_t x = 0; x < width; ++x) {
+                        if (colorAt(picture, x, y) != colorAt(*before, x, y)) {
+                            changed = around(changed, {.left = x, .top = y, .right = x + 1, .bottom = y + 1});
+                        }
+                    }
+                }
+                if (random.below(3) == 0) {
+                    const std::uint32_t x = random.below(width);
+                    const std::uint32_t y = random.below(height);
+                    changed = around(changed, {.left = x, .top = y, .right = x + 1, .bottom = y + 1});
+                }
+            }
+            encoder.add(picture, start, changed);
+            start += delay;
+            before = &picture;
+        }
+        encoder.finish(start);
+        CHECK(sink.file == encode(clip));
+    }
+}
+
+// The encoder keeps pictures to use again. A frame in which everything is new holds up those after it,
+// and then more pictures are needed. In between, some of them lie there for a long time, and have
+// missed a lot when their turn comes.
+void catchesUpAfterALongWait() {
+    constexpr std::uint32_t Width = 260;
+    constexpr std::uint32_t Height = 180;
+    for (std::uint32_t seed = 1; seed <= 3; ++seed) {
+        Random random(seed);
+        Image picture = paint(Width, Height, [&](auto, auto) { return random.color(); });
+        std::vector<TimedPicture> clip;
+        std::vector<snip::recorder::Area> changes;
+        for (int frame = 0; frame < 60; ++frame) {
+            snip::recorder::Area changed{.right = Width, .bottom = Height};
+            if (frame % 12 != 0) {
+                const std::uint32_t left = random.below(Width - 60);
+                const std::uint32_t top = random.below(Height - 60);
+                changed = {.left = left, .top = top, .right = left + 1 + random.below(59), .bottom = top + 1 + random.below(59)};
+            }
+            for (std::uint32_t y = changed.top; y < changed.bottom; ++y) {
+                for (std::uint32_t x = changed.left; x < changed.right; ++x) {
+                    if (frame % 12 == 0 || random.below(3) == 0) {  // what stays has to be seen as staying
+                        setColor(picture, x, y, random.color());
+                    }
+                }
+            }
+            changes.push_back(changed);
+            clip.push_back({picture, Hundredths{3}});
+        }
+        MemorySink sink;
+        EncodingThreads threads(1);
+        GifEncoder encoder(Width, Height, sink, threads);
+        for (std::size_t i = 0; i < clip.size(); ++i) {
+            encoder.add(clip[i].picture, Hundredths{static_cast<int>(i) * 3}, changes[i]);
+            if (i % 12 == 10) {
+                encoder.writeStarted();  // all but the newest are ready after this, and their pictures free
+            }
+        }
+        encoder.finish(Hundredths{static_cast<int>(clip.size()) * 3});
+        CHECK(sink.file == encode(clip));
+    }
+}
+
 void doesNotDependOnTheThreads() {
     Random random(11);
     std::vector<std::vector<TimedPicture>> clips{randomClip(random, 1000), {}};
@@ -297,6 +380,8 @@ int main() {
     writesTheLongestSide();
     opensWhenCutOff();
     passesOnAFullDisk();
+    looksOnlyWhereItIsTold();
+    catchesUpAfterALongWait();
     doesNotDependOnTheThreads();
     return checkResult();
 }

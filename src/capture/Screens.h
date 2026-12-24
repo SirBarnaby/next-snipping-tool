@@ -15,7 +15,7 @@ public:
     struct One {
         Screen screen;
         graphics::Device device;
-        std::shared_ptr<ScreenCapture> capture;  // null for a turned screen, which only GDI can read
+        std::shared_ptr<ScreenCapture> capture;
     };
 
     // Those that are there now. One that has stayed as it was stays the same, so whoever follows it

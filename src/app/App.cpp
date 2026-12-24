@@ -104,6 +104,7 @@ App::App(Places places, Doors doors)
     }
     clipboard_ = doors_.makeClipboard(
         [this](SnipNumber snip, bool worked) { inbox_.add([this, snip, worked] { copied(snip, worked); }); });
+    clipboard_->whenLost([this] { inbox_.add([this] { dropUnneeded(); }); });
     files_ = std::make_unique<files::SnipFiles>(places_.ownFolder, fileEvents(), files::writeNew, places_.usualFolder.path);
     next_ = files_->firstFreeNumber();
     for (const RecentSnip& old : files_->recentFromBefore()) {
@@ -113,6 +114,7 @@ App::App(Places places, Doors doors)
                               .stem = old.stem,
                               .ownFile = old.ownFile,
                               .unchangedFile = old.ownFile,
+                              .versions = {old.ownFile},
                               .saved = old.saved,
                               .place = old.place,
                               .stopped = {.fileTime = old.taken, .wall = {}},
@@ -126,6 +128,8 @@ App::App(Places places, Doors doors)
     }
     if (const auto newest = recent(); !newest.empty()) {
         shown_ = newest.front();  // so that it can still be pinned
+        const Rect& place = known_[shown_].place;
+        areaBefore_ = place.empty() ? std::nullopt : std::optional(place);
     }
     if (!folders_.chosen.empty()) {
         saving_.choose(folderAt(folders_.chosen));
@@ -232,22 +236,26 @@ void App::cleanUpDaily(std::uint64_t now) {
     files_->cleanUp(false, std::move(needed));
 }
 
-// With "Keep copied snips for a day" turned off, our own copy of a snip goes as soon as neither a card
-// nor a pin, the clipboard or a window for drawing needs it.
+// Our own copy of a snip goes as soon as neither a card nor a pin, the clipboard or a window for
+// drawing needs it. That is so with "Keep copied snips for a day" turned off, and always for one
+// that the person has deleted: there may be something in it that nobody else should see.
 void App::dropUnneeded() {
-    if (settings_.keepSnipsForADay || saving_.card()) {
-        return;
-    }
+    const bool dropsAll = !settings_.keepSnipsForADay && !saving_.card();
+    bool hasDropped = false;
     for (auto& [snip, known] : known_) {
-        const bool isNeeded = known.ownFile.empty() || known.isDrawn || known.editor || pins_.find(snip) || clipboard_->holds() == snip ||
-                              saving_.isWaiting(snip) || saving_.isFinishing(snip) || saving_.hasOwnCard(snip);
-        if (!isNeeded) {
-            files_->dropOwn(snip);
+        const bool goes = !known.ownFile.empty() && (dropsAll || known.isDeleted);
+        const bool isNeeded = known.isDrawn || known.editor || pins_.find(snip) || clipboard_->holds() == snip || saving_.isWaiting(snip) ||
+                              saving_.isFinishing(snip) || saving_.hasOwnCard(snip);
+        if (goes && !isNeeded) {
+            files_->dropOwn(snip, std::exchange(known.versions, {}));
             known.ownFile.clear();
             known.unchangedFile.clear();
+            hasDropped = true;
         }
     }
-    rememberRecent();
+    if (hasDropped) {
+        rememberRecent();
+    }
 }
 
 SnipNumber App::addGif(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where) {
@@ -382,6 +390,7 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     using Version = files::SnipFiles::Version;
     Known& known = known_[snip];
     known.ownFile = ownFile;
+    known.versions.push_back(ownFile);
     if (version != Version::Copied) {
         known.unchangedFile = ownFile;
         if (const auto keepEdited = std::exchange(known.keepEdited, nullptr)) {
@@ -501,6 +510,17 @@ void App::copied(SnipNumber snip, bool worked) {
         saving_.copied(false);
         update();
     }
+    dropUnneeded();  // the one before isn't on the clipboard any more
+}
+
+void App::copyText(std::wstring words) {
+    clipboard_->copyText(std::move(words), [this](bool worked) {
+        inbox_.add([this, worked] {
+            if (!worked) {
+                show({.card = noGifCard(Text::CouldNotCopy, std::nullopt), .picture = {}, .where = {}});
+            }
+        });
+    });
 }
 
 void App::copyAgain(SnipNumber snip, CopyFor whom) {
@@ -853,6 +873,7 @@ void App::editorEnded(std::uint64_t recording, bool crashed, bool wasSnip) {
     } else {
         refreshCard();
     }
+    dropUnneeded();
 }
 
 void App::editorOpened(std::uint64_t recording, bool isSnip) {
@@ -864,6 +885,7 @@ void App::setOpen(std::uint64_t recording, bool isSnip, bool isOpen) {
     for (auto& [snip, known] : known_) {
         if ((isSnip ? known.taken : known.recording) == recording && (known.recording == 0) == isSnip) {
             known.isOpen = isOpen;
+            known.isDrawn = known.isDrawn && isOpen;
         }
     }
 }
@@ -1115,6 +1137,7 @@ void App::remove(SnipNumber snip) {
             saving_.cardClosed();  // there is nothing left that the card could say or do
             update();
         }
+        dropUnneeded();
     }
 }
 

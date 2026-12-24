@@ -14,12 +14,6 @@ namespace {
 
 namespace sizes = look::panel;
 
-std::wstring hexadecimal(look::Color color) {
-    wchar_t words[8]{};
-    std::swprintf(words, std::size(words), L"#%02X%02X%02X", color.red, color.green, color.blue);
-    return words;
-}
-
 struct Fact {
     Text label;
     std::wstring value;
@@ -43,7 +37,7 @@ std::vector<Fact> factsToShow(const Settings& settings, const PanelFacts& facts)
     }
     if (settings.panelColor) {
         result.push_back({.label = Text::PanelColor,
-                          .value = hexadecimal(facts.color()),
+                          .value = colorWords(facts.color()),
                           .widest = L"#DDDDDD",
                           .hasSwatch = true});
     }
@@ -56,6 +50,12 @@ std::vector<Fact> factsToShow(const Settings& settings, const PanelFacts& facts)
 }
 
 }  // namespace
+
+std::wstring colorWords(look::Color color) {
+    wchar_t words[8]{};
+    std::swprintf(words, std::size(words), L"#%02X%02X%02X", color.red, color.green, color.blue);
+    return words;
+}
 
 PanelLayout layOutPanel(const Settings& settings, const PanelFacts& facts, unsigned dpi, int textPercent,
                         const MeasureWords& measure) {

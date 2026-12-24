@@ -19,8 +19,8 @@ class Picture {
 public:
     Picture(std::uint32_t width, std::uint32_t height);  // every pixel is NothingYet
 
-    // Takes the colors of an image of the same size.
-    void copy(const Image& image) noexcept;
+    // Takes the colors of an image of the same size, in this area.
+    void copy(const Image& image, const Area& area);
 
     [[nodiscard]] std::uint32_t width() const noexcept { return width_; }
     [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
@@ -37,8 +37,9 @@ private:
     std::vector<Rgb> colors_;
 };
 
-// The smallest area that holds every pixel that differs. Both pictures have the same size.
-[[nodiscard]] Area changedArea(const Picture& before, const Picture& now);
+// The smallest area that holds every pixel that differs. Both pictures have the same size, and are
+// the same outside of `within`.
+[[nodiscard]] Area changedArea(const Picture& before, const Picture& now, const Area& within);
 
 // Counts the colors of the pixels in the area that differ, and nothing else.
 void countNewColors(const Picture& before, const Picture& now, const Area& area,

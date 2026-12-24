@@ -150,6 +150,25 @@ double alphaSum(const Image& image) {
     return sum;
 }
 
+void takesTheLastOneAgain() {
+    const std::vector<Rect> screens{{0, 0, 1920, 1080}, {1920, 0, 3200, 1024}};
+    const auto again = [&](const TakenArea& last) {
+        Choosing choosing(SnipKind::Window, screens, {}, {5, 5});
+        choosing.takeAgain(last);
+        return choosing;
+    };
+    const Choosing plain = again({{100, 200, 300, 260}, {}});
+    CHECK(plain.state() == State::Done && plain.kind() == SnipKind::Rectangle && (plain.area() == Rect{100, 200, 300, 260}));
+    const std::vector<Point> line{{10, 10}, {60, 10}, {60, 40}};
+    const Choosing shape = again({{10, 10, 61, 41}, line});
+    CHECK(shape.kind() == SnipKind::Freeform && std::ranges::equal(shape.line(), line) && (shape.area() == Rect{10, 10, 61, 41}));
+    CHECK((again({{1800, 100, 2000, 200}, {}}).area() == Rect{1800, 100, 2000, 200}));  // over both screens
+    // A screen has gone since, or is smaller now.
+    const Choosing cut = again({{3000, 900, 3400, 1100}, line});
+    CHECK((cut.area() == Rect{3000, 900, 3200, 1024}) && cut.kind() == SnipKind::Rectangle && cut.line().empty());
+    CHECK(again({{5000, 0, 5100, 100}, {}}).state() == State::Open && again({}).state() == State::Open);
+}
+
 void cutsOutAShape() {
     // A square, and then a circle on a desktop with negative coordinates.
     const Rect area{10, 10, 31, 31};
@@ -236,6 +255,7 @@ int main() {
     findsTheWindowInFront();
     worksByKeyboardAlone();
     changesItsMind();
+    takesTheLastOneAgain();
     cutsOutAShape();
     cutsQuickly();
     looksAtPixels();

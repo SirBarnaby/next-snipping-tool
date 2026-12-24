@@ -36,6 +36,7 @@ public:
         ui::ToolbarStyle style;
         ui::MeasureWords measure;
         bool isRecording = false;
+        std::optional<TakenArea> last;
     };
     // What only the program can do.
     struct Wish {
@@ -46,6 +47,7 @@ public:
             DelayMenu,
             ToolbarMenu,  // a click with the right button
             KeepPanel,    // it was turned on or off, and `number` is 1 or 0
+            CopyColor,    // `number` is the color, as look::rgb() takes it
         };
         Do what{};
         int number = 0;
@@ -102,6 +104,8 @@ public:
     // something that isn't true.
     using ColorsAround = std::function<void(Point at, std::span<std::uint32_t> colors)>;
     [[nodiscard]] std::optional<Panel> panel(const ColorsAround& colorsAround) const;
+    // Wishes for the color under the pointer, and is closed then. Nothing if the panel doesn't show it.
+    [[nodiscard]] std::optional<Wish> copyColor(const ColorsAround& colorsAround);
 
 private:
     [[nodiscard]] const Screen& screenAt(Point at) const noexcept;
