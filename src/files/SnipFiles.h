@@ -102,7 +102,8 @@ public:
     void keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& saved);
 
     // Nobody needs our own copy any more. It stays all the same if it still waits for its folder.
-    void dropOwn(SnipNumber snip);
+    // `versions` are all that kept() has told of, since an older one can still lie there.
+    void dropOwn(SnipNumber snip, std::vector<std::wstring> versions = {});
     // The person has deleted the file that it was saved as.
     void forgetSaved(SnipNumber snip);
 

@@ -17,6 +17,8 @@ struct KeyAction {
         Snip,            // Win+Shift+S, or whatever was set instead
         Folder,          // 0 to 9
         ExplorerFolder,  // E
+        Again,           // R, for the last area
+        Color,           // C, for the one under the pointer
         Panel,           // Tab
         Toolbar,         // F6
         Close,           // Esc

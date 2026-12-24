@@ -69,7 +69,7 @@ SnipSide::~SnipSide() {
 }
 
 SnipView::Known SnipSide::known() const {
-    return {.settings = app_.settings(), .folder = app_.trayState().chosen, .look = app_.look()};
+    return {.settings = app_.settings(), .folder = app_.trayState().chosen, .look = app_.look(), .areaBefore = app_.areaBefore()};
 }
 
 SnipView::Doors SnipSide::viewDoors() {
@@ -138,6 +138,7 @@ void SnipSide::doWish(const SnipScene::Wish& wish) {
             }
             return;
         case Do::KeepPanel: app_.showPanel(wish.number != 0); return;
+        case Do::CopyColor: app_.copyText(ui::colorWords(look::rgb(static_cast<std::uint32_t>(wish.number)))); return;
         default: return;
     }
 }

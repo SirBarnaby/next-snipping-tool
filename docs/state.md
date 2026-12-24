@@ -20,7 +20,7 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 
 ## Still to build
 
-- Promised to the user and not there yet, in this order: R for the last area again, arrow, box, text and blur in drawing, Copy text from a snip, C for the color, a switch for the pointer in snips.
+- Promised to the user and not there yet, in this order: arrow, box, text and blur in drawing, Copy text from a snip, a switch for the pointer in snips.
 - Dragging the file out of the preview is written, but needs a real mouse to try.
 - Signing the program and its setup file, which needs a certificate in the publisher's name.
 - The toolbar in the look of Windows lets the screen shine through, blurred. How much of its colors is left is still a guess (`look::toolbar::TintShare`, `ColorShare`), until Windows' own was measured over other colors than white.

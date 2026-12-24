@@ -172,7 +172,7 @@ void takesItsKeysWhileChoosing() {
     keyboard.release('S');
     keyboard.view.open = true;
     keyboard.actions.clear();
-    for (const char key : {'0', '2', '9', 'E'}) {
+    for (const char key : {'0', '2', '9', 'E', 'R', 'C'}) {
         const auto decision = keyboard.press(static_cast<std::uint8_t>(key));
         CHECK(decision.take && decision.hideFromStart);
         CHECK(keyboard.release(static_cast<std::uint8_t>(key)).take);
@@ -189,6 +189,8 @@ void takesItsKeysWhileChoosing() {
                                                       {Kind::Folder, 2},
                                                       {Kind::Folder, 9},
                                                       {Kind::ExplorerFolder},
+                                                      {Kind::Again},
+                                                      {Kind::Color},
                                                       {Kind::Panel},
                                                       {Kind::Release},  // Win and Shift, not the view
                                                       {Kind::Folder, 3}}));

@@ -376,7 +376,7 @@ void SnipView::act(const KeyAction& action) {
         return;
     }
     const Point before = open_->scene.pointer();
-    const auto wish = open_->scene.act(action);
+    const auto wish = action.kind == Kind::Color ? open_->scene.copyColor(colorsHere()) : open_->scene.act(action);
     if (open_->scene.pointer() != before) {
         doors_.movePointer(open_->scene.pointer());
         sayWhereItIs();
@@ -424,7 +424,11 @@ void SnipView::start(Purpose purpose) {
                            .textPercent = known_.look.textPercent,
                            .style = lookOf(known_.settings) == Look::LikeWindows ? ui::windowsStyle() : ui::pickedStyle(),
                            .measure = [this](std::wstring_view words, int size, int width) { return fonts_->measure(words, size, width); },
-                           .isRecording = purpose == Purpose::Recording};
+                           .isRecording = purpose == Purpose::Recording,
+                           .last = last_};
+    if (!last_ && known_.areaBefore) {
+        facts.last = TakenArea{.area = *known_.areaBefore, .line = {}};
+    }
     for (const Sight& sight : sights_) {
         facts.screens.push_back({.area = sight.area, .dpi = sight.dpi});
     }
@@ -498,6 +502,7 @@ void SnipView::finish() {
     if (area.empty()) {
         return;
     }
+    last_ = TakenArea{.area = area, .line = line};
     if (isRecording) {
         // The GIF comes from one screen, the one that shows most of it.
         const auto most = std::ranges::max_element(sights_, {}, [&](const Sight& sight) {
@@ -751,22 +756,25 @@ void SnipView::sayWhereItIs() const {
     panes_.front()->automation->say(words);
 }
 
-void SnipView::showPanel() {
-    panelDue_.reset();
-    const SnipScene& scene = open_->scene;
-    // What the frozen picture says, and never the screen as it goes on.
-    std::shared_ptr<const Image> pixels;
-    Rect screen;
+// What the frozen picture says, and never the screen as it goes on. Nothing as long as it isn't there.
+SnipScene::ColorsAround SnipView::colorsHere() const {
     for (std::size_t i = 0; i < sights_.size(); ++i) {
-        if (sights_[i].area.contains(scene.pointer())) {
-            pixels = open_->shot->pixels(i);
-            screen = sights_[i].area;
+        const Rect& screen = sights_[i].area;
+        if (screen.contains(open_->scene.pointer())) {
+            if (const auto pixels = open_->shot->pixels(i)) {
+                return [pixels, corner = Point{screen.left, screen.top}](Point at, std::span<std::uint32_t> colors) {
+                    const int side = colors.size() == 1 ? 1 : ui::PanelFacts::Side;
+                    colorsAround(*pixels, {at.x - corner.x, at.y - corner.y}, side, colors);
+                };
+            }
         }
     }
-    const SnipScene::ColorsAround read = [&](Point at, std::span<std::uint32_t> colors) {
-        colorsAround(*pixels, {at.x - screen.left, at.y - screen.top}, ui::PanelFacts::Side, colors);
-    };
-    const auto panel = pixels ? scene.panel(read) : std::nullopt;
+    return {};
+}
+
+void SnipView::showPanel() {
+    panelDue_.reset();
+    const auto panel = open_->scene.panel(colorsHere());
     if (panel && panel->layout != panel_) {
         const Time time = now();
         const bool isOtherSize = panel->layout.size != panel_.size;
