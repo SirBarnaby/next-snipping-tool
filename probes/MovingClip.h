@@ -12,7 +12,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
+#include <climits>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -43,7 +46,8 @@ inline constexpr std::uint32_t StripColor = 0x35608F;  // not green, which the e
 inline constexpr std::uint32_t ClipMark = 0xC81EB4;
 inline constexpr int Square = 24;
 inline constexpr int ClockDigits = 16;
-inline constexpr int ClockWidth = (ClockDigits + 2) * Square;
+inline constexpr int ClockSquares = ClockDigits + 3;  // a check on the digits, and both marks
+inline constexpr int ClockWidth = ClockSquares * Square;
 
 using snip::Rect;
 
@@ -56,6 +60,13 @@ inline void fill(Image& image, const Rect& place, std::uint32_t color) {
 
 inline Image photoForClip() { return madeUpPhoto(ClipWidth + ClipSlides, PhotoHeight + ClipSlides / 4, 10); }
 
+// The digits as they are shown, with the check after them. It is 1 if an even number of them is. So a
+// clock that something lies on can't be read, instead of being read wrong.
+constexpr std::uint32_t withCheck(std::uint32_t hundredths) {
+    const std::uint32_t digits = hundredths & ((1U << ClockDigits) - 1);
+    return std::popcount(digits) % 2 == 0 ? digits | 1U << ClockDigits : digits;
+}
+
 // One picture of the clip, with its upper left corner there.
 inline void paintClip(Image& into, int left, int top, const Image& photo, int frame, snip::Time time) {
     const int along = std::abs(frame * 3 % (2 * ClipSlides) - ClipSlides);
@@ -64,42 +75,100 @@ inline void paintClip(Image& into, int left, int top, const Image& photo, int fr
         std::ranges::copy(from, into.row(static_cast<std::uint32_t>(top + y)).begin() + left * 4);
     }
     fill(into, {left, top + PhotoHeight, left + ClipWidth, top + ClipHeight}, StripColor);
-    const auto hundredths = static_cast<std::uint32_t>(time / std::chrono::milliseconds(10));
-    for (int i = 0; i < ClockDigits + 2; ++i) {
-        const bool isMark = i == 0 || i == ClockDigits + 1;
-        const std::uint32_t digit = hundredths >> (i - 1 & 31) & 1 ? 0xFFFFFF : 0x000000;
-        fill(into, {left + i * Square, top, left + (i + 1) * Square, top + Square}, isMark ? ClipMark : digit);
+    const std::uint32_t digits = withCheck(static_cast<std::uint32_t>(time / std::chrono::milliseconds(10)));
+    for (int i = 0; i < ClockSquares; ++i) {
+        const bool isMark = i == 0 || i == ClockSquares - 1;
+        const std::uint32_t color = isMark ? ClipMark : digits >> (i - 1) & 1 ? 0xFFFFFF : 0x000000;
+        fill(into, {left + i * Square, top, left + (i + 1) * Square, top + Square}, color);
     }
 }
 
 struct ClockReading {
-    std::optional<std::uint32_t> hundredths;  // the lowest 16 digits. Nothing if the clock isn't there
-    int largestError = 0;                     // of any color in it, in steps of 255
+    std::optional<std::uint32_t> hundredths;  // the lowest 16 digits. Nothing if it can't be read
+    int largestError = 0;                     // of the color of any square, in steps of 255
 };
 
-// What the clock says in a picture, whose corner is there.
+// How far a pixel is from a color.
+inline int errorOf(const Image& image, int x, int y, std::uint32_t wanted) {
+    const auto pixel = image.row(static_cast<std::uint32_t>(y)).subspan(static_cast<std::size_t>(x) * 4, 3);
+    int error = 0;
+    for (std::size_t i = 0; i < 3; ++i) {
+        error = std::max(error, std::abs(std::to_integer<int>(pixel[i]) - static_cast<int>(wanted >> 8 * i & 0xFF)));
+    }
+    return error;
+}
+
+// What the clock says in a picture, whose corner is there. The pointer can lie on a part of a square, so
+// what most of nine points say is what counts.
 inline ClockReading readClock(const Image& image, int left, int top) {
-    const auto channelsAt = [&](int square) {
-        const auto pixel = image.row(static_cast<std::uint32_t>(top + Square / 2)).subspan(static_cast<std::size_t>(left + square * Square + Square / 2) * 4, 3);
-        return std::array{std::to_integer<int>(pixel[2]), std::to_integer<int>(pixel[1]), std::to_integer<int>(pixel[0])};
+    const auto errorOfMost = [&](int square, std::uint32_t wanted) {
+        std::array<int, 9> errors{};
+        for (int i = 0; i < 9; ++i) {
+            errors[static_cast<std::size_t>(i)] = errorOf(image, left + square * Square + Square * (2 * (i % 3) + 1) / 6, top + Square * (2 * (i / 3) + 1) / 6, wanted);
+        }
+        std::ranges::sort(errors);
+        return errors[4];
     };
-    const auto error = [&](const std::array<int, 3>& is, std::uint32_t wanted) {
-        return std::max({std::abs(is[0] - static_cast<int>(wanted >> 16 & 0xFF)), std::abs(is[1] - static_cast<int>(wanted >> 8 & 0xFF)),
-                         std::abs(is[2] - static_cast<int>(wanted & 0xFF))});
-    };
-    ClockReading reading{.hundredths = 0};
-    for (int i = 0; i < ClockDigits + 2; ++i) {
-        const auto is = channelsAt(i);
-        const bool isMark = i == 0 || i == ClockDigits + 1;
-        const bool isOne = !isMark && is[1] >= 128;
-        reading.largestError = std::max(reading.largestError, error(is, isMark ? ClipMark : isOne ? 0xFFFFFF : 0));
-        *reading.hundredths |= isOne ? 1U << (i - 1) : 0U;
+    ClockReading reading;
+    std::uint32_t digits = 0;
+    for (int i = 0; i < ClockSquares; ++i) {
+        const bool isMark = i == 0 || i == ClockSquares - 1;
+        const int ifOne = errorOfMost(i, isMark ? ClipMark : 0xFFFFFF);
+        const int ifZero = isMark ? ifOne : errorOfMost(i, 0x000000);
+        reading.largestError = std::max(reading.largestError, std::min(ifOne, ifZero));
+        digits |= !isMark && ifOne < ifZero ? 1U << (i - 1) : 0U;
     }
     constexpr int StillThatColor = 48;
-    if (reading.largestError > StillThatColor) {
-        reading.hundredths.reset();
+    if (const std::uint32_t hundredths = digits & 0xFFFF; reading.largestError <= StillThatColor && digits == withCheck(hundredths)) {
+        reading.hundredths = hundredths;
     }
     return reading;
+}
+
+// Where something lies on the strip. `strip` is in pixels of the picture.
+inline std::optional<Rect> strangerOn(const Image& image, const Rect& strip) {
+    constexpr int StillThatColor = 60;
+    Rect place{INT_MAX, INT_MAX, INT_MIN, INT_MIN};
+    int pixels = 0;
+    for (int y = strip.top; y < strip.bottom; ++y) {
+        for (int x = strip.left; x < strip.right; ++x) {
+            if (errorOf(image, x, y, StripColor) > StillThatColor) {
+                place = {std::min(place.left, x), std::min(place.top, y), std::max(place.right, x + 1), std::max(place.bottom, y + 1)};
+                ++pixels;
+            }
+        }
+    }
+    return pixels >= 20 ? std::optional(place) : std::nullopt;
+}
+
+// Where strangerOn() finds a pointer of this shape, seen from the place of the mouse. An arrow points with
+// its tip, but the pointer for text with its middle.
+inline Rect placeOfShape(HCURSOR shape) {
+    constexpr int Side = 512;  // for the largest, with the mouse in the middle
+    ICONINFO about{};
+    if (!GetIconInfo(shape, &about)) {
+        return {};
+    }
+    DeleteObject(about.hbmMask);
+    DeleteObject(about.hbmColor);
+    BITMAPINFO format{};
+    format.bmiHeader = {sizeof(BITMAPINFOHEADER), Side, -Side, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* pixels = nullptr;
+    HDC const memory = CreateCompatibleDC(nullptr);
+    HBITMAP const bitmap = CreateDIBSection(memory, &format, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    Image image(Side, Side);
+    fill(image, {0, 0, Side, Side}, StripColor);
+    if (bitmap) {
+        HGDIOBJ const before = SelectObject(memory, bitmap);
+        std::memcpy(pixels, image.pixels().data(), image.pixels().size());
+        DrawIconEx(memory, Side / 2 - static_cast<int>(about.xHotspot), Side / 2 - static_cast<int>(about.yHotspot), shape, 0, 0, 0, nullptr, DI_NORMAL);
+        GdiFlush();
+        std::memcpy(image.pixels().data(), pixels, image.pixels().size());
+        SelectObject(memory, before);
+        DeleteObject(bitmap);
+    }
+    DeleteDC(memory);
+    return strangerOn(image, {0, 0, Side, Side}).value_or(Rect{Side / 2, Side / 2, Side / 2, Side / 2}).moved(-Side / 2, -Side / 2);
 }
 
 // Unseen, it does everything else as well. Without a corner it is at the lower right.

@@ -97,7 +97,7 @@ class Walk {
 public:
     struct Seen {
         Time at;
-        Point where;
+        Point corner;  // of what can be seen of the pointer. Its shape depends on the window below
     };
     // Where it is at a time, inside of `strip`.
     static Point placeAt(const Rect& strip, Time time) {
@@ -113,7 +113,7 @@ public:
         thread_ = std::jthread([this, strip](const std::stop_token& stop) {
             while (!stop.stop_requested()) {
                 moveTo(placeAt(strip, snip::now()));
-                seen_.push_back({.at = snip::now(), .where = pointerNow()});
+                seen_.push_back({.at = snip::now(), .corner = cornerNow()});
                 std::this_thread::sleep_for(8ms);
             }
         });
@@ -125,7 +125,21 @@ public:
     }
 
 private:
+    Point cornerNow() {
+        CURSORINFO cursor{.cbSize = sizeof cursor};
+        if (!GetCursorInfo(&cursor) || !cursor.hCursor) {
+            return pointerNow();
+        }
+        if (cursor.hCursor != shape_) {
+            shape_ = cursor.hCursor;
+            shapeAt_ = placeOfShape(shape_);
+        }
+        return {cursor.ptScreenPos.x + shapeAt_.left, cursor.ptScreenPos.y + shapeAt_.top};
+    }
+
     std::vector<Seen> seen_;
+    HCURSOR shape_ = nullptr;
+    Rect shapeAt_;
     std::jthread thread_;
 };
 
@@ -143,25 +157,6 @@ struct GifFacts {
     Time length{0};
     std::vector<FrameFacts> frames;
 };
-
-// Where something lies on the strip. `strip` is in pixels of the picture.
-std::optional<Rect> strangerOn(const Image& image, const Rect& strip) {
-    constexpr int StillThatColor = 60;
-    Rect place{INT_MAX, INT_MAX, INT_MIN, INT_MIN};
-    int pixels = 0;
-    for (int y = strip.top; y < strip.bottom; ++y) {
-        const auto row = image.row(static_cast<std::uint32_t>(y));
-        for (int x = strip.left; x < strip.right; ++x) {
-            const auto pixel = row.subspan(static_cast<std::size_t>(x) * 4, 3);
-            const auto off = [&](int channel, std::uint32_t wanted) { return std::abs(std::to_integer<int>(pixel[static_cast<std::size_t>(channel)]) - static_cast<int>(wanted & 0xFF)); };
-            if (off(2, StripColor >> 16) > StillThatColor || off(1, StripColor >> 8) > StillThatColor || off(0, StripColor) > StillThatColor) {
-                place = {std::min(place.left, x), std::min(place.top, y), std::max(place.right, x + 1), std::max(place.bottom, y + 1)};
-                ++pixels;
-            }
-        }
-    }
-    return pixels >= 20 ? std::optional(place) : std::nullopt;
-}
 
 GifFacts factsOf(GifFrames frames, const Rect& area, const Rect& clip) {
     GifFacts facts{.gif = std::make_shared<GifFrames>(std::move(frames))};
@@ -273,15 +268,15 @@ bool checkPointer(const GifFacts& gif, const std::vector<Walk::Seen>& seen) {
         struct Nearest {
             double away = 1e9;
             double lag = 0;
-            Point where;
+            Point corner;
         };
         const auto nearestWithin = [&](double from, double to) {
             Nearest nearest;
             for (const Walk::Seen& each : seen) {
                 const double after = msUntil(frame, each.at);
-                const double away = std::hypot(each.where.x - frame.pointer->left, each.where.y - frame.pointer->top);
+                const double away = std::hypot(each.corner.x - frame.pointer->left, each.corner.y - frame.pointer->top);
                 if (after >= from && after <= to && away < nearest.away) {
-                    nearest = {.away = away, .lag = after, .where = each.where};
+                    nearest = {.away = away, .lag = after, .corner = each.corner};
                 }
             }
             return nearest;
@@ -292,9 +287,9 @@ bool checkPointer(const GifFacts& gif, const std::vector<Walk::Seen>& seen) {
             lags.push_back(nearest.lag);
         } else if (with - inPlace <= 15) {
             const Nearest ever = nearestWithin(-10'000, 10'000);
-            say("        at %.2f s it is at %d, %d and %d x %d large. Around then the mouse was no nearer than %.0f pixels, at %d, %d. It came nearest, %.0f pixels, %.0f ms after the clip\n",
+            say("        at %.2f s it is at %d, %d and %d x %d large. Around then the real one was no nearer than %.0f pixels, at %d, %d. It came nearest, %.0f pixels, %.0f ms after the clip\n",
                 ms(frame.start) / 1000, frame.pointer->left, frame.pointer->top, frame.pointer->width(), frame.pointer->height(), nearest.away,
-                nearest.where.x, nearest.where.y, ever.away, ever.lag);
+                nearest.corner.x, nearest.corner.y, ever.away, ever.lag);
         }
     }
     std::ranges::sort(lags);
@@ -330,6 +325,19 @@ struct Journey {
     [[nodiscard]] Rect strip() const {
         const Rect clipAt = clipPlace();
         return {clipAt.left, clipAt.top + PhotoHeight, clipAt.right, clipAt.bottom};
+    }
+
+    // Puts the mouse where it is in no recording. Not over the clip's clock, which has to be read.
+    void leaveClip() const {
+        const Rect place = clipPlace();
+        constexpr int Room = 40;  // for the pointer
+        Point at = pointerNow();
+        if (at.y > place.top - Room) {
+            at.y = std::max(at.y, place.top + Square + Room);
+        }
+        glideTo(at, 50);
+        glideTo({std::max(place.left - Room, 0), at.y});
+        glideTo({10, 10});
     }
 
     // The clip is above everything while it is recorded, and under everything for the editor.
@@ -540,7 +548,7 @@ void pausesAndGoesOn(Journey& journey) {
     journey.picture(L"paused");
     sleepFor(1700);
     const Time resumed = journey.clickOnBar(L"Resume recording");
-    glideTo({10, 10});
+    journey.leaveClip();
     sleepFor(1700);
     const Time stopped = journey.stopWithKeys();
     const auto file = needed(journey.newFile(L".gif"), "no GIF was saved with the keys as Stop");
@@ -590,7 +598,7 @@ void takesASnipMeanwhile(Journey& journey) {
     marks.push_back({"the view is gone", snip::now()});
     expect(journey.newFile(L".png").has_value(), "the snip is saved");
     expect(seenWindow(L"SnipRecordingBar") != nullptr, "the recording goes on");
-    glideTo({10, 10});
+    journey.leaveClip();
     sleepFor(800);
     journey.stopWithKeys();
     const auto file = needed(journey.newFile(L".gif"), "no GIF was saved");
@@ -784,6 +792,34 @@ void editsWithTheMouse(Journey& journey) {
     tapWith({VK_LCONTROL}, 'Y');
     expect(turnsTo(L"Undo", true), "Ctrl+Y paints it again");
     editor.click(L"Done");
+
+    // Wherever somebody clicks, the keys stay with the frames.
+    tap(VK_HOME);
+    const int some = editor.count();
+    const auto deletesAndTakesBack = [&](const char* what) {
+        tap(VK_DELETE);
+        const bool isGone = editor.counts(some - 1);
+        tapWith({VK_LCONTROL}, 'Z');
+        expect(editor.counts(some) && isGone, what);
+    };
+    clickAt(middleOf(editor.picturePlace()));
+    deletesAndTakesBack("Delete and Ctrl+Z work after a click on the picture");
+    const Rect shorter = needed(journey.reader.find(editor.window, UIA_ButtonControlTypeId, L"Shorter"), "the button for a shorter time isn't there").place;
+    const Rect finished = needed(journey.reader.find(editor.window, UIA_GroupControlTypeId, L"Finished GIF, ", false), "the size of the GIF isn't there").place;
+    clickAt({(shorter.right + finished.left) / 2, middleOf(shorter).y});
+    deletesAndTakesBack("and after a click where there is nothing");
+    tap(VK_HOME);
+    tap(VK_RIGHT, 2);
+    tapWith({VK_LSHIFT}, VK_END);
+    tap(VK_DELETE);
+    expect(editor.counts(2), "Shift+End chooses the rest");
+    tap(VK_HOME);
+    const Rect strip = needed(journey.reader.find(editor.window, UIA_ListControlTypeId, L"Frames"), "the strip isn't there").place;
+    clickAt({strip.right - 60, middleOf(editor.frame(2)).y});
+    tap(VK_RIGHT);
+    expect(waitUntil([&] { return editor.current() == 2; }, 3000) && editor.counts(2), "after a click beside the frames the arrow keys go to the next one, and trim nothing");
+    tapWith({VK_LCONTROL}, 'Z');
+    expect(editor.counts(some), "Ctrl+Z brings the rest back");
 
     tap(VK_HOME);
     editor.click(L"Show changes");
@@ -1094,7 +1130,7 @@ std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
     snip::recorder::gif::GifEncoder encoder(ClipWidth, ClipHeight, memory, threads);
     std::vector<Walk::Seen> seen;
     for (Time time{0}; time < 8s; time += 8ms) {
-        seen.push_back({.at = 1000s + time, .where = Walk::placeAt(strip, 1000s + time)});
+        seen.push_back({.at = 1000s + time, .corner = Walk::placeAt(strip, 1000s + time)});
     }
     Image picture(ClipWidth, ClipHeight);
     constexpr int Frames = 80;
