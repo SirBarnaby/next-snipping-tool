@@ -47,6 +47,20 @@ void setDark(bool apps, bool windows) {
 }
 void setTextPercent(std::uint32_t percent) {
     snip::writeNumber(HKEY_CURRENT_USER, Accessibility, L"TextScaleFactor", percent);
+    // The settings of Windows also change the fonts of menus and titles.
+    static const NONCLIENTMETRICSW before = [] {
+        NONCLIENTMETRICSW now{};
+        now.cbSize = sizeof now;
+        SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof now, &now, 0);
+        return now;
+    }();
+    NONCLIENTMETRICSW fonts = before;
+    for (LOGFONTW* const font : {&fonts.lfCaptionFont, &fonts.lfSmCaptionFont, &fonts.lfMenuFont, &fonts.lfStatusFont, &fonts.lfMessageFont}) {
+        font->lfHeight = MulDiv(font->lfHeight, static_cast<int>(percent), 100);
+    }
+    if (!SystemParametersInfoW(SPI_SETNONCLIENTMETRICS, sizeof fonts, &fonts, SPIF_SENDCHANGE)) {
+        throw Missing("Windows doesn't change its fonts");
+    }
     tellEveryone(L"WindowMetrics");
 }
 void setHighContrast(bool on) {
@@ -344,6 +358,9 @@ int wmain(int argc, wchar_t** argv) {
                   }},
                  {"Larger text", [](const Journey& journey) {
                       inLook(journey, L"larger text", {.darkApps = false, .darkWindows = true}, [] { setTextPercent(150); }, [] { setTextPercent(100); });
+                  }},
+                 {"The largest text", [](const Journey& journey) {
+                      inLook(journey, L"largest text", {.darkApps = false, .darkWindows = true}, [] { setTextPercent(225); }, [] { setTextPercent(100); });
                   }},
                  {"A screen at 150%", [](const Journey& journey) {
                       inLook(journey, L"150", {.darkApps = false, .darkWindows = true, .scaling = 150}, [] { setScaling(150); }, [] { setScaling(100); });
