@@ -164,6 +164,8 @@ void EditorWindow::bindCommands() {
 
 void EditorWindow::bindKeys() {
     content_.KeyDown([this](const auto&, const auto& key) { hearKey(key); });
+    window_.onKey([this](const auto& key) { hearKey(key); });
+    strip_.onClickBeside([this] { picture_.focus(); });
     // The list has uses of its own for these, but here they mean something else.
     part<xaml::UIElement>(content_, L"Strip").PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
         const VirtualKey pressed = key.Key();

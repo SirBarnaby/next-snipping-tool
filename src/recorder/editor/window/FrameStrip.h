@@ -7,8 +7,10 @@
 
 #include <atomic>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace snip::recorder::editor {
@@ -21,6 +23,9 @@ public:
     FrameStrip(const xaml::FrameworkElement& window, EditorModel& model, Change change, const Later& later);
     FrameStrip(const FrameStrip&) = delete;
     FrameStrip& operator=(const FrameStrip&) = delete;
+
+    // Told of a click beside the frames, where few of them leave room.
+    void onClickBeside(std::function<void()> clicked) { clickedBeside_ = std::move(clicked); }
 
     // Shows what the model says now.
     void refresh();
@@ -80,6 +85,7 @@ private:
     EditorModel& model_;
     Change change_;
     Later later_;
+    std::function<void()> clickedBeside_;
 
     xaml::Controls::Grid row_;
     xaml::Controls::ListView list_;

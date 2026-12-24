@@ -4,6 +4,7 @@
 
 #include "Check.h"
 #include "EditorSamples.h"
+#include "KeysAndPresses.h"
 #include "Narrator.h"
 #include "OnWindows.h"
 #include "recorder/FrameRenderer.h"
@@ -311,21 +312,69 @@ void takesKeysAsSoonAsItIsOpen() {
     Editor editor(recordedFrames(4));
     const HWND window = editor.window.window().window();
     SetFocus(window);
-    const auto press = [&](WORD key) {
-        const HWND focused = GetFocus();
-        CHECK(focused != nullptr && (focused == window || IsChild(window, focused)));
-        const auto scan = static_cast<LPARAM>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC)) << 16 | LPARAM{1} << 24;
-        PostMessageW(focused, WM_KEYDOWN, key, scan | 1);
-        PostMessageW(focused, WM_KEYUP, key, scan | 1 | LPARAM{3} << 30);
-    };
     // The controls take keys once they are loaded, which is sooner than anybody can press one.
     const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
     const auto picture = part<xaml::Controls::Border>(content, L"PicturePlace").Child().as<xaml::Controls::Control>();
     CHECK(editor.until([&] { return picture.FocusState() != xaml::FocusState::Unfocused; }));
-    press(VK_DELETE);
+    pressKey(window, VK_DELETE);
     CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }, 5s));
-    press(VK_RIGHT);
+    pressKey(window, VK_RIGHT);
     CHECK(editor.until([&] { return editor.model().current() == 1; }, 5s));
+}
+
+// Beside the buttons, on the picture, or wherever else there is nothing to click on.
+void takesKeysAfterAClickOnNothing() {
+    Editor editor(recordedFrames(4));
+    const HWND window = editor.window.window().window();
+    SetFocus(window);
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto picture = part<xaml::Controls::Border>(content, L"PicturePlace").Child().as<xaml::Controls::Control>();
+    CHECK(editor.until([&] { return picture.FocusState() != xaml::FocusState::Unfocused; }));
+    clickOnNothing(content);
+    pressKey(window, VK_DELETE);
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }, 5s));
+    clickOnNothing(content);
+    pressKey(window, 'Z', {VK_CONTROL});
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 4; }, 5s));
+    clickOnNothing(content);
+    pressKey(window, VK_END);  // which a scrolling area would use for itself
+    CHECK(editor.until([&] { return editor.model().current() == 3; }, 5s));
+    clickOnNothing(content);
+    pressKey(window, VK_SPACE);  // and this is for no button
+    CHECK(editor.until([&] { return editor.model().isPlaying(); }, 5s));
+    clickOnNothing(content);
+    pressKey(window, VK_SPACE);
+    CHECK(editor.until([&] { return !editor.model().isPlaying(); }, 5s));
+    CHECK(editor.model().clip().frames.size() == 4);
+
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Freeze part of the picture"); }));
+    editor.model().beginStroke({2, 2});
+    editor.model().endStroke(true);
+    CHECK(editor.model().look(Command::Undo).isOn);
+    clickOnNothing(content);
+    pressKey(window, 'Z', {VK_CONTROL});
+    CHECK(editor.until([&] { return !editor.model().look(Command::Undo).isOn; }, 5s));
+    clickOnNothing(content);
+    pressKey(window, VK_ESCAPE);
+    CHECK(editor.until([&] { return editor.model().mode() == Mode::Usual; }, 5s));
+}
+
+// The end of a short GIF leaves room in the strip, and a click there must not get to the list.
+void knowsWhatIsBesideTheFrames() {
+    using xaml::Media::VisualTreeHelper;
+    Editor editor(recordedFrames(4));
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto list = part<xaml::Controls::ListView>(content, L"Strip");
+    CHECK(editor.until([&] { return list.ContainerFromIndex(3) != nullptr; }));
+    const auto scroller = snip::controls::findInside<xaml::Controls::ScrollViewer>(list);
+    const auto ground = VisualTreeHelper::GetChild(scroller, 0);
+    const auto place = list.TransformToVisual(nullptr).TransformPoint({static_cast<float>(list.ActualWidth()) - 40, 40});
+    bool isOnGround = false;
+    for (const auto& each : VisualTreeHelper::FindElementsInHostCoordinates(place, content)) {
+        isOnGround = isOnGround || each == ground;
+        CHECK(!each.try_as<xaml::Controls::ListViewItem>() && !each.try_as<xaml::Controls::Primitives::Thumb>());
+    }
+    CHECK(isOnGround);
 }
 
 // Enter and Esc end typing, and then the keys are for the frames again.
@@ -537,6 +586,8 @@ const std::map<std::string, void (*)()> Tests{
     {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
     {"showsTheFocusOnlyToTheKeyboard", showsTheFocusOnlyToTheKeyboard},
     {"takesKeysAsSoonAsItIsOpen", takesKeysAsSoonAsItIsOpen},
+    {"takesKeysAfterAClickOnNothing", takesKeysAfterAClickOnNothing},
+    {"knowsWhatIsBesideTheFrames", knowsWhatIsBesideTheFrames},
     {"givesTheKeysBackAfterATime", givesTheKeysBackAfterATime},
     {"saysWhatIsMeant", saysWhatIsMeant},
     {"cropsAndFreezes", cropsAndFreezes},

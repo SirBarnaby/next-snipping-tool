@@ -204,6 +204,7 @@ std::optional<CropGrip> PictureView::gripUnder(Point at, bool isFinger) const {
 
 void PictureView::press(const xaml::Input::PointerRoutedEventArgs& pointer) {
     whole_.Focus(xaml::FocusState::Pointer);
+    pointer.Handled(true);  // or whatever is around it would want the focus too
     const auto point = pointer.GetCurrentPoint(room_);
     if (!place_ || point.Properties().IsRightButtonPressed() || point.Properties().IsMiddleButtonPressed()) {
         return;

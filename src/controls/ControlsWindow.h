@@ -67,6 +67,9 @@ public:
     // Told when something about Windows' look or the scaling has changed. The controls follow by
     // themselves, but not what a program draws for them.
     void onLookChanged(std::function<void(const WindowsLook&)> changed) { lookChanged_ = std::move(changed); }
+    // Told of a key while no control has the keyboard, as after a click where there is nothing to
+    // click on. No control hears of these.
+    void onKey(std::function<void(const xaml::Input::KeyRoutedEventArgs&)> pressed) { keyPressed_ = std::move(pressed); }
     // Also called whenever this event is set, as when someone else has changed the settings.
     void onEvent(HANDLE event, std::function<void()> happened) {
         event_ = event;
@@ -103,6 +106,7 @@ private:
     std::function<bool()> mayClose_;
     std::function<std::wstring()> wouldLose_;
     std::function<void(const WindowsLook&)> lookChanged_;
+    std::function<void(const xaml::Input::KeyRoutedEventArgs&)> keyPressed_;
     HANDLE event_ = nullptr;
     std::function<void()> eventHappened_;
     WindowsLookWatch look_;

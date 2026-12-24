@@ -117,6 +117,7 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 - Freeze: paint over a part, and it stays still. Useful for a blinking clock or a message that popped up. With one frame chosen, as when the editor opens, that is meant for the whole GIF, and what stays is the picture that shows. With several chosen it is for those, they keep the picture from before them, and the words above say how many they are. Each stroke counts as soon as the button is let go, and can be undone.
 - Crop shows the whole picture with a frame around the part that stays, and ends with Done or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Undo and redo for everything.
+- The keys are for the frames wherever somebody has clicked, also on the picture or beside the buttons. Only while a time is typed they are for the box.
 - Edit goes on where the person left off: the GIF opens as it was last saved, and one Undo brings back all that was recorded. Nothing that was cut is lost while the recording is kept.
 - The size of the finished GIF, always visible. While it is worked out again, the old number stays in gray.
 - Copy, Save. The app alone decides where the GIF goes: over the file it saved before, if that is still the same one, or as with Save on the card.
