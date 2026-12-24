@@ -464,7 +464,9 @@ void sayAllOfOurs(const Journey& journey) {
 void opensTheEditorEachTime(const Journey& journey) {
     saveInto(journey, journey.saved);
     record(journey, 12);
+    const WithoutPaper withoutPaper;  // it would come back above the card and take the clicks
     const int times = 120;
+    std::vector<ULONGLONG> soon;
     int missing = 0;
     unsigned chance = 12345;
     for (int i = 0; i < times; ++i) {
@@ -487,11 +489,20 @@ void opensTheEditorEachTime(const Journey& journey) {
                 glideTo(middleOf(lineIn(journey, L"Recent snips").place));
                 clickAt(middleOf(lineIn(journey, L"GIF, ").place));
             }
-            HWND const preview = card(journey);
             const std::size_t before = gifsIn(journey.saved);
-            journey.click(preview, L"Edit");
+            waitUntil([] { return seenWindow(L"SnippingPreview") != nullptr; }, 5000);
+            const ULONGLONG there = GetTickCount64();
+            const auto edit = journey.reader.find(card(journey), UIA_ButtonControlTypeId, L"Edit");
+            if (!edit) {
+                throw Missing("the card has no Edit");
+            }
+            glideTo(middleOf(edit->place), 60);
+            press();
             const ULONGLONG clicked = GetTickCount64();
-            const WithoutPaper withoutPaper;
+            letGo();
+            if (isFromRecent) {
+                soon.push_back(clicked - there);
+            }
             if (!waitUntil([] { return seenWindow(L"SnippingControls") != nullptr; }, 15000)) {
                 ++missing;
                 say("      %d%s, %d ms after closing: the editor doesn't open\n", i, isFromRecent ? " from the recent ones" : "", wait);
@@ -538,6 +549,10 @@ void opensTheEditorEachTime(const Journey& journey) {
             }
             record(journey, 12);
         }
+    }
+    std::ranges::sort(soon);
+    if (!soon.empty()) {
+        say("        from the recent ones the click came %llu to %llu ms after the card, mostly %llu\n", soon.front(), soon.back(), soon[soon.size() / 2]);
     }
     say("        %d of %d times the editor didn't open\n", missing, times);
     expect(missing == 0, "Edit opens the editor each time");
