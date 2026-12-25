@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {which: long, probe: LongJourney, program: Snipping, steps: "", screen: ""}
-          - {which: long again, probe: LongJourney, program: Snipping, steps: "", screen: ""}
+          - {which: long, probe: LongJourney, program: Snipping, steps: plays, screen: ""}
+          - {which: long again, probe: LongJourney, program: Snipping, steps: plays, screen: ""}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build

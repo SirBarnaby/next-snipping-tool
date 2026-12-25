@@ -279,6 +279,64 @@ void playsForLong(const Journey& journey) {
     unpin(pin);
 }
 
+// How many different pictures the pin shows in this time, and how much the program does meanwhile.
+std::size_t picturesIn(HWND pin, int seconds) {
+    const Rect place = placeOf(pin);
+    std::uint64_t last = 0;
+    std::size_t changes = 0;
+    for (const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds); std::chrono::steady_clock::now() < end; sleepFor(30)) {
+        const Image screen = pictureOfTheScreen();
+        std::uint64_t now = 1469598103934665603U;
+        for (int y = place.top + 10; y < place.bottom - 10; y += 3) {
+            for (int x = place.left + 10; x < place.right - 10; x += 3) {
+                now = (now ^ pixelOf(screen, x, y)) * 1099511628211U;
+            }
+        }
+        changes += last != 0 && now != last ? 1 : 0;
+        last = now;
+    }
+    return changes;
+}
+std::uint64_t cyclesOf(DWORD process) {
+    const Handle opened(OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, process));
+    ULONG64 cycles = 0;
+    QueryProcessCycleTime(opened.get(), &cycles);
+    return cycles;
+}
+
+void looksWhetherItPlays(const Journey& journey) {
+    journey.saveInto(journey.saved);
+    const DWORD process = processOfTheApp();
+    for (int i = 0; i < 10; ++i) {
+        record(journey, 4);
+        HWND const pin = pinLast(journey);
+        const Point middle = middleOf(placeOf(pin));
+        const auto top = [&] {
+            wchar_t kind[64]{};
+            GetClassNameW(WindowFromPoint({middle.x, middle.y}), kind, 64);
+            return std::wstring(kind);
+        };
+        BOOL moves = TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
+        say("        %d: Windows' movement is %s, and on top is %ls\n", i + 1, moves ? "on" : "off", top().c_str());
+        if (!moves) {
+            clickAt(middle);
+        }
+        glideTo({1500, 900});
+        say("           after the click %zu changes in 5 s, on top is %ls\n", picturesIn(pin, 5), top().c_str());
+        rest();
+        const double ms = loadOf(process).processorMs;
+        const std::uint64_t cycles = cyclesOf(process);
+        sleepFor(30000);
+        say("           once the card has gone, in 30 s: %.0f ms, %.1f million cycles\n", loadOf(process).processorMs - ms, static_cast<double>(cyclesOf(process) - cycles) / 1e6);
+        const std::size_t changes = picturesIn(pin, 5);
+        say("           and then %zu changes in 5 s, on top is %ls\n", changes, top().c_str());
+        expect(changes > 5, "it plays");
+        unpin(pin);
+        sleepFor(1000);
+    }
+}
+
 void restsWhenNothingHappens(const Journey& journey) {
     rest();
     expect(waitUntil([&] { return processesLike(journey.program()) == 1; }, 10000), "only the program itself is left, and no window's process");
@@ -299,6 +357,9 @@ void restsWhenNothingHappens(const Journey& journey) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (environment(L"SNIP_STEPS") == L"plays") {
+        return play(argc, argv, {{"Whether a pinned GIF plays", looksWhetherItPlays}}, 0);
+    }
     return play(argc, argv,
                 {{"Many rounds", holdsOnToNothing},
                  {"GIFs, and edits of them", keepsWhatAGifNeeds},
