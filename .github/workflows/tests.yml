@@ -7,22 +7,31 @@ permissions:
   contents: read
 
 jobs:
-  long:
+  looks:
     runs-on: windows-2022
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        which: [one, another]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping LongJourney
+          cmake --build build --config Release --parallel --target Snipping SnippingInPictures ShortcutTest StuckWindow LooksJourney
           exit $LASTEXITCODE
-      - name: Use it for long
-        timeout-minutes: 40
+      # Windows opens the first program of the taskbar meanwhile, and its window would lie over the later tests.
+      - name: Test the shortcuts
+        timeout-minutes: 15
         run: |
-          build\probes\Release\LongJourney.exe long build\Release\Snipping.exe
+          build\probes\Release\ShortcutTest.exe shortcuts.txt
+          $code = $LASTEXITCODE
+          Get-Process msedge -ErrorAction Ignore | Stop-Process -Force
+          exit $code
+      - name: Try to take a hanging window away
+        continue-on-error: true
+        run: |
+          build\probes\Release\StuckWindow.exe anyway
+          build\probes\Release\StuckWindow.exe anyway noghosts
+      - name: Look at every window in every look
+        timeout-minutes: 30
+        run: |
+          build\probes\Release\LooksJourney.exe snips\looks build\probes\Release\SnippingInPictures.exe
           exit $LASTEXITCODE
