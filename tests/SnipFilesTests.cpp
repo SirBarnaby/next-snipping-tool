@@ -685,7 +685,9 @@ void waitsForWhoeverHoldsAFile() {
     CHECK(report.refused.empty() && namesIn(folder / L"work") == std::vector<std::wstring>{L"handed over.png"} && !fs::exists(path));
 
     CHECK(writeNew(path, bytes) == ERROR_SUCCESS);
-    const auto holder = hold(1000);  // too long for anybody to wait
+    // Until the end of this, which is too long for anybody to wait.
+    const Handle held(CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
+    CHECK(held && held.get() != INVALID_HANDLE_VALUE);
     CHECK(!readWhole(path) && moveFile(path, folder / L"b.png") == ERROR_SHARING_VIOLATION && fs::exists(path) && !fs::exists(folder / L"b.png"));
 }
 
