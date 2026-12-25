@@ -55,7 +55,7 @@ jobs:
           git rev-parse HEAD
           git status --short
       - name: Build
-        run: .\Build.ps1 -SkipTests
+        run: .\Build.ps1
       - name: What it is
         run: |
           Get-ChildItem build\Release -Filter *.msi | ForEach-Object { "file: $($_.Name), $($_.Length) bytes, sha256 $((Get-FileHash $_.FullName).Hash)" }
