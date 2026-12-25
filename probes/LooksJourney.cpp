@@ -203,7 +203,27 @@ void changesTheSettings(const Journey& journey) {
     const snip::SettingsStore store(L"Software\\Snipping");
     const WithoutPaper withoutPaper;
     HWND const window = openSettings(journey);
+    const Rect all{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    const auto tell = [&](const char* when) {
+        wchar_t kind[128]{};
+        wchar_t title[128]{};
+        HWND const front = GetForegroundWindow();
+        GetClassNameW(front, kind, 128);
+        GetWindowTextW(front, title, 128);
+        const auto part = journey.reader.find(window, UIA_ListItemControlTypeId, L"Crosshair panel");
+        const Point at = part ? middleOf(part->place) : Point{};
+        HWND const there = GetAncestor(WindowFromPoint({at.x, at.y}), GA_ROOT);
+        wchar_t kindThere[128]{};
+        GetClassNameW(there, kindThere, 128);
+        say("        %s: in front is %ls \"%ls\", at %d, %d is %ls, which %s ours, and the pointer is at %d, %d\n", when, kind, title, at.x, at.y, kindThere,
+            there == window ? "is" : "isn't", pointerNow().x, pointerNow().y);
+    };
+    tell("before");
+    keep(journey, L"first before", all);
     clickOn(journey, window, UIA_ListItemControlTypeId, L"Crosshair panel");
+    tell("after");
+    sleepFor(500);
+    keep(journey, L"first after", all);
     const bool before = store.load().guideLines;
     clickOn(journey, window, UIA_ButtonControlTypeId, L"Guide lines");
     expect(store.load().guideLines != before, "a click on a switch changes it at once");
@@ -1155,6 +1175,9 @@ int wmain(int argc, wchar_t** argv) {
     const auto asNew = [] { setDark(false, true); };  // light apps on a dark Windows, as Windows 10 comes
     if (environment(L"SNIP_STEPS") == L"edges" || environment(L"SNIP_STEPS") == L"large") {
         return play(argc, argv, {{"Windows' own edge", measureEdges}}, 0);
+    }
+    if (environment(L"SNIP_STEPS") == L"first") {
+        return play(argc, argv, {{"The settings with the mouse", changesTheSettings}}, 0);
     }
     if (environment(L"SNIP_STEPS") == L"colors") {
         return play(argc, argv, {{"The color of a tool", keepsTheColor}, {"The wheel over the example in the settings", scrollsOverTheExample}}, 0);

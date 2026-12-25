@@ -7,34 +7,44 @@ permissions:
   contents: read
 
 jobs:
-  repeat:
+  first:
     runs-on: windows-2022
-    timeout-minutes: 75
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        checked: ["ON", "OFF"]
-        beside: [2, 5]
+        before: [Toolbar, Administrator, Both]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=${{ matrix.checked }}
-          cmake --build build --config Release --parallel --target EditorProgramTests
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target Snipping SnippingInPictures ToolbarJourney AdministratorJourney LooksJourney
           exit $LASTEXITCODE
-      - name: Kill the editor again and again
+      - name: Toolbar
+        if: ${{ matrix.before != 'Administrator' }}
         continue-on-error: true
-        timeout-minutes: 32
+        run: build\probes\Release\ToolbarJourney.exe snips\toolbar build\Release\Snipping.exe
+      - name: Administrator
+        if: ${{ matrix.before != 'Toolbar' }}
+        continue-on-error: true
+        run: build\probes\Release\AdministratorJourney.exe snips\administrator build\Release\Snipping.exe
+      - name: Looks
+        continue-on-error: true
+        env:
+          SNIP_STEPS: first
+        run: build\probes\Release\LooksJourney.exe snips\looks build\probes\Release\SnippingInPictures.exe
+      - name: Looks once more
+        continue-on-error: true
+        env:
+          SNIP_STEPS: first
+        run: build\probes\Release\LooksJourney.exe snips\looks2 build\probes\Release\SnippingInPictures.exe
+      - name: The same as text
+        if: ${{ !cancelled() }}
         run: |
-          $test = "$PWD\build\tests\Release\EditorProgramTests.exe"
-          $end = (Get-Date).AddMinutes(28)
-          $jobs = 1..${{ matrix.beside }} | ForEach-Object {
-            Start-Job -ArgumentList $test, $end, $_ -ScriptBlock {
-              param($test, $end, $number)
-              while ((Get-Date) -lt $end) {
-                $out = & $test --only goesOnAfterTheEditorIsKilled 3 2>&1 | Out-String
-                "[$number] code $LASTEXITCODE`n$out"
-              }
-            }
-          }
-          $jobs | Wait-Job | Receive-Job
+          Get-ChildItem snips -Recurse -Directory -Filter "Client work" | Remove-Item -Recurse -Force
+          Get-ChildItem snips -Recurse -Directory -Filter "Elsewhere" | Remove-Item -Recurse -Force
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue snips\toolbar, snips\administrator
+          Compress-Archive -Path snips\* -DestinationPath snips.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
