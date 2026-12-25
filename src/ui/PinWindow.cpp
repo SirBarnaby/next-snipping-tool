@@ -30,8 +30,7 @@ std::vector<Rect> screens() {
 }
 
 // Windows shows a tool window on every desktop, which others have found and nobody documents. A
-// pin has no place in the taskbar either way, because it belongs to a hidden window. Both are
-// still to be tried on the real screen.
+// pin has no place in the taskbar either way, because it belongs to a hidden window. SnipJourney tries both.
 DWORD styleFor(const PinWindow::Options& options) {
     return WS_EX_TOPMOST | (options.plays ? PlayingFace::Style : StillFace::Style) | (options.onEveryDesktop ? WS_EX_TOOLWINDOW : 0);
 }
@@ -49,6 +48,8 @@ PinWindow::PinWindow(PinPainter& painter, Events events, std::shared_ptr<const I
       screens_(screens()),
       look_(look),
       owner_(makeHiddenWindow(L"SnippingPinOwner", DefWindowProcW, nullptr, Hears::Broadcasts)) {
+    // A window that belongs to a tool window is on every desktop too, whatever its own style.
+    SetWindowLongPtrW(owner_.get(), GWL_EXSTYLE, 0);
     WNDCLASSW description{};
     description.style = CS_DBLCLKS;
     description.lpfnWndProc = windowProcOf<PinWindow, &PinWindow::handle>;

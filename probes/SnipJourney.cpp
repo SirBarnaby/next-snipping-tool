@@ -17,6 +17,7 @@
 #include "win/Handle.h"
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <optional>
 #include <set>
@@ -655,6 +656,11 @@ void usesAnotherDesktop(const Journey& journey) {
     store.save(onlyHere, everywhere);
     sleepFor(1000);
     expect(isPinThere(), "set to stay on its desktop, it is still on this one");
+    std::array<wchar_t, 100> title{};
+    GetWindowTextW(seenWindow(L"SnippingPin"), title.data(), static_cast<int>(title.size()));
+    const auto buttons = journey.reader.all(FindWindowW(L"Shell_TrayWnd", nullptr), UIA_ButtonControlTypeId, title.data());
+    say("        the pin is called \"%ls\", and %zu buttons of the taskbar begin like that\n", title.data(), buttons.size());
+    expect(title[0] != 0 && buttons.empty(), "without a place in the taskbar");
     {
         const OtherDesktop other;
         expect(!isPinThere(), "and not on another");

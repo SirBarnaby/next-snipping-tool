@@ -65,7 +65,9 @@ void coversExactlyWhatWasSnipped() {
     CHECK(GetForegroundWindow() != tested.pin.window());
     tested.pin.setOnEveryDesktop(false);
     CHECK((GetWindowLongPtrW(tested.pin.window(), GWL_EXSTYLE) & WS_EX_TOOLWINDOW) == 0 && IsWindowVisible(tested.pin.window()));
-    CHECK(GetWindow(tested.pin.window(), GW_OWNER) != nullptr);  // so it has no place in the taskbar
+    HWND const owner = GetWindow(tested.pin.window(), GW_OWNER);
+    CHECK(owner && !IsWindowVisible(owner));  // so it has no place in the taskbar
+    CHECK((GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) == 0);  // or Windows would show the pin on every desktop
 }
 
 void movesZoomsAndFades() {
