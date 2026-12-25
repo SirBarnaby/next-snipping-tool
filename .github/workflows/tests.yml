@@ -54,9 +54,10 @@ jobs:
           $msi = Start-Process msiexec.exe -ArgumentList "/i `"$setup`"" -PassThru
           "ended: $($msi.WaitForExit(120000)), code $($msi.ExitCode)"
           Start-Sleep 3
-          Get-Process Snipping -ErrorAction SilentlyContinue | Format-List Path, Description, ProductVersion
+          $ErrorActionPreference = 'Continue'
+          Get-CimInstance Win32_Process -Filter "Name = 'Snipping.exe'" | Sort-Object CreationDate | Format-List ProcessId, ParentProcessId, CreationDate, CommandLine
           Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter *.lnk | ForEach-Object Name
-          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match 'Snipping' } | Format-List DisplayName, DisplayVersion, Publisher, EstimatedSize
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match 'Snipping' } | Format-List DisplayName, DisplayVersion, Publisher, EstimatedSize
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' | Format-List Snipping
           $msi = Start-Process msiexec.exe -ArgumentList "/x `"$setup`" /qn" -PassThru -Wait
           "removed: $($msi.ExitCode)"
