@@ -1,0 +1,48 @@
+diff --git a/tests/EditorWindowTests.cpp b/tests/EditorWindowTests.cpp
+index 06de2dc..26d78bc 100644
+--- a/tests/EditorWindowTests.cpp
++++ b/tests/EditorWindowTests.cpp
+@@ -507,8 +507,43 @@ void takesKeysAfterAClickOnNothing() {
+     editor.model().beginStroke({2, 2});
+     editor.model().endStroke(true);
+     CHECK(editor.model().look(Command::Undo).isOn);
++    std::vector<std::wstring> heard;
++    const auto root = xaml::Media::VisualTreeHelper::GetParent(content).as<xaml::UIElement>();
++    const auto hears = [&](const wchar_t* what) {
++        return winrt::box_value(xaml::Input::KeyEventHandler([&heard, &editor, what](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
++            heard.push_back(std::wstring(what) + L" key " + std::to_wstring(static_cast<int>(key.Key())) + L", ctrl " +
++                            std::to_wstring(GetKeyState(VK_CONTROL)) + L", from " + std::wstring(winrt::get_class_name(key.OriginalSource())) +
++                            L", handled " + std::to_wstring(key.Handled()) + L", undo " + std::to_wstring(editor.model().look(Command::Undo).isOn));
++        }));
++    };
++    root.AddHandler(xaml::UIElement::PreviewKeyDownEvent(), hears(L"preview"), true);
++    root.AddHandler(xaml::UIElement::KeyDownEvent(), hears(L"down"), true);
++    const auto sayFocus = [&](const char* when) {
++        const auto focused = xaml::Input::FocusManager::GetFocusedElement(content.XamlRoot());
++        wchar_t kind[100]{};
++        GetClassNameW(GetFocus(), kind, 100);
++        std::fprintf(stderr, "  %s: the focus is on %ls in a %ls, ctrl %d, mode %d, active %d\n", when,
++                     focused ? std::wstring(winrt::get_class_name(focused)).c_str() : L"nothing", kind, GetKeyState(VK_CONTROL),
++                     static_cast<int>(editor.model().mode()), GetActiveWindow() == window);
++    };
+     clickOnNothing(content);
+     pressKey(window, 'Z', {VK_CONTROL});
++    if (!editor.until([&] { return !editor.model().look(Command::Undo).isOn; }, 10s)) {
++        std::fprintf(stderr, "NO UNDO\n");
++        sayFocus("after ten seconds");
++        for (const std::wstring& each : heard) {
++            std::fprintf(stderr, "  %ls\n", each.c_str());
++        }
++        heard.clear();
++        clickOnNothing(content);
++        sayFocus("after a click");
++        pressKey(window, 'Z', {VK_CONTROL});
++        const bool then = editor.until([&] { return !editor.model().look(Command::Undo).isOn; }, 10s);
++        std::fprintf(stderr, "  the second time: %d\n", then);
++        for (const std::wstring& each : heard) {
++            std::fprintf(stderr, "  %ls\n", each.c_str());
++        }
++    }
+     CHECK(editor.until([&] { return !editor.model().look(Command::Undo).isOn; }));
+     clickOnNothing(content);
+     pressKey(window, VK_ESCAPE);
