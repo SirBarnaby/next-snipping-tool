@@ -54,6 +54,9 @@ struct Message {
     // With SaveGif: something is hidden in it that nobody should see. Once it is saved, nothing from
     // before may be kept.
     bool hides = false;
+    // With SaveGif: the GIF that the editor was opened with breaks off, and this one was made of what is there.
+    // So it must not go over that one, wherever that is by now.
+    bool isPart = false;
     std::wstring file;
 
     using Saved = SavedFile;

@@ -154,6 +154,8 @@ void SaveDesk::reach(Job& job, Time now) {
                                 .recording = setup_.recording,
                                 .why = job.why.value_or(SaveFailure{}),
                                 .hides = job.task == Task::Save && job.clip.hides,
+                                // Unchanged it is a copy of the whole file.
+                                .isPart = job.task == Task::Save && setup_.isPart && job.clip != setup_.recorded,
                                 .file = job.path,
                                 .saved = setup_.saved,
                                 .edited = offer.edited};
@@ -228,6 +230,7 @@ void SaveDesk::hearNo(Job& job, const link::Message& message) {
 
 void SaveDesk::appHasNow(const Clip& clip, const link::Message::Saved& where) {
     setup_.saved = where;
+    setup_.isPart = setup_.isPart && clip == setup_.recorded;  // or the app has a new one, which is whole
     appHas_ = clip;
     refused_.reset();
     gif_.recordedIsReplaced();

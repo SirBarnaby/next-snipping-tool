@@ -72,19 +72,17 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
         editor.recording = openRecording(order.handles, folder);
         editor.offer = std::bind_front(offer, editor.recording.clip);
     } else {
-        const auto& saved = order.gif.saved;
-        opening.emplace(EditorWindow::options(saved.place, setup.places.isTest), order.gif.file, folder);
+        opening.emplace(EditorWindow::options(order.gif.saved.place, setup.places.isTest), order.gif.file, folder);
         auto gif = opening->run();
         if (!gif) {
             controls::Controls::endProcess(0);  // it was closed, and nothing had been changed
         }
-        // Of one that breaks off only a part is here, and that must never go over the file. Without
-        // its stamp it counts as another file, and the new one gets a name beside it.
+        editor.isPart = !gif->isWhole;
         editor.recording = {.clip = std::move(gif->clip),
                             .edited = std::nullopt,
                             .gifBytes = gif->bytes,
                             .number = order.recording,
-                            .saved = {.place = saved.place, .stamp = gif->isWhole ? saved.stamp : 0}};
+                            .saved = order.gif.saved};
         shown = opening->handOver();
     }
     window.emplace(editor, link, std::move(shown));

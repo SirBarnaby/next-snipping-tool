@@ -96,6 +96,7 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
             {.recording = setup.recording.number,
              .recorded = setup.recording.latest(),
              .saved = setup.recording.saved,
+             .isPart = setup.isPart,
              .later =
                  [this](std::function<void()> what) {
                      inbox_.add([this, what = std::move(what)] {

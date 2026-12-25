@@ -88,6 +88,7 @@ public:
         Folder usualFolder;          // for Save when no folder was ever used
         std::wstring apart;          // keeps the messages of a test away from a running app
         bool isTest = false;         // nothing reaches the screen or the clipboard
+        files::WriteNew write = files::writeNew;  // for tests, in which a folder can be slow
     };
 
     App(Places places, Doors doors);

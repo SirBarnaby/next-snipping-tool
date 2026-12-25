@@ -116,7 +116,7 @@ App::App(Places places, Doors doors)
             dropWhatWasHidden();
         });
     });
-    files_ = std::make_unique<files::SnipFiles>(places_.ownFolder, fileEvents(), files::writeNew, places_.usualFolder.path);
+    files_ = std::make_unique<files::SnipFiles>(places_.ownFolder, fileEvents(), places_.write, places_.usualFolder.path);
     next_ = files_->firstFreeNumber();
     const auto know = [this](SnipNumber snip, const auto& old) -> Known& {
         const bool isGif = old.recording != 0;
@@ -893,14 +893,11 @@ void App::saveFromEditor(const link::Message& message, HWND from, std::function<
         known.isReleased = !doors_.recorder.keep(known.recording);  // its card comes again, with Edit
     }
     // What we know counts more than what the editor was told, since it may have been moved.
-    SavedFile before = known.saved.place.empty() ? message.saved : known.saved;
-    if (!message.saved.place.empty() && message.saved.stamp == 0) {
-        before.stamp = 0;  // it had only a part of that file, so this one must not go over it
-    }
+    const SavedFile before = known.saved.place.empty() ? message.saved : known.saved;
     const files::Moment now = files::Moment::now();
     if (!before.place.empty()) {
         saving_.saveAgain(snip, folderAt(folderOf(before.place)));
-        files_->saveAgain(snip, known.recording, message.file, before, now);
+        files_->saveAgain(snip, known.recording, message.file, before, now, message.isPart);
         update();
         return;
     }
@@ -910,7 +907,7 @@ void App::saveFromEditor(const link::Message& message, HWND from, std::function<
         known.picture.reset();  // it comes with its file
     }
     shown_ = newest_ = snip;
-    files_->addFile(snip, known.recording, message.file, stemFor(known, now), now, job.folder);
+    files_->addFile(snip, known.recording, message.file, stemFor(known, now), now, job.folder, message.isPart);
     update();
 }
 

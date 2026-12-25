@@ -25,12 +25,13 @@ using Time = SaveDesk::Time;
 namespace {
 
 struct Desk {
-    explicit Desk(const std::wstring& place = L"first.gif")
+    explicit Desk(const std::wstring& place = L"first.gif", bool isPart = false)
         : gif(clip, 777,
               [this] { return std::make_shared<Files::File>(files, ++files->made); }, threads, [] {}, 1ms),
           desk({.recording = 42,
                 .recorded = clip,
                 .saved = {.place = place, .stamp = 1},
+                .isPart = isPart,
                 .later = clock.later(),
                 .offer =
                     [this](const Clip& offered, std::uint64_t bytes) {
@@ -242,6 +243,32 @@ void savesAnUnchangedGifThatHasNoFile() {
     CHECK(desk.told.size() == 2 && desk.app.sent.size() == 1);
 }
 
+// The app has to know it until it has a new GIF, whatever anybody knows about where the old one is.
+void saysThatItHadOnlyAPart() {
+    for (const wchar_t* const place : {L"", L"first.gif"}) {
+        Desk desk{place, true};
+        const Clip edited = withDelay(desk.clip, 9);
+        desk.desk.ask(Task::Copy, edited);
+        CHECK(desk.untilSent(1) && !desk.app.sent[0].isPart);  // which goes over nothing
+        desk.answer(What::GifCopied);
+        desk.desk.ask(Task::Save, edited);
+        CHECK(desk.untilSent(2) && desk.app.sent[1].isPart);
+        desk.answer(What::GifNotSaved, {}, SaveFailure::FolderGone);  // the app has it, and tries again
+        desk.desk.ask(Task::Save, withDelay(desk.clip, 10));
+        CHECK(desk.untilSent(3) && desk.app.sent[2].isPart);
+        desk.answer(What::GifSaved, L"first (2).gif");
+        desk.desk.ask(Task::Save, withDelay(desk.clip, 11));
+        CHECK(desk.untilSent(4) && !desk.app.sent[3].isPart);
+    }
+    // A copy of the old file is all of it, and still breaks off.
+    Desk desk{L"", true};
+    desk.desk.ask(Task::Save, desk.clip);
+    CHECK(desk.untilSent(1) && !desk.app.sent[0].isPart);
+    desk.answer(What::GifSaved, L"first.gif");
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 9));
+    CHECK(desk.untilSent(2) && desk.app.sent[1].isPart);
+}
+
 void knowsWhenItIsNotNeededAnyMore() {
     Desk desk;
     const Clip edited = withDelay(desk.clip, 9);
@@ -337,6 +364,7 @@ int main() {
     takesBackWhatTheAppHasNoRoomFor();
     saysThatTheClipboardIsBusy();
     savesAnUnchangedGifThatHasNoFile();
+    saysThatItHadOnlyAPart();
     knowsWhenItIsNotNeededAnyMore();
     givesUpOnAnAppThatRefuses();
     givesUpOnAnAppThatNeverAnswers();
