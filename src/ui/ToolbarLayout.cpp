@@ -56,11 +56,11 @@ std::vector<ToolbarButton> toolbarButtons(const Settings& settings, bool folderC
 }
 
 ToolbarStyle pickedStyle() noexcept {
-    return {.button = sizes::Button, .icon = sizes::Icon, .fillsChosen = false, .isFrosted = false};
+    return {.button = sizes::Button, .icon = sizes::Icon, .isLikeWindows = false};
 }
 
 ToolbarStyle windowsStyle() noexcept {
-    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .fillsChosen = true, .isFrosted = true};
+    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .isLikeWindows = true};
 }
 
 std::wstring nameOf(const ToolbarLayout::ButtonPlace& button) {
@@ -95,7 +95,7 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
     layout.arrowSize = px(sizes::Arrow);
     layout.fontSize = look::scaledText(look::font::Body, dpi, textPercent);
     layout.fromTop = look::scaled(sizes::FromTop, dpi);
-    layout.fillsChosen = style.fillsChosen;
+    layout.isLikeWindows = style.isLikeWindows;
 
     int x = 0;
     for (const ToolbarButton each : buttons) {
@@ -123,7 +123,7 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
             place.place.right = place.arrow.right + place.icon.left - x;
         }
         const bool savesHere = each == ToolbarButton::Folder && state.folder;
-        if (savesHere || (place.isChosen && !style.fillsChosen)) {
+        if (savesHere || (place.isChosen && !style.isLikeWindows)) {
             place.underline = {x, button - underline, place.place.right, button};
         }
         x = place.place.right;

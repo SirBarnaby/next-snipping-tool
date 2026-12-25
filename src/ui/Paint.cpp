@@ -68,16 +68,15 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
     paintEdge(canvas, wholeOf(layout.size), layout.fontSize, colors);
 }
 
-void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colors, const Pointed& pointed, ID2D1Bitmap* behind) {
+void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colors, const Pointed& pointed) {
     const look::Palette& palette = colors.palette;
-    canvas.clear(palette.surface);
-    canvas.picture({0, 0, layout.size.width, layout.size.height}, behind);
+    canvas.clear(layout.isLikeWindows ? palette.windowsToolbar : palette.surface);
     for (const Rect& separator : layout.separators) {
         canvas.fill(separator, palette.separator);
     }
     for (std::size_t i = 0; i < layout.buttons.size(); ++i) {
         const auto& button = layout.buttons[i];
-        const bool filled = button.isChosen && layout.fillsChosen;
+        const bool filled = button.isChosen && layout.isLikeWindows;
         if (button.isChosen) {
             canvas.fill(button.place, filled ? colors.accent : palette.chosen);
         }

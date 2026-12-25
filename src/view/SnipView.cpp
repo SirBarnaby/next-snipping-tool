@@ -3,7 +3,6 @@
 #include "core/Panel.h"
 #include "text/Text.h"
 #include "theme/AccentLine.h"
-#include "ui/Frost.h"
 #include "ui/Sample.h"
 #include "ui/Tips.h"
 #include "ui/WindowAutomation.h"
@@ -37,7 +36,6 @@ constexpr UINT PressMessage = WM_APP;  // a button, by Narrator
 constexpr Time BetweenPanels = 8ms;
 // A picture that doesn't come by then never will, as when the PC was locked in the middle of it.
 constexpr Time LongestWait = 3s;
-constexpr Time LongestWithoutToolbar = 100ms;
 
 DWORD msUntil(Time moment) {
     const Time left = moment - now();
@@ -255,7 +253,7 @@ void SnipView::run(std::promise<void> started) noexcept {
 void SnipView::loop() {
     while (!isEnding_) {
         DWORD wait = isDirty_ ? 0 : INFINITE;
-        for (const auto& due : {opensAt_, looksAgainAt_, panelDue_, toolbarDue_, noteUntil_}) {
+        for (const auto& due : {opensAt_, looksAgainAt_, panelDue_, noteUntil_}) {
             wait = due ? std::min(wait, msUntil(*due)) : wait;
         }
         for (const Pending& each : pending_) {
@@ -283,12 +281,8 @@ void SnipView::loop() {
         if (noteUntil_ && time >= *noteUntil_) {
             dropNote();
         }
-        const bool isToolbarDue = toolbarDue_ && time >= *toolbarDue_;
-        if (isDirty_ || isToolbarDue || (panelDue_ && time >= *panelDue_)) {
+        if (isDirty_ || (panelDue_ && time >= *panelDue_)) {
             update();
-        }
-        if (isToolbarDue) {
-            toolbarDue_.reset();
         }
     }
 }
@@ -486,7 +480,6 @@ void SnipView::start(Purpose purpose) {
         panes_[i]->layers->setLines(lines);
         panes_[i]->ownCross = panes_[i]->cross.get(lines.line, sights_[i].dpi);
     }
-    toolbarDue_ = now() + LongestWithoutToolbar;
     heardNews();  // with Win+Shift before S the pictures are there already
     update();
     if (!isUnseen_) {
@@ -526,14 +519,7 @@ void SnipView::hide() {
     }
     isDirty_ = false;
     panelDue_.reset();
-    toolbarDue_.reset();
     noteUntil_.reset();
-    // Nobody keeps what was on the screen.
-    behind_.reset();
-    behindFrom_.reset();
-    if (std::exchange(toolbarBehind_, nullptr)) {
-        toolbarColors_.reset();  // the next one lies on something else. One color stays as it is drawn
-    }
     doors_.hears(false);
     doors_.open(false);
     // With the keys still held the next snip can come at any moment.
@@ -730,47 +716,16 @@ void SnipView::update() {
     }
 }
 
-std::optional<std::shared_ptr<const Image>> SnipView::behindToolbar() {
-    if (lookOf(known_.settings) != Look::LikeWindows || !known_.look.seeThrough) {
-        return std::nullopt;
-    }
-    const Rect place = open_->scene.toolbarPlace();
-    const auto home = std::ranges::find_if(sights_, [&](const Sight& sight) { return sight.area.contains({place.left, place.top}); });
-    const auto screen = home == sights_.end() ? nullptr : open_->shot->pixels(static_cast<std::size_t>(home - sights_.begin()));
-    if (!screen) {
-        // The screen is dimmed already, and the toolbar comes with the picture, a moment later. It
-        // doesn't come and then change.
-        return toolbarDue_ && now() < *toolbarDue_ ? std::optional<std::shared_ptr<const Image>>(nullptr) : std::nullopt;
-    }
-    if (screen != behindFrom_ || place != behindPlace_) {
-        namespace own = look::toolbar;
-        const ui::Frost frost{.tint = known_.look.apps.surface,
-                              .tintShare = own::TintShare,
-                              .colorShare = own::ColorShare,
-                              .noise = own::Noise,
-                              .blur = look::scaled(own::Blur, home->dpi)};
-        behind_ = std::make_shared<const Image>(
-            ui::frosted(*screen, place.moved(-home->area.left, -home->area.top), 1 - look::Dim.alpha / 255.0, frost));
-        behindFrom_ = screen;
-        behindPlace_ = place;
-    }
-    return behind_;
-}
-
 void SnipView::showToolbar() {
     const SnipScene& scene = open_->scene;
     const Rect place = scene.toolbarPlace();
-    const auto behind = scene.showsToolbar() ? behindToolbar() : std::nullopt;
-    const bool isComing = behind && !*behind;
-    const auto wanted = behind.value_or(nullptr);
     const ui::Pointed pointed{.button = scene.hoveredButton(), .pressed = scene.isButtonPressed(), .focused = scene.focusedButton()};
     const bool isDrawn = toolbarColors_ && toolbarColors_->accent == known_.look.accent &&
-                         toolbarColors_->palette == known_.look.apps && toolbar_ == scene.toolbar() && pointed_ == pointed &&
-                         toolbarBehind_ == wanted;
-    if (!isDrawn && !isComing && scene.showsToolbar()) {
+                         toolbarColors_->palette == known_.look.apps && toolbar_ == scene.toolbar() && pointed_ == pointed;
+    if (!isDrawn && scene.showsToolbar()) {
         const Image& picture =
-            toolbarPainter_->paint(scene.toolbar().size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget& target) {
-                ui::paint(canvas, scene.toolbar(), colors(), pointed, wanted ? ui::toBitmap(target, *wanted).Get() : nullptr);
+            toolbarPainter_->paint(scene.toolbar().size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
+                ui::paint(canvas, scene.toolbar(), colors(), pointed);
             });
         // On every screen, since the next time it may be on another one.
         for (const auto& pane : panes_) {
@@ -779,10 +734,9 @@ void SnipView::showToolbar() {
         toolbar_ = scene.toolbar();
         pointed_ = pointed;
         toolbarColors_ = colors();
-        toolbarBehind_ = wanted;
     }
     for (const auto& pane : panes_) {
-        pane->layers->placeToolbar(scene.showsToolbar() && !isComing ? std::optional(Point{place.left, place.top}) : std::nullopt);
+        pane->layers->placeToolbar(scene.showsToolbar() ? std::optional(Point{place.left, place.top}) : std::nullopt);
     }
 }
 

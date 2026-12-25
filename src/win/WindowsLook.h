@@ -17,7 +17,6 @@ struct WindowsLook {
     int textPercent = 100;  // 100 to 225, apart from the scaling of the screen
     bool highContrast = false;
     bool animations = true;
-    bool seeThrough = true;  // "Transparency effects". Not to be had in high contrast
 
     friend bool operator==(const WindowsLook&, const WindowsLook&) = default;
 };

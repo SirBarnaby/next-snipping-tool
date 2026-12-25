@@ -29,8 +29,7 @@ struct ToolbarState {
 struct ToolbarStyle {
     int button;
     int icon;
-    bool fillsChosen;  // with the accent color, instead of a line below
-    bool isFrosted;    // see-through, if Windows is set to that
+    bool isLikeWindows;  // it has another color, and the accent color fills the button in use, instead of a line below
 };
 [[nodiscard]] ToolbarStyle pickedStyle() noexcept;
 [[nodiscard]] ToolbarStyle windowsStyle() noexcept;
@@ -56,7 +55,7 @@ struct ToolbarLayout {
     int iconSize = 0;
     int arrowSize = 0;
     int fontSize = 0;
-    bool fillsChosen = false;
+    bool isLikeWindows = false;
     std::vector<ButtonPlace> buttons;
     std::vector<Rect> separators;
 

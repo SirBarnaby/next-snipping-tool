@@ -24,10 +24,10 @@ void readsWhatIsSet() {
     CHECK(now.textPercent >= 100 && now.textPercent <= 225);
     CHECK(now.accent.alpha == 255 && now.apps.surface.alpha == 255 && now.windows.surface.alpha == 255);
     std::printf("apps %s, Windows %s, accent #%02X%02X%02X, text %d%%, high contrast %s, animations %s, see-through %s\n",
-                now.apps == look::Dark ? "dark" : "light", now.windows == look::Dark ? "dark" : "light",
+                now.darkApps ? "dark" : "light", now.darkWindows ? "dark" : "light",
                 now.accent.red, now.accent.green, now.accent.blue, now.textPercent, now.highContrast ? "on" : "off",
-                now.animations ? "on" : "off", now.seeThrough ? "on" : "off");
-    CHECK(!now.highContrast || !now.seeThrough);
+                now.animations ? "on" : "off", now.apps.windowsToolbar == now.apps.surface ? "off" : "on");
+    CHECK(!now.highContrast || now.apps.windowsToolbar == now.apps.surface);
     RegistryWatch watch = watchWindowsLook();
     CHECK(!isSet(watch, 0));
     watch.listenAgain();

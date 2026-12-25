@@ -146,9 +146,6 @@ private:
 
     void update();
     void showToolbar();
-    // What the toolbar lies on, if that shines through. Nothing if it is one color, and null as long
-    // as it isn't known yet.
-    [[nodiscard]] std::optional<std::shared_ptr<const Image>> behindToolbar();
     void showPanel();
     void showNote(std::wstring words);
     void dropNote();
@@ -193,11 +190,6 @@ private:
     ui::ToolbarLayout toolbar_;
     ui::Pointed pointed_;
     std::optional<ui::Colors> toolbarColors_;
-    std::shared_ptr<const Image> behind_;        // the toolbar, ready to be drawn
-    std::shared_ptr<const Image> behindFrom_;    // the screen that it was made from
-    Rect behindPlace_;
-    std::shared_ptr<const Image> toolbarBehind_;  // as it is drawn
-    std::optional<Time> toolbarDue_;             // when it comes in one color after all
     ui::PanelLayout panel_;
     Time panelDrawn_{};
     std::optional<Time> panelDue_;

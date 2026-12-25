@@ -30,9 +30,7 @@ struct Pointed {
 void paint(const Canvas& canvas, const look::DoubleOutline& outline, look::Color accent);
 void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colors, ID2D1Bitmap* snip,
            const Pointed& pointed = {});
-// `behind` is what it lies on, as large as the toolbar. Without it that is one color.
-void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colors, const Pointed& pointed = {},
-           ID2D1Bitmap* behind = nullptr);
+void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colors, const Pointed& pointed = {});
 void paint(const Canvas& canvas, const PanelLayout& layout, const Colors& colors);
 void paint(const Canvas& canvas, const NoteLayout& layout, const Colors& colors);
 

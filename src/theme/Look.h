@@ -35,7 +35,8 @@ constexpr int scaledText(int size, unsigned dpi, int textPercent) noexcept {
 
 // Follows Windows' own choices of light and dark. High contrast uses the system's colors instead.
 struct Palette {
-    Color surface;    // toolbar, panel and preview, where nothing shines through
+    Color surface;    // toolbar, panel and preview
+    Color windowsToolbar;  // in the look of Windows
     Color menu;       // menus and tooltips
     Color menuEdge;
     Color text;
@@ -57,6 +58,7 @@ constexpr bool isHighContrast(const Palette& palette) noexcept { return palette.
 
 inline constexpr Palette Light{
     .surface = rgb(0xE6E6E6),
+    .windowsToolbar = rgb(0xBABABA),  // Windows' own on 19045 has this over black, white, red, blue and green
     .menu = rgb(0xF2F2F2),
     .menuEdge = rgb(0x000000, 0.14),
     .text = rgb(0x000000),
@@ -70,6 +72,7 @@ inline constexpr Palette Light{
 };
 inline constexpr Palette Dark{
     .surface = rgb(0x1F1F1F),
+    .windowsToolbar = rgb(0x373737),  // worked out from the light one, not measured
     .menu = rgb(0x2B2B2B),
     .menuEdge = rgb(0x000000, 0.36),
     .text = rgb(0xFFFFFF),
@@ -98,11 +101,6 @@ inline constexpr int Arrow = 10;
 inline constexpr int BesideWords = 10;
 inline constexpr int MostWords = 180;  // longer names end in dots
 inline constexpr int FromTop = 1;      // of the screen, as Windows' own
-// What lies behind Windows' own toolbar shines through it, blurred.
-inline constexpr int Blur = 30;
-inline constexpr double TintShare = 0.66;   // of how bright it is
-inline constexpr double ColorShare = 0.4;  // of the colors behind it, how much is left
-inline constexpr double Noise = 2;
 }  // namespace toolbar
 
 // The line below it, which says why a key did nothing

@@ -21,6 +21,7 @@ look::Palette highContrastPalette() noexcept {
     const look::Color back = systemColor(COLOR_WINDOW);
     const look::Color front = systemColor(COLOR_WINDOWTEXT);
     return {.surface = back,
+            .windowsToolbar = back,
             .menu = back,
             .menuEdge = front,
             .text = front,
@@ -61,7 +62,9 @@ WindowsLook readWindowsLook() noexcept {
     result.highContrast = isHighContrast();
     SYSTEM_POWER_STATUS power{};
     const bool isSaving = GetSystemPowerStatus(&power) && power.SystemStatusFlag != 0;  // Windows leaves them out then
-    result.seeThrough = readUserNumber(Personalize, L"EnableTransparency").value_or(1) != 0 && !result.highContrast && !isSaving;
+    if (isSaving || readUserNumber(Personalize, L"EnableTransparency").value_or(1) == 0) {
+        result.apps.windowsToolbar = result.apps.surface;  // without its "Transparency effects" Windows has one plain color
+    }
     if (result.highContrast) {
         result.apps = result.windows = highContrastPalette();
         result.accent = systemColor(COLOR_HIGHLIGHT);
