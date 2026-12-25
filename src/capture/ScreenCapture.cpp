@@ -117,9 +117,12 @@ void ScreenCapture::run(const std::stop_token& stop) {
             const HRESULT code = codeOf(error);
             const Loss loss = lossOf(code, device_);
             const bool isRefused = code == E_ACCESSDENIED;  // GDI gives nothing then either
-            if (loss == Loss::Screen && !isRefused && !isApart && ++fruitless_ >= MostFruitless) {
-                goesApart = true;
-                continue;
+            if (loss == Loss::Screen && !isRefused && !isApart) {
+                ++fruitless_;
+                if (fruitless_ >= MostFruitless) {
+                    goesApart = true;
+                    continue;
+                }
             }
             tellLost(loss);
             std::unique_lock lock(mutex_);
