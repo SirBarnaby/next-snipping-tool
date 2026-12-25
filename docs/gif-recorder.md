@@ -318,7 +318,7 @@ The encoder reads frames from this store. When it falls behind, the recording go
 |---|---|---|
 | The capture's | The app's | Notes the look and wakes the reader. The capture holds its lock meanwhile, so nothing is read here |
 | Reader | Normal | Brings the recorded area into memory and hands it on. Only this thread tells the pipeline that nothing more comes |
-| Storing | Normal | Packs the pictures. If much of one is new, up to half of the PC's cores do it together. A picture that finds no room is lost, so this doesn't step back for others |
+| Storing | Normal | Packs the pictures. A picture that finds no room is lost, so this one doesn't step back for others |
 | Writing, encoding | Below normal, and normal from Stop on | The GIF can wait until somebody waits for it |
 | The app's | | Makes the session and gets its reports, one at a time, through a window that nobody sees. It may let go of the session in one |
 
@@ -413,7 +413,9 @@ How many threads for the GIF, on the same PC, with writing and encoding below no
 
 One run each. The last row is what we do. The memory is without the made-up pictures.
 
-Since then several threads store a picture of which much is new, on up to half of the PC's cores. On two of GitHub's machines with four cores, `RecordingSpeed` took 12 to 14 ms for a photo where it had taken 20 to 22, and there are 20 ms for each. It replaced none of the 250 pictures, where it had replaced 13 to 19 of the smooth photo and 42 to 53 of the grainy one. A 4K picture went from 107 to 57 ms in the cloud. The GIF of the grainy photo is ready later after Stop, 33 s instead of 26, because it has all its pictures now. The tables above are from before that.
+Storing one picture on up to half of the PC's cores was tried and taken back. With cores to spare it helped: on GitHub's machines with four of them a photo took 12 to 14 ms instead of 20 to 22, there are 20 ms for each, and of 250 pictures none was replaced instead of up to 53. But a picture is only stored when the last of its threads is done, and while other programs keep every core busy, new threads wait long for their first turn. On the test PC, fully busy, only about 125 frames of a scrolling window were kept in six seconds, and 300 by the one thread.
+
+Open: threads that stay, and a picture that never waits for one that hasn't begun.
 
 A snip comes as quickly while a recording runs. On a machine of GitHub's, with real keys, the screen was dimmed 49 ms after Win+Shift+S with a recording running and 78 ms after it without one. That is the middle one of twelve each, and `GifJourney` checks that a recording never costs more than one picture of the screen.
 

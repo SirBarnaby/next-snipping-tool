@@ -45,8 +45,7 @@ private:
 // Keeps the pictures of a recording in as little room as is quick to make. Pictures are cut
 // into tiles, and equal tiles are kept once, so what stands still costs nothing.
 //
-// One thread adds pictures, and others help it if much of one is new. Any thread can read those it
-// was given.
+// One thread adds pictures. Any thread can read those it was given.
 class PictureStore {
 public:
     PictureStore(std::uint32_t width, std::uint32_t height,
@@ -96,7 +95,6 @@ private:
     using TilePixels = std::array<std::byte, TileGrid::MostBytes>;
 
     static std::span<std::byte> pixelsOf(TilePixels& pixels, const Area& tile);
-    [[nodiscard]] Tile storeTile(std::span<const std::byte> bytes, std::uint64_t hash);
 
     // What something in the old pictures becomes in the new ones.
     using NewParts = std::unordered_map<const TileLists::Part*, const TileLists::Part*>;
@@ -113,6 +111,7 @@ private:
                                       // Empty until a picture is added
     std::vector<Tile> latestTiles_;
     TileLists lists_;
+    std::vector<std::byte> packed_;
     // Packed tiles by their hash, which a set would work out again whenever it grows.
     std::unordered_multimap<std::uint64_t, std::string_view> known_;
 };

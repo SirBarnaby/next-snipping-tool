@@ -24,11 +24,11 @@ std::span<Byte> rowOf(std::span<Byte> pixels, const Area& whole, const Area& par
                           std::size_t{part.width()} * Image::BytesPerPixel);
 }
 
-// Does it for every number below `count`, on as many threads as are worth it, but not more than `most`.
+// Does it for every number below `count`, on as many threads as are worth it.
 template <typename Work>
-void doTogether(std::size_t count, std::size_t most, const Work& work) {
+void doTogether(std::size_t count, const Work& work) {
     constexpr std::size_t WorthAThread = 32;  // tiles, which take longer than starting one
-    const std::size_t threadCount = std::min(count / WorthAThread, most);
+    const std::size_t helpers = std::min<std::size_t>(count / WorthAThread, std::thread::hardware_concurrency());
     std::atomic<std::size_t> next = 0;
     std::exception_ptr failure;
     std::mutex mutex;
@@ -44,7 +44,7 @@ void doTogether(std::size_t count, std::size_t most, const Work& work) {
     };
     {
         std::vector<std::jthread> threads;
-        for (std::size_t i = 1; i < threadCount; ++i) {
+        for (std::size_t i = 1; i < helpers; ++i) {
             threads.emplace_back(go);
         }
         go();
@@ -82,10 +82,9 @@ std::span<std::byte> PictureStore::pixelsOf(TilePixels& pixels, const Area& tile
 
 // Blinking cursors and hovered buttons go back to how they were, so the same tile often
 // comes again.
-Tile PictureStore::storeTile(std::span<const std::byte> bytes) { return storeTile(bytes, hashOf(bytes)); }
-
-Tile PictureStore::storeTile(std::span<const std::byte> bytes, std::uint64_t hash) {
+Tile PictureStore::storeTile(std::span<const std::byte> bytes) {
     const std::string_view packed = asText(bytes);
+    const std::uint64_t hash = hashOf(bytes);
     const auto [begin, end] = known_.equal_range(hash);
     const auto same =
         std::find_if(begin, end, [&](const auto& known) { return known.second == packed; });
@@ -114,16 +113,7 @@ StoredPicture PictureStore::add(const Patch& patch) {
         latest_.resize(grid_.count());
         latestTiles_.resize(grid_.count());
     }
-    std::vector<std::size_t> places;
     for (std::size_t i = 0; i < latest_.size(); ++i) {
-        if (patch.tiles().has(i) || latestTiles_[i] == nullptr) {
-            places.push_back(i);
-        }
-    }
-    std::mutex storing;
-    // The other half of the processor is for whatever is being recorded.
-    doTogether(places.size(), std::thread::hardware_concurrency() / 2, [&](std::size_t next) {
-        const std::size_t i = places[next];
         Tile& stored = latestTiles_[i];
         if (patch.tiles().has(i)) {
             const auto now = patch.pixelsOf(i);
@@ -134,13 +124,10 @@ StoredPicture PictureStore::add(const Patch& patch) {
             }
         }
         if (stored == nullptr) {  // new, changed, or there was no room for it last time
-            std::vector<std::byte> packed;
-            packPixels(std::span(latest_[i]).first(grid_.pixelsIn(i) * Image::BytesPerPixel), packed);
-            const std::uint64_t hash = hashOf(packed);
-            const std::scoped_lock lock(storing);
-            stored = storeTile(packed, hash);
+            packPixels(std::span(latest_[i]).first(grid_.pixelsIn(i) * Image::BytesPerPixel), packed_);
+            stored = storeTile(packed_);
         }
-    });
+    }
     return list(latestTiles_);
 }
 
@@ -157,7 +144,6 @@ StoredPicture PictureStore::paint(const StoredPicture& picture, const Area& area
     }
     std::vector<Tile> tiles(grid_.count());
     TilePixels buffer;
-    std::vector<std::byte> packed;
     for (std::size_t i = 0; i < tiles.size(); ++i) {
         tiles[i] = picture.tile(i);
         const Area tile = grid_.areaOf(i);
@@ -170,8 +156,8 @@ StoredPicture PictureStore::paint(const StoredPicture& picture, const Area& area
         for (std::uint32_t y = painted.top; y < painted.bottom; ++y) {
             std::ranges::copy(rowOf(part.pixels(), area, painted, y), rowOf(pixels, tile, painted, y).begin());
         }
-        packPixels(pixels, packed);
-        tiles[i] = storeTile(packed);
+        packPixels(pixels, packed_);
+        tiles[i] = storeTile(packed_);
     }
     return list(tiles);
 }
@@ -179,6 +165,7 @@ StoredPicture PictureStore::paint(const StoredPicture& picture, const Area& area
 void PictureStore::rest() noexcept {
     letGoOf(latest_);
     letGoOf(latestTiles_);
+    letGoOf(packed_);
     letGoOf(known_);
     lists_.rest();
 }
@@ -268,7 +255,7 @@ void PictureStore::combineTile(NewTiles& tiles, std::size_t place, Tile source, 
             changed.push_back({.from = before, .packed = {}});
         }
     }
-    doTogether(changed.size(), std::thread::hardware_concurrency(), [&](std::size_t i) {
+    doTogether(changed.size(), [&](std::size_t i) {
         TilePixels mixed;
         const auto pixels = pixelsOf(mixed, tile);
         unpackPixels(changed[i].from, pixels);
