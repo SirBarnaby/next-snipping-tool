@@ -24,6 +24,9 @@ on:
       looks:
         description: A commit whose SnipJourney and LooksJourney are run, each on a machine of its own
         default: ""
+      stays:
+        description: A commit whose WholeAppTests has to find a handle that stays
+        default: ""
       speed:
         description: A commit whose RecordingSpeed is measured beside that of adeecd0
         default: ""
@@ -153,7 +156,7 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
   undo:
-    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == ''
+    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == ''
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -394,3 +397,30 @@ jobs:
           Compress-Archive -Path snips\* -DestinationPath snips.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+
+  stays:
+    if: inputs.stays != ''
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: As it is, and with one that stays
+        env:
+          REF: ${{ inputs.stays }}
+        run: |
+          copy probes\patches\stays-*.patch $env:RUNNER_TEMP
+          git checkout -q $env:REF
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 | Out-Null
+          foreach ($patch in '', 'stays-pictures.patch', 'stays-list.patch') {
+            "==== $patch"
+            git checkout -q -- src
+            if ($patch) { git apply --ignore-whitespace "$env:RUNNER_TEMP\$patch"; if ($LASTEXITCODE) { exit 1 } }
+            cmake --build build --config Release --parallel --target WholeAppTests | Select-Object -Last 3
+            if ($LASTEXITCODE) { exit 1 }
+            foreach ($i in 1..$(if ($patch) { 2 } else { 10 })) {
+              & cmd /c "ctest --test-dir build -C Release -R WholeAppTests -V 2>&1" | Select-String 'GIFs|failed:|Passed|Failed|Timeout'
+            }
+          }
+          exit 0
