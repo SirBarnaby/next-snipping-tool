@@ -1,23 +1,5 @@
-diff --git a/src/recorder/editor/window/RunEditor.cpp b/src/recorder/editor/window/RunEditor.cpp
-index c5ad944..e681e71 100644
---- a/src/recorder/editor/window/RunEditor.cpp
-+++ b/src/recorder/editor/window/RunEditor.cpp
-@@ -44,9 +44,11 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
-     const std::wstring& apart = setup.places.apart;
-     const std::wstring name = editorName(order.recording, apart);
-     // If Edit was pressed twice, the first editor comes to the front.
--    const app::OnlyOne only(L"SnippingEditor" + name, [&] { return showEditor(order.recording, apart); });
-+    const ULONGLONG began = GetTickCount64();
-+    bool told = false;
-+    const app::OnlyOne only(L"SnippingEditor" + name, [&] { return told = showEditor(order.recording, apart); });
-     if (!only.isFirst()) {
--        return 0;
-+        return (told ? 2000000 : 1000000) + static_cast<int>(GetTickCount64() - began);
-     }
-     const std::filesystem::path folder = std::filesystem::path(setup.places.ownFolder) / RecordingsFolder;
-     std::filesystem::create_directories(folder);
 diff --git a/tests/EditorProgramTests.cpp b/tests/EditorProgramTests.cpp
-index 82f8221..21dd7df 100644
+index ef06ed7..4545fb0 100644
 --- a/tests/EditorProgramTests.cpp
 +++ b/tests/EditorProgramTests.cpp
 @@ -124,6 +124,7 @@ struct Stage {
@@ -28,17 +10,12 @@ index 82f8221..21dd7df 100644
          const DWORD id = GetProcessId(editor.get());
          HWND found = nullptr;
          until([&] {
-@@ -134,8 +135,13 @@ struct Stage {
-                     found = window;
-                 }
+@@ -136,6 +137,9 @@ struct Stage {
              }
--            return found != nullptr;
-+            return found != nullptr || WaitForSingleObject(editor.get(), 0) == WAIT_OBJECT_0;
+             return found != nullptr;
          });
-+        if (found == nullptr) {
-+            DWORD code = 0;
-+            GetExitCodeProcess(editor.get(), &code);
-+            std::fprintf(stderr, "NO WINDOW, code %lu after %llu ms\n", code, GetTickCount64() - began);
++        if (GetTickCount64() - began > 3000) {
++            std::fprintf(stderr, "SLOW WINDOW %d after %llu ms in %ls\n", found != nullptr, GetTickCount64() - began, name.c_str());
 +        }
          CHECK(found != nullptr);
          return found;

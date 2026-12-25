@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [76a74d6897b576d5609787101ff0ecedf94ae5f9]
+        ref: [6918f600251429bbdccd28d3ec3c60bb0066eaa4]
         checked: ["ON"]
         which: [one, another]
     steps:
@@ -35,7 +35,7 @@ jobs:
           $end = (Get-Date).AddMinutes(17)
           for ($i = 1; (Get-Date) -lt $end; $i++) {
             "---- round $i"
-            ctest --test-dir build -C Release --output-on-failure --parallel 2 -R "EditorProgramTests|EditorWindowTests|WholeAppTests|RecordingsTests" 2>&1 | Out-String -Stream | Where-Object { $_ -match "NO WINDOW|^  |failed|sec|has ended|Sanitizer|ERROR" }
+            ctest --test-dir build -C Release -V --parallel 2 -R "EditorProgramTests|EditorWindowTests|WholeAppTests|RecordingsTests" 2>&1 | Out-String -Stream | Where-Object { $_ -match "SLOW WINDOW|^  |failed|sec|has ended|Sanitizer|ERROR" }
           }
           Get-WinEvent -FilterHashtable @{LogName="Application"; StartTime=(Get-Date).AddMinutes(-25)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match "EditorProgram" } | Select-Object -First 6 | Format-List TimeCreated, ProviderName, Message
           exit 0
