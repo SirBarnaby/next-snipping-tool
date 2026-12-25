@@ -352,6 +352,104 @@ void looksWhetherItPlays(const Journey& journey) {
     }
 }
 
+void keep(const Journey& journey, const std::wstring& name, const Rect&) {
+    (void)snip::files::writeNew((journey.results / (name + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
+}
+// A newer version is installed while the older one runs and its GIF editor has a change that isn't saved.
+std::wstring framesIn(const Journey& journey, HWND editor) {
+    for (int i = 0; i < 40; ++i) {
+        for (const auto& part : journey.reader.all(editor, UIA_TextControlTypeId, L"Frame ")) {
+            if (part.name.find(L" of ") != std::wstring::npos) {
+                return part.name;
+            }
+        }
+        sleepFor(250);
+    }
+    return L"no frames";
+}
+void whatIsThere(const Journey& journey, const char* when) {
+    say("        %s: %d processes, the program has %llu bytes\n", when, processesLike(journey.program()), static_cast<unsigned long long>(fs::file_size(journey.program())));
+    for (const auto& folder : {journey.saved, fs::path(environment(L"LOCALAPPDATA")) / L"Snipping"}) {
+        std::error_code none;
+        for (const auto& each : fs::recursive_directory_iterator(folder, none)) {
+            if (each.is_regular_file()) {
+                say("          %ls, %llu bytes\n", each.path().lexically_relative(folder).c_str(), static_cast<unsigned long long>(each.file_size()));
+            }
+        }
+    }
+}
+void updatesWhileEditing(const Journey& journey) {
+    const Rect all{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    journey.saveInto(journey.saved);
+    record(journey, 4);
+    journey.click(card(journey), L"Edit");
+    const WithoutPaper withoutPaper;
+    HWND const editor = journey.window(L"SnippingControls", "the GIF editor doesn't come", 20000);
+    sleepFor(2500);
+    say("        the editor says %ls\n", framesIn(journey, editor).c_str());
+    journey.click(editor, L"Delete frame");
+    sleepFor(1000);
+    const std::wstring edited = framesIn(journey, editor);
+    say("        after Delete frame it says %ls\n", edited.c_str());
+    whatIsThere(journey, "before");
+    std::wstring line = L"msiexec.exe /i \"" + environment(L"NEWER_SETUP") + L"\" /qn /l*v \"" + (journey.results / L"update.log").wstring() + L"\"";
+    STARTUPINFOW start{.cb = sizeof start};
+    PROCESS_INFORMATION made{};
+    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &made)) {
+        throw Missing("setup doesn't start");
+    }
+    const Handle setup(made.hProcess);
+    CloseHandle(made.hThread);
+    const ULONGLONG began = GetTickCount64();
+    const bool isAsked = waitUntil([&] { return !journey.reader.all(editor, UIA_ButtonControlTypeId, L"Don't save").empty(); }, 60000);
+    say("        after %llu ms the editor asks: %d\n", GetTickCount64() - began, isAsked);
+    keep(journey, L"update asks", all);
+    expect(isAsked, "the editor asks before it goes");
+    if (isAsked) {
+        sleepFor(1000);
+        // The bar has a Save too, below the question.
+        const auto saves = journey.reader.all(editor, UIA_ButtonControlTypeId, L"Save");
+        const auto no = journey.reader.find(editor, UIA_ButtonControlTypeId, L"Don't save");
+        for (const auto& each : saves) {
+            say("          \"%ls\" at %d, %d\n", each.name.c_str(), each.place.left, each.place.top);
+            if (no && std::abs(each.place.top - no->place.top) < 5) {
+                clickAt(middleOf(each.place));
+                break;
+            }
+        }
+    }
+    expect(waitUntil([&] { return WaitForSingleObject(setup.get(), 0) == WAIT_OBJECT_0; }, 180000), "setup ends");
+    DWORD code = 0;
+    GetExitCodeProcess(setup.get(), &code);
+    say("        setup ended with %lu after %llu ms\n", code, GetTickCount64() - began);
+    expect(code == 0, "and it worked");
+    expect(waitUntil([] { return Link::find(Role::App) != nullptr; }, 30000), "the new version runs");
+    sleepFor(4000);
+    keep(journey, L"update after", all);
+    whatIsThere(journey, "after");
+    // The new version goes on with what the old one has left.
+    tapWith({VK_LWIN, VK_LSHIFT}, 'D');
+    HWND const pin = journey.window(L"SnippingPin", "the GIF from before doesn't come as a pin");
+    sleepFor(1500);
+    glideTo(middleOf(placeOf(pin)));
+    sendMouse(MOUSEEVENTF_RIGHTDOWN);
+    sendMouse(MOUSEEVENTF_RIGHTUP);
+    clickAt(middleOf(lineIn(journey, L"Edit").place));
+    HWND const next = journey.window(L"SnippingControls", "the GIF editor of the new version doesn't come", 20000);
+    sleepFor(2500);
+    const std::wstring now = framesIn(journey, next);
+    say("        the editor of the new version says %ls\n", now.c_str());
+    expect(now == edited, "it has the frames that were saved while setup waited");
+    journey.click(next, L"Delete frame");
+    sleepFor(500);
+    journey.click(next, L"Save");
+    sleepFor(3000);
+    keep(journey, L"update edited", all);
+    close(next);
+    expect(gifsIn(journey.saved) == 1, "and saves over the same file");
+    whatIsThere(journey, "at the end");
+}
+
 void restsWhenNothingHappens(const Journey& journey) {
     rest();
     expect(waitUntil([&] { return processesLike(journey.program()) == 1; }, 10000), "only the program itself is left, and no window's process");
@@ -372,6 +470,9 @@ void restsWhenNothingHappens(const Journey& journey) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (environment(L"SNIP_STEPS") == L"update") {
+        return play(argc, argv, {{"A newer version comes while a GIF is edited", updatesWhileEditing}}, 0);
+    }
     if (environment(L"SNIP_STEPS") == L"gifs") {
         return play(argc, argv, {{"GIFs, and edits of them", letsGoOfGifs}}, 0);
     }
