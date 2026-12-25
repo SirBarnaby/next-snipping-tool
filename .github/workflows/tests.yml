@@ -21,14 +21,7 @@ jobs:
         continue-on-error: true
         env:
           SNIP_STEPS: menu
-        run: build\probes\Release\ToolbarJourney.exe snips\real build\Release\Snipping.exe
-      - name: The menu in pictures
+        run: build\probes\Release\ToolbarJourney.exe snips\seen build\Release\Snipping.exe
+      - name: The toolbar
         continue-on-error: true
-        env:
-          SNIP_STEPS: menu
-        run: build\probes\Release\ToolbarJourney.exe snips\seen build\probes\Release\SnippingInPictures.exe
-      - name: As text
-        run: |
-          Compress-Archive -Path snips\seen\*.png -DestinationPath snips.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+        run: build\probes\Release\ToolbarJourney.exe snips\toolbar build\Release\Snipping.exe
