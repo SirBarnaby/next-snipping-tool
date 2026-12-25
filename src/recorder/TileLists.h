@@ -26,6 +26,8 @@ public:
     };
 
     [[nodiscard]] const Part* keep(const Part& part);
+    // Forgets which ones are equal to a new one, but keeps them all.
+    void rest() noexcept { Index().swap(known_); }
 
 private:
     struct HashOfPart {
@@ -35,8 +37,10 @@ private:
         bool operator()(const Part* a, const Part* b) const noexcept { return *a == *b; }
     };
 
+    using Index = std::unordered_set<const Part*, HashOfPart, SamePart>;
+
     std::deque<Part> parts_;  // they never move
-    std::unordered_set<const Part*, HashOfPart, SamePart> known_;
+    Index known_;
 };
 
 // A picture in a PictureStore, as its tiles in reading order. Cheap to copy, and valid as long
