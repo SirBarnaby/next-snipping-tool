@@ -143,9 +143,8 @@ std::size_t gifsIn(const fs::path& folder) {
 }
 
 // Only the pointer moves in it, and that is enough for frames.
-void record(const Journey& journey, int seconds) {
+void record(const Journey& journey, int seconds, const Rect& area = {300, 250, 780, 560}) {
     const std::size_t before = gifsIn(journey.saved);
-    const Rect area{300, 250, 780, 560};
     tapWith({VK_LWIN, VK_LSHIFT}, 'G');
     (void)journey.window(L"SnippingView", "the view for a GIF doesn't come");
     drag({area.left, area.top}, {area.right, area.bottom});
@@ -230,28 +229,44 @@ void holdsOnToNothing(const Journey& journey) {
     expect(late.threads - early.threads < 4, "nor threads");
 }
 
-// The recorded pictures of a GIF stay on the disk, so that it can be edited again. For that the program keeps
-// their files open, and that is all it may hold on to.
-void keepsWhatAGifNeeds(const Journey& journey) {
+// The recorded pictures of a GIF stay on the disk, so that it can be edited again, and the program keeps their
+// files open. That ends once it isn't among the 20 newest snips and GIFs any more, and then nothing is left.
+void letsGoOfGifs(const Journey& journey) {
     const DWORD process = processOfTheApp();
     constexpr int Gifs = 5;
-    std::vector<Load> loads;
-    for (int i = 0; i <= Gifs; ++i) {  // Windows loads what the first one needs
+    constexpr int Remembered = 20;
+    constexpr Rect Large{100, 100, 1400, 900};  // 4 MB for each picture of it
+    const auto makeGif = [&] {
         journey.saveInto(journey.saved);
-        record(journey, 4);
+        record(journey, 4, Large);
         editLast(journey);
         HWND const pin = pinLast(journey);
-        sleepFor(3000);
+        sleepFor(2000);
         unpin(pin);
         rest();
-        loads.push_back(loadOf(process));
-        sayLoad(("after GIF " + std::to_string(i + 1)).c_str(), loads.back());
+    };
+    const auto forget = [&] {
+        for (int i = 0; i < Remembered; ++i) {
+            journey.take(nextArea(), 100);
+        }
+        rest();
+    };
+    makeGif();  // Windows loads what the first one needs
+    forget();
+    const Load before = loadOf(process);
+    sayLoad("before the GIFs", before);
+    for (int i = 0; i < Gifs; ++i) {
+        makeGif();
+        sayLoad(("after GIF " + std::to_string(i + 1)).c_str(), loadOf(process));
     }
-    const auto each = [&](DWORD Load::* what) { return (static_cast<double>(loads.back().*what) - static_cast<double>(loads.front().*what)) / Gifs; };
-    const double megabytes = (loads.back().megabytes - loads.front().megabytes) / Gifs;
-    say("        for each GIF: %+.2f MB, %+.1f handles, %+.1f GDI, %+.1f USER\n", megabytes, each(&Load::handles), each(&Load::gdi), each(&Load::user));
-    expect(megabytes < 3 && each(&Load::handles) <= 6, "a GIF that can be edited again takes little");
-    expect(each(&Load::gdi) < 1 && each(&Load::user) < 1, "and no GDI or USER objects");
+    const Load kept = loadOf(process);
+    expect(kept.handles <= before.handles + 4 * Gifs, "a GIF that can be edited again holds few handles");
+    forget();
+    const Load after = loadOf(process);
+    sayLoad("after 20 snips", after);
+    expect(after.handles <= before.handles + 2, "once it can't come back it holds none");
+    expect(after.megabytes - before.megabytes < 8, "and no memory");
+    expect(after.gdi <= before.gdi + 1 && after.user <= before.user + 1, "and no GDI or USER objects");
 }
 
 void playsForLong(const Journey& journey) {
@@ -357,12 +372,15 @@ void restsWhenNothingHappens(const Journey& journey) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (environment(L"SNIP_STEPS") == L"gifs") {
+        return play(argc, argv, {{"GIFs, and edits of them", letsGoOfGifs}}, 0);
+    }
     if (environment(L"SNIP_STEPS") == L"plays") {
         return play(argc, argv, {{"Whether a pinned GIF plays", looksWhetherItPlays}}, 0);
     }
     return play(argc, argv,
                 {{"Many rounds", holdsOnToNothing},
-                 {"GIFs, and edits of them", keepsWhatAGifNeeds},
+                 {"GIFs, and edits of them", letsGoOfGifs},
                  {"A GIF that plays for long", playsForLong},
                  {"Nothing at all", restsWhenNothingHappens}},
                 static_cast<std::size_t>(Rounds) * SnipsInARow);
