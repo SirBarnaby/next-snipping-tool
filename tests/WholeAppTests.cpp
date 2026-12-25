@@ -608,8 +608,9 @@ void letsGoOfOldGifs(const graphics::Device& chip) {
     std::printf("%d GIFs: %+d handles and %+.2f MB while they can come back, then %+d and %+.2f MB\n", More, kept.handles - before.handles,
                 kept.megabytes - before.megabytes, after.handles - before.handles, after.megabytes - before.megabytes);
     CHECK(before.handles > 0);
-    // Its pictures, and the editor's with the list of them. Windows opens and closes some for itself.
-    constexpr int OfWindows = 6;
+    // Its pictures, and the editor's with the list of them. Windows opens and closes up to nine for itself, and
+    // one that stays for each GIF would still show.
+    constexpr int OfWindows = More - 1;
     CHECK(kept.handles - before.handles <= More + 2 * Edited + OfWindows);
     CHECK(after.handles - before.handles <= OfWindows);
     // One picture of each would be 7, and one or two may be on their way somewhere.

@@ -7,21 +7,20 @@ permissions:
   contents: read
 
 jobs:
-  menu:
+  try:
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping SnippingInPictures ToolbarJourney
+          cmake --build build --config Release --parallel --target GifJourney WholeAppTests
           exit $LASTEXITCODE
-      - name: The menu
+      - name: Try the checks
         continue-on-error: true
-        env:
-          SNIP_STEPS: menu
-        run: build\probes\Release\ToolbarJourney.exe snips\seen build\Release\Snipping.exe
-      - name: The toolbar
-        continue-on-error: true
-        run: build\probes\Release\ToolbarJourney.exe snips\toolbar build\Release\Snipping.exe
+        run: build\probes\Release\GifJourney.exe try
+      - name: Handles
+        run: |
+          for ($i = 0; $i -lt 12; $i++) { ctest --test-dir build -C Release -V -R "^WholeAppTests$" | Select-String "GIFs: |tests passed|failed" }
+          exit 0

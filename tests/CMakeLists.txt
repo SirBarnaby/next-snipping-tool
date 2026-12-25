@@ -65,8 +65,6 @@ if(MSVC)
   snip_add_test(PinsTests snip_app)
   snip_add_test(TipsTests snip_ui)
   snip_add_test(PreviewWindowTests snip_ui)
-  # Each of these looks at the window in front, or changes it.
-  set_tests_properties(PinWindowTests PinsTests PreviewWindowTests ProgramTests PROPERTIES RESOURCE_LOCK "the window in front")
   snip_add_test(TextReaderTests snip_reader snip_ui)
   snip_add_test(ScreenCaptureTests snip_screen)
   snip_add_test(SnipPictureTests snip_screen)

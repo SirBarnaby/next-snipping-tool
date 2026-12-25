@@ -673,10 +673,6 @@ void SnipView::handleWish(const std::optional<SnipScene::Wish>& wish) {
     doors_.ask(*wish, panes_.front()->window());
     isInMenu_ = false;
     if (open_) {
-        // Once the menu is gone, Windows brings the window in front up again. One that is always on top would lie over the view.
-        for (const auto& pane : panes_) {
-            pane->reveal();
-        }
         doors_.hears(true);
         POINT pointer{};
         GetCursorPos(&pointer);

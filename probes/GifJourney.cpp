@@ -1572,6 +1572,9 @@ struct MadeUp {
     int swapped = -1;  // this frame and the one after it
     int torn = -1;     // half of this one shows the next picture already
 };
+// Beside the pictures of frames that are wrong, which are counted.
+fs::path madeUpGif() { return pictureFolder / L"made up" / L"made up.gif"; }
+
 // A recording as the program should make it, or with a fault that the checks have to find.
 std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
     const Rect clip{100, 50, 100 + ClipWidth, 50 + ClipHeight};
@@ -1610,7 +1613,7 @@ std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
     encoder.finish(Hundredths(static_cast<int>(Frames * 5 * how.speed)));
     GifFacts facts = factsOf(GifFrames(memory->file), clip, clip);
     facts.memory = memory;
-    facts.file = fs::temp_directory_path() / L"GifJourney made up.gif";
+    facts.file = madeUpGif();
     std::ofstream(facts.file, std::ios::binary)
         .write(reinterpret_cast<const char*>(memory->file.data()), static_cast<std::streamsize>(memory->file.size()));
     return {std::move(facts), std::move(seen)};
@@ -1640,6 +1643,8 @@ std::vector<std::byte> hideTheClock(int isForgotten) {
 }
 
 int tryTheChecks() {
+    pictureFolder = fs::temp_directory_path() / L"GifJourney try";
+    fs::create_directories(madeUpGif().parent_path());
     const Rect area{100, 50, 100 + ClipWidth, 50 + ClipHeight};
     int wrong = 0;
     const auto both = [&](const char* name, const MadeUp& how, bool clipIsRight, bool pointerIsRight) {
@@ -1656,8 +1661,6 @@ int tryTheChecks() {
     both("One that plays too slowly", {.speed = 1.1}, false, true);
     both("One whose pointer is 30 pixels off", {.pointerOff = 30}, true, false);
     both("One without a pointer", {.hasPointer = false}, true, false);
-    pictureFolder = fs::temp_directory_path() / L"GifJourney try";
-    fs::create_directories(pictureFolder);
     both("One with two frames in the wrong order", {.swapped = 40}, false, true);
     const auto kept = [](const wchar_t* ending) {
         return std::ranges::count_if(fs::directory_iterator(pictureFolder), [&](const auto& each) { return each.path().extension() == ending; });
@@ -1669,7 +1672,6 @@ int tryTheChecks() {
     wrong += kept(L".png") == 9 && kept(L".gif") == 2 ? 0 : 1;
     std::error_code ignored;
     fs::remove_all(pictureFolder, ignored);
-    fs::remove(fs::temp_directory_path() / L"GifJourney made up.gif", ignored);
     for (const int isForgotten : {-1, 17}) {
         say(isForgotten < 0 ? "One whose clock is hidden\n" : "One with a frame in which it isn't\n");
         const std::vector<std::byte> file = hideTheClock(isForgotten);
