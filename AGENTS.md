@@ -26,7 +26,7 @@ One product, two lines of work:
 - After `lost(Loss::Screen)` frames come again by themselves, also when the screen has another size or place. Each picture says which. After `lost(Loss::Graphics)` make the device and the capture again.
 - Our own windows use `keepOutOfPictures()` (`src/win/OutOfPictures.h`), on layered windows only. They are missing from snips and recordings alike.
 - Times come from `snip::now()` (`src/win/Clock.h`).
-- A turned screen comes as people see it: picture, changed areas and pointer. Nobody has tried that on a real one yet, so snips of such a screen still ask GDI.
+- A turned screen comes as people see it: picture, changed areas and pointer. `ScreensJourney` tries that with a second screen that Windows turns.
 
 ### How things look
 
