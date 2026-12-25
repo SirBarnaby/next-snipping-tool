@@ -12,6 +12,13 @@ on:
       journeys:
         description: The commit whose journeys on two screens and for GIFs are run
         default: ""
+      screens:
+        description: Which second screens
+        default: '[{"side":"right","percent":150},{"side":"left","percent":125},{"side":"right","percent":100},{"side":"right","percent":150,"turn":90},{"side":"right","percent":100,"turn":180},{"side":"left","percent":125,"turn":270}]'
+      gif:
+        description: Also the journey of GIFs
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -103,7 +110,7 @@ jobs:
           exit 0
 
   journey:
-    if: inputs.journeys != ''
+    if: inputs.journeys != '' && inputs.gif
     runs-on: windows-2022
     timeout-minutes: 60
     # continue-on-error: true  # until the journey has shown that it finds mistakes and makes none
@@ -152,17 +159,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {side: right, percent: 150}
-          - {side: left, percent: 125}
-          - {side: right, percent: 100}
-          - {side: right, percent: 150, turn: 90}
-          - {side: right, percent: 100, turn: 180}
-          - {side: left, percent: 125, turn: 270}
+        include: ${{ fromJSON(inputs.screens) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ inputs.journeys }}
+          fetch-depth: 0
+      - name: The commit
+        env:
+          REF: ${{ inputs.journeys }}
+          PATCH: ${{ inputs.patch }}
+        run: |
+          if ($env:PATCH) { copy "probes\patches\$env:PATCH" $env:RUNNER_TEMP\try.patch }
+          git checkout -q $env:REF
+          if ($LASTEXITCODE) { exit 1 }
+          if ($env:PATCH) { git apply --ignore-whitespace $env:RUNNER_TEMP\try.patch; if ($LASTEXITCODE) { exit 1 } }
 
       - name: Build
         run: |
