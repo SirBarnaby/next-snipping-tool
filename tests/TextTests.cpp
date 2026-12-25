@@ -80,14 +80,15 @@ void isPlainlyWritten() {
             line.starts_with(L' ') || line.ends_with(L' ')) {
             complain(name, "has an exclamation mark, a dash or a stray space");
         }
-        // Capitals only at the start of a sentence, and in names.
+        // Capitals only at the start of a sentence, and in names. The app's own is written with them throughout.
+        const bool isName = id == Text::AppName;
         bool starts = true;
         std::size_t place = 0;
         for (const std::wstring& word : wordsOf(line)) {
             place = line.find(word, place);
             // Or right after a quotation mark, where the name of a command stands.
             starts = place == 0 || line[place - 1] == L'"' || (place >= 2 && line[place - 2] == L'.');
-            if (!starts && std::iswupper(static_cast<std::wint_t>(word.front())) && !names.contains(word)) {
+            if (!starts && !isName && std::iswupper(static_cast<std::wint_t>(word.front())) && !names.contains(word)) {
                 complain(name, "has a capital inside a sentence");
             }
             place += word.size();
