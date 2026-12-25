@@ -13,11 +13,7 @@ constexpr wchar_t HighContrast[] = L"Control Panel\\Accessibility\\HighContrast"
 constexpr wchar_t SystemColors[] = L"Control Panel\\Colors";
 constexpr wchar_t Desktop[] = L"Control Panel\\Desktop";
 
-look::Color systemColor(int index, double opacity = 1) noexcept {
-    look::Color color = fromBlueFirst(GetSysColor(index));
-    color.alpha = look::rgb(0, opacity).alpha;
-    return color;
-}
+look::Color systemColor(int index) noexcept { return fromBlueFirst(GetSysColor(index)); }
 
 // The colors of the high contrast theme in use. Nothing is quiet there, and what is chosen has the color
 // that the theme has for that.
@@ -33,8 +29,6 @@ look::Palette highContrastPalette() noexcept {
             .button = back,
             .chosen = systemColor(COLOR_HIGHLIGHT),
             .panelEdge = front,
-            .hover = systemColor(COLOR_HIGHLIGHT, 0.4),
-            .pressed = systemColor(COLOR_HIGHLIGHT, 0.6),
             .chosenText = systemColor(COLOR_HIGHLIGHTTEXT),
             .edge = front};
 }

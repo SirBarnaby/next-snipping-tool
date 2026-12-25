@@ -44,7 +44,7 @@ struct Palette {
     Color button;
     Color chosen;     // the toolbar button in use, in the look the user picked
     Color panelEdge;
-    Color hover;
+    Color hover;  // neither this nor the next in high contrast, where there is a line instead
     Color pressed;
     std::optional<Color> chosenText;  // on `chosen`, if that isn't `text`
     // Around the toolbar, the preview and its buttons. Only high contrast has one, because everything else
