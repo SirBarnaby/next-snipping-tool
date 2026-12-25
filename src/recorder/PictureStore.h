@@ -68,8 +68,8 @@ public:
     // that it touches take room.
     [[nodiscard]] StoredPicture paint(const StoredPicture& picture, const Area& area, const Image& part);
 
-    // Lets go of the memory that only add() needs, about a whole picture. The next one has to be whole
-    // again, and nothing that was added changes.
+    // Lets go of the memory that only adding needs, above all a whole picture. The next one has to be
+    // whole again, and nothing that was added changes.
     void rest() noexcept;
 
     // Each of these pictures, but with what `source` has where the mask is painted. Tiles that

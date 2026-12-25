@@ -367,7 +367,9 @@ void App::dropNotice() {
 // card and a pin, and as long as the GIF can be brought back from the recent ones, if there is room.
 void App::releaseUnneeded() {
     const bool hasCard = troubles_.empty() && !notice_ && saving_.card();
-    const std::uint64_t now = files::Moment::now().fileTime;
+    // Only these can come back, and a tiny recording holds files open like any other.
+    std::vector<SnipNumber> newest = recent();
+    newest.resize(std::min(newest.size(), RecentRemembered));
     const auto letGo = [this](Known& known) {
         known.isReleased = true;
         doors_.recorder.release(known.recording);
@@ -379,8 +381,9 @@ void App::releaseUnneeded() {
         if (isNeeded) {
             continue;
         }
+        const bool canComeBack = std::ranges::find(newest, snip) != newest.end();
         // Without our own copies only what the person has saved is kept.
-        if (isRecent(snip, known, now) && (settings_.keepSnipsForADay || !known.saved.place.empty())) {
+        if (canComeBack && (settings_.keepSnipsForADay || !known.saved.place.empty())) {
             onlyRecent.push_back({.snip = snip, .moment = momentOf(known), .bytes = doors_.recorder.bytesOf(known.recording)});
         } else {
             letGo(known);

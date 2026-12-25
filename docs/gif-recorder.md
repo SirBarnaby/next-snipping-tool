@@ -145,7 +145,7 @@ Nothing under it may have any influence on the GIF: not on its colors, not on it
 
 ### How long the recording is kept
 
-The unedited frames are kept as long as the preview card, a pin or the editor needs them. After that they stay for as long as the GIF can come back from the recent snips, which is a day, so that Edit is there again. All of these together take 1 GB at most, and the oldest go first (`core/KeptRecordings`). With less than 5 GB free on the drive none are kept, and with "Keep copied snips for a day" off only those whose GIF is saved. One that is deleted goes at once, and with the app all of them go.
+The unedited frames are kept as long as the preview card, a pin or the editor needs them. After that they stay for as long as the GIF can come back from the recent snips, so that Edit is there again: for a day, and while it is among the 20 newest that the app remembers. Each one holds up to three handles, whatever its size. All of these together take 1 GB at most, and the oldest go first (`core/KeptRecordings`). With less than 5 GB free on the drive none are kept, and with "Keep copied snips for a day" off only those whose GIF is saved. One that is deleted goes at once, and with the app all of them go.
 
 A GIF whose unedited frames are gone opens from its own file, for example after a restart. The editor's process reads it, so the app never waits. The window shows the first frame as soon as it is there, and after a second it says "Opening the GIF". What is different then:
 
