@@ -35,7 +35,7 @@ jobs:
           $end = (Get-Date).AddMinutes(17)
           for ($i = 1; (Get-Date) -lt $end; $i++) {
             "---- round $i"
-            ctest --test-dir build -C Release -V --parallel 2 -R "EditorProgramTests|EditorWindowTests|WholeAppTests|RecordingsTests" 2>&1 | Out-String -Stream | Where-Object { $_ -match "SLOW WINDOW|^  |failed|sec|has ended|Sanitizer|ERROR" }
+            ctest --test-dir build -C Release -V --parallel 2 -R "EditorProgramTests|EditorWindowTests|WholeAppTests|RecordingsTests" 2>&1 | Out-String -Stream | Where-Object { $_ -match "SLOW WINDOW|^  |failed|sec|has ended|Sanitizer|ERROR|nobody caught" }
           }
           Get-WinEvent -FilterHashtable @{LogName="Application"; StartTime=(Get-Date).AddMinutes(-25)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match "EditorProgram" } | Select-Object -First 6 | Format-List TimeCreated, ProviderName, Message
           exit 0

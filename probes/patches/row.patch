@@ -1,5 +1,5 @@
 diff --git a/tests/EditorProgramTests.cpp b/tests/EditorProgramTests.cpp
-index ef06ed7..4545fb0 100644
+index ef06ed7..f348d37 100644
 --- a/tests/EditorProgramTests.cpp
 +++ b/tests/EditorProgramTests.cpp
 @@ -124,6 +124,7 @@ struct Stage {
@@ -20,3 +20,15 @@ index ef06ed7..4545fb0 100644
          CHECK(found != nullptr);
          return found;
      }
+@@ -276,8 +280,9 @@ struct WholeJourney : Stage {
+     }
+     // Edit on the card, until the window is there.
+     std::pair<Handle, HWND> edit() {
+-        if (!app->card()) {  // on a busy PC its time can be up by now
+-            app->bringBack(app->recentLines().at(0).snip);
++        // On a busy PC the time of the card can be up by now. Right after a recording it is still to come.
++        if (const auto recent = app->recentLines(); !app->card() && !recent.empty()) {
++            app->bringBack(recent.front().snip);
+         }
+         CHECK(offers(Card::Button::Draw));
+         app->pressed(Card::Button::Draw);
