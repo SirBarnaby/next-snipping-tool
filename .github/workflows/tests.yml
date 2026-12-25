@@ -7,51 +7,28 @@ permissions:
   contents: read
 
 jobs:
-  journey:
+  # The setup file of one commit, tried for real, and then as text in the log.
+  setup:
     runs-on: windows-2022
-    timeout-minutes: 75
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: a429fbf30ddc5585efcc336e14a106ca045d97dd
       - name: Build
         run: .\Build.ps1 -SkipTests
-      - name: Make a GIF
-        continue-on-error: true
-        timeout-minutes: 12
+      - name: What it is
         run: |
-          build\probes\Release\GifJourney.exe journey build\Release\Snipping.exe
-          exit $LASTEXITCODE
-      - name: Make a GIF and take pictures on the way
-        continue-on-error: true
-        timeout-minutes: 30
+          git rev-parse HEAD
+          git status --short
+          Get-ChildItem build\Release -Filter *.msi | ForEach-Object { "file: $($_.Name), $($_.Length) bytes, sha256 $((Get-FileHash $_.FullName).Hash)" }
+          "program: $((Get-Item build\Release\Snipping.exe).Length) bytes, sha256 $((Get-FileHash build\Release\Snipping.exe).Hash)"
+      - name: Test the setup file
+        timeout-minutes: 10
+        run: .\probes\setup\Test-Setup.ps1 -Build build
+      - name: The same file as text
         run: |
-          build\probes\Release\GifJourney.exe journey build\probes\Release\SnippingInPictures.exe pictures
-          exit $LASTEXITCODE
-      - name: The same as text
-        if: ${{ !cancelled() }}
-        run: |
-          Compress-Archive -Path journey\* -DestinationPath journey.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\journey.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-
-  looks:
-    runs-on: windows-2022
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Build
-        run: .\Build.ps1 -SkipTests
-      - name: Test
-        continue-on-error: true
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
-      - name: Look at every window in every look
-        continue-on-error: true
-        timeout-minutes: 30
-        run: |
-          build\probes\Release\LooksJourney.exe snips\looks build\probes\Release\SnippingInPictures.exe
-          exit $LASTEXITCODE
-      - name: The same as text
-        if: ${{ !cancelled() }}
-        run: |
-          Compress-Archive -Path snips\looks\* -DestinationPath snips.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+          $file = (Get-ChildItem build\Release -Filter *Setup.msi).FullName
+          "sha256 after the tests $((Get-FileHash $file).Hash)"
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "msi:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
