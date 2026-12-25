@@ -19,6 +19,7 @@
 
 #include "Desktop.h"
 #include "MovingClip.h"
+#include "ShownClip.h"
 
 #include "capture/ScreenCapture.h"
 #include "recorder/FrameRenderer.h"

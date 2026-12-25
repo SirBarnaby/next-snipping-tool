@@ -29,8 +29,8 @@
 // So that the recording can be checked, it has a clock in its upper left corner, made of black and
 // white squares, and a strip below that always has the same color.
 //
-// It never takes the focus or a click, and isn't on the taskbar. It runs in a process of its own
-// and ends after 15 seconds or whatever it is told, whatever becomes of the probe that started it.
+// ShownClip.h shows it. It runs in a process of its own and ends after 15 seconds or whatever it is told,
+// whatever becomes of the probe that started it.
 namespace probe {
 
 inline constexpr wchar_t ClipWindow[] = L"SnippingMovingClip";
@@ -169,66 +169,6 @@ inline Rect placeOfShape(HCURSOR shape) {
     }
     DeleteDC(memory);
     return strangerOn(image, {0, 0, Side, Side}).value_or(Rect{Side / 2, Side / 2, Side / 2, Side / 2}).moved(-Side / 2, -Side / 2);
-}
-
-// Unseen, it does everything else as well. Without a corner it is at the lower right.
-inline int showMovingClip(bool isUnseen, std::chrono::seconds lasts = ClipLasts, std::optional<snip::Point> corner = std::nullopt) {
-    std::thread([lasts] {
-        std::this_thread::sleep_for(lasts);
-        ExitProcess(0);
-    }).detach();
-
-    const Image photo = photoForClip();
-    WNDCLASSW description{};
-    description.lpfnWndProc = [](HWND window, UINT message, WPARAM wide, LPARAM data) -> LRESULT {
-        return message == WM_NCHITTEST ? HTTRANSPARENT : DefWindowProcW(window, message, wide, data);
-    };
-    description.hInstance = GetModuleHandleW(nullptr);
-    description.lpszClassName = ClipWindow;
-    RegisterClassW(&description);
-    RECT work{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    const snip::Point at = corner.value_or(snip::Point{work.right - ClipWidth - 16, work.bottom - ClipHeight - 16});
-    HWND const window = CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, ClipWindow, L"", WS_POPUP,
-        at.x, at.y, ClipWidth, ClipHeight, nullptr, nullptr,
-        description.hInstance, nullptr);
-    if (!window) {
-        return 1;
-    }
-    if (isUnseen) {
-        const BOOL yes = TRUE;
-        DwmSetWindowAttribute(window, DWMWA_CLOAK, &yes, sizeof yes);
-    }
-    SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
-    ShowWindow(window, SW_SHOWNOACTIVATE);
-
-    BITMAPINFO format{};
-    format.bmiHeader = {sizeof(BITMAPINFOHEADER), ClipWidth, -ClipHeight, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-    HDC const screen = GetDC(window);
-    HDC const memory = CreateCompatibleDC(screen);
-    void* bits = nullptr;
-    SelectObject(memory, CreateDIBSection(memory, &format, DIB_RGB_COLORS, &bits, nullptr, 0));
-
-    Image picture(ClipWidth, ClipHeight);
-    const auto start = snip::now();
-    int frames = 0;
-    while (snip::now() - start < lasts - std::chrono::milliseconds(500)) {
-        paintClip(picture, 0, 0, photo, frames, snip::now());
-        std::memcpy(bits, picture.pixels().data(), picture.pixels().size());
-        BitBlt(screen, 0, 0, ClipWidth, ClipHeight, memory, 0, 0, SRCCOPY);
-        DwmFlush();  // until the screen has shown it
-        ++frames;
-        MSG message;
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            DispatchMessageW(&message);
-        }
-    }
-    const std::chrono::duration<double> took = snip::now() - start;
-    std::printf("moving clip: %d pictures in %.1f s, %.1f a second\n", frames, took.count(), frames / took.count());
-    std::fflush(stdout);
-    DestroyWindow(window);
-    return 0;
 }
 
 }  // namespace probe
