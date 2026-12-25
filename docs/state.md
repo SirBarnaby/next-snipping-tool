@@ -1,6 +1,6 @@
 # State on 25 December 2026
 
-Version 1.0, "The Next Snipping Tool", ready for its first installation. `.\Build.ps1` builds it and runs 91 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+Version 1.0 of "The Next Snipping Tool" is out, and this is 1.0.1, its first update. `.\Build.ps1` builds it and runs 91 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
