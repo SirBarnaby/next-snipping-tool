@@ -73,6 +73,24 @@ jobs:
           Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter *.lnk | ForEach-Object Name
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match 'Snipping' } | Format-List DisplayName, DisplayVersion, Publisher, EstimatedSize
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' | Format-List Snipping
+          # Whether Start finds it by a part of its name, if Start works on this machine at all.
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class Keys { [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra); }'
+          function Save-Screen($name) {
+            $all = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = New-Object Drawing.Bitmap $all.Width, $all.Height
+            ([Drawing.Graphics]::FromImage($picture)).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+            $picture.Save("$PWD\$name.png")
+            "png:$name" ; $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\$name.png"))
+            for ($i = 0; $i -lt $text.Length; $i += 4000) { "p64:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+          }
+          Save-Screen 'after setup'
+          Set-Service WSearch -StartupType Manual; Start-Service WSearch; Start-Sleep 5
+          [Keys]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero); [Keys]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero); Start-Sleep 3
+          foreach ($c in 'snip'.ToUpper().ToCharArray()) { [Keys]::keybd_event([byte]$c, 0, 0, [UIntPtr]::Zero); [Keys]::keybd_event([byte]$c, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200 }
+          Start-Sleep 6
+          Save-Screen 'start'
+          [Keys]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [Keys]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
           $msi = Start-Process msiexec.exe -ArgumentList "/x `"$setup`" /qn" -PassThru -Wait
           "removed: $($msi.ExitCode)"
       - name: The same file as text
