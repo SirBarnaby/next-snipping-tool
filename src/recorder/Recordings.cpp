@@ -1,8 +1,8 @@
 #include "recorder/Recordings.h"
 
+#include "core/RecordingNumber.h"
 #include "recorder/RecorderBar.h"
 #include "recorder/RecordingFiles.h"
-#include "recorder/RecordingNumber.h"
 #include "recorder/editor/AppLink.h"
 #include "recorder/editor/SharedRecording.h"
 #include "recorder/gif/GifFrames.h"

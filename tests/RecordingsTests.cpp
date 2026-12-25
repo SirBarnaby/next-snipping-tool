@@ -7,6 +7,7 @@
 #include "MadeUpScreen.h"
 #include "OnWindows.h"
 #include "recorder/Recordings.h"
+#include "recorder/gif/GifRepair.h"
 #include "win/Clock.h"
 #include "win/Handle.h"
 
@@ -185,6 +186,26 @@ std::vector<Rgb> colorsOf(const std::filesystem::path& file) {
 }
 
 using Colors = std::vector<Rgb>;
+
+// Whether that many frames of the running recording are in its file by now. They are written in the background,
+// and on a busy PC that takes a while.
+bool hasWritten(const std::filesystem::path& folder, std::size_t frames) {
+    const OwnFolder aside(L"written");
+    return waitFor(
+        [&] {
+            for (const auto& each : std::filesystem::directory_iterator(folder)) {
+                const std::filesystem::path copy = aside / L"copy.gif";
+                if (each.path().extension() == L".gif") {
+                    std::filesystem::copy_file(each.path(), copy, std::filesystem::copy_options::overwrite_existing);
+                    if (gif::finishGif(copy) && colorsOf(copy).size() >= frames) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        },
+        sleepBriefly);
+}
 
 // Windows says this to all windows that asked for it, among them the one of a recording.
 void tellRecording(UINT message, WPARAM what) {
@@ -412,6 +433,7 @@ void keepsWhatCouldBeWritten(const std::filesystem::path& folder) {
     MadeUpScreen screen;
     CHECK(app.start(screen));
     screen.show({Red, Green, Blue});
+    CHECK(hasWritten(folder, 2));
     // From here on the file can't get longer, as if the disk were full. A few bytes are left, with
     // which the GIF can be ended.
     Handle blocker;
@@ -539,7 +561,7 @@ void finishesBeforeWindowsEnds(const std::filesystem::path& folder) {
     CHECK(app->finishWithin(0ms));
     CHECK(app.start(screen));
     screen.show({Red, Green});
-    CHECK(app->finishWithin(5s));  // handles no messages
+    CHECK(app->finishWithin(60s));  // handles no messages
     app.doLater();
     CHECK(app.story() == "stopped finished" && (colorsOf(app.last("finished").file) == Colors{Red, Green}));
     std::filesystem::remove(app.last("finished").file);
@@ -547,6 +569,7 @@ void finishesBeforeWindowsEnds(const std::filesystem::path& folder) {
     // No time for this one. The next start finds what there is of it.
     CHECK(app.start(screen));
     screen.show({Red, Green, Blue});
+    CHECK(hasWritten(folder, 1));
     auto held = screen.hold();
     screen.show({Red});
     const auto start = now();

@@ -27,8 +27,11 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
+#include <vector>
 
 namespace snip::app {
 
@@ -110,9 +113,10 @@ class Editors {
 public:
     using Opened = std::function<void(std::uint64_t recording, bool isSnip)>;
     using Ended = std::function<void(std::uint64_t recording, bool wasSnip, bool crashed)>;
-    // `opened` is called on the thread that makes this, once the window can be seen, and `ended` on a
-    // thread of Windows' own.
-    Editors(Opened opened, Ended ended) : opened_(std::move(opened)), ended_(std::move(ended)) { all_ = this; }
+    // From any thread: does something on the one that makes this.
+    using Later = std::function<void(std::function<void()>)>;
+    // `opened` is called once the window can be seen, and `ended` when nothing is held of that process any more.
+    Editors(Opened opened, Ended ended, Later later) : opened_(std::move(opened)), ended_(std::move(ended)), later_(std::move(later)) { all_ = this; }
     ~Editors() {
         for (const auto& each : open_) {
             stopWaiting(*each);
@@ -128,14 +132,7 @@ public:
             comesForward(recording, isSnip);
             return;
         }
-        std::erase_if(open_, [](const auto& each) {
-            const bool isOver = WaitForSingleObject(each->process.get(), 0) == WAIT_OBJECT_0;
-            if (isOver) {
-                stopWaiting(*each);
-            }
-            return isOver;
-        });
-        auto editor = std::make_unique<Open>(Open{.recording = recording, .isSnip = isSnip, .process = std::move(process), .ended = &ended_});
+        auto editor = std::make_unique<Open>(Open{.recording = recording, .isSnip = isSnip, .process = std::move(process), .later = &later_});
         const DWORD number = GetProcessId(editor->process.get());
         editor->shown.reset(SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, onShown, number, 0, WINEVENT_OUTOFCONTEXT));
         if (!RegisterWaitForSingleObject(&editor->wait, editor->process.get(), onEnd, editor.get(), INFINITE,
@@ -160,7 +157,7 @@ private:
         std::uint64_t recording;
         bool isSnip;
         Handle process;
-        const Ended* ended;
+        const Later* later;
         HANDLE wait = nullptr;
         Owned<HWINEVENTHOOK, UnhookWinEvent> shown = nullptr;  // until its window is there
     };
@@ -182,11 +179,25 @@ private:
         }
     }
 
+    // On a thread of Windows' own.
     static void CALLBACK onEnd(void* data, BOOLEAN) {
-        const Open& editor = *static_cast<const Open*>(data);
-        DWORD code = 0;
-        GetExitCodeProcess(editor.process.get(), &code);
-        (*editor.ended)(editor.recording, editor.isSnip, code != 0);
+        (*static_cast<const Open*>(data)->later)([] {
+            if (all_) {
+                all_->letGoOfEnded();
+            }
+        });
+    }
+    void letGoOfEnded() {
+        const auto isOpen = [](const auto& each) { return WaitForSingleObject(each->process.get(), 0) == WAIT_TIMEOUT; };
+        const auto firstEnded = std::ranges::stable_partition(open_, isOpen).begin();
+        const std::vector<std::unique_ptr<Open>> over(std::make_move_iterator(firstEnded), std::make_move_iterator(open_.end()));
+        open_.erase(firstEnded, open_.end());
+        for (const auto& each : over) {
+            stopWaiting(*each);
+            DWORD code = 0;
+            GetExitCodeProcess(each->process.get(), &code);
+            ended_(each->recording, each->isSnip, code != 0);
+        }
     }
     // Also waits for a call that is under way.
     static void stopWaiting(const Open& editor) noexcept { UnregisterWaitEx(editor.wait, INVALID_HANDLE_VALUE); }
@@ -194,6 +205,7 @@ private:
     static inline Editors* all_ = nullptr;  // there is one
     Opened opened_;
     Ended ended_;
+    Later later_;
     std::vector<std::unique_ptr<Open>> open_;
 };
 
@@ -254,9 +266,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
     const ExplorerMenu explorerMenu(setup.classes);
     SettingsDoor settings(setup);
     Editors editors([&app](std::uint64_t recording, bool isSnip) { app->editorOpened(recording, isSnip); },
-                    [&app](std::uint64_t recording, bool wasSnip, bool crashed) {
-                        app->later([&app, recording, wasSnip, crashed] { app->editorEnded(recording, crashed, wasSnip); });
-                    });
+                    [&app](std::uint64_t recording, bool wasSnip, bool crashed) { app->editorEnded(recording, crashed, wasSnip); },
+                    [&app](std::function<void()> work) { app->later(std::move(work)); });
     // The same keys start a recording and stop it.
     const auto pressGifKeys = [&recordings, &snips] {
         if (!recordings->stop(now()) && snips) {

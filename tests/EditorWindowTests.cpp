@@ -457,9 +457,9 @@ void takesKeysAsSoonAsItIsOpen() {
     const auto picture = part<xaml::Controls::Border>(content, L"PicturePlace").Child().as<xaml::Controls::Control>();
     CHECK(editor.until([&] { return picture.FocusState() != xaml::FocusState::Unfocused; }));
     pressKey(window, VK_DELETE);
-    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }, 5s));
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }));
     pressKey(window, VK_RIGHT);
-    CHECK(editor.until([&] { return editor.model().current() == 1; }, 5s));
+    CHECK(editor.until([&] { return editor.model().current() == 1; }));
 }
 
 // Beside the buttons, on the picture, or wherever else there is nothing to click on.
@@ -472,19 +472,19 @@ void takesKeysAfterAClickOnNothing() {
     CHECK(editor.until([&] { return picture.FocusState() != xaml::FocusState::Unfocused; }));
     clickOnNothing(content);
     pressKey(window, VK_DELETE);
-    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }, 5s));
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }));
     clickOnNothing(content);
     pressKey(window, 'Z', {VK_CONTROL});
-    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 4; }, 5s));
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 4; }));
     clickOnNothing(content);
     pressKey(window, VK_END);  // which a scrolling area would use for itself
-    CHECK(editor.until([&] { return editor.model().current() == 3; }, 5s));
+    CHECK(editor.until([&] { return editor.model().current() == 3; }));
     clickOnNothing(content);
     pressKey(window, VK_SPACE);  // and this is for no button
-    CHECK(editor.until([&] { return editor.model().isPlaying(); }, 5s));
+    CHECK(editor.until([&] { return editor.model().isPlaying(); }));
     clickOnNothing(content);
     pressKey(window, VK_SPACE);
-    CHECK(editor.until([&] { return !editor.model().isPlaying(); }, 5s));
+    CHECK(editor.until([&] { return !editor.model().isPlaying(); }));
     CHECK(editor.model().clip().frames.size() == 4);
 
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Freeze part of the picture"); }));
@@ -493,10 +493,10 @@ void takesKeysAfterAClickOnNothing() {
     CHECK(editor.model().look(Command::Undo).isOn);
     clickOnNothing(content);
     pressKey(window, 'Z', {VK_CONTROL});
-    CHECK(editor.until([&] { return !editor.model().look(Command::Undo).isOn; }, 5s));
+    CHECK(editor.until([&] { return !editor.model().look(Command::Undo).isOn; }));
     clickOnNothing(content);
     pressKey(window, VK_ESCAPE);
-    CHECK(editor.until([&] { return editor.model().mode() == Mode::Usual; }, 5s));
+    CHECK(editor.until([&] { return editor.model().mode() == Mode::Usual; }));
 }
 
 // The end of a short GIF leaves room in the strip, and a click there must not get to the list.

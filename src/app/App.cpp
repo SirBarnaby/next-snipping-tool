@@ -116,7 +116,7 @@ App::App(Places places, Doors doors)
             dropWhatWasHidden();
         });
     });
-    files_ = std::make_unique<files::SnipFiles>(places_.ownFolder, fileEvents(), files::writeNew, places_.usualFolder.path);
+    files_ = std::make_unique<files::SnipFiles>(places_.ownFolder, fileEvents(), places_.write, places_.usualFolder.path);
     next_ = files_->firstFreeNumber();
     const auto know = [this](SnipNumber snip, const auto& old) -> Known& {
         const bool isGif = old.recording != 0;
@@ -367,7 +367,9 @@ void App::dropNotice() {
 // card and a pin, and as long as the GIF can be brought back from the recent ones, if there is room.
 void App::releaseUnneeded() {
     const bool hasCard = troubles_.empty() && !notice_ && saving_.card();
-    const std::uint64_t now = files::Moment::now().fileTime;
+    // Only these can come back, and a tiny recording holds files open like any other.
+    std::vector<SnipNumber> newest = recent();
+    newest.resize(std::min(newest.size(), RecentRemembered));
     const auto letGo = [this](Known& known) {
         known.isReleased = true;
         doors_.recorder.release(known.recording);
@@ -379,8 +381,9 @@ void App::releaseUnneeded() {
         if (isNeeded) {
             continue;
         }
+        const bool canComeBack = std::ranges::find(newest, snip) != newest.end();
         // Without our own copies only what the person has saved is kept.
-        if (isRecent(snip, known, now) && (settings_.keepSnipsForADay || !known.saved.place.empty())) {
+        if (canComeBack && (settings_.keepSnipsForADay || !known.saved.place.empty())) {
             onlyRecent.push_back({.snip = snip, .moment = momentOf(known), .bytes = doors_.recorder.bytesOf(known.recording)});
         } else {
             letGo(known);
@@ -890,14 +893,11 @@ void App::saveFromEditor(const link::Message& message, HWND from, std::function<
         known.isReleased = !doors_.recorder.keep(known.recording);  // its card comes again, with Edit
     }
     // What we know counts more than what the editor was told, since it may have been moved.
-    SavedFile before = known.saved.place.empty() ? message.saved : known.saved;
-    if (!message.saved.place.empty() && message.saved.stamp == 0) {
-        before.stamp = 0;  // it had only a part of that file, so this one must not go over it
-    }
+    const SavedFile before = known.saved.place.empty() ? message.saved : known.saved;
     const files::Moment now = files::Moment::now();
     if (!before.place.empty()) {
         saving_.saveAgain(snip, folderAt(folderOf(before.place)));
-        files_->saveAgain(snip, known.recording, message.file, before, now);
+        files_->saveAgain(snip, known.recording, message.file, before, now, message.isPart);
         update();
         return;
     }
@@ -907,7 +907,7 @@ void App::saveFromEditor(const link::Message& message, HWND from, std::function<
         known.picture.reset();  // it comes with its file
     }
     shown_ = newest_ = snip;
-    files_->addFile(snip, known.recording, message.file, stemFor(known, now), now, job.folder);
+    files_->addFile(snip, known.recording, message.file, stemFor(known, now), now, job.folder, message.isPart);
     update();
 }
 

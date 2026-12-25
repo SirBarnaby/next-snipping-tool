@@ -1030,6 +1030,42 @@ void keepsRecordingsForTheRecentOnes() {
     CHECK(!isLetGo(6) && tested.app.pins().find(last));
 }
 
+// Each one holds files open, however small it is, so nobody pays for those that can't come back any more.
+void keepsRecordingsOnlyWhileTheyAreRemembered() {
+    const Place place(L"keptfew");
+    Tested tested(place);
+    const auto snips = [&](std::size_t count) {
+        for (std::size_t i = 0; i < count; ++i) {
+            const SnipNumber snip = tested.snip();
+            CHECK(tested.waitFor([&] {
+                const auto lines = tested.app.recentLines();
+                return !lines.empty() && lines.front().snip == snip;
+            }));
+        }
+        tested.app.cardClosed();
+    };
+    const auto record = [&](std::uint64_t recording) {
+        const SnipNumber gif = tested.app.gifTaken(recording, place.gif("a"), stillOf(1), {10, 10, 50, 40});
+        CHECK(tested.waitFor([&] { return tested.shown().find(L"[Edit]") != std::wstring::npos && tested.board->holds() == gif; }));
+        return gif;
+    };
+    (void)record(1);
+    const SnipNumber pinned = record(2);
+    tested.app.pressed(Button::Pin);
+    snips(RecentRemembered - 2);
+    CHECK(tested.released.empty());
+    snips(1);
+    CHECK(tested.released == std::vector<std::uint64_t>{1});
+    // A pin stays on the screen, and Edit on it.
+    snips(3);
+    const auto* const pin = tested.app.pins().find(pinned);
+    CHECK(pin && tested.released.size() == 1);
+    if (pin) {
+        SendMessageW(pin->window(), WM_LBUTTONDBLCLK, 0, 0);
+    }
+    CHECK(tested.waitFor([&] { return tested.released == std::vector<std::uint64_t>{1, 2}; }));
+}
+
 // Without our own copies only what lies in a folder of the person's can come back.
 void keepsOnlySavedRecordingsWithoutCopies() {
     const Place place(L"keptsaved");
@@ -1879,6 +1915,7 @@ int main() {
     stepsAsideForItsEditor();
     makesRoomForARecording();
     keepsRecordingsForTheRecentOnes();
+    keepsRecordingsOnlyWhileTheyAreRemembered();
     keepsOnlySavedRecordingsWithoutCopies();
     aRecordingThatComesToNothing();
     keepsNoCopyIfNotAsked();

@@ -9,6 +9,7 @@
 #include "GifSamples.h"
 #include "Narrator.h"
 #include "OnWindows.h"
+#include "OwnLoad.h"
 #include "app/Program.h"
 #include "app/Shell.h"
 #include "capture/Screen.h"
@@ -32,6 +33,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -520,9 +522,107 @@ void finishesBeforeItExits(const graphics::Device& chip) {
     CHECK(program.leftInRecordings() == 0);
 }
 
+// In a process of its own, because Narrator's side of it holds handles too, which this one counts.
+constexpr const wchar_t* PressWord = L"press";
+int pressIn(HWND window, const std::vector<std::wstring>& buttons) {
+    const auto wait = [](const auto& holds) { test::waitFor(holds, sleepBriefly, 200000); };
+    return asNarrator(window, wait, [&](const Reader& reader) {
+        return std::ranges::all_of(buttons, [&](const std::wstring& each) { return reader.press(each); });
+    }) ? 0 : 1;
+}
+
+// A GIF that can't come back any more leaves nothing, and one that can hardly anything.
+void letsGoOfOldGifs(const graphics::Device& chip) {
+    Program program(L"old", chip);
+    chooseFolder(program);
+    program.desk.show({White});
+    std::size_t gifs = 0;
+    const auto record = [&] {
+        program.desk.show({White});
+        program.record({6080, 250, 6560, 560});
+        program.desk.show({Red, Green});
+        program.stop();
+        ++gifs;
+        CHECK(program.until([&] { return program.saved().size() == gifs; }) && program.says(L"Saved to Client work"));
+    };
+    const auto wholeGifs = [&] {
+        return std::ranges::count_if(program.saved(), [](const fs::path& each) { return colorsOf(each).size() == 3; });
+    };
+    const auto edit = [&] {
+        const auto whole = wholeGifs();
+        program.click(Button::Draw);
+        HWND window = nullptr;
+        CHECK(program.until([&] { return (window = editorWindow(GetCurrentProcessId())) != nullptr; }));
+        const Handle narrator = app::startSelf(std::wstring(PressWord) + L" " + std::to_wstring(reinterpret_cast<std::uintptr_t>(window)) + L" \"Delete frame\" Save");
+        CHECK(program.until([&] { return WaitForSingleObject(narrator.get(), 0) == WAIT_OBJECT_0; }) && exitCodeOf(narrator) == 0);
+        CHECK(program.until([&] { return wholeGifs() == whole - 1; }));
+        PostMessageW(window, WM_CLOSE, 0, 0);
+        CHECK(program.until([&] { return !IsWindow(window); }));
+    };
+    const auto takeSnips = [&](std::size_t count) {
+        const std::size_t wanted = program.saved(L".png").size() + count;
+        for (int i = 0; i < static_cast<int>(count); ++i) {
+            program.pressInView(Kind::Prepare);
+            program.pressInView(Kind::Snip);
+            program.drag({6300, 300, 6400 + i, 350});
+            program.pressInView(Kind::Release);
+        }
+        CHECK(program.until([&] { return program.saved(L".png").size() == wanted; }));
+    };
+    struct Load {
+        int handles = 0;  // of files, of memory that is shared, and of processes
+        double megabytes = 0;
+    };
+    // Without a card, on which a GIF plays, and the least it comes to. For a moment there is always something more, such as a picture on its way to a file.
+    const auto atRest = [&] {
+        program.on([](const auto& all) { all.app.cardClosed(); });
+        const auto now = [] { return Load{.handles = openHandles({L"File", L"Section", L"Process"}), .megabytes = heapMb()}; };
+        Load least = now();
+        for (int i = 0; i < 20; ++i) {
+            Sleep(100);
+            const Load next = now();
+            least = {.handles = std::min(least.handles, next.handles), .megabytes = std::min(least.megabytes, next.megabytes)};
+        }
+        return least;
+    };
+
+    // By then all that Windows loads for it is there.
+    record();
+    edit();
+    takeSnips(RecentRemembered);
+    CHECK(program.until([&] { return program.leftInRecordings() == 0; }));
+    const Load before = atRest();
+    constexpr int More = 12;
+    constexpr int Edited = 4;
+    for (int i = 0; i < More; ++i) {
+        record();
+        if (i < Edited) {
+            edit();
+        }
+    }
+    const Load kept = atRest();
+    CHECK(program.leftInRecordings() == More + Edited);
+    takeSnips(RecentRemembered);
+    CHECK(program.until([&] { return program.leftInRecordings() == 0; }));
+    const Load after = atRest();
+    std::printf("%d GIFs: %+d handles and %+.2f MB while they can come back, then %+d and %+.2f MB\n", More, kept.handles - before.handles,
+                kept.megabytes - before.megabytes, after.handles - before.handles, after.megabytes - before.megabytes);
+    CHECK(before.handles > 0);
+    // Its pictures, and the editor's with the list of them. Windows opens and closes some for itself.
+    constexpr int OfWindows = 6;
+    CHECK(kept.handles - before.handles <= More + 2 * Edited + OfWindows);
+    CHECK(after.handles - before.handles <= OfWindows);
+    // One picture of each would be 7, and one or two may be on their way somewhere.
+    CHECK(kept.megabytes - before.megabytes < 3);
+    CHECK(after.megabytes - before.megabytes < 3);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc > 2 && std::wstring_view(argv[1]) == PressWord) {
+        return pressIn(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(std::stoull(argv[2]))), {argv + 3, argv + argc});
+    }
     if (argc > 1) {
         const std::vector<std::wstring> words(argv + 2, argv + argc);
         return app::run(readStartOrder(words), setupFor(argv[1]));
@@ -541,5 +641,6 @@ int wmain(int argc, wchar_t** argv) {
     copiesWithoutAFolder(chip);
     recordsWhereAWindowWas(chip);
     finishesBeforeItExits(chip);
+    letsGoOfOldGifs(chip);
     return checkResult();
 }

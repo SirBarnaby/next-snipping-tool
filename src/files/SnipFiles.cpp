@@ -1,5 +1,6 @@
 #include "files/SnipFiles.h"
 
+#include "core/RecordingNumber.h"
 #include "core/WaitingNote.h"
 #include "files/Png.h"
 #include "win/Com.h"
@@ -191,12 +192,12 @@ void SnipFiles::add(SnipNumber snip, std::shared_ptr<const Image> picture, std::
 }
 
 void SnipFiles::addFile(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring stem, Moment taken,
-                        std::optional<Folder> folder) {
-    hand([this, snip, recording, file = std::move(file), stem = std::move(stem), taken, folder = std::move(folder)] {
+                        std::optional<Folder> folder, bool isPart) {
+    hand([this, snip, recording, file = std::move(file), stem = std::move(stem), taken, folder = std::move(folder), isPart] {
         Item& item = items_[snip];
         if (folder && !item.saved.place.empty()) {
             // It got its file while this one was on its way, and nobody could know that yet.
-            replaceSaved(snip, recording, file, Saved(item.saved), taken);
+            replaceSaved(snip, recording, file, Saved(item.saved), taken, isPart);
             return;
         }
         const bool isNew = item.ownFile.empty() && !item.picture;
@@ -204,11 +205,7 @@ void SnipFiles::addFile(SnipNumber snip, std::uint64_t recording, std::wstring f
         if (!takeIn(snip, next, isNew ? Version::Taken : Version::Changed, file, folder ? &*folder : nullptr)) {
             return;  // the version before is still safe
         }
-        if (!item.ownFile.empty()) {
-            dropNote(item.ownFile);  // the new one waits for the folder in its place
-        }
-        item = std::move(next);
-        dropWaiting(snip, recording);
+        takeOver(snip, std::move(next), isPart);
         if (folder) {
             deliver(snip, item, *folder);
         }
@@ -241,19 +238,19 @@ void SnipFiles::save(const SaveJob& job) {
 }
 
 void SnipFiles::saveAgain(SnipNumber snip, std::uint64_t recording, std::wstring file, const Saved& before,
-                          Moment changed) {
-    hand([this, snip, recording, file = std::move(file), before, changed] {
-        replaceSaved(snip, recording, file, before, changed);
+                          Moment changed, bool isPart) {
+    hand([this, snip, recording, file = std::move(file), before, changed, isPart] {
+        replaceSaved(snip, recording, file, before, changed, isPart);
     });
 }
 
 void SnipFiles::replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& given,
-                             Moment changed) {
+                             Moment changed, bool isPart) {
     // It may have been saved or moved once more while this one was on its way.
     const Saved known = items_[snip].saved;
     Saved before = known.place.empty() ? given : known;
-    if (given.stamp == 0) {
-        before.stamp = 0;  // whoever made this one had only a part of that file
+    if (isPart) {
+        before.stamp = 0;  // so it is another file, which is not written over
     }
     Item next{.picture = {},
               .stem = stemOf(before.place),
@@ -265,14 +262,42 @@ void SnipFiles::replaceSaved(SnipNumber snip, std::uint64_t recording, const std
     if (!takeIn(snip, next, Version::Changed, file, &folder)) {
         return;  // the version before is still safe
     }
-    // The new version takes over, also from one that was still waiting.
+    takeOver(snip, std::move(next), isPart);
+    deliverAgain(snip, items_[snip]);
+}
+
+// A new version goes on in the place of the one before, also of one that was still waiting for the folder.
+void SnipFiles::takeOver(SnipNumber snip, Item next, bool isPart) {
     Item& item = items_[snip];
-    if (!item.ownFile.empty()) {
+    next.whole = std::move(item.whole);
+    if (isPart && !next.whole && item.saved.place.empty() && !item.ownFile.empty() && waits(item.ownFile)) {
+        // After the next start it is a GIF of its own. With the same number a later version of this one would
+        // take its place.
+        if (auto itsNote = readNote(wordsIn(item.ownFile + NoteEnding))) {
+            itsNote->recording = newRecordingNumber();
+            (void)writeWords(item.ownFile + NoteEnding, write(*itsNote));
+        }
+        next.whole = {.ownFile = item.ownFile, .stem = item.stem, .fileTime = item.fileTime};
+    } else if (!item.ownFile.empty()) {
         dropNote(item.ownFile);
     }
     item = std::move(next);
-    dropWaiting(snip, recording);
-    deliverAgain(snip, item);
+    dropWaiting(snip, item.recording);
+}
+
+// If the app ends before this has worked, its note takes care of it at the next start.
+DWORD SnipFiles::deliverWhole(Item& item, const std::wstring& folder) {
+    const auto bytes = item.whole ? readWhole(item.whole->ownFile) : std::nullopt;
+    if (bytes) {
+        const std::wstring& ownFile = item.whole->ownFile;
+        const Written file = writeInto(folder, item.whole->stem, endingOf(ownFile), *bytes, item.whole->fileTime, write_);
+        if (file.error != ERROR_SUCCESS) {
+            return file.error;
+        }
+        dropNote(ownFile);
+    }
+    item.whole.reset();
+    return ERROR_SUCCESS;
 }
 
 // A place in our own folder that nothing has. Only this thread puts anything there.
@@ -412,8 +437,10 @@ void SnipFiles::deliver(SnipNumber snip, Item& item, const Folder& folder) {
         // It may have got there right before the crash, so that only its note is left.
         isThere = isSameTime(stampOf(wanted), item.fileTime) && sizeOf(wanted) == bytes.size() && readWhole(wanted) == bytes;
     }
-    const Written file = isThere ? Written{.error = ERROR_SUCCESS, .path = wanted}
-                                 : writeInto(folder.path, item.stem, ending, bytes, item.fileTime, write_);
+    Written file{.error = deliverWhole(item, folder.path), .path = wanted};
+    if (file.error == ERROR_SUCCESS && !isThere) {
+        file = writeInto(folder.path, item.stem, ending, bytes, item.fileTime, write_);
+    }
     isDelivering_ = false;
     tell(snip, item, file, folder.path);
 }
@@ -439,8 +466,10 @@ void SnipFiles::deliverAgain(SnipNumber snip, Item& item) {
     }
     isDelivering_ = true;
     const std::uint64_t there = stampOf(item.saved.place);
-    Written file;
-    if (there == item.saved.stamp && there != 0) {
+    Written file{.error = deliverWhole(item, folder), .path = {}};
+    if (file.error != ERROR_SUCCESS) {
+        // Both wait for the folder now.
+    } else if (there == item.saved.stamp && there != 0) {
         file = writeOver(item.saved.place, *bytes, item.fileTime, write_);
     } else {
         // Someone has changed it, put another one there or taken it away.

@@ -7,7 +7,7 @@ namespace snip::link {
 namespace {
 
 // Changes whenever the meaning of a message does.
-constexpr std::uint32_t Version = 0x534E0008;
+constexpr std::uint32_t Version = 0x534E0009;
 constexpr std::size_t LongestFile = 32768;  // as long as a path can be in Windows
 
 struct Header {
@@ -24,6 +24,7 @@ struct Header {
     std::uint8_t isCopy;
     std::uint8_t isLost;
     std::uint8_t hides;
+    std::uint64_t isPart;  // as long as this, so that there is no gap in which anything could be
 };
 
 }  // namespace
@@ -41,7 +42,8 @@ std::vector<std::byte> pack(const Message& message) {
                         .isSnip = static_cast<std::uint8_t>(message.isSnip),
                         .isCopy = static_cast<std::uint8_t>(message.isCopy),
                         .isLost = static_cast<std::uint8_t>(message.isLost),
-                        .hides = static_cast<std::uint8_t>(message.hides)};
+                        .hides = static_cast<std::uint8_t>(message.hides),
+                        .isPart = message.isPart ? 1U : 0U};
     const std::wstring letters = message.file + message.saved.place;
     std::vector<std::byte> bytes(sizeof header + letters.size() * sizeof(wchar_t));
     std::memcpy(bytes.data(), &header, sizeof header);
@@ -57,7 +59,7 @@ std::optional<Message> unpack(std::span<const std::byte> bytes) {
     std::memcpy(&header, bytes.data(), sizeof header);
     const auto letters = bytes.subspan(sizeof header);
     if (header.version != Version || header.what > static_cast<std::uint32_t>(Message::What::EndEditor) ||
-        header.isSnip > 1 || header.isCopy > 1 || header.isLost > 1 || header.hides > 1 || header.why > static_cast<std::uint32_t>(SaveFailure::FileInUse) || header.fileLetters > LongestFile ||
+        header.isSnip > 1 || header.isCopy > 1 || header.isLost > 1 || header.hides > 1 || header.isPart > 1 || header.why > static_cast<std::uint32_t>(SaveFailure::FileInUse) || header.fileLetters > LongestFile ||
         header.placeLetters > LongestFile ||
         letters.size() != (std::size_t{header.fileLetters} + header.placeLetters) * sizeof(wchar_t)) {
         return std::nullopt;
@@ -71,6 +73,7 @@ std::optional<Message> unpack(std::span<const std::byte> bytes) {
                    .isCopy = header.isCopy == 1,
                    .isLost = header.isLost == 1,
                    .hides = header.hides == 1,
+                   .isPart = header.isPart == 1,
                    .file = both.substr(0, header.fileLetters),
                    .saved = {.place = both.substr(header.fileLetters), .stamp = header.stamp},
                    .edited = {.pictures = header.editedPictures, .list = header.editedList}};

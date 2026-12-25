@@ -1,9 +1,11 @@
 #include "Check.h"
 #include "GifSamples.h"
+#include "OwnLoad.h"
 #include "recorder/PictureStore.h"
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <new>
 #include <span>
@@ -76,6 +78,27 @@ void canStillBeReadWhileItRests() {
     CHECK(sameColors(read, second));
     store.read(stored, store.area(), read);
     CHECK(sameColors(read, first));
+}
+
+// A recording that is kept for Edit needs its pictures and nothing else. While it was made the store had a whole
+// one of them in memory.
+void holdsLittleWhileItRests() {
+    constexpr double PictureMb = 3840.0 * 2160 * 4 / 1024 / 1024;
+    Image picture = plain(3840, 2160, 0x202020);
+    PictureStore store(3840, 2160);
+    std::vector<StoredPicture> all;
+    for (Rgb color = 0; color < 40; ++color) {
+        setColor(picture, 5, color);
+        all.push_back(store.add(picture));
+    }
+    const double before = privateMb();
+    store.rest();
+    const double after = privateMb();
+    std::printf("a store at rest: %.1f MB less\n", before - after);
+    CHECK(before - after > PictureMb * 0.95);
+    Image read(3840, 2160);
+    store.read(all.back(), store.area(), read);
+    CHECK(sameColors(read, picture));
 }
 
 void keepsTheSameTileOnce() {
@@ -258,6 +281,7 @@ void refusesAnotherSize() {
 int main() {
     givesBackEveryPicture();
     canStillBeReadWhileItRests();
+    holdsLittleWhileItRests();
     keepsTheSameTileOnce();
     sharesTheListsOfTiles();
     packsFlatPicturesSmall();

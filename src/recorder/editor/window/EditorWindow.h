@@ -33,6 +33,7 @@ public:
         FinishedGif::NewFile newFile;
         std::function<SaveDesk::Offer(const Clip& clip, std::uint64_t gifBytes)> offer = {};  // see SaveDesk
         std::filesystem::path file = {};  // that the recording was read from, see FinishedGif
+        bool isPart = false;  // of that file, see SaveDesk
         bool unseen = false;  // for tests, see ControlsWindow
         int textPercent = 0;  // for tests: the text size that the window is laid out for, instead of Windows' own
     };

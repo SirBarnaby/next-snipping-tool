@@ -54,6 +54,12 @@ void doTogether(std::size_t count, const Work& work) {
     }
 }
 
+// Assigning {} would only empty it, and it would keep all of its memory.
+template <typename Kept>
+void letGoOf(Kept& kept) {
+    Kept().swap(kept);
+}
+
 std::string_view asText(std::span<const std::byte> bytes) {
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
@@ -157,10 +163,11 @@ StoredPicture PictureStore::paint(const StoredPicture& picture, const Area& area
 }
 
 void PictureStore::rest() noexcept {
-    latest_ = {};
-    latestTiles_ = {};
-    packed_ = {};
-    known_ = {};
+    letGoOf(latest_);
+    letGoOf(latestTiles_);
+    letGoOf(packed_);
+    letGoOf(known_);
+    lists_.rest();
 }
 
 StoredPicture PictureStore::list(std::span<const Tile> tiles) {

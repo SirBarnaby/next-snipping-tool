@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -319,6 +320,83 @@ void writesOverOnlyTheSameFile(const test::OwnFolder& test) {
         }
     }
     CHECK(waiting == 1);
+}
+
+// The editor could read only the start of a GIF that breaks off. What was made of that is never in its place.
+void keepsTheWholeOneBesideAPart(const test::OwnFolder& test) {
+    const fs::path own = test / L"own part";
+    const auto finished = [&](const char* words) {
+        const std::wstring path = (test / L"part.gif").wstring();
+        CHECK(writeNew(path, std::as_bytes(std::span(words, std::strlen(words)))) == ERROR_SUCCESS);
+        return path;
+    };
+    const auto handOver = [&](SnipFiles& files, const char* words, const auto& how) {
+        how(finished(words));
+        files.settle(10s);
+        CHECK(!fs::exists(test / L"part.gif"));
+    };
+    const auto wordsIn = [](const fs::path& path) {
+        const auto bytes = readWhole(path.wstring());
+        return bytes ? std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size()) : std::string("gone");
+    };
+    const auto waiting = [&] {
+        return std::ranges::count_if(namesIn(own), [](const std::wstring& name) { return name.ends_with(L".waiting"); });
+    };
+    const auto hasBoth = [&](const fs::path& work, const char* whole, const char* other) {
+        return namesIn(work) == std::vector<std::wstring>{L"Recording 1.gif", L"Recording 1_2.gif"} && wordsIn(work / L"Recording 1.gif") == whole &&
+               wordsIn(work / L"Recording 1_2.gif") == other;
+    };
+
+    const fs::path work = test / L"parts";
+    fs::create_directories(work);
+    {
+        Report report;
+        SnipFiles files(own.wstring(), report.events());
+        handOver(files, "whole", [&](auto file) { files.addFile(1, 70, file, L"Recording 1", Moment::now(), folderAt(work)); });
+        const Saved whole = report.saved[1];
+        handOver(files, "part", [&](auto file) { files.saveAgain(1, 70, file, whole, Moment::now(), true); });
+        CHECK(hasBoth(work, "whole", "part"));
+        // The next one was made of all of that.
+        handOver(files, "part, changed", [&](auto file) { files.saveAgain(1, 70, file, report.saved[1], Moment::now()); });
+        CHECK(hasBoth(work, "whole", "part, changed"));
+    }
+    // Whoever hands it over doesn't know yet that the whole one is saved.
+    const fs::path quick = test / L"quick parts";
+    fs::create_directories(quick);
+    {
+        Report report;
+        SnipFiles files(own.wstring(), report.events());
+        handOver(files, "whole", [&](auto file) { files.addFile(1, 71, file, L"Recording 1", Moment::now(), folderAt(quick)); });
+        handOver(files, "part", [&](auto file) { files.addFile(1, 71, file, L"Recording 1", Moment::now(), folderAt(quick), true); });
+        CHECK(hasBoth(quick, "whole", "part"));
+    }
+    // The folder can't be reached, so both wait for it. That can be until after the next start of the app.
+    for (const bool startsAgain : {false, true}) {
+        const fs::path late = test / (startsAgain ? L"late parts" : L"later parts");
+        Report report;
+        auto files = std::make_unique<SnipFiles>(own.wstring(), report.events());
+        handOver(*files, "whole", [&](auto file) { files->addFile(1, 72, file, L"Recording 1", Moment::now(), folderAt(late)); });
+        handOver(*files, "part", [&](auto file) { files->addFile(1, 72, file, L"Recording 1", Moment::now(), folderAt(late), true); });
+        CHECK(waiting() == 2 && report.failed.contains(1));
+        SnipNumber part = 1;
+        if (startsAgain) {
+            files.reset();
+            files = std::make_unique<SnipFiles>(own.wstring(), report.events());
+            const auto& left = files->leftFromBefore();
+            const auto it = std::ranges::find(left, 72u, &SnipFiles::Left::recording);
+            CHECK(left.size() == 2 && it != left.end());
+            part = it == left.end() ? 1 : it->snip;
+        }
+        handOver(*files, "part, changed", [&](auto file) { files->addFile(part, 72, file, L"Recording 1", Moment::now(), folderAt(late)); });
+        CHECK(waiting() == 2);
+        fs::create_directories(late);
+        if (startsAgain) {
+            files->save({.snip = part == 1 ? 2u : 1u, .folder = folderAt(late)});
+        }
+        files->save({.snip = part, .folder = folderAt(late)});
+        files->settle(10s);
+        CHECK(waiting() == 0 && hasBoth(late, "whole", "part, changed"));
+    }
 }
 
 void movesAndCopies(const test::OwnFolder& test) {
@@ -734,6 +812,7 @@ int wmain(int argc, wchar_t** argv) {
     saysWhatIsWrong(test);
     survivesAFullDisk(test);
     writesOverOnlyTheSameFile(test);
+    keepsTheWholeOneBesideAPart(test);
     movesAndCopies(test);
     putsAQuickChangeOverTheFirst(test);
     copiesLeaveTheRestAlone(test);

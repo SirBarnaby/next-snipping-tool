@@ -16,10 +16,10 @@
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "clipboard/MemoryBoard.h"
+#include "core/RecordingNumber.h"
 #include "files/Disk.h"
 #include "recorder/ClipWriter.h"
 #include "recorder/RecordingFiles.h"
-#include "recorder/RecordingNumber.h"
 #include "recorder/Recordings.h"
 #include "recorder/editor/AppLink.h"
 #include "recorder/editor/window/RunEditor.h"
@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -106,7 +107,16 @@ struct Stage {
     explicit Stage(const wchar_t* what) : name(ownName(what)), folder(what), key(what), setup(setupFor(name)) {
         fs::create_directories(recordings);
         fs::create_directories(work);
+        setup.places.write = [this](const std::wstring& path, std::span<const std::byte> bytes) {
+            while (isSlow && path.starts_with(work.wstring())) {
+                Sleep(5);
+            }
+            return files::writeNew(path, bytes);
+        };
     }
+    ~Stage() { isSlow = false; }  // or the app would wait for it
+    Stage(const Stage&) = delete;
+    Stage& operator=(const Stage&) = delete;
 
     // The app goes on meanwhile, if it is there.
     bool until(const std::function<bool()>& holds, DWORD longestMs = Patience) {
@@ -193,6 +203,7 @@ struct Stage {
     Setup setup;
     fs::path recordings = folder / L"own" / L"Recordings";
     fs::path work = folder / L"Client work";
+    std::atomic<bool> isSlow = false;  // that folder, as on a network drive that doesn't answer
     std::optional<App> app;
 };
 
@@ -440,7 +451,8 @@ void recordsEditsAndSaves() {
 struct OldGif : WholeJourney {
     // Five frames, 10 hundredths long. As much of the file as `part` says. No space in the name, since it
     // goes on a command line.
-    explicit OldGif(const wchar_t* what, double part = 1, bool saves = true) : WholeJourney(what) {
+    explicit OldGif(const wchar_t* what, double part = 1, bool saves = true, bool slow = false) : WholeJourney(what) {
+        isSlow = slow;
         if (!saves) {
             app->chooseFolder(std::nullopt);
             app->cardClosed();  // which says so
@@ -465,7 +477,7 @@ struct OldGif : WholeJourney {
 
 void editsAGifWithoutItsRecording() {
     OldGif journey(L"fromfile");
-    CHECK(journey.until([&] { return journey.framesSaved() == 5; }));
+    CHECK(journey.says(L"Saved to Client work") && journey.framesSaved() == 5);
     const auto [first, window] = journey.edit();
     CHECK(journey.asNarrator(window, [](const Reader& reader) {
         // Nothing was changed, and the pointer is a part of the pictures.
@@ -482,19 +494,70 @@ void editsAGifWithoutItsRecording() {
     CHECK(journey.hasEnded(second));
 }
 
-void neverSavesAPartOverTheWhole() {
-    OldGif journey(L"brokenoff", 0.7);
-    CHECK(journey.until([&] { return journey.gifs() == 1; }));
-    const fs::path file = fs::directory_iterator(journey.work)->path();
-    CHECK(journey.until([&] { return contentsOf(file) == journey.first; }));
+// Edit is there before the GIF is in its folder, and nobody has to wait for that.
+enum class Arrives { BeforeEdit, BeforeSave, AfterSave };
+
+void savesOneFileWhileTheFolderIsSlow() {
+    const auto editAndSave = [](WholeJourney& journey, Arrives arrives, int frames) {
+        const auto [editor, window] = journey.edit();
+        CHECK(journey.gifs() == 0);
+        if (arrives == Arrives::BeforeSave) {
+            journey.isSlow = false;
+            CHECK(journey.says(L"Saved to Client work"));
+        }
+        CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+        journey.isSlow = false;
+        CHECK(journey.until([&] { return journey.framesSaved() == static_cast<std::size_t>(frames - 1); }));
+        PostMessageW(window, WM_CLOSE, 0, 0);
+        CHECK(journey.hasEnded(editor) && journey.gifs() == 1);
+    };
+    for (const Arrives arrives : {Arrives::BeforeSave, Arrives::AfterSave}) {
+        OldGif old(L"slowfile", 1, true, true);
+        editAndSave(old, arrives, 5);
+        WholeJourney journey(L"slow");
+        journey.isSlow = true;
+        CHECK(journey.all->start({.area = MadeUpScreen::Area}, journey.screen.source()));
+        journey.screen.show({0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF});
+        CHECK(journey.all->stop(now()));
+        editAndSave(journey, arrives, 4);
+    }
+}
+
+void neverSavesAPartOverTheWhole(Arrives arrives) {
+    OldGif journey(L"brokenoff", 0.7, true, arrives != Arrives::BeforeEdit);
+    if (arrives == Arrives::BeforeEdit) {
+        CHECK(journey.says(L"Saved to Client work"));
+    }
     const auto [editor, window] = journey.edit();
+    if (arrives == Arrives::BeforeSave) {
+        journey.isSlow = false;
+        CHECK(journey.says(L"Saved to Client work"));
+    }
     CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+    journey.isSlow = false;
     CHECK(journey.until([&] { return journey.gifs() == 2; }));
-    CHECK(contentsOf(file) == journey.first);
+    std::vector<fs::path> files(fs::directory_iterator(journey.work), {});
+    const auto whole = std::ranges::find(files, journey.first, contentsOf);
+    CHECK(whole != files.end());
+    const fs::path file = whole == files.end() ? fs::path{} : *whole;
     // From now on the new one is the one that is edited.
     CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
     PostMessageW(window, WM_CLOSE, 0, 0);
     CHECK(journey.hasEnded(editor) && journey.gifs() == 2 && contentsOf(file) == journey.first);
+}
+
+// Saved as it was, it is the whole of it. What is made of it after that is still made of a part.
+void neverSavesAPartOverItsOwnCopy() {
+    OldGif journey(L"brokenoffcopy", 0.7, false);
+    const auto [editor, window] = journey.edit();
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return reader.press(L"Save"); }));
+    CHECK(journey.until([&] { return journey.gifs() == 1; }));
+    const fs::path file = fs::directory_iterator(journey.work)->path();
+    CHECK(journey.until([&] { return contentsOf(file) == journey.first; }));
+    CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(journey.hasEnded(editor) && journey.until([&] { return journey.gifs() == 2; }));
+    CHECK(contentsOf(file) == journey.first);
 }
 
 // It was never saved, and nothing was changed. So the file is just what it was.
@@ -708,7 +771,11 @@ const std::vector<std::pair<std::wstring_view, void (*)()>> Tests{
     {L"hasWindowsWaitForChanges", hasWindowsWaitForChanges},
     {L"recordsEditsAndSaves", recordsEditsAndSaves},
     {L"editsAGifWithoutItsRecording", editsAGifWithoutItsRecording},
-    {L"neverSavesAPartOverTheWhole", neverSavesAPartOverTheWhole},
+    {L"savesOneFileWhileTheFolderIsSlow", savesOneFileWhileTheFolderIsSlow},
+    {L"neverSavesAPartOverTheWhole", [] { neverSavesAPartOverTheWhole(Arrives::BeforeEdit); }},
+    {L"neverSavesAPartThatComesLate", [] { neverSavesAPartOverTheWhole(Arrives::BeforeSave); }},
+    {L"neverSavesAPartThatComesLater", [] { neverSavesAPartOverTheWhole(Arrives::AfterSave); }},
+    {L"neverSavesAPartOverItsOwnCopy", neverSavesAPartOverItsOwnCopy},
     {L"savesTheSameGifAsItIs", savesTheSameGifAsItIs},
     {L"opensRightAfterTheOneBefore", opensRightAfterTheOneBefore},
     {L"letsGoOfWhatWasHidden", letsGoOfWhatWasHidden},
