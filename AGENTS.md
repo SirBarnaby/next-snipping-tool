@@ -27,6 +27,7 @@ One product, two lines of work:
 - Our own windows use `keepOutOfPictures()` (`src/win/OutOfPictures.h`), on layered windows only. They are missing from snips and recordings alike.
 - Times come from `snip::now()` (`src/win/Clock.h`).
 - A turned screen comes as people see it: picture, changed areas and pointer. `ScreensJourney` tries that with a second screen that Windows turns.
+- If Windows takes a duplication back twice without a picture, the pictures come from GDI and name the whole screen as changed. An upright screen on GitHub's machine is like that.
 
 ### How things look
 

@@ -52,6 +52,11 @@ public:
         const std::scoped_lock lock(mutex_);
         waiting_.push_back(std::move(frame));
     }
+    // The next so many tries to get something from it find that Windows has taken the screen away.
+    void lose(int times) {
+        const std::scoped_lock lock(mutex_);
+        losses_ = times;
+    }
     [[nodiscard]] bool isTaken() {
         const std::scoped_lock lock(mutex_);
         return waiting_.empty() && !isLent_;
@@ -69,6 +74,10 @@ public:
         const std::scoped_lock lock(mutex_);
         if (isLent_) {
             return DXGI_ERROR_INVALID_CALL;
+        }
+        if (losses_ > 0) {
+            --losses_;
+            return DXGI_ERROR_ACCESS_LOST;
         }
         if (waiting_.empty()) {
             return DXGI_ERROR_WAIT_TIMEOUT;
@@ -123,6 +132,7 @@ private:
     std::deque<OutputFrame> waiting_;
     OutputFrame lent_;
     bool isLent_ = false;
+    int losses_ = 0;
 };
 
 class MadeUpOutput final

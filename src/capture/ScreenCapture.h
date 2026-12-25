@@ -6,6 +6,7 @@
 #include "capture/Screen.h"
 #include "capture/ScreenPicture.h"
 #include "core/ChangedAreas.h"
+#include "core/Image.h"
 #include "graphics/Device.h"
 #include "graphics/Turner.h"
 #include "win/Clock.h"
@@ -53,8 +54,8 @@ public:
 };
 
 // Pictures of one screen, for a snip, a recording or both at once. Windows allows one
-// duplication for each screen, so this owns it and shares what it gets. Without followers it
-// does nothing at all.
+// duplication for each screen, so this owns it and shares what it gets. If Windows never gives a
+// picture that way, they come the old way, with GDI. Without followers it does nothing at all.
 class ScreenCapture {
     struct Entry;
 
@@ -83,8 +84,11 @@ public:
     // takes a moment, so that is only asked if it is needed.
     using FindPointer = std::function<Pointer(const Rect& screen, bool withShape)>;
 
-    // The device must be on the screen's own adapter. Without `findPointer` it is GdiPointer.
-    ScreenCapture(graphics::Device device, Screen screen, FindPointer findPointer = {});
+    using ReadApart = PictureReader::ReadApart;
+
+    // The device must be on the screen's own adapter. Without the other two they are GdiPointer and
+    // readWithGdi().
+    ScreenCapture(graphics::Device device, Screen screen, FindPointer findPointer = {}, ReadApart readApart = {});
 
     // Whoever comes while others follow gets the current picture at once.
     [[nodiscard]] Following follow(Follower& follower);
@@ -106,18 +110,21 @@ private:
     void leave(const Entry* entry) noexcept;
     void run(const std::stop_token& stop);
     void capture(Duplication& duplication, const std::stop_token& stop);
+    // The same without a duplication, until it is time to try one again.
+    void captureApart(const std::stop_token& stop);
     void lookAtScreenAgain();
     // Whether the pointer is in the pictures themselves, see DrawnPointer. After each look, and before
     // what came with it is kept.
     void lookForPointer(bool isVisible);
-    void forgetPointer();  // with the lock held, once nobody follows
-    // Hands out what is new and waits until it is time to look at the screen again. False if
-    // nobody follows any more.
-    [[nodiscard]] bool waitForLook(const std::stop_token& stop);
+    void forgetPointer();  // with the lock held, once nobody follows or the pictures come another way
+    // Hands out what is new and waits until it is time to look at the screen again, for `step` if
+    // someone wants the next picture as soon as there is one. False if nobody follows any more.
+    [[nodiscard]] bool waitForLook(const std::stop_token& stop, Time step);
     void handTo(Entry& entry);
     void keep(std::shared_ptr<const ScreenPicture> picture, std::span<const Rect> changed);
     void tellLost(Loss loss);
     [[nodiscard]] std::shared_ptr<ScreenPicture> freePicture();
+    [[nodiscard]] std::shared_ptr<ScreenPicture> toPicture(const Image& image, Time appeared);
     [[nodiscard]] Rect wholeScreen() const noexcept { return {0, 0, screen_.area.width(), screen_.area.height()}; }
 
     graphics::Device device_;
@@ -125,6 +132,8 @@ private:
     std::vector<std::shared_ptr<ScreenPicture>> pictures_;  // used again once nobody keeps them
     std::optional<graphics::Turner> turner_;                // only for a turned screen
     FindPointer findPointer_;
+    ReadApart readApart_;
+    int fruitless_ = 0;  // how many duplications in a row gave no picture
     DrawnPointer drawn_;
     std::shared_ptr<ScreenPicture> doubtful_;  // the newest one, if nobody has got it yet for that reason
     bool namesAll_ = false;                    // the next picture names the whole screen as changed

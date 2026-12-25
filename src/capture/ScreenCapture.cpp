@@ -7,6 +7,7 @@
 #include <timeapi.h>
 
 #include <algorithm>
+#include <cstring>
 #include <exception>
 #include <system_error>
 #include <utility>
@@ -29,7 +30,7 @@ public:
 
 HRESULT codeOf(const std::exception& error) {
     const auto* const system = dynamic_cast<const std::system_error*>(&error);
-    return system ? system->code().value() : E_FAIL;
+    return system ? HRESULT_FROM_WIN32(static_cast<unsigned long>(system->code().value())) : E_FAIL;
 }
 
 Loss lossOf(HRESULT code, const graphics::Device& device) {
@@ -38,14 +39,24 @@ Loss lossOf(HRESULT code, const graphics::Device& device) {
     return reset ? Loss::Graphics : Loss::Screen;
 }
 
+// Once can be a full-screen game that ends just now. A screen that never gives a picture does it again.
+constexpr int MostFruitless = 2;
+
+// Reading with GDI keeps the processor busy, unlike a duplication, so it gets a rest after each time.
+constexpr Time RestApart = 20ms;
+
+bool isSame(const Image& a, const Image& b) {
+    return a.pixels().size() == b.pixels().size() && std::memcmp(a.pixels().data(), b.pixels().data(), a.pixels().size()) == 0;
+}
+
 // For what Windows tells a redraw or two late.
 Time patienceFor(Time redraw) { return std::max<Time>(2 * redraw, 50ms); }
 
 }  // namespace
 
-ScreenCapture::ScreenCapture(graphics::Device device, Screen screen, FindPointer findPointer)
+ScreenCapture::ScreenCapture(graphics::Device device, Screen screen, FindPointer findPointer, ReadApart readApart)
     : device_(std::move(device)), screen_(std::move(screen)), findPointer_(findPointer ? std::move(findPointer) : GdiPointer()),
-      drawn_(patienceFor(screen_.redraw)) {
+      readApart_(readApart ? std::move(readApart) : readWithGdi), drawn_(patienceFor(screen_.redraw)) {
     thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
@@ -74,6 +85,7 @@ Screen ScreenCapture::screen() const {
 void ScreenCapture::run(const std::stop_token& stop) {
     Time retry = FirstRetry;
     bool wasLost = false;
+    bool goesApart = false;  // the next time
     for (;;) {
         {
             std::unique_lock lock(mutex_);
@@ -85,22 +97,35 @@ void ScreenCapture::run(const std::stop_token& stop) {
         if (stop.stop_requested()) {
             return;
         }
+        const bool isApart = std::exchange(goesApart, false);
         try {
             if (std::exchange(wasLost, false)) {
                 lookAtScreenAgain();
             }
             const FineWaits fineWaits;
+            if (isApart) {
+                captureApart(stop);
+                retry = FirstRetry;
+                wasLost = true;
+                continue;
+            }
             Duplication duplication(device_, screen_);
             retry = FirstRetry;
             capture(duplication, stop);
         } catch (const std::exception& error) {
             wasLost = true;
             const HRESULT code = codeOf(error);
-            tellLost(lossOf(code, device_));
+            const Loss loss = lossOf(code, device_);
+            const bool isRefused = code == E_ACCESSDENIED;  // GDI gives nothing then either
+            if (loss == Loss::Screen && !isRefused && !isApart && ++fruitless_ >= MostFruitless) {
+                goesApart = true;
+                continue;
+            }
+            tellLost(loss);
             std::unique_lock lock(mutex_);
             // Someone new shouldn't have to wait for a try that was put off long ago.
             const bool someoneNew = changed_.wait_for(lock, stop, retry, [this] { return followersChanged_; });
-            retry = someoneNew ? FirstRetry : nextRetry(retry, code == E_ACCESSDENIED);
+            retry = someoneNew ? FirstRetry : nextRetry(retry, isRefused);
         }
     }
 }
@@ -127,7 +152,10 @@ void ScreenCapture::capture(Duplication& duplication, const std::stop_token& sto
     const Rect whole = wholeScreen();
     bool changesKnown = false;  // from the second picture of the duplication on
 
-    while (waitForLook(stop)) {
+    // Someone waits for the first picture, so each millisecond counts. Later it is enough to see
+    // each picture early in its redraw.
+    const Time step = std::clamp<Time>(screen_.redraw / 4, 1ms, 3ms);
+    while (waitForLook(stop, latest_ ? step : Time(1ms))) {
         auto loan = duplication.next();
         if (loan && loan->pointerChanged && !drawn_.isInPicture()) {
             const std::scoped_lock lock(mutex_);
@@ -150,19 +178,46 @@ void ScreenCapture::capture(Duplication& duplication, const std::stop_token& sto
             const bool saysWhere = changesKnown && !loan->changed.empty() && !std::exchange(namesAll_, false);
             keep(std::move(picture), saysWhere ? std::span<const Rect>(loan->changed) : std::span(&whole, 1));
             changesKnown = true;
+            fruitless_ = 0;
         }
         loan.reset();  // Windows gets it back before anybody waits for the next one
         if (!latest_ && now() >= patience) {
             const Time asked = now();
-            const Image image = readWithGdi(screen_.area);
-            auto picture = freePicture();
-            device_.context->UpdateSubresource(picture->texture.Get(), 0, nullptr, image.pixels().data(),
-                                               static_cast<UINT>(image.stride()), 0);
-            picture->appeared = asked;
-            keep(std::move(picture), std::span(&whole, 1));
+            keep(toPicture(readApart_(screen_.area), asked), std::span(&whole, 1));
         }
         const std::scoped_lock lock(mutex_);
         std::ranges::for_each(followers_, [](Entry& entry) { entry.looked = true; });
+    }
+}
+
+// Nobody says here when something is new, nor where. So each picture is compared with the one before, and
+// one that is the same is no news.
+void ScreenCapture::captureApart(const std::stop_token& stop) {
+    {
+        const std::scoped_lock lock(mutex_);
+        forgetPointer();
+    }
+    const Time until = now() + LastRetry;
+    const Rect whole = wholeScreen();
+    Image before;
+    while (waitForLook(stop, latest_ ? RestApart : Time(1ms))) {
+        const Time asked = now();
+        if (asked >= until) {  // everybody has the latest one by now
+            return;
+        }
+        Pointer here = findPointer_(screen_.area, true);  // before what takes long
+        Image image = readApart_(screen_.area);
+        if (!isSame(image, before)) {
+            keep(toPicture(image, asked), std::span(&whole, 1));
+            before = std::move(image);
+        }
+        const std::scoped_lock lock(mutex_);
+        const bool isOther = pointer_ != here;
+        pointer_ = std::move(here);
+        for (Entry& entry : followers_) {
+            entry.pointerChanged = entry.pointerChanged || isOther;
+            entry.looked = true;
+        }
     }
 }
 
@@ -204,11 +259,8 @@ void ScreenCapture::forgetPointer() {
     doubtful_.reset();
 }
 
-bool ScreenCapture::waitForLook(const std::stop_token& stop) {
+bool ScreenCapture::waitForLook(const std::stop_token& stop, Time step) {
     std::unique_lock lock(mutex_);
-    // Someone waits for the first picture, so each millisecond counts. Later it is enough to see
-    // each picture early in its redraw.
-    const Time step = latest_ ? std::clamp<Time>(screen_.redraw / 4, 1ms, 3ms) : Time(1ms);
     for (bool waited = false;; waited = true) {
         followersChanged_ = false;
         if (std::exchange(wereAllGone_, false)) {
@@ -298,6 +350,13 @@ std::shared_ptr<ScreenPicture> ScreenCapture::freePicture() {
     }
     free->hasPointer = false;
     return free;
+}
+
+std::shared_ptr<ScreenPicture> ScreenCapture::toPicture(const Image& image, Time appeared) {
+    auto picture = freePicture();
+    device_.context->UpdateSubresource(picture->texture.Get(), 0, nullptr, image.pixels().data(), static_cast<UINT>(image.stride()), 0);
+    picture->appeared = appeared;
+    return picture;
 }
 
 }  // namespace snip::capture
