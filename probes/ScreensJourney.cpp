@@ -22,6 +22,7 @@
 #include "win/Dpi.h"
 #include "win/Handle.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <cwchar>
@@ -431,7 +432,16 @@ void movesAPin(const Journey& journey) {
     takeAndCompare(journey, again[1].inside({641, 653, 1012, 905}), "and a snip there is right, pixel by pixel");
     expectCardOn(journey, again[1]);
     sayWhere("the pin", placeOf(pin));
-    expect(pictureOfPin(pin, area) == area, "and the pin is back in its place");
+    const Rect back = pictureOfPin(pin, area);
+    if (std::ranges::equal(again, screens, {}, &Screen::area, &Screen::area)) {
+        expect(back == area, "and the pin is back in its place");
+    } else {
+        // Windows can leave the first screen smaller than it was. Then the second one lies elsewhere, and so does
+        // the pin's old place on it.
+        sayWhere("the second screen", again[1].area);
+        expect(std::ranges::any_of(again, [&](const Screen& each) { return isIn(back, each.area); }),
+               "the screens lie elsewhere now, and the pin is on one of them, as a whole");
+    }
     const Rect last = placeOf(pin);
     clickAt(middleOf(last));  // it has the keyboard then
     tap(VK_ESCAPE);
