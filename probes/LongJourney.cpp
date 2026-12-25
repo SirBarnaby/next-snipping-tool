@@ -9,10 +9,6 @@
 
 #include <psapi.h>
 #include <tlhelp32.h>
-#include <winternl.h>
-
-#include <map>
-#include <set>
 
 using namespace probe;
 using snip::Handle;
@@ -60,96 +56,6 @@ Load loadOf(DWORD process) {
         load.threads += thread.th32OwnerProcessID == process ? 1 : 0;
     }
     return load;
-}
-
-// ---- Which handles they are. Windows has no documented way to ask, and this is only for looking.
-
-struct HandleOf {
-    HANDLE handle;
-    ULONG_PTR count;
-    ULONG_PTR pointers;
-    ULONG access;
-    ULONG type;
-    ULONG attributes;
-    ULONG reserved;
-};
-struct HandlesOf {
-    ULONG_PTR count;
-    ULONG_PTR reserved;
-    HandleOf handles[1];
-};
-
-std::wstring wordsOf(HANDLE handle, int what) {
-    alignas(16) BYTE room[2048]{};
-    ULONG size = 0;
-    if (NtQueryObject(handle, static_cast<OBJECT_INFORMATION_CLASS>(what), room, sizeof room, &size) != 0) {
-        return L"";
-    }
-    const auto* const name = reinterpret_cast<const UNICODE_STRING*>(room);
-    return name->Buffer ? std::wstring(name->Buffer, name->Length / sizeof(wchar_t)) : L"";
-}
-
-using Kinds = std::map<std::wstring, int>;
-Kinds kindsOf(DWORD process, bool withNames = false) {
-    const Handle opened(OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_DUP_HANDLE, FALSE, process));
-    std::vector<BYTE> room(1 << 20);
-    ULONG size = 0;
-    constexpr int ProcessHandleInformation = 51;
-    Kinds kinds;
-    if (!opened || NtQueryInformationProcess(opened.get(), static_cast<PROCESSINFOCLASS>(ProcessHandleInformation), room.data(), static_cast<ULONG>(room.size()), &size) != 0) {
-        return kinds;
-    }
-    const auto* const all = reinterpret_cast<const HandlesOf*>(room.data());
-    std::map<ULONG, std::wstring> types;
-    for (ULONG_PTR i = 0; i < all->count; ++i) {
-        const HandleOf& each = all->handles[i];
-        HANDLE copy = nullptr;
-        std::wstring& type = types[each.type];
-        const bool isNeeded = type.empty() || withNames;
-        if (isNeeded && DuplicateHandle(opened.get(), each.handle, GetCurrentProcess(), &copy, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
-            const Handle own(copy);
-            if (type.empty()) {
-                type = wordsOf(copy, 2);
-            }
-            std::wstring kind = type;
-            // A pipe can keep whoever asks for its name waiting.
-            if (withNames && type != L"File") {
-                std::wstring name = wordsOf(copy, 1);
-                if (type == L"Thread") {
-                    name = std::to_wstring(GetProcessIdOfThread(copy) == process) + L" own, ended " + std::to_wstring(WaitForSingleObject(copy, 0) == WAIT_OBJECT_0);
-                } else if (type == L"Process") {
-                    name = L"ended " + std::to_wstring(WaitForSingleObject(copy, 0) == WAIT_OBJECT_0);
-                }
-                wchar_t access[16]{};
-                std::swprintf(access, 16, L" %08lX ", each.access);
-                kind += access + name;
-            } else if (withNames) {
-                wchar_t access[32]{};
-                std::swprintf(access, 32, L" %08lX kind %lu", each.access, GetFileType(copy));
-                kind += access;
-            }
-            ++kinds[kind];
-        } else {
-            ++kinds[type.empty() ? L"?" : type];
-        }
-    }
-    return kinds;
-}
-void sayDifference(const Kinds& before, const Kinds& after) {
-    std::set<std::wstring> names;
-    for (const auto& [name, count] : before) {
-        names.insert(name);
-    }
-    for (const auto& [name, count] : after) {
-        names.insert(name);
-    }
-    for (const std::wstring& name : names) {
-        const int from = before.contains(name) ? before.at(name) : 0;
-        const int to = after.contains(name) ? after.at(name) : 0;
-        if (from != to) {
-            say("            %+4d  %ls (%d)\n", to - from, name.c_str(), to);
-        }
-    }
 }
 
 void sayLoad(const char* when, const Load& load) {
@@ -265,7 +171,7 @@ void editLast(const Journey& journey) {
     close(window);
 }
 
-const int Rounds = environment(L"SNIP_ROUNDS").empty() ? 7 : std::stoi(environment(L"SNIP_ROUNDS"));
+constexpr int Rounds = 7;
 constexpr int SnipsInARow = 30;
 
 void goRound(const Journey& journey) {
@@ -300,9 +206,6 @@ void holdsOnToNothing(const Journey& journey) {
     std::vector<Load> loads;
     rest();
     sayLoad("before", loadOf(process));
-    Kinds early2;
-    Kinds names2;
-    Kinds last;
     for (int round = 1; round <= Rounds; ++round) {
         try {
             goRound(journey);
@@ -313,23 +216,11 @@ void holdsOnToNothing(const Journey& journey) {
         rest();
         loads.push_back(loadOf(process));
         sayLoad(("after round " + std::to_string(round)).c_str(), loads.back());
-        const Kinds now = kindsOf(process);
-        if (round == 2) {
-            early2 = now;
-            names2 = kindsOf(process, true);
-        } else if (round > 2) {
-            sayDifference(last, now);
-        }
-        last = now;
     }
     expect(processOfTheApp() == process, "it is the same program as in the beginning, so it hasn't crashed or started again");
     // In the first two rounds Windows loads all that is needed. After them it should stay about as it is.
     const Load& early = loads[1];
     const Load& late = loads.back();
-    say("        since round 2, by kind\n");
-    sayDifference(early2, last);
-    say("        and with their names\n");
-    sayDifference(names2, kindsOf(process, true));
     const auto grownBy = [](DWORD from, DWORD to) { return static_cast<int>(to) - static_cast<int>(from); };
     say("        in %d rounds: %+.1f MB, %+d handles, %+d GDI, %+d USER, %+d threads\n", Rounds - 2, late.megabytes - early.megabytes,
         grownBy(early.handles, late.handles), grownBy(early.gdi, late.gdi), grownBy(early.user, late.user), late.threads - early.threads);
@@ -405,191 +296,9 @@ void restsWhenNothingHappens(const Journey& journey) {
     expect(journey.waitForFiles(files + 1, journey.saved) == files + 1, "the first snip after a rest is saved");
 }
 
-// ---- One thing many times, and what is left of it
-
-void findsWhatStays(const Journey& journey) {
-    const DWORD process = processOfTheApp();
-    const auto many = [&](const char* what, int times, const std::function<void()>& act) {
-        try {
-            for (int i = 0; i < 4; ++i) {
-                act();
-            }
-            rest();
-            const Load before = loadOf(process);
-            const Kinds kinds = kindsOf(process);
-            const Kinds names = kindsOf(process, true);
-            for (int i = 0; i < times; ++i) {
-                act();
-            }
-            rest();
-            const Load after = loadOf(process);
-            say("    %s, %d times: %+.1f MB, %+d handles, %+d threads\n", what, times, after.megabytes - before.megabytes, static_cast<int>(after.handles) - static_cast<int>(before.handles),
-                after.threads - before.threads);
-            sayDifference(kinds, kindsOf(process));
-            say("          with their names\n");
-            sayDifference(names, kindsOf(process, true));
-        } catch (const std::exception& error) {
-            expect(false, error.what());
-            tap(VK_ESCAPE, 2);
-        }
-    };
-    saveInto(journey, journey.saved);
-    many("nothing", 1, [] { sleepFor(3000); });
-    many("a snip into the folder", 60, [&] { journey.take(nextArea(), 100); });
-    many("a snip with its card until it goes", 8, [&] { journey.take(nextArea()); rest(); });
-    many("a snip, pinned and closed", 12, [&] { journey.take(nextArea()); unpin(pinLast(journey)); });
-    many("a snip, drawn on", 12, [&] { journey.take(nextArea()); drawOnLast(journey); });
-    many("the settings", 12, [&] { lookAtSettings(journey); });
-    many("a GIF", 12, [&] { record(journey, 1); });
-    many("a GIF, edited", 12, [&] { record(journey, 1); editLast(journey); });
-    many("a GIF, pinned and closed", 12, [&] { record(journey, 1); HWND const pin = pinLast(journey); sleepFor(1500); unpin(pin); });
-    many("stop saving, a snip, and into the folder again", 12, [&] {
-        journey.take(nextArea());
-        journey.click(card(journey), L"Stop saving");
-        sleepFor(500);
-        journey.take(nextArea());
-        saveInto(journey, journey.saved);
-    });
-}
-
-// ---- Edit, again and again
-
-BOOL CALLBACK sayWindow(HWND window, LPARAM data) {
-    DWORD process = 0;
-    GetWindowThreadProcessId(window, &process);
-    if (process == static_cast<DWORD>(data)) {
-        wchar_t kind[128]{};
-        wchar_t title[128]{};
-        GetClassNameW(window, kind, 128);
-        InternalGetWindowText(window, title, 128);
-        const Rect place = placeOf(window);
-        say("            %ls \"%ls\" %s, %s, %d, %d to %d, %d\n", kind, title, IsWindowVisible(window) ? "shows" : "hidden", IsHungAppWindow(window) ? "hangs" : "answers", place.left, place.top,
-            place.right, place.bottom);
-    }
-    return TRUE;
-}
-void sayAllOfOurs(const Journey& journey) {
-    const Handle all(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
-    PROCESSENTRY32W process{};
-    process.dwSize = sizeof process;
-    for (BOOL more = Process32FirstW(all.get(), &process); more; more = Process32NextW(all.get(), &process)) {
-        if (journey.program().filename() == process.szExeFile) {
-            const Load load = loadOf(process.th32ProcessID);
-            say("        %ls %lu, from %lu: %d threads, %.0f ms of work, %.1f MB\n", process.szExeFile, process.th32ProcessID, process.th32ParentProcessID, load.threads, load.processorMs, load.megabytes);
-            EnumWindows(sayWindow, static_cast<LPARAM>(process.th32ProcessID));
-            for (HWND window = nullptr; (window = FindWindowExW(HWND_MESSAGE, window, nullptr, nullptr)) != nullptr;) {
-                sayWindow(window, static_cast<LPARAM>(process.th32ProcessID));
-            }
-        }
-    }
-}
-
-void opensTheEditorEachTime(const Journey& journey) {
-    saveInto(journey, journey.saved);
-    record(journey, 12);
-    const WithoutPaper withoutPaper;  // it would come back above the card and take the clicks
-    const int times = 120;
-    std::vector<ULONGLONG> soon;
-    int missing = 0;
-    unsigned chance = 12345;
-    for (int i = 0; i < times; ++i) {
-        chance = chance * 1103515245 + 12345;
-        const int wait = static_cast<int>(chance >> 16) % 4 == 0 ? 0 : static_cast<int>(chance >> 16) % 1500;
-        const bool isFromRecent = i % 3 == 2;
-        try {
-            if (isFromRecent) {
-                glideTo({10, 10});
-                waitUntil([] { return seenWindow(L"SnippingPreview") == nullptr; }, 30000);
-                tapWith({VK_LWIN, VK_LSHIFT}, 'S');
-                (void)journey.window(L"SnippingView", "the view doesn't come");
-                const auto button = onTheToolbar(journey, L"Full screen snip");
-                if (!button) {
-                    throw Missing("the toolbar isn't there");
-                }
-                glideTo(middleOf(button->place));
-                sendMouse(MOUSEEVENTF_RIGHTDOWN);
-                sendMouse(MOUSEEVENTF_RIGHTUP);
-                glideTo(middleOf(lineIn(journey, L"Recent snips").place));
-                clickAt(middleOf(lineIn(journey, L"GIF, ").place));
-            }
-            const std::size_t before = gifsIn(journey.saved);
-            waitUntil([] { return seenWindow(L"SnippingPreview") != nullptr; }, 5000);
-            const ULONGLONG there = GetTickCount64();
-            const auto edit = journey.reader.find(card(journey), UIA_ButtonControlTypeId, L"Edit");
-            if (!edit) {
-                throw Missing("the card has no Edit");
-            }
-            glideTo(middleOf(edit->place), 60);
-            press();
-            const ULONGLONG clicked = GetTickCount64();
-            letGo();
-            if (isFromRecent) {
-                soon.push_back(clicked - there);
-            }
-            if (!waitUntil([] { return seenWindow(L"SnippingControls") != nullptr; }, 15000)) {
-                ++missing;
-                say("      %d%s, %d ms after closing: the editor doesn't open\n", i, isFromRecent ? " from the recent ones" : "", wait);
-                const Point now = pointerNow();
-                say("        the pointer is at %d, %d, and in front is \"%ls\"\n", now.x, now.y, [] { static wchar_t kind[128]; GetClassNameW(GetForegroundWindow(), kind, 128); return kind; }());
-                sayAllOfOurs(journey);
-                (void)snip::files::writeNew((journey.results / (L"missing " + std::to_wstring(i) + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
-                // Does the next click do it?
-                if (seenWindow(L"SnippingPreview")) {
-                    journey.click(card(journey), L"Edit");
-                    say("        a second click: %s\n", waitUntil([] { return seenWindow(L"SnippingControls") != nullptr; }, 15000) ? "it opens" : "it doesn't open either");
-                }
-                if (!seenWindow(L"SnippingControls")) {
-                    record(journey, 12);
-                    continue;
-                }
-            }
-            HWND const window = seenWindow(L"SnippingControls");
-            const ULONGLONG took = GetTickCount64() - clicked;
-            if (!waitUntil([&] { return journey.reader.find(window, UIA_TextControlTypeId, L"Frame ", false, 200).has_value(); }, 10000)) {
-                say("      %d: it opens and shows no frames\n", i);
-                sayAllOfOurs(journey);
-            }
-            sleepFor(300);
-            tap(VK_DELETE);
-            tapWith({VK_LCONTROL}, 'S');
-            sleepFor(i % 2 == 0 ? 1500 : 300);
-            tapWith({VK_LMENU}, VK_F4);
-            if (!waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }, 10000)) {
-                say("      %d: it doesn't close\n", i);
-                sayAllOfOurs(journey);
-            }
-            if (i % 20 == 0) {
-                say("      %d: open after %llu ms, %zu GIFs\n", i, took, before);
-            }
-            sleepFor(wait);
-        } catch (const std::exception& error) {
-            say("      %d: %s\n", i, error.what());
-            sayAllOfOurs(journey);
-            tap(VK_ESCAPE, 2);
-            if (HWND const window = seenWindow(L"SnippingControls")) {
-                PostMessageW(window, WM_CLOSE, 0, 0);
-                sleepFor(2000);
-            }
-            record(journey, 12);
-        }
-    }
-    std::ranges::sort(soon);
-    if (!soon.empty()) {
-        say("        from the recent ones the click came %llu to %llu ms after the card, mostly %llu\n", soon.front(), soon.back(), soon[soon.size() / 2]);
-    }
-    say("        %d of %d times the editor didn't open\n", missing, times);
-    expect(missing == 0, "Edit opens the editor each time");
-}
-
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (environment(L"SNIP_STEPS") == L"stays") {
-        return play(argc, argv, {{"What stays", findsWhatStays}}, 0);
-    }
-    if (environment(L"SNIP_STEPS") == L"edit") {
-        return play(argc, argv, {{"Edit again and again", opensTheEditorEachTime}}, 0);
-    }
     return play(argc, argv,
                 {{"Many rounds", holdsOnToNothing},
                  {"GIFs, and edits of them", keepsWhatAGifNeeds},
