@@ -109,44 +109,44 @@ jobs:
           [Keys]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [Keys]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
           $msi = Start-Process msiexec.exe -ArgumentList "/x `"$setup`" /qn" -PassThru -Wait
           "removed: $($msi.ExitCode)"
-      - name: Opened in a folder after a download
-        timeout-minutes: 8
+      - name: Over version 1.0.0, as a person who has it
+        timeout-minutes: 20
         run: |
           $ErrorActionPreference = 'Continue'
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public static class Hands { [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder t, int n); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); public static string Front() { var t = new StringBuilder(300); GetWindowText(GetForegroundWindow(), t, 300); return t.ToString(); } }'
-          function Press($key) { [Hands]::keybd_event($key, 0, 0, [UIntPtr]::Zero); [Hands]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
-          function Save-Screen($name) {
-            $all = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $picture = New-Object Drawing.Bitmap $all.Width, $all.Height
-            ([Drawing.Graphics]::FromImage($picture)).CopyFromScreen(0, 0, 0, 0, $picture.Size)
-            $picture.Save("$PWD\$name.png")
-            "png:$name, in front: $([Hands]::Front())" ; $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\$name.png"))
-            for ($i = 0; $i -lt $text.Length; $i += 4000) { "p64:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+          git worktree add -q --detach ..\first 8fe8463b17058603f66453d001f05680fa38c062
+          cmake -S ..\first -B ..\first\build -G "Visual Studio 17 2022" -A x64 | Out-Null
+          cmake --build ..\first\build --config Release --parallel | Select-Object -Last 2
+          $old = (Get-ChildItem ..\first\build\Release -Filter *Setup.msi).FullName
+          $new = (Get-ChildItem build\Release -Filter *Setup.msi).FullName
+          function Say($when) {
+            "---- $when"
+            Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match 'Snipping' } | ForEach-Object { "listed: $($_.DisplayName) $($_.DisplayVersion)" }
+            Get-Process Snipping -ErrorAction SilentlyContinue | ForEach-Object { "runs: $($_.Id), version $((Get-Item $_.Path).VersionInfo.FileVersion), started $($_.StartTime.ToString('HH:mm:ss'))" }
+            "settings: folder count $((Get-Item HKCU:\Software\Snipping -ErrorAction SilentlyContinue).ValueCount), PinOnEveryDesktop $((Get-ItemProperty HKCU:\Software\Snipping -ErrorAction SilentlyContinue).PinOnEveryDesktop)"
+            "starts at sign-in: $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -ErrorAction SilentlyContinue).Snipping)"
+            "in Start: $((Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter *Snipping*.lnk).Count)"
           }
-          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)"; if ($_.Name -ne 'explorer') { [void][Hands]::ShowWindow($_.MainWindowHandle, 6) } }
-          [void][Hands]::ShowWindow([Hands]::FindWindow('ConsoleWindowClass', $null), 6)
-          $folder = "$env:USERPROFILE\Downloads"
-          mkdir $folder -Force | Out-Null
-          $file = "$folder\The Next Snipping Tool Setup.msi"
-          copy (Get-ChildItem build\Release -Filter *Setup.msi).FullName $file
-          Set-Content $file -Stream Zone.Identifier -Value "[ZoneTransfer]", "ZoneId=3"
-          explorer.exe "/select,$file"
-          Start-Sleep 6
-          Save-Screen 'folder'
-          Press 0x0D
-          Start-Sleep 5
-          Save-Screen 'opened 5 s'
-          Start-Sleep 10
-          Save-Screen 'opened 15 s'
-          "programs: $((Get-Process Snipping -ErrorAction SilentlyContinue).Count)"
-          if (-not (Get-Process Snipping -ErrorAction SilentlyContinue)) {
-            # A warning about a file from the internet: its button for going on.
-            Press 0x52
-            Start-Sleep 12
-            Save-Screen 'after the warning'
-            "programs: $((Get-Process Snipping -ErrorAction SilentlyContinue).Count)"
+          function Setup($how, $file, $quiet) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $msi = Start-Process msiexec.exe -ArgumentList "$how `"$file`" $quiet" -PassThru
+            $ended = $msi.WaitForExit(120000)
+            "$how $(Split-Path $file -Leaf) $quiet ended: $ended, code $($msi.ExitCode), $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s"
+            Start-Sleep 4
           }
+          Setup '/i' $old ''
+          Set-ItemProperty HKCU:\Software\Snipping PinOnEveryDesktop 0 -Type DWord
+          Start-Sleep 1
+          Say '1.0.0, with a setting changed'
+          Setup '/i' $new ''
+          Say 'after the update by a double click'
+          Setup '/i' $old '/qn'
+          Say 'after the old one was tried again'
+          Setup '/x' $new '/qn'
+          Say 'after removing'
+          Setup '/i' $old '/qn'
+          Setup '/i' $new '/qn'
+          Say 'a silent update'
+          Setup '/x' $new '/qn'
           exit 0
       - name: The same file as text
         run: |
