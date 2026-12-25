@@ -60,6 +60,56 @@ void numberTheFolders(const Journey& journey) {
     sleepFor(1000);
 }
 
+void looksAtTheMenu(const Journey& journey) {
+    int number = 0;
+    const auto look = [&](const char* when) {
+        ++number;
+        int menus = 0;
+        for (HWND menu = nullptr; (menu = FindWindowExW(nullptr, menu, L"#32768", nullptr)) != nullptr;) {
+            const Rect place = placeOf(menu);
+            say("          a menu at %d, %d to %d, %d, visible %d\n", place.left, place.top, place.right, place.bottom, IsWindowVisible(menu));
+            ++menus;
+        }
+        wchar_t kind[64]{};
+        GetClassNameW(GetForegroundWindow(), kind, 64);
+        const Point at = pointerNow();
+        wchar_t under[64]{};
+        GetClassNameW(WindowFromPoint({at.x, at.y}), under, 64);
+        say("        %d %s: view %d, card %d, menus %d, in front %ls, pointer %d, %d over %ls, %zu files in Client work, %zu Elsewhere\n", number, when,
+            isViewThere(), seenWindow(L"SnippingPreview") != nullptr, menus, kind, at.x, at.y, under, journey.filesIn(journey.saved).size(), journey.filesIn(journey.elsewhere).size());
+        (void)snip::files::writeNew((journey.results / (std::to_wstring(number + 100) + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
+    };
+    numberTheFolders(journey);
+    const Rect area{300, 310, 560, 480};
+    for (int i = 0; i < 4; ++i) {
+        say("      round %d\n", i + 1);
+        look("before");
+        openView(journey);
+        look("the view is open");
+        clickOnTheToolbar(journey, L"Where snips go");
+        const ULONGLONG began = GetTickCount64();
+        try {
+            const auto line = lineIn(journey, L"Client work");
+            say("        the line after %llu ms: \"%ls\" at %d, %d to %d, %d\n", GetTickCount64() - began, line.name.c_str(), line.place.left, line.place.top, line.place.right, line.place.bottom);
+            if (i == 3) {
+                sleepFor(1000);
+            }
+            clickAt(middleOf(line.place));
+        } catch (const std::exception& error) {
+            say("        %s\n", error.what());
+        }
+        look("clicked on the line");
+        sleepFor(500);
+        look("half a second later");
+        drag({area.left, area.top}, {area.right, area.bottom});
+        look("dragged");
+        sleepFor(3000);
+        look("three seconds later");
+        tap(VK_ESCAPE, 2);
+        sleepFor(1000);
+    }
+}
+
 void usesTheMenus(const Journey& journey) {
     numberTheFolders(journey);
     const Rect area{300, 310, 560, 480};
@@ -311,6 +361,9 @@ void savesTheLast(const Journey& journey) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (GetEnvironmentVariableW(L"SNIP_STEPS", nullptr, 0) != 0) {
+        return play(argc, argv, {{"The menu", looksAtTheMenu}}, 0);
+    }
     return play(argc, argv,
                 {{"The menus of the toolbar", usesTheMenus},
                  {"An area in Like Windows", takesOneLikeWindows},

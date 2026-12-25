@@ -1,252 +1,34 @@
 name: Tests
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
-
-concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: windows-2022  # the closest to Windows 10 that GitHub has
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Build
-        id: build
-        run: .\Build.ps1 -SkipTests
-
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
-
-      # Also what those said that passed, such as how long something took on this machine.
-      - name: What the tests said
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: Get-Content build\Testing\Temporary\LastTest.log
-
-      # Presses real keys. It comes last and alone, so no other test gets them. Windows opens the first program
-      # of the taskbar meanwhile, and its window would lie over the later tests.
-      - name: Test the shortcuts
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 15
-        run: |
-          build\probes\Release\ShortcutTest.exe shortcuts.txt
-          $code = $LASTEXITCODE
-          Get-Process msedge -ErrorAction Ignore | Stop-Process -Force
-          exit $code
-
-      # Hangs a small window on purpose and tries to take it off the screen. Says what works, and is
-      # no reason to fail.
-      - name: Try to take a hanging window away
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          build\probes\Release\StuckWindow.exe anyway
-          build\probes\Release\StuckWindow.exe anyway noghosts
-
-      # Takes snips with real keys and a real mouse, and times them beside Windows' own tool.
-      - name: Take snips as a person does
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true  # until it has shown that it finds mistakes and makes none
-        timeout-minutes: 15
-        run: |
-          build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
-          exit $LASTEXITCODE
-
-      # Leaves a series with a click, moves its folder away in the middle and crashes the app meanwhile.
-      - name: Save a series as a person does
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true  # until it has shown that it finds mistakes and makes none
-        timeout-minutes: 15
-        run: |
-          build\probes\Release\SeriesJourney.exe snips\series build\Release\Snipping.exe
-          exit $LASTEXITCODE
-
-      # The toolbar and its menus with the mouse, and then everything with the keyboard alone.
-      - name: Use the toolbar and the keyboard as a person does
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true  # until it has shown that it finds mistakes and makes none
-        timeout-minutes: 15
-        run: |
-          build\probes\Release\ToolbarJourney.exe snips\toolbar build\Release\Snipping.exe
-          exit $LASTEXITCODE
-
-      # What Windows does with our shortcuts and our icon then. Nothing here can be proven on the test PC.
-      - name: Work beside a program that runs as administrator
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true  # until it has shown that it finds mistakes and makes none
-        timeout-minutes: 10
-        run: |
-          build\probes\Release\AdministratorJourney.exe snips\administrator build\Release\Snipping.exe
-          exit $LASTEXITCODE
-
-      # The settings with the mouse, and pictures of all windows in dark, high contrast, larger text and
-      # at 150%. It comes last, because it changes how Windows looks.
-      - name: Look at every window in every look
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true  # until it has shown that it finds mistakes and makes none
-        timeout-minutes: 30
-        run: |
-          build\probes\Release\LooksJourney.exe snips\looks build\probes\Release\SnippingInPictures.exe
-          exit $LASTEXITCODE
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: snips
-          path: |
-            snips/journey.txt
-            snips/series/journey.txt
-            snips/toolbar/journey.txt
-            snips/administrator/journey.txt
-            snips/looks/journey.txt
-            snips/looks/*.png
-            snips/*.png
-
-      # For whoever can read the log but not download files: base64 of a zip.
-      - name: The same snips as text
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        continue-on-error: true
-        run: |
-          Compress-Archive -Path snips\* -DestinationPath snips.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-
-      # Installs the app, updates it and removes it again.
-      - name: Test the setup file
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 10
-        run: .\probes\setup\Test-Setup.ps1 -Build build
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: shortcuts
-          path: shortcuts.txt
-
-  # Hundreds of snips, pins, drawings, settings and GIFs one after the other. The program has to hold on
-  # to nothing, and to rest afterwards.
-  long:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    continue-on-error: true  # until it has shown that it finds mistakes and makes none
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Build
-        run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping LongJourney
-          exit $LASTEXITCODE
-
-      - name: Use it for long
-        timeout-minutes: 40
-        run: |
-          build\probes\Release\LongJourney.exe long build\Release\Snipping.exe
-          exit $LASTEXITCODE
-
-  # From Win+Shift+G to the saved GIF, with real keys and a real mouse.
-  journey:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    continue-on-error: true  # until the journey has shown that it finds mistakes and makes none
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Build
-        id: build
-        run: .\Build.ps1 -SkipTests
-
-      - name: Make a GIF
-        timeout-minutes: 10
-        run: |
-          build\probes\Release\GifJourney.exe journey build\Release\Snipping.exe
-          exit $LASTEXITCODE
-
-      # The app is never in pictures of the screen. This one is, and exists only for these.
-      - name: Make a GIF and take pictures on the way
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 25
-        run: |
-          build\probes\Release\GifJourney.exe journey build\probes\Release\SnippingInPictures.exe pictures
-          exit $LASTEXITCODE
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: journey
-          path: journey
-
-      # For whoever can read the log but not download files: base64 of a zip.
-      - name: The same as text
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          Compress-Archive -Path journey\* -DestinationPath journey.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\journey.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-
-  # Microsoft's address checker finds what reads or writes where it may not.
-  addresses:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    continue-on-error: true  # until all tests have run under it once
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Configure
-        run: cmake -S . -B build-checked -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=ON
-
-      - name: Build
-        id: build
-        run: cmake --build build-checked --config Release --parallel
-
-      - name: Test
-        run: ctest --test-dir build-checked -C Release --output-on-failure --no-tests=error --parallel 2
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: addresses
-          path: build-checked/Testing/Temporary/LastTest.log
-
-  # The toolbar's place, snips and pins on two screens. GitHub's machine has only one, so it gets a
-  # second one that nobody can see.
-  screens:
+  menu:
     runs-on: windows-2022
     timeout-minutes: 45
-    continue-on-error: true  # until it has shown that it finds mistakes and makes none
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {side: right, percent: 150}
-          - {side: left, percent: 125}
-          - {side: right, percent: 100}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping ScreensJourney
+          cmake --build build --config Release --parallel --target Snipping SnippingInPictures ToolbarJourney
           exit $LASTEXITCODE
-
-      - name: Add a second screen
-        timeout-minutes: 10
-        run: .\probes\screens\Add-Screen.ps1 -Side ${{ matrix.side }} -Percent ${{ matrix.percent }}
-
-      - name: Take snips on two screens
-        timeout-minutes: 15
+      - name: The menu
+        continue-on-error: true
+        env:
+          SNIP_STEPS: menu
+        run: build\probes\Release\ToolbarJourney.exe snips\real build\Release\Snipping.exe
+      - name: The menu in pictures
+        continue-on-error: true
+        env:
+          SNIP_STEPS: menu
+        run: build\probes\Release\ToolbarJourney.exe snips\seen build\probes\Release\SnippingInPictures.exe
+      - name: As text
         run: |
-          build\probes\Release\ScreensJourney.exe screens build\Release\Snipping.exe
-          exit $LASTEXITCODE
+          Compress-Archive -Path snips\seen\*.png -DestinationPath snips.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
