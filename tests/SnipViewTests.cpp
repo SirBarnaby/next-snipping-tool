@@ -11,6 +11,7 @@
 #include <dwmapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -570,6 +571,37 @@ void tellsNarratorWhatThereIs(const graphics::Device& device) {
     CHECK(tested.until([&] { return !tested.isOpen; }));
 }
 
+// As a menu closes, Windows brings up the window in front. If that is always on top, it mustn't stay above.
+void staysAboveAfterItsMenu(const graphics::Device& device) {
+    Tested tested(device);
+    std::atomic<HWND> other = nullptr;
+    tested.inMenu = [&] {
+        HWND const made = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, nullptr, nullptr);
+        const BOOL yes = TRUE;
+        DwmSetWindowAttribute(made, DWMWA_CLOAK, &yes, sizeof yes);  // nobody sees it, like the view itself here
+        SetWindowPos(made, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        other = made;
+    };
+    tested.key(Kind::Snip);
+    HWND window = nullptr;
+    CHECK(tested.until([&] {
+        for (HWND const each : tested.view->windows()) {
+            window = test::namesIn(each).empty() ? window : each;
+        }
+        return window != nullptr;
+    }));
+    CHECK(test::pressIn(window, L"Delay"));
+    CHECK(tested.until([&] { return other != nullptr; }));
+    const auto isAboveIt = [&](HWND pane) {
+        HWND below = pane;
+        while (below && below != other) {
+            below = GetWindow(below, GW_HWNDNEXT);
+        }
+        return below != nullptr;
+    };
+    CHECK(tested.until([&] { return std::ranges::all_of(tested.view->windows(), isAboveIt); }));
+}
+
 void hasAnEdgeInHighContrast(const graphics::Device& device) {
     Tested tested(device);
     WindowsLook contrast;
@@ -726,6 +758,7 @@ int main() {
         asksWithAMenu(device);
         letsTheScreenShineThrough(device);
         tellsNarratorWhatThereIs(device);
+        staysAboveAfterItsMenu(device);
         hasAnEdgeInHighContrast(device);
         saysWhyAKeyDidNothing(device);
         comesBackAfterAFault(device);
