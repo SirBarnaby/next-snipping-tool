@@ -130,6 +130,8 @@ private:
     void actInMenu(const KeyAction& action);
     [[nodiscard]] SnipScene::ColorsAround colorsHere() const;
     void answer();
+    [[nodiscard]] SnipScene::Facts factsFor(Purpose purpose);
+    void rehearse();
     void prepare();
     void release();
     void start(Purpose purpose);

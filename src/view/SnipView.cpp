@@ -296,6 +296,9 @@ void SnipView::setUp() {
     toolbarColors_.reset();
     panel_ = {};
     doors_.ready(!panes_.empty());
+    if (!panes_.empty()) {
+        rehearse();
+    }
 }
 
 void SnipView::takeDown() {
@@ -444,18 +447,7 @@ std::shared_ptr<Shot> SnipView::makeShot() {
 
 // ---- opening and closing
 
-void SnipView::start(Purpose purpose) {
-    if (open_ || panes_.empty()) {
-        return;
-    }
-    opensAt_.reset();
-    const bool wasPrepared = next_ != nullptr;
-    auto shot = wasPrepared ? std::exchange(next_, nullptr) : makeShot();
-    shot->fix();
-    if (!wasPrepared) {
-        windowsThere_ = findSnipWindows(isOutOfPictures);
-    }
-
+SnipScene::Facts SnipView::factsFor(Purpose purpose) {
     POINT pointer{};
     GetCursorPos(&pointer);
     SnipScene::Facts facts{.screens = {},
@@ -474,7 +466,35 @@ void SnipView::start(Purpose purpose) {
     for (const Sight& sight : sights_) {
         facts.screens.push_back({.area = sight.area, .dpi = sight.dpi});
     }
-    open_.emplace(Open{.scene = SnipScene(std::move(facts)), .shot = std::move(shot), .isFrozen = std::vector<bool>(sights_.size())});
+    return facts;
+}
+
+// Loads the fonts and whatever else drawing needs for the first time, or the first snip would wait for it.
+void SnipView::rehearse() {
+    const SnipScene scene(factsFor(Purpose::Snip));
+    (void)toolbarPainter_->paint(scene.toolbar().size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
+        ui::paint(canvas, scene.toolbar(), colors());
+    });
+    if (const auto panel = scene.panel([](Point, auto&) {})) {
+        (void)panelPainter_->paint(panel->layout.size, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
+            ui::paint(canvas, panel->layout, colors());
+        });
+    }
+}
+
+void SnipView::start(Purpose purpose) {
+    if (open_ || panes_.empty()) {
+        return;
+    }
+    opensAt_.reset();
+    const bool wasPrepared = next_ != nullptr;
+    auto shot = wasPrepared ? std::exchange(next_, nullptr) : makeShot();
+    shot->fix();
+    if (!wasPrepared) {
+        windowsThere_ = findSnipWindows(isOutOfPictures);
+    }
+
+    open_.emplace(Open{.scene = SnipScene(factsFor(purpose)), .shot = std::move(shot), .isFrozen = std::vector<bool>(sights_.size())});
     for (std::size_t i = 0; i < panes_.size(); ++i) {
         const auto lines = linesFor(sights_[i].dpi);
         panes_[i]->layers->setLines(lines);
