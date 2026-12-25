@@ -618,6 +618,11 @@ void EditorWindow::fitText() {
     constexpr double DelayWords = 56;  // as wide as the longest time
     constexpr double DelaySize = 14;
     const int textPercent = textPercent_ != 0 ? textPercent_ : window_.look().textPercent;
+    if (std::exchange(barsFitFor_, textPercent) != textPercent) {
+        for (const wchar_t* const name : {L"EditBar", L"SaveBar", L"EndBar"}) {
+            controls::fitToWords(part<xaml::Controls::CommandBar>(content_, name), textPercent);
+        }
+    }
     part<xaml::FrameworkElement>(content_, L"Delay").Width(DelayEdges + DelayWords * controls::enlarged(DelaySize, textPercent) / DelaySize);
     strip_.fit(textPercent);
     fitTimesRow();
