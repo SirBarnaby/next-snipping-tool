@@ -423,7 +423,7 @@ jobs:
             if ($patch) { git apply --ignore-whitespace "$env:RUNNER_TEMP\$patch"; if ($LASTEXITCODE) { exit 1 } }
             cmake --build build --config Release --parallel --target WholeAppTests | Select-Object -Last 3
             if ($LASTEXITCODE) { exit 1 }
-            foreach ($i in 1..$(if ($patch) { 2 } else { 1 })) {
+            foreach ($i in 1..$(if ($patch) { 1 } else { 6 })) {
               & cmd /c "ctest --test-dir build -C Release -R WholeAppTests -V 2>&1" | Select-String 'GIFs|failed:|Passed|Failed|Timeout'
             }
           }
