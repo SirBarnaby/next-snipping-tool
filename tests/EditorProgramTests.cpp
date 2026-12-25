@@ -276,8 +276,9 @@ struct WholeJourney : Stage {
     }
     // Edit on the card, until the window is there.
     std::pair<Handle, HWND> edit() {
-        if (!app->card()) {  // on a busy PC its time can be up by now
-            app->bringBack(app->recentLines().at(0).snip);
+        // On a busy PC the time of the card can be up by now. Right after a recording it is still to come.
+        if (const auto recent = app->recentLines(); !app->card() && !recent.empty()) {
+            app->bringBack(recent.front().snip);
         }
         CHECK(offers(Card::Button::Draw));
         app->pressed(Card::Button::Draw);
