@@ -55,6 +55,7 @@ PinWindow::PinWindow(PinPainter& painter, Events events, std::shared_ptr<const I
     description.lpfnWndProc = windowProcOf<PinWindow, &PinWindow::handle>;
     description.hInstance = GetModuleHandleW(nullptr);
     description.hCursor = LoadCursorW(nullptr, IDC_SIZEALL);
+    description.hIcon = LoadIconW(description.hInstance, MAKEINTRESOURCEW(1));  // for Alt+Tab, where a pin is that stays on its desktop
     description.lpszClassName = WindowClass;
     if (!RegisterClassW(&description) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         throwLastError("RegisterClass");
