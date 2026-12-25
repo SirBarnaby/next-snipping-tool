@@ -15,6 +15,10 @@ on:
       screens:
         description: Which second screens
         default: '[{"side":"right","percent":150},{"side":"left","percent":125},{"side":"right","percent":100},{"side":"right","percent":150,"turn":90},{"side":"right","percent":100,"turn":180},{"side":"left","percent":125,"turn":270}]'
+      output:
+        description: Only say what Windows says about turned screens
+        type: boolean
+        default: false
       gif:
         description: Also the journey of GIFs
         type: boolean
@@ -75,7 +79,7 @@ jobs:
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "msi:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
   undo:
-    if: inputs.ref == '' && inputs.journeys == ''
+    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -189,3 +193,29 @@ jobs:
         run: |
           build\probes\Release\ScreensJourney.exe screens build\Release\Snipping.exe
           exit $LASTEXITCODE
+
+  output:
+    if: inputs.output
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        turn: [0, 90, 180, 270]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Add a second screen
+        timeout-minutes: 10
+        run: |
+          git show c3b817c43504fcfbb5beb6e107b2eb9e792235c3:probes/screens/Add-Screen.ps1 > Add-Turned.ps1
+          copy Add-Turned.ps1 probes\screens\Add-Screen.ps1
+          .\probes\screens\Add-Screen.ps1 -Side right -Percent 100 -Turn ${{ matrix.turn }}
+      - name: What Windows says
+        timeout-minutes: 5
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c++20 /EHsc /DUNICODE probes\TurnedOutput.cpp /link d3d11.lib dxgi.lib user32.lib gdi32.lib
+          TurnedOutput.exe
