@@ -2,6 +2,7 @@
 
 #include "Eyes.h"
 #include "Hands.h"
+#include "Report.h"
 
 #include "core/StartOrder.h"
 #include "files/Disk.h"
@@ -16,7 +17,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -41,29 +41,6 @@ using snip::Time;
 using snip::link::Link;
 using snip::link::Role;
 namespace fs = std::filesystem;
-
-inline std::FILE* report = nullptr;
-inline int failures = 0;
-
-inline void say(const char* format, ...) {
-    for (std::FILE* file : {stdout, report}) {
-        if (file) {
-            va_list arguments;
-            va_start(arguments, format);
-            std::vfprintf(file, format, arguments);
-            va_end(arguments);
-            std::fflush(file);
-        }
-    }
-}
-inline bool expect(bool passed, const char* what) {
-    failures += passed ? 0 : 1;
-    say("  %s  %s\n", passed ? "pass" : "FAIL", what);
-    return passed;
-}
-struct Missing : std::runtime_error {
-    using std::runtime_error::runtime_error;
-};
 
 // ---- A sheet of paper over all screens, on which each pixel says where it is ----
 
