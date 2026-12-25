@@ -97,6 +97,7 @@ inline std::optional<OpenOfOurs> openOfOurs(std::wstring_view folder) {
         ULONG_PTR startedBy;
     };
     constexpr auto HandlesOfAProcess = static_cast<PROCESSINFOCLASS>(51);
+    constexpr auto NameOfAHandle = static_cast<OBJECT_INFORMATION_CLASS>(1);
     constexpr auto KindOfAHandle = static_cast<OBJECT_INFORMATION_CLASS>(2);
     const HMODULE windows = GetModuleHandleW(L"ntdll.dll");
     const auto askProcess = reinterpret_cast<decltype(&NtQueryInformationProcess)>(reinterpret_cast<void*>(GetProcAddress(windows, "NtQueryInformationProcess")));
@@ -108,16 +109,21 @@ inline std::optional<OpenOfOurs> openOfOurs(std::wstring_view folder) {
     const auto* const start = reinterpret_cast<const Start*>(all.data());
     OpenOfOurs found;
     for (const One& each : std::span(reinterpret_cast<const One*>(start + 1), start->count)) {
-        std::vector<std::max_align_t> room(256);
-        if (askObject(each.handle, KindOfAHandle, room.data(), static_cast<ULONG>(room.size() * sizeof room[0]), nullptr) != 0) {
-            continue;  // closed meanwhile
-        }
-        const auto* const name = reinterpret_cast<const UNICODE_STRING*>(room.data());
-        const std::wstring_view kind(name->Buffer, name->Length / sizeof(wchar_t));
+        // Both answers begin with a text.
+        const auto ask = [&](OBJECT_INFORMATION_CLASS what) -> std::optional<std::wstring> {
+            std::vector<std::max_align_t> room(1024);
+            if (askObject(each.handle, what, room.data(), static_cast<ULONG>(room.size() * sizeof room[0]), nullptr) != 0) {
+                return std::nullopt;  // closed meanwhile
+            }
+            const auto* const text = reinterpret_cast<const UNICODE_STRING*>(room.data());
+            return std::wstring(text->Buffer, text->Length / sizeof(wchar_t));
+        };
+        const auto kind = ask(KindOfAHandle);
         if (kind == L"File") {
             found.files += details::isIn(each.handle, folder) ? 1 : 0;
         } else if (kind == L"Section") {
-            found.lists += details::isList(each.handle, each.access) ? 1 : 0;
+            // What Windows shares with every program has a name, and can look like a list.
+            found.lists += ask(NameOfAHandle) == L"" && details::isList(each.handle, each.access) ? 1 : 0;
         } else if (kind == L"Process") {
             AboutProcess about{};
             const bool isKnown = askProcess(each.handle, ProcessBasicInformation, &about, sizeof about, nullptr) == 0;

@@ -620,10 +620,10 @@ void letsGoOfOldGifs(const graphics::Device& chip) {
     say("before", before);
     say("while they can come back", kept);
     say("then", after);
+    CHECK(before.open == OpenOfOurs{});
     // The pictures of each, and those of the editor with the list of them
-    CHECK(kept.open.files - before.open.files == More + Edited && kept.open.lists - before.open.lists == Edited);
-    CHECK(kept.open.programs == before.open.programs);
-    CHECK(after.open == before.open);
+    CHECK((kept.open == OpenOfOurs{.files = More + Edited, .lists = Edited}));
+    CHECK(after.open == OpenOfOurs{});
     // One picture of each would be 7, and one or two may be on their way somewhere.
     CHECK(kept.megabytes - before.megabytes < 3);
     CHECK(after.megabytes - before.megabytes < 3);
