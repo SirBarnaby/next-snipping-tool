@@ -18,6 +18,9 @@ snip_add_probe(FrameTiming d3d11 dcomp dwmapi dxgi user32)
 # Uses the app's own capture, as a snip and a recording would. Dims the screen ten times.
 snip_add_probe(SharedCapture snip_screen d3d11 dwmapi dxgi)
 
+# Times the app's own view, from the shortcut to the finished snip. Dims the screen sixty times.
+snip_add_probe(ViewSpeed snip_view d3d11 dwmapi dxgi)
+
 # Opens a sample settings window for four seconds, made of Windows' own controls.
 snip_add_probe(NativeSettings d3d11 dwmapi dxgi gdi32 user32 windowscodecs windowsapp)
 snip_use_controls(NativeSettings)
