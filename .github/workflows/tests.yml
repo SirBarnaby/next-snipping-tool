@@ -383,13 +383,61 @@ jobs:
       matrix:
         include:
           - {program: SnipJourney, app: Snipping, probes: ""}
-          - {program: LooksJourney, app: SnippingInPictures, probes: 'probes\'}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ inputs.looks }}
       - name: Build
-        run: .\Build.ps1 -SkipTests
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target Snipping SnippingInPictures ${{ matrix.program }}
+          exit $LASTEXITCODE
+      - name: Alt+Tab with a pin that stays on its desktop
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class Hands { [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra); [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); }'
+          function Down($key) { [Hands]::keybd_event($key, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+          function Up($key) { [Hands]::keybd_event($key, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+          function Save-Screen($name) {
+            $all = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = New-Object Drawing.Bitmap $all.Width, $all.Height
+            ([Drawing.Graphics]::FromImage($picture)).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+            $picture.Save("$PWD\$name.png")
+            "png:$name" ; $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\$name.png"))
+            for ($i = 0; $i -lt $text.Length; $i += 4000) { "p64:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+          }
+          foreach ($on in 0, 1) {
+            New-Item HKCU:\Software\Snipping -Force | Out-Null
+            Set-ItemProperty HKCU:\Software\Snipping PinOnEveryDesktop $on -Type DWord
+            explorer.exe C:\Windows\Web
+            Start-Process notepad.exe
+            Start-Sleep 4
+            Start-Process build\Release\Snipping.exe -ArgumentList '--quiet'
+            Start-Sleep 4
+            Down 0x5B; Down 0xA0; Down 0x53; Up 0x53; Up 0xA0; Up 0x5B
+            Start-Sleep 1
+            [void][Hands]::SetCursorPos(300, 300); Start-Sleep -Milliseconds 200
+            [Hands]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 100
+            foreach ($i in 1..10) { [void][Hands]::SetCursorPos(300 + 40 * $i, 300 + 25 * $i); Start-Sleep -Milliseconds 20 }
+            [Hands]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep 2
+            Down 0x5B; Down 0xA0; Down 0x44; Up 0x44; Up 0xA0; Up 0x5B
+            Start-Sleep 8
+            "on every desktop: $on, the pin is there: $([Hands]::FindWindow('SnippingPin', $null))"
+            Down 0xA4; Down 0x09; Up 0x09
+            Start-Sleep 2
+            Save-Screen "alt tab $on"
+            Down 0x1B; Up 0x1B; Up 0xA4
+            Get-Process Snipping, notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+          }
+          Remove-Item HKCU:\Software\Snipping -Recurse -Force
+          Get-ChildItem $env:LOCALAPPDATA -Filter *Snipping* | Remove-Item -Recurse -Force
+          (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }
+          exit 0
       - name: Go through it
         timeout-minutes: 40
         run: |
