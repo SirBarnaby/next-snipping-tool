@@ -7,33 +7,37 @@ permissions:
   contents: read
 
 jobs:
-  edit:
+  row:
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         ref: [a4ace903ae12f9e8a021b909ef705ff1b8a5d6dc, 76a74d6897b576d5609787101ff0ecedf94ae5f9]
-        which: [one, another]
+        checked: ["ON", "OFF"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
       - name: Build
         run: |
-          copy probes\patches\no-edit.patch $env:RUNNER_TEMP\no-edit.patch
+          copy probes\patches\row.patch $env:RUNNER_TEMP\row.patch
           git checkout -q ${{ matrix.ref }}
-          git apply --ignore-whitespace $env:RUNNER_TEMP\no-edit.patch
+          git apply --ignore-whitespace $env:RUNNER_TEMP\row.patch
           if ($LASTEXITCODE) { exit 1 }
-          cmake -S . -B build-checked -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=ON
-          cmake --build build-checked --config Release --parallel --target EditorProgramTests WholeAppTests EditorWindowTests RecordingsTests
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=${{ matrix.checked }}
+          cmake --build build --config Release --parallel --target EditorProgramTests WholeAppTests
           exit $LASTEXITCODE
-      - name: Again and again
-        timeout-minutes: 60
+      - name: One right after the other
+        timeout-minutes: 25
         run: |
-          $end = (Get-Date).AddMinutes(50)
+          $end = (Get-Date).AddMinutes(16)
           for ($i = 1; (Get-Date) -lt $end; $i++) {
-            "---- round $i"
-            ctest --test-dir build-checked -C Release --output-on-failure --parallel 2 -R "EditorProgramTests|EditorWindowTests|WholeAppTests|RecordingsTests" 2>&1 | Out-String -Stream | Where-Object { $_ -match "NO EDIT|LONG|^  |failed|sec|has ended" }
+            $load = Start-Process build\tests\Release\WholeAppTests.exe -PassThru -NoNewWindow -RedirectStandardOutput load.txt -RedirectStandardError load-errors.txt
+            $test = if ($i % 3) { "opensRightAfterTheOneBefore", 10 } else { "opensAgainRightAfterItIsClosed", 2 }
+            $took = Measure-Command { $said = & build\tests\Release\EditorProgramTests.exe --only $test[0] $test[1] 2>&1 | Out-String }
+            "ROUND $i $test $([int]$took.TotalSeconds) s"
+            $said -split "`r?`n" | Where-Object { $_ -match "NO WINDOW|right after" }
+            if (!$load.HasExited) { Stop-Process -Id $load.Id -Force }
           }
           exit 0
