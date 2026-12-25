@@ -283,7 +283,8 @@ void ExplorerMenu::show(bool shown) const {
 }
 
 OnlyOne::OnlyOne(const std::wstring& name, const std::function<bool()>& hasTold) {
-    constexpr DWORD LongestMs = 5000;
+    // On a busy PC one that was killed has kept its place for longer than five seconds.
+    constexpr DWORD LongestMs = 30000;
     for (const ULONGLONG end = GetTickCount64() + LongestMs;; Sleep(20)) {
         // It is gone with the process, also after a crash.
         mutex_.reset(CreateMutexW(nullptr, FALSE, (L"Local\\" + name).c_str()));

@@ -276,6 +276,9 @@ struct WholeJourney : Stage {
     }
     // Edit on the card, until the window is there.
     std::pair<Handle, HWND> edit() {
+        if (!app->card()) {  // on a busy PC its time can be up by now
+            app->bringBack(app->recentLines().at(0).snip);
+        }
         CHECK(offers(Card::Button::Draw));
         app->pressed(Card::Button::Draw);
         CHECK(until([&] { return editor != nullptr; }));

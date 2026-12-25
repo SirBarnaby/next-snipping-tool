@@ -77,7 +77,8 @@ class OnlyOne {
 public:
     // Tries until the place is free, or until `hasTold` says that whoever has it knows what this one
     // was started for. A process that has ended keeps its place for a moment, and one that is only
-    // just starting can't be told anything yet. Without `hasTold` it tries once.
+    // just starting can't be told anything yet. It gives up only after half a minute,
+    // because whoever pressed Edit gets nothing at all then. Without `hasTold` it tries once.
     explicit OnlyOne(const std::wstring& name, const std::function<bool()>& hasTold = {});
     [[nodiscard]] bool isFirst() const noexcept { return isFirst_; }
     void letGo() noexcept { mutex_.reset(); }  // for the next one, while this process still runs
