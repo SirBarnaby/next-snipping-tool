@@ -232,6 +232,9 @@ jobs:
           - {side: right, percent: 150}
           - {side: left, percent: 125}
           - {side: right, percent: 100}
+          - {side: right, percent: 150, turn: 90}
+          - {side: right, percent: 100, turn: 180}
+          - {side: left, percent: 125, turn: 270}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -243,9 +246,9 @@ jobs:
 
       - name: Add a second screen
         timeout-minutes: 10
-        run: .\probes\screens\Add-Screen.ps1 -Side ${{ matrix.side }} -Percent ${{ matrix.percent }}
+        run: .\probes\screens\Add-Screen.ps1 -Side ${{ matrix.side }} -Percent ${{ matrix.percent }} -Turn ${{ matrix.turn || 0 }}
 
-      - name: Take snips on two screens
+      - name: Take snips and record on two screens
         timeout-minutes: 15
         run: |
           build\probes\Release\ScreensJourney.exe screens build\Release\Snipping.exe
