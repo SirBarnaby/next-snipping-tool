@@ -21,6 +21,9 @@ on:
       tests:
         description: Which tests are run many times
         default: 'FruitlessScreen|ScreenCapture|DrawnPointer|TurnedScreen'
+      looks:
+        description: A commit whose SnipJourney and LooksJourney are run, each on a machine of its own
+        default: ""
       speed:
         description: A commit whose RecordingSpeed is measured beside that of adeecd0
         default: ""
@@ -150,7 +153,7 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
   undo:
-    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == ''
+    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == ''
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -363,3 +366,31 @@ jobs:
           $code = $LASTEXITCODE
           $busy | Stop-Process -Force
           exit $code
+
+  looks:
+    if: inputs.looks != ''
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {program: SnipJourney, app: Snipping, probes: ""}
+          - {program: LooksJourney, app: SnippingInPictures, probes: 'probes\'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.looks }}
+      - name: Build
+        run: .\Build.ps1 -SkipTests
+      - name: Go through it
+        timeout-minutes: 40
+        run: |
+          build\probes\Release\${{ matrix.program }}.exe snips build\${{ matrix.probes }}Release\${{ matrix.app }}.exe
+          exit $LASTEXITCODE
+      - name: The same as text
+        if: ${{ !cancelled() }}
+        run: |
+          Compress-Archive -Path snips\* -DestinationPath snips.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
