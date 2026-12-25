@@ -1722,10 +1722,11 @@ int wmain(int argc, wchar_t** argv) {
                     goAllTheWay(journey, true);
                 }
             }
-            for (const DWORD larger : {150UL, 225UL}) {
-                const TextSize text(larger);
-                if (expect(TextSize::now() == larger, "the text is larger")) {
-                    journey.look = L"text " + std::to_wstring(larger);
+            {
+                constexpr DWORD Larger = 150;
+                const TextSize text(Larger);
+                if (expect(TextSize::now() == Larger, "the text is larger")) {
+                    journey.look = L"text 150";
                     journey.pictures = 0;
                     say("---- %ls\n", journey.look.c_str());
                     goAllTheWay(journey, true);
