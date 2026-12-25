@@ -609,7 +609,7 @@ void EditorWindow::sayWhereItIs() {
 }
 
 void EditorWindow::fitLook() {
-    picture_.fit();
+    picture_.fit(window_.look().accent);
     fitText();
 }
 

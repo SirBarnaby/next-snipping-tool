@@ -81,7 +81,7 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
     whole_ = putIntoControl(part<xaml::Controls::Border>(window, L"PicturePlace"));
     // The keys are for the frames from the start. Before this moment nothing can take the focus.
     whole_.Loaded([this](const auto&, const auto&) { focus(); });
-    room_.SizeChanged([this](const auto&, const auto&) { fit(); });
+    room_.SizeChanged([this](const auto&, const auto&) { fit(accent_); });
     ground_.PointerPressed([this](const auto&, const auto& pointer) { press(pointer); });
     ground_.PointerMoved([this](const auto&, const auto& pointer) { move(pointer); });
     ground_.PointerReleased([this](const auto&, const auto& pointer) {
@@ -104,7 +104,8 @@ void PictureView::focus() const {
     whole_.Focus(usesKeys ? xaml::FocusState::Keyboard : xaml::FocusState::Pointer);
 }
 
-void PictureView::fit() {
+void PictureView::fit(look::Color accent) {
+    accent_ = accent;
     if (place_ && room_.ActualWidth() <= 0) {
         return;  // minimized
     }
@@ -275,7 +276,7 @@ void PictureView::move(const xaml::Input::PointerRoutedEventArgs& pointer) {
     } else if (model_.mode() == Mode::Freezing) {
         showBrush(at);
     } else if (model_.mode() == Mode::Blurring) {
-        controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Cross);
+        controls::showCross(accent_);
         if (model_.isDragging()) {
             model_.moveStroke(place_->toRecorded(at.X, at.Y));
             showHiding();
