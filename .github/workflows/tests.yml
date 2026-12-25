@@ -33,13 +33,16 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: Get-Content build\Testing\Temporary\LastTest.log
 
-      # Presses real keys. It comes last and alone, so no other test gets them.
+      # Presses real keys. It comes last and alone, so no other test gets them. Windows opens the first program
+      # of the taskbar meanwhile, and its window would lie over the later tests.
       - name: Test the shortcuts
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           build\probes\Release\ShortcutTest.exe shortcuts.txt
-          exit $LASTEXITCODE
+          $code = $LASTEXITCODE
+          Get-Process msedge -ErrorAction Ignore | Stop-Process -Force
+          exit $code
 
       # Hangs a small window on purpose and tries to take it off the screen. Says what works, and is
       # no reason to fail.

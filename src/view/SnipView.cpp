@@ -135,9 +135,12 @@ public:
     Pane& operator=(const Pane&) = delete;
 
     [[nodiscard]] HWND window() const noexcept { return window_.get(); }
-    void reveal() const {
-        // Above whatever has come to the top since the last time.
+    // Above whatever has come to the top since the last time.
+    void raise() const {
         SetWindowPos(window_.get(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
+    }
+    void reveal() const {
+        raise();
         require(cloak(window_.get(), false), "DWMWA_CLOAK");
     }
 
@@ -673,6 +676,11 @@ void SnipView::handleWish(const std::optional<SnipScene::Wish>& wish) {
     doors_.ask(*wish, panes_.front()->window());
     isInMenu_ = false;
     if (open_) {
+        // As the menu closes, Windows brings up the window that is in front. One that is always on top would lie
+        // over the view then, and nothing could be snipped there.
+        for (const auto& pane : panes_) {
+            pane->raise();
+        }
         doors_.hears(true);
         POINT pointer{};
         GetCursorPos(&pointer);
