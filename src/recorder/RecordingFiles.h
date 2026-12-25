@@ -36,13 +36,9 @@ public:
     [[nodiscard]] std::uint64_t placeOf(const std::byte* inBlock) const;
 
 private:
-    struct Unmapper {
-        void operator()(void* view) const noexcept;
-    };
-
     Handle file_;
     std::uint64_t size_ = 0;
-    std::vector<std::unique_ptr<void, Unmapper>> views_;
+    std::vector<Owned<void*, UnmapViewOfFile>> views_;
 };
 
 // A new name for a GIF that is being made, such as {...}.unfinished.gif.

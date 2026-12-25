@@ -187,9 +187,8 @@ void RecorderBar::readWorkAreaAgain() {
 void RecorderBar::changeLook(const WindowsLook& look) {
     look_ = look;
     // The side for the bar at its tallest, so that a message never moves it to another one.
-    const auto measure = [this](std::wstring_view words, int size, int width) { return fonts_.measure(words, size, width); };
     const BarLayout tallest = layOutBar({.cannotRecordWindow = true},
-                                        {.dpi = place_.dpi, .textPercent = look_.textPercent}, measure);
+                                        {.dpi = place_.dpi, .textPercent = look_.textPercent}, measure());
     tallest_ = tallest.size.height;
     side_ = sideOfBar(place_.area, tallest_, place_.workArea, place_.dpi);
     growsUp_ = wouldGrowUp();
@@ -198,6 +197,10 @@ void RecorderBar::changeLook(const WindowsLook& look) {
     target_.Reset();
     layout_ = {};  // so that everything is drawn anew
     refresh();
+}
+
+ui::MeasureWords RecorderBar::measure() const {
+    return [this](std::wstring_view words, int size, int width) { return fonts_.measure(words, size, width); };
 }
 
 void RecorderBar::makeLine() {
@@ -236,7 +239,6 @@ void RecorderBar::refresh() {
         facts.paused ? control_.pause() : control_.resume();
         automation_->say(text(facts.paused ? Text::Paused : Text::RecordingResumed));
     }
-    const auto measure = [this](std::wstring_view words, int size, int width) { return fonts_.measure(words, size, width); };
     BarLayout next = layOutBar({.length = facts.length,
                                 .bytes = facts.bytes,
                                 .paused = facts.paused,
@@ -245,7 +247,7 @@ void RecorderBar::refresh() {
                                 .textPercent = look_.textPercent,
                                 .decimalPoint = decimalPoint(),
                                 .growsUp = growsUp_},
-                               measure);
+                               measure());
     const bool resized = next.size.width != layout_.size.width || next.size.height != layout_.size.height;
     const bool renamed = next.detailName != layout_.detailName;
     const bool differs = resized || renamed || next.timeWords != layout_.timeWords || next.detailWords != layout_.detailWords;

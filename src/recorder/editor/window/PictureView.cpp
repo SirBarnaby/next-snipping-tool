@@ -53,7 +53,7 @@ struct PictureControl : xaml::Controls::UserControlT<PictureControl> {
 xaml::Controls::UserControl putIntoControl(const xaml::Controls::Border& place) {
     const auto inside = place.Child().as<xaml::Controls::Grid>();
     place.Child(nullptr);
-    const xaml::Controls::UserControl control = winrt::make<PictureControl>();
+    xaml::Controls::UserControl control = winrt::make<PictureControl>();
     control.IsTabStop(true);
     control.UseSystemFocusVisuals(true);
     control.FocusVisualMargin({2, 2, 2, 2});

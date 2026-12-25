@@ -2,6 +2,7 @@
 
 #include "recorder/Background.h"
 #include "recorder/DecimalPoint.h"
+#include "recorder/KnownFailure.h"
 #include "recorder/editor/window/Markup.h"
 #include "text/Text.h"
 #include "win/Clock.h"
@@ -513,7 +514,7 @@ void EditorWindow::showMode() {
     const Mode mode = model_.mode();
     part<xaml::UIElement>(content_, L"UsualRow").Visibility(visibleIf(mode == Mode::Usual));
     part<xaml::UIElement>(content_, L"ModeRow").Visibility(visibleIf(mode != Mode::Usual));
-    part<xaml::UIElement>(content_, L"StrokeBar").Visibility(visibleIf(mode == Mode::Freezing || mode == Mode::Blurring));
+    part<xaml::UIElement>(content_, L"StrokeBar").Visibility(visibleIf(model_.isPainting()));
     part<xaml::UIElement>(content_, L"Brush").Visibility(visibleIf(mode == Mode::Freezing));
     const auto forFrames = [this](Text all, Text some) {
         return model_.isForAll() ? std::wstring(text(all)) : text(some, {std::to_wstring(model_.selectedCount())});

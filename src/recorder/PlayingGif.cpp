@@ -1,10 +1,7 @@
 #include "recorder/PlayingGif.h"
 
 #include "recorder/gif/GifFrames.h"
-
-#include <windows.h>
-
-#include <objbase.h>
+#include "win/Com.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -39,9 +36,7 @@ void PlayingGif::setPaused(bool paused) noexcept {
 }
 
 void PlayingGif::play() noexcept {
-    if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
-        return;
-    }
+    const ComHere com;
     try {
         gif::GifFrames frames(file_);
         const std::size_t count = frames.delays().size();
@@ -70,7 +65,6 @@ void PlayingGif::play() noexcept {
     } catch (const std::exception&) {
         // Whoever shows it has a still picture of it, and that stays.
     }
-    CoUninitialize();
 }
 
 // False if it is over before. While it is paused no time passes.

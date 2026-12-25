@@ -1,8 +1,9 @@
 #include "recorder/editor/SaveDesk.h"
 
+#include "recorder/KnownFailure.h"
+
 #include <algorithm>
 #include <chrono>
-#include <system_error>
 #include <utility>
 
 namespace snip::recorder::editor {
@@ -27,22 +28,6 @@ What messageFor(SaveDesk::Task task) noexcept {
 }
 
 }  // namespace
-
-std::optional<SaveFailure> knownFailure(const std::exception_ptr& failure) {
-    std::optional<SaveFailure> reason;
-    try {
-        std::rethrow_exception(failure);
-    } catch (const std::system_error& error) {
-        if (error.code() == std::errc::no_space_on_device) {
-            reason = SaveFailure::DiskFull;
-        } else if (error.code() == std::errc::permission_denied) {
-            reason = SaveFailure::NoPermission;
-        }
-    } catch (...) {  // nothing that a person could do something about
-        reason.reset();
-    }
-    return reason;
-}
 
 SaveDesk::SaveDesk(Setup setup, FinishedGif& gif, App& app, std::function<void(const Outcome&)> tell)
     : setup_(std::move(setup)), gif_(gif), app_(app), tell_(std::move(tell)), appHas_(setup_.recorded) {}

@@ -53,6 +53,7 @@ struct Palette {
 
     friend bool operator==(const Palette&, const Palette&) = default;
 };
+constexpr bool isHighContrast(const Palette& palette) noexcept { return palette.edge.alpha != 0; }
 
 inline constexpr Palette Light{
     .surface = rgb(0xE6E6E6),

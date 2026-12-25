@@ -1,7 +1,8 @@
 #include "recorder/RecordingControl.h"
 
+#include "recorder/KnownFailure.h"
+
 #include <algorithm>
-#include <system_error>
 
 namespace snip::recorder {
 namespace {
@@ -10,17 +11,7 @@ namespace {
 constexpr RecordingControl::Time LeastSleep = std::chrono::milliseconds{100};
 
 RecordingEnd reasonOf(const std::exception_ptr& failure) {
-    RecordingEnd reason = RecordingEnd::Failed;
-    try {
-        std::rethrow_exception(failure);
-    } catch (const std::system_error& error) {
-        if (error.code() == std::errc::no_space_on_device) {
-            reason = RecordingEnd::DiskFull;
-        }
-    } catch (...) {  // any other failure is one that nobody can do anything about
-        reason = RecordingEnd::Failed;
-    }
-    return reason;
+    return knownFailure(failure) == SaveFailure::DiskFull ? RecordingEnd::DiskFull : RecordingEnd::Failed;
 }
 
 }  // namespace

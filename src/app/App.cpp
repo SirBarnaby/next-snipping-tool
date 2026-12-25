@@ -721,6 +721,7 @@ std::vector<SnipNumber> App::recent() const {
     }
     std::ranges::sort(all, std::greater{});
     std::vector<SnipNumber> newest;
+    newest.reserve(all.size());
     for (const auto& [moment, snip] : all) {
         newest.push_back(snip);
     }

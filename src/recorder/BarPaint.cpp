@@ -10,8 +10,6 @@ namespace {
 // What shapes need so that anybody can make them out, as WCAG has it.
 constexpr double EnoughContrast = 3;
 
-bool isHighContrast(const look::Palette& palette) { return palette.edge.alpha != 0; }
-
 // In high contrast it is as with the buttons of the app: a line around the one under the pointer, which looks like
 // a chosen one while it is held down. Stop looks like that by itself, so it is the other way round there.
 void paintButton(const ui::Canvas& canvas, const BarLayout& layout, const BarLayout::ButtonPlace& button, const ui::Colors& colors,
