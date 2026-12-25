@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <random>
 
-namespace snip::recorder {
+namespace snip {
 
 // By this the app and an editor know which recording they talk about. An editor can outlive the
 // app that opened it, so the number must not be one that the app gives out again after a restart.
@@ -14,4 +14,4 @@ namespace snip::recorder {
     return (half << 32 | random()) >> 1;
 }
 
-}  // namespace snip::recorder
+}  // namespace snip

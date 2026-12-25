@@ -86,8 +86,10 @@ public:
     // A finished GIF, closed and on the same disk as our own folder. It is moved there and gets
     // this name. If one of the same recording waits already, this one takes its place, since the
     // same GIF was handed over twice. The same for a snip that was drawn on and never saved.
+    // `isPart` is for one that was made of a part of the GIF before. It never takes the place of that,
+    // whether that is in its folder by now or still waits for it, but goes beside it.
     void addFile(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring stem, Moment taken,
-                 std::optional<Folder> folder);
+                 std::optional<Folder> folder, bool isPart = false);
     // One that is only for the clipboard. It changes nothing about where the snip is saved, or for
     // which folder it waits. Only a snip that has no place at all goes on as this version.
     void addCopy(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring stem, Moment taken);
@@ -95,7 +97,8 @@ public:
     void save(const SaveJob& job);
     // A new version of a GIF that is known already, or was before the app was started again. It
     // is written over `before` if that is still the same file, and beside it otherwise.
-    void saveAgain(SnipNumber snip, std::uint64_t recording, std::wstring file, const Saved& before, Moment changed);
+    void saveAgain(SnipNumber snip, std::uint64_t recording, std::wstring file, const Saved& before, Moment changed,
+                   bool isPart = false);
 
     // Into another folder. The file in the one before goes, if it is still ours.
     void move(SnipNumber snip, Folder folder);
@@ -132,6 +135,14 @@ private:
         std::uint64_t recording = 0;
         Saved saved;
         bool isLeft = false;  // from before the app was started again
+        // The GIF before, if this one was made of a part of it. It still waits for the folder too, with a note
+        // of its own, and goes first.
+        struct Whole {
+            std::wstring ownFile;
+            std::wstring stem;
+            std::uint64_t fileTime = 0;
+        };
+        std::optional<Whole> whole = {};
     };
 
     void hand(std::function<void()> work);
@@ -152,8 +163,11 @@ private:
     // Reads what lies in the person's folder. That can be a server that doesn't answer.
     [[nodiscard]] std::optional<std::vector<std::byte>> readSaved(const Saved& saved);
     void dropWaiting(SnipNumber newOne, std::uint64_t recording);
+    void takeOver(SnipNumber snip, Item next, bool isPart);
+    [[nodiscard]] DWORD deliverWhole(Item& item, const std::wstring& folder);
     void deliver(SnipNumber snip, Item& item, const Folder& folder);
-    void replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& given, Moment changed);
+    void replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& given, Moment changed,
+                      bool isPart);
     void deliverAgain(SnipNumber snip, Item& item);
     void tell(SnipNumber snip, Item& item, const Written& file, const std::wstring& folder);
     [[nodiscard]] DWORD note(const std::wstring& ownFile, const Item& item, const Folder& folder);

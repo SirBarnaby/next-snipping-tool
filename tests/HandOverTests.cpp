@@ -1,9 +1,9 @@
 #include "Check.h"
 #include "GifSamples.h"
 #include "core/Number.h"
+#include "core/RecordingNumber.h"
 #include "recorder/FrameRenderer.h"
 #include "recorder/PixelPacker.h"
-#include "recorder/RecordingNumber.h"
 #include "recorder/editor/HandOver.h"
 
 #include <algorithm>
@@ -365,7 +365,7 @@ void neverReadsPastTheEndOfTheFile() {
 void numbersCanBeWrittenAndRead() {
     std::set<std::uint64_t> seen;
     for (int i = 0; i < 1000; ++i) {
-        const std::uint64_t number = newRecordingNumber();
+        const std::uint64_t number = snip::newRecordingNumber();
         CHECK(snip::readNumber(std::to_wstring(number)) == number && seen.insert(number).second);
     }
 }

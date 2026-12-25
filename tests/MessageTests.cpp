@@ -21,6 +21,8 @@ void comesOutAsItWentIn() {
     CHECK(unpack(pack(drawn)) == drawn);
     const Message edited{.what = What::SaveGif, .recording = 7, .hides = true, .file = L"a.gif", .edited = {.pictures = 0x1234, .list = 0x5678}};
     CHECK(unpack(pack(edited)) == edited);
+    const Message part{.what = What::SaveGif, .recording = 7, .isPart = true, .file = L"a.gif"};
+    CHECK(unpack(pack(part)) == part);
     const Message lost{.what = What::GifNotSaved, .recording = 7, .isCopy = true, .isLost = true};
     CHECK(unpack(pack(lost)) == lost);
     for (const What what : {What::UseFolder, What::ShowEditor, What::EndEditor}) {
@@ -42,7 +44,7 @@ void refusesWhatIsNotOurs() {
     auto longer = good;
     longer.push_back({});
     CHECK(!unpack(longer));
-    for (const unsigned place : {0U, 4U, 40U, 44U, 48U, 52U, 53U, 54U, 55U}) {  // version, what, why, both lengths, and yes or no
+    for (const unsigned place : {0U, 4U, 40U, 44U, 48U, 52U, 53U, 54U, 55U, 56U, 63U}) {  // version, what, why, both lengths, and yes or no
         auto wrong = good;
         wrong[place] = std::byte{0xEE};
         CHECK(!unpack(wrong));

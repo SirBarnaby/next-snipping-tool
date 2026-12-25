@@ -63,6 +63,9 @@ public:
         std::uint64_t recording = 0;  // its number
         Clip recorded;                // what the app has the GIF of
         link::Message::Saved saved;
+        // That GIF breaks off, and `recorded` is what is there of it. Whatever is made of that must not take
+        // its place.
+        bool isPart = false;
         // Has something done on the thread of the desk, a little later. Comes from any thread.
         std::function<void(std::function<void()>)> later;
         // What the app gets with a GIF, so that Edit goes on from this clip the next time.
