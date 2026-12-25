@@ -10,6 +10,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <system_error>
 #include <utility>
 
@@ -80,8 +81,11 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
     if (!isNews && card == card_) {
         return;
     }
+    const bool isAboutTheSame = stay_.isOpen() && !picture && hasSameButtons(card, card_);
+    // Not if it comes back after it has stepped aside. Whoever closes the editor with the keyboard still has
+    // the pointer on Edit, and means it.
     if (!stay_.isOpen() || !hasSameButtons(card, card_)) {
-        buttonsChanged_ = now();
+        noteWhereThePointerIs();
     }
     card_ = std::move(card);
     if (picture) {
@@ -91,8 +95,10 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
         gifName_.clear();
         play_ = {};
     }
-    press_.reset();
-    pressedButton_.reset();
+    if (!isAboutTheSame) {  // or what is pressed just now still counts
+        press_.reset();
+        pressedButton_.reset();
+    }
     if (isNews) {
         stay_.show(now(), std::max(options_.leastStay, windowsStay()), card_.staysOpen);
     }
@@ -380,8 +386,32 @@ void PreviewWindow::pointerMoved(Point at) {
     }
 }
 
+void PreviewWindow::noteWhereThePointerIs() {
+    cameUp_ = now();
+    POINT at{};
+    if (options_.pointer) {
+        pointerThen_ = options_.pointer();
+    } else if (GetCursorPos(&at)) {
+        pointerThen_ = {at.x, at.y};
+    }
+}
+
+// Whether a press there can be the second of two that were meant for what was there before.
+bool PreviewWindow::wasAlreadyThere(Point at) const {
+    if (now() - cameUp_ >= PreviewStay::Time(GetDoubleClickTime())) {
+        return false;
+    }
+    const Point then{pointerThen_.x - place_.left, pointerThen_.y - place_.top};
+    // As far as Windows lets a hand move between two clicks.
+    const bool hasHardlyMoved = std::abs(then.x - at.x) <= GetSystemMetricsForDpi(SM_CXDOUBLECLK, dpi_) &&
+                                std::abs(then.y - at.y) <= GetSystemMetricsForDpi(SM_CYDOUBLECLK, dpi_);
+    const auto button = buttonAt(layout_.buttons, at);
+    return hasHardlyMoved || (button && button == buttonAt(layout_.buttons, then));
+}
+
 void PreviewWindow::pointerPressed(Point at) {
     SetCapture(window_);
+    isMeant_ = !wasAlreadyThere(at);
     pressedButton_ = buttonAt(layout_.buttons, at);
     isOnClose_ = layout_.close.contains(at);
     isOnPlay_ = play_.contains(at);
@@ -401,6 +431,11 @@ void PreviewWindow::pointerReleased(Point at) {
     pointed_ = {.button = buttonAt(layout_.buttons, at), .pressed = false};
     InvalidateRect(window_, nullptr, FALSE);
 
+    // Where the second click of two lands is chance: on the Undo that has taken the place of "Stop saving", or on
+    // the card itself, which opens the snip.
+    if (!isMeant_ && (!press || press->kind() == PreviewPress::Kind::Click)) {
+        return;
+    }
     if (wasOnClose) {
         if (layout_.close.contains(at)) {
             close();
@@ -410,9 +445,7 @@ void PreviewWindow::pointerReleased(Point at) {
             events_.playWanted();
         }
     } else if (button) {
-        // The second click of two on "Stop saving" would hit the Undo that has taken its place.
-        const bool isTooSoon = now() - buttonsChanged_ < PreviewStay::Time(GetDoubleClickTime());
-        if (button == buttonAt(layout_.buttons, at) && !isTooSoon) {
+        if (button == buttonAt(layout_.buttons, at)) {
             events_.pressed(layout_.buttons[*button].button);
         }
     } else if (press && press->kind() == PreviewPress::Kind::Click) {

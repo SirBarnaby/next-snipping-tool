@@ -59,6 +59,7 @@ void holdsControls() {
     const auto wanted = window.look().darkApps ? xaml::ElementTheme::Dark : xaml::ElementTheme::Light;
     CHECK(window.look().highContrast || toggle.ActualTheme() == wanted);
     CHECK(window.root().Background() != nullptr);
+    CHECK(xaml::Application::Current().HighContrastAdjustment() == xaml::ApplicationHighContrastAdjustment::None);
 
     window.setContent(xaml::Controls::Button());  // takes the place of the first
     CHECK(window.root().Children().Size() == 1);

@@ -6,6 +6,7 @@
 #include "Printed.h"
 #include "app/App.h"
 #include "clipboard/MemoryBoard.h"
+#include "core/OwnFiles.h"
 #include "files/Png.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/gif/EncodingThreads.h"
@@ -14,6 +15,7 @@
 #include <objbase.h>
 
 #include <algorithm>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -51,9 +53,14 @@ public:
         const auto files = fs::directory_iterator(folder_ / name);
         return static_cast<std::size_t>(std::count_if(begin(files), end(files), [](const auto&) { return true; }));
     }
+    // Where an editor puts one, under a name that nothing has.
+    [[nodiscard]] fs::path newGif() const {
+        const fs::path recordings = folder_ / L"own" / RecordingsFolder;
+        fs::create_directories(recordings);
+        return recordings / (L"{" + std::to_wstring(++gifs_) + L"}" + std::wstring(UnfinishedGif));
+    }
     [[nodiscard]] std::wstring gif(const std::string& words) const {
-        fs::create_directories(folder_ / L"own");
-        const fs::path path = folder_ / (L"finished " + std::to_wstring(++gifs_) + L".gif");
+        const fs::path path = newGif();
         std::ofstream(path, std::ios::binary) << words;
         return path.wstring();
     }
@@ -123,6 +130,7 @@ struct Tested {
                                             .openEditor =
                                                 [this](std::uint64_t recording, const SavedFile&) {
                                                     opened.push_back(L"editor " + std::to_wstring(recording));
+                                                    openedWith = edits.contains(recording) ? edits[recording] : 0;
                                                 },
                                             .openFile =
                                                 [this](std::uint64_t recording, const StartOrder::Gif& gif) {
@@ -188,6 +196,7 @@ struct Tested {
     clipboard::MemoryBoard* board = nullptr;
     std::set<std::uint64_t> gone;  // recordings that can't be edited
     std::map<std::uint64_t, std::uint64_t> edits;  // what was kept for the next editor of a recording
+    std::uint64_t openedWith = 0;                  // what the last one got of that
     std::map<std::uint64_t, bool> hiding;  // what the recorder was told last
     StartOrder::Gif fromFile;  // the last one that was opened like this
     std::vector<std::uint64_t> released;
@@ -436,6 +445,44 @@ void savesWhatTheEditorHandsOver() {
     CHECK(editor.heard[1].saved.place == saved.place && wordsIn(saved.place) == "fourth");
 }
 
+// Whatever an editor hands over is moved away, so the app may only take what an editor has put there.
+void takesOnlyWhatAnEditorMade() {
+    const Place place(L"foreign");
+    Tested tested(place);
+    Editor editor(place.name());
+    const fs::path own = place.folder() / L"own";
+    const fs::path recordings = own / RecordingsFolder;
+    fs::create_directories(recordings / L"below");
+    const auto takes = [&](const std::wstring& file, bool isSnip) {
+        const std::size_t before = editor.heard.size();
+        bool saves = false;
+        for (const What what : {What::CopyGif, What::SaveGif}) {
+            if (!fs::exists(file)) {
+                std::ofstream(file, std::ios::binary) << "precious";
+            }
+            const bool taken = editor.link.send(editor.app, {.what = what, .recording = isSnip ? 7U : 42U, .isSnip = isSnip, .file = file});
+            CHECK(what == What::CopyGif || taken == saves);
+            saves = taken;
+            CHECK(!taken || tested.waitFor([&] { return editor.heard.size() > before + (what == What::SaveGif ? 1U : 0U); }));
+            CHECK(fs::exists(file) == !taken);
+        }
+        return saves;
+    };
+    const auto refuses = [&](const fs::path& file) { return !takes(file.wstring(), false) && !takes(file.wstring(), true); };
+    CHECK(refuses(place.folder() / L"Client work" / L"precious.gif"));
+    CHECK(refuses(place.folder() / L"Client work" / L"{1}.unfinished.gif") && refuses(place.folder() / L"Client work" / L"Drawing 1.png"));
+    CHECK(refuses(recordings / L".." / L".." / L"Client work" / L"{2}.unfinished.gif") && refuses(own / L".." / L"Client work" / L"Drawing 2.png"));
+    CHECK(refuses(recordings / L"below" / L"{3}.unfinished.gif") && refuses(recordings / L"precious.gif") && refuses(own / L"precious.png"));
+    CHECK(refuses(own / L"{4}.unfinished.gif") && refuses(recordings / L"Drawing 4.png"));
+    CHECK(!editor.link.send(editor.app, {.what = What::SaveGif, .recording = 42}) && editor.heard.empty());
+
+    // What it really gives, however it is written.
+    std::wstring folder = (own / L"." / RecordingsFolder / L".." / RecordingsFolder).wstring();
+    std::ranges::transform(folder, folder.begin(), [](wchar_t letter) { return static_cast<wchar_t>(std::towupper(letter)); });
+    CHECK(takes(folder + L"\\{5}.unfinished.gif", false));
+    CHECK(takes((recordings / L"{6}.unfinished.gif").wstring(), false) && takes((own / L"Recordings" / L".." / L"Drawing 6.png").wstring(), true));
+}
+
 void saysWhatWentWrongWithAnEditedGif() {
     const Place place(L"trouble");
     Tested tested(place);
@@ -529,7 +576,7 @@ void eachVersionGetsWhereItBelongs() {
     CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
     const auto send = [&](What what, std::uint8_t shade, int number) {
         const std::wstring file = drawnFile(place, shade);
-        const std::wstring own = place.at(L"own").path + L"\\quick " + std::to_wstring(number) + L".png";
+        const std::wstring own = place.at(L"own").path + L"\\Drawing quick " + std::to_wstring(number) + L".png";
         CHECK(MoveFileW(file.c_str(), own.c_str()));
         CHECK(window.link.send(window.app, {.what = what, .recording = tested.drawing.taken, .isSnip = true, .file = own,
                                             .saved = tested.drawing.saved}));
@@ -647,7 +694,7 @@ void savesWhatWasDrawnOnASnip() {
         tested.board->isTaken = false;
         // And this one can't be taken at all, since it isn't there.
         CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = taken, .isSnip = true,
-                                            .file = place.at(L"own").path + L"\\nothing.png", .saved = saved}));
+                                            .file = place.at(L"own").path + L"\\Drawing nothing.png", .saved = saved}));
         const std::size_t before = window.heard.size();
         CHECK(tested.waitFor([&] { return window.heard.size() == before + 1; }));
         CHECK(window.heard.back().what == What::GifNotSaved && window.heard.back().isLost && !window.heard.back().isCopy);
@@ -773,8 +820,7 @@ void finishesAGif() {
 
 // A real one, each color for 40 ms
 std::wstring gifOf(const Place& place, const std::vector<std::uint8_t>& shades, std::uint32_t width, std::uint32_t height) {
-    static int number = 0;
-    const fs::path path = place.folder() / (L"real " + std::to_wstring(++number) + L".gif");
+    const fs::path path = place.newGif();
     recorder::gif::EncodingThreads threads(1);
     recorder::GifFile file(path);
     recorder::gif::GifEncoder encoder(width, height, file, threads);
@@ -1633,11 +1679,30 @@ void copiesTheGifThatIsMeant() {
     CHECK(tested.edits.at(42) == 1);
     send({.what = What::CopyGif, .file = place.gif("shorter again"), .saved = saved, .edited = {1, 2}});
     CHECK(tested.edits.at(42) == 1);  // the GIF in the folder is still the one before
-    send({.what = What::SaveGif, .file = place.at(L"nothing").path + L"\\gone.gif", .saved = saved, .edited = {1, 3}});
+    send({.what = What::SaveGif, .file = place.newGif().wstring(), .saved = saved, .edited = {1, 3}});
     CHECK(editor.heard.back().isLost && tested.edits.at(42) == 1);  // there was no such GIF
     CHECK(dragged() == "shorter again");
     send({.what = What::CopyGif, .saved = saved});
     CHECK(dragged() == "saved" && wordsIn(saved.place) == "saved");
+}
+
+// The editor ends right after it has saved, and Edit is pressed before the app has everything.
+void editsWhatWasSavedLast() {
+    const Place place(L"editlast");
+    Tested tested(place);
+    Editor editor(place.name());
+    fs::create_directories(place.folder() / L"own");
+    const auto opened = [&] { return std::ranges::find(tested.opened, L"editor 42") != tested.opened.end(); };
+    tested.app.gifTaken(42, gifOf(place, {0x10}, 40, 30), stillOf(0x10), {10, 10, 50, 40});
+    CHECK(tested.waitForCard(L"Copied [Save to Screenshots] [Pin] [Edit]"));
+    for (const bool isThere : {true, false}) {
+        tested.opened.clear();
+        const std::wstring file = isThere ? gifOf(place, {0x20}, 40, 30) : place.newGif().wstring();
+        CHECK(editor.link.send(editor.app, {.what = What::SaveGif, .recording = 42, .file = file, .edited = {1, isThere ? 5U : 6U}}));
+        tested.app.later([&] { tested.app.pressed(Button::Draw); });  // right after it has heard of the GIF
+        // If the GIF couldn't be taken, the version before is the last one.
+        CHECK(tested.waitFor(opened) && tested.openedWith == 5);
+    }
 }
 
 void showsTheGifThatIsMeant() {
@@ -1793,8 +1858,10 @@ int main() {
     waitingSnipsGoElsewhereWhenAsked();
     followsTheSettings();
     savesWhatTheEditorHandsOver();
+    takesOnlyWhatAnEditorMade();
     saysWhatWentWrongWithAnEditedGif();
     copiesTheGifThatIsMeant();
+    editsWhatWasSavedLast();
     showsTheGifThatIsMeant();
     keepsNothingThatWasHidden();
     isntAlwaysAboutTheLastSnip();

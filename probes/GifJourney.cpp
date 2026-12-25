@@ -807,6 +807,14 @@ std::optional<Reader::Part> inAnyList(const Editor& editor, const std::wstring& 
     return found;
 }
 
+// In the bar, or in the "..." menu if there is no room for it, as with larger text.
+void clickCommand(const Editor& editor, const wchar_t* name) {
+    if (!editor.journey.reader.find(editor.window, UIA_ButtonControlTypeId, name, true, 500)) {
+        clickAt(middleOf(needed(inAnyList(editor, L"More"), "there is no button for more commands").place));
+    }
+    clickAt(middleOf(needed(inAnyList(editor, name), "a command is missing").place));
+}
+
 // "Speed" in the "..." menu, which opens a list of its own.
 void playsSlower(const Editor& editor) {
     // "Finished GIF, 540 by 350 pixels, 2.35 seconds, 4.1 MB", without the size, which comes later
@@ -952,7 +960,7 @@ void editsWithTheMouse(Journey& journey) {
     expect(editor.counts(some), "Ctrl+Z brings the rest back");
 
     tap(VK_HOME);
-    editor.click(L"Show changes");
+    clickCommand(editor, L"Show changes");
     expect(waitUntil([&] { return editor.current() == 2; }, 3000), "Show changes goes on to the second frame too");
     expect(editor.has(UIA_TextControlTypeId, L"Green marks what stays the same. The green isn't in the GIF."), "Show changes says what the green is");
     journey.picture(L"show changes");
@@ -961,7 +969,7 @@ void editsWithTheMouse(Journey& journey) {
     tap(VK_HOME);
     expect(editor.has(UIA_TextControlTypeId, L"Everything in the first frame is new, so nothing is green."), "and says why the first has no green");
     journey.picture(L"show changes in the first frame");
-    editor.click(L"Show changes");
+    clickCommand(editor, L"Show changes");
 
     tap(VK_HOME);
     playsSlower(editor);
@@ -1273,6 +1281,32 @@ void setDark(bool isDark) {
     sleepFor(1000);
 }
 
+// Windows' own text size, until this goes. A program reads it when it starts.
+class TextSize {
+public:
+    explicit TextSize(DWORD percent) : before_(now()) {
+        RegSetKeyValueW(HKEY_CURRENT_USER, Key, Name, REG_DWORD, &percent, sizeof percent);
+    }
+    ~TextSize() {
+        before_ ? RegSetKeyValueW(HKEY_CURRENT_USER, Key, Name, REG_DWORD, &*before_, sizeof *before_) : RegDeleteKeyValueW(HKEY_CURRENT_USER, Key, Name);
+        expect(now() == before_, "the usual text size is back");
+    }
+    TextSize(const TextSize&) = delete;
+    TextSize& operator=(const TextSize&) = delete;
+
+    [[nodiscard]] static std::optional<DWORD> now() {
+        DWORD percent = 0;
+        DWORD size = sizeof percent;
+        const bool isSet = RegGetValueW(HKEY_CURRENT_USER, Key, Name, RRF_RT_REG_DWORD, nullptr, &percent, &size) == ERROR_SUCCESS;
+        return isSet ? std::optional(percent) : std::nullopt;
+    }
+
+private:
+    static constexpr wchar_t Key[] = L"Software\\Microsoft\\Accessibility";
+    static constexpr wchar_t Name[] = L"TextScaleFactor";
+    std::optional<DWORD> before_;
+};
+
 // Windows' own theme "High Contrast Black", until this goes.
 class HighContrast {
 public:
@@ -1325,7 +1359,8 @@ void end(snip::Handle& process) {
     }
 }
 
-// In a short round only the bar, the line, the card and the editor are looked at.
+// In a short round only the bar, the line, the card and the editor are looked at, as in high contrast and with
+// larger text.
 void goAllTheWay(Journey& journey, bool isShort = false) {
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -1515,6 +1550,16 @@ int wmain(int argc, wchar_t** argv) {
                 const HighContrast theme;
                 if (expect(HighContrast::isOn(), "the high contrast theme is on")) {
                     journey.look = L"high contrast 100";
+                    say("---- %ls\n", journey.look.c_str());
+                    goAllTheWay(journey, true);
+                }
+            }
+            {
+                constexpr DWORD Larger = 150;
+                const TextSize text(Larger);
+                if (expect(TextSize::now() == Larger, "the text is larger")) {
+                    journey.look = L"text 150";
+                    journey.pictures = 0;
                     say("---- %ls\n", journey.look.c_str());
                     goAllTheWay(journey, true);
                 }

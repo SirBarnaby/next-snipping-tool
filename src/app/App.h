@@ -251,6 +251,8 @@ private:
     void copyWords(SnipNumber snip);  // those written on it
 
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
+    // Whether an editor of ours can have put it there. It is moved away, so nothing else may be named.
+    [[nodiscard]] bool isFromEditor(const std::wstring& file, bool isSnip) const;
     void saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited);
     void showUnchanged(SnipNumber snip, Known& known);  // of a GIF, everywhere that it shows
     void copyFromEditor(const link::Message& message, HWND from);
@@ -325,6 +327,7 @@ private:
     SnipNumber newest_ = 0;  // the last that was taken, changed or brought back, for the shortcut that pins it
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
+    std::optional<SnipNumber> toEdit_;  // the same, as soon as what an editor has saved is here
     std::optional<SnipNumber> toBringBack_;       // the same
     // What the card says for once, instead of where the snip is.
     struct Said {

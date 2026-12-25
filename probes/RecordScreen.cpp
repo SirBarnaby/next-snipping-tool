@@ -22,7 +22,6 @@
 
 #include "capture/ScreenCapture.h"
 #include "recorder/FrameRenderer.h"
-#include "recorder/NoticeWindow.h"
 #include "recorder/Recorder.h"
 #include "recorder/RecorderBar.h"
 #include "recorder/RecordingSession.h"
@@ -31,6 +30,7 @@
 #include "recorder/gif/GifEncoder.h"
 #include "recorder/gif/GifFrames.h"
 #include "ui/Canvas.h"
+#include "win/PcLock.h"
 
 #include <objbase.h>
 #include <psapi.h>
@@ -725,7 +725,7 @@ int main(int argc, char** argv) {
                         tiles.fill(Image(static_cast<std::uint32_t>(where.width()), static_cast<std::uint32_t>(where.height())));
                     },
                     .pointer = PointerWatch::askWindows,
-                    .isLocked = snip::recorder::isPcLocked,
+                    .isLocked = snip::isPcLocked,
                     .isOnlyPointer = true});
             return 0;
         }
@@ -761,7 +761,7 @@ int main(int argc, char** argv) {
                     },
                     .read = [&](const ScreenPicture& picture, const Rect& where, Patch& tiles) { snip::recorder::readTiles(reader, picture, where, tiles); },
                     .pointer = PointerWatch::askWindows,
-                    .isLocked = snip::recorder::isPcLocked,
+                    .isLocked = snip::isPcLocked,
                     .showsBar = true});
         }
         const bool hasEnded = WaitForSingleObject(moving.get(), 20000) == WAIT_OBJECT_0;

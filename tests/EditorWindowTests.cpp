@@ -12,15 +12,19 @@
 #include "win/Clock.h"
 #include "win/Handle.h"
 
+#include "../probes/LargeText.h"
+
 #include <winrt/Windows.UI.Xaml.Automation.Provider.h>
 
 #include <dbghelp.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -56,13 +60,14 @@ Clip recordedFrames(std::uint32_t count, std::uint32_t width = 320, std::uint32_
 }
 
 struct Editor {
-    explicit Editor(const Clip& clip)
+    explicit Editor(const Clip& clip, int textPercent = 0)
         : window({.recording = {.clip = clip,
                                 .gifBytes = 1'468'006,
                                 .number = 42,
                                 .saved = {.place = L"D:\\Work\\Recording 1.gif", .stamp = 1}},
                   .newFile = [this] { return std::make_shared<Files::File>(files, ++files->made); },
-                  .unseen = true},
+                  .unseen = true,
+                  .textPercent = textPercent},
                  app) {
         window.window().show();
         CHECK(until([this] { return window.picture().shown() != nullptr; }));
@@ -289,6 +294,97 @@ void fitsWhateverTheSize() {
     CHECK(editor.until([&] { return isInView(9); }));
 }
 
+// The words in the window that aren't there as a whole, or don't stand in line with their icon.
+std::vector<std::wstring> cutOffIn(const xaml::FrameworkElement& window) {
+    using xaml::Media::VisualTreeHelper;
+    constexpr double Rounding = 1;
+    std::vector<std::wstring> found;
+    const std::function<void(const xaml::DependencyObject&)> look = [&](const xaml::DependencyObject& part) {
+        const auto element = part.try_as<xaml::UIElement>();
+        if (element && (element.Visibility() == xaml::Visibility::Collapsed || element.Opacity() == 0)) {
+            return;
+        }
+        if (part.try_as<xaml::Controls::ListView>()) {
+            return;  // it goes on beside the window
+        }
+        if (part.try_as<xaml::Controls::CommandBar>()) {
+            return;
+        }
+        if (const auto button = part.try_as<xaml::Controls::AppBarButton>(); button && button.LabelPosition() == xaml::Controls::CommandBarLabelPosition::Default) {
+            const auto icon = findInside<xaml::Controls::Viewbox>(button);
+            const auto middleOf = [&](const xaml::FrameworkElement& each) {
+                return each.TransformToVisual(button).TransformPoint({0, 0}).Y + each.ActualHeight() / 2;
+            };
+            if (icon && std::abs(middleOf(icon) - button.ActualHeight() / 2) > 2) {
+                found.push_back(L"the icon of " + std::wstring(button.Label()));
+            }
+        }
+        const auto words = part.try_as<xaml::Controls::TextBlock>();
+        const auto isIcon = [](wchar_t letter) { return letter >= 0xE000 && letter < 0xF900; };
+        if (words && !words.Text().empty() && !isIcon(words.Text()[0]) && words.ActualWidth() > 0) {
+            xaml::Controls::TextBlock whole;
+            whole.Text(words.Text());
+            whole.FontSize(words.FontSize());
+            whole.FontFamily(words.FontFamily());
+            whole.TextWrapping(words.TextWrapping());
+            const bool wraps = words.TextWrapping() != xaml::TextWrapping::NoWrap;
+            constexpr float Unlimited = std::numeric_limits<float>::infinity();
+            whole.Measure({wraps ? static_cast<float>(std::ceil(words.ActualWidth())) : Unlimited, Unlimited});
+            const auto size = whole.DesiredSize();
+            bool isWhole = true;
+            for (auto around = VisualTreeHelper::GetParent(part).try_as<xaml::FrameworkElement>(); around;
+                 around = VisualTreeHelper::GetParent(around).try_as<xaml::FrameworkElement>()) {
+                if (around.try_as<xaml::Controls::Canvas>()) {
+                    break;
+                }
+                const auto at = words.TransformToVisual(around).TransformBounds({0, 0, size.Width, size.Height});
+                isWhole = isWhole && at.X >= -Rounding && at.Y >= -Rounding && at.X + at.Width <= around.ActualWidth() + Rounding &&
+                          at.Y + at.Height <= around.ActualHeight() + Rounding;
+                if (around == window) {
+                    break;
+                }
+            }
+            if (!isWhole) {
+                found.push_back(std::wstring(words.Text()));
+            }
+        }
+        for (int i = 0; i < VisualTreeHelper::GetChildrenCount(part); ++i) {
+            look(VisualTreeHelper::GetChild(part, i));
+        }
+    };
+    look(window);
+    return found;
+}
+
+// Windows' own text size goes up to 225 percent.
+template <int Percent>
+void showsAllWords() {
+    const probe::LargeText text(Percent);
+    Editor editor(recordedFrames(12), Percent);
+    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const HWND window = editor.window.window().window();
+    for (const int width : {1136, 1024, 640}) {
+        SetWindowPos(window, nullptr, 0, 0, MulDiv(width, static_cast<int>(GetDpiForWindow(window)), 96), 700, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        for (const Command mode : {Command::Cancel, Command::Freeze, Command::Blur, Command::Crop}) {
+            editor.window.run(mode);
+            std::vector<std::wstring> cut;
+            // What has only just come in still has to grow, as it would have by itself.
+            const bool isRight = editor.until([&] {
+                text.enlarge(content);
+                editor.window.fitText();
+                (void)editor.window.step(20);
+                cut = cutOffIn(content);
+                return cut.empty() && content.ActualWidth() < width;
+            }, 5s);
+            for (const std::wstring& each : cut) {
+                std::fprintf(stderr, "at %d %% and %d pixels in mode %d this isn't whole: %ls\n", Percent, width, static_cast<int>(mode), each.c_str());
+            }
+            CHECK(isRight);
+            editor.window.run(Command::Cancel);
+        }
+    }
+}
+
 // There not all commands fit beside each other, and the last ones go into "...".
 void reachesEverythingOnASmallScreen() {
     using namespace xaml::Automation;
@@ -509,7 +605,15 @@ void blurs() {
     editor.model().beginStroke({-1, -1});
     editor.model().moveStroke({400, 400});
     editor.window.press(VirtualKey::Right, false, false);  // the window shows what the model says
-    CHECK(place.Visibility() == xaml::Visibility::Visible && place.as<xaml::FrameworkElement>().Width() > 100);
+    CHECK(place.Visibility() == xaml::Visibility::Visible);
+    // White, the accent color and black, one around the other, and all of them around the picture.
+    const auto inside = part<xaml::FrameworkElement>(content, L"Shown");
+    double width = inside.ActualWidth();
+    for (const auto& each : place.as<xaml::Controls::Canvas>().Children()) {
+        const auto line = each.as<xaml::Shapes::Rectangle>();
+        CHECK(line.StrokeThickness() > 0 && std::abs(line.Width() - width - 2 * line.StrokeThickness()) < 0.01);
+        width = line.Width();
+    }
     editor.model().endStroke(false);
     editor.window.press(VirtualKey::Left, false, false);
     CHECK(place.Visibility() == xaml::Visibility::Collapsed && editor.model().mode() == Mode::Blurring);
@@ -683,6 +787,9 @@ const std::map<std::string, void (*)()> Tests{
     {"saysWhatHappens", saysWhatHappens},
     {"savesWhatWasBegun", savesWhatWasBegun},
     {"fitsWhateverTheSize", fitsWhateverTheSize},
+    {"showsAllWords", showsAllWords<100>},
+    {"showsAllWordsAt150Percent", showsAllWords<150>},
+    {"showsAllWordsAt225Percent", showsAllWords<225>},
     {"reachesEverythingOnASmallScreen", reachesEverythingOnASmallScreen},
     {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
     {"showsTheFocusOnlyToTheKeyboard", showsTheFocusOnlyToTheKeyboard},

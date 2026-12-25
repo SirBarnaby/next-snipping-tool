@@ -1,14 +1,16 @@
 // The GIF editor with a made-up recording. Nothing reaches the screen.
 //
 //   EditGif parts                          everything in the window as Narrator finds it
-//   EditGif pictures <folder> light|dark [scale]
-//                                          the window in every state, as it draws itself
+//   EditGif pictures <folder> light|dark [scale] [text]
+//                                          the window in every state, as it draws itself, for example
+//                                          with 1.5 at 150% scaling and with 225 at the largest text
 //   EditGif long                           opening, scrolling and editing 3,000 frames
 //   EditGif large                          making pictures of 4K frames that all move, freezing and blurring them
 //
 // Pictures only work while the PC is unlocked and its display is on.
 
 #include "ControlsPicture.h"
+#include "LargeText.h"
 #include "Timing.h"
 
 #include "recorder/FrameRenderer.h"
@@ -111,10 +113,11 @@ struct SilentApp final : SaveDesk::App {
 };
 
 struct Editor {
-    explicit Editor(const Clip& clip)
+    explicit Editor(const Clip& clip, int textPercent = 100)
         : window({.recording = {.clip = clip, .gifBytes = 1'468'006, .number = 1, .saved = {}},
                   .newFile = [this] { return std::make_shared<EditedGif>(folder.path); },
-                  .unseen = true},
+                  .unseen = true,
+                  .textPercent = textPercent},
                  app) {
         window.window().show();
     }
@@ -357,7 +360,7 @@ void measureLarge() {
 // ---- What it looks like ----
 
 // Every state of the window, one after the other, each as a picture.
-void savePictures(Editor& editor, const std::filesystem::path& folder, const std::wstring& look, double scale) {
+void savePictures(Editor& editor, const std::filesystem::path& folder, const std::wstring& look, double scale, int textPercent) {
     using winrt::Windows::System::VirtualKey;
     using What = snip::link::Message::What;
     snip::controls::ControlsWindow& window = editor.window.window();
@@ -365,8 +368,12 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
         window.setTheme(xaml::ElementTheme::Dark);
     }
     const auto pathOf = [&](const wchar_t* state) { return (folder / (std::wstring(state) + L" " + look + L".png")).wstring(); };
+    const probe::LargeText text(textPercent);
     const auto save = [&](const wchar_t* state) {
         editor.wait(400);
+        text.enlarge(window.root());
+        editor.window.fitText();
+        editor.wait(textPercent == 100 ? 0 : 200);
         probe::saveControls(window, pathOf(state), scale);
     };
     const auto saveLayer = [&](const wchar_t* state) {
@@ -478,11 +485,12 @@ int wmain(int argc, wchar_t** argv) {
             return 0;
         }
         const snip::controls::Controls controls;
-        Editor editor(record(640, 360, 24, std::make_unique<HeapBlocks>()));
+        const int textPercent = isGiven(L"pictures") && argc > 5 ? static_cast<int>(std::wcstol(argv[5], nullptr, 10)) : 100;
+        Editor editor(record(640, 360, 24, std::make_unique<HeapBlocks>()), textPercent);
         if (isGiven(L"parts")) {
             showParts(editor);
         } else if (argc >= 4 && isGiven(L"pictures")) {
-            savePictures(editor, argv[2], argv[3], argc > 4 ? std::wcstod(argv[4], nullptr) : 1);
+            savePictures(editor, argv[2], argv[3], argc > 4 ? std::wcstod(argv[4], nullptr) : 1, textPercent);
         } else {
             std::fputs("EditGif parts | long | large | pictures <folder> light|dark [scale]\n", stderr);
             return 2;

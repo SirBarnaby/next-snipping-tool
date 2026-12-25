@@ -3,6 +3,7 @@
 #include "Check.h"
 #include "recorder/KeepAwake.h"
 #include "recorder/NoticeWindow.h"
+#include "win/PcLock.h"
 #include "recorder/SleepClock.h"
 
 #include <windows.h>
@@ -98,7 +99,7 @@ void canGoWhileItIsHeard() {
 
 // Only that Windows answers. The PC may be locked while this runs.
 void asksWhetherThePcIsLocked() {
-    const bool first = snip::recorder::isPcLocked();
+    const bool first = snip::isPcLocked();
     std::printf("the PC is %s\n", first ? "locked" : "not locked");
 }
 
