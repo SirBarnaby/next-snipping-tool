@@ -7,10 +7,9 @@ permissions:
   contents: read
 
 jobs:
-  # Two runs of the tests that open the editor, beside each other and others, for 45 minutes.
-  editor:
+  long:
     runs-on: windows-2022
-    timeout-minutes: 75
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -20,108 +19,10 @@ jobs:
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel
+          cmake --build build --config Release --parallel --target Snipping LongJourney
           exit $LASTEXITCODE
-      - name: The editor again and again, beside others
-        timeout-minutes: 55
+      - name: Use it for long
+        timeout-minutes: 40
         run: |
-          $end = (Get-Date).AddMinutes(45)
-          for ($i = 1; (Get-Date) -lt $end; $i++) {
-            "---- round $i"
-            ctest --test-dir build -C Release --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS -R "EditorProgramTests|EditorWindowTests|WholeAppTests|RecorderBarTests|SnipViewTests|RecordingsTests" | Select-String -Pattern "Failed|failed|stayed|tests passed|frames, stamp|says|editor (runs|has ended)"
-          }
-          exit 0
-
-  # Which step before it makes the first click in the settings go nowhere.
-  first:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        before: [shortcuts, snips, all]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Build
-        run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping SnippingInPictures ShortcutTest StuckWindow SnipJourney SeriesJourney ToolbarJourney AdministratorJourney LooksJourney
+          build\probes\Release\LongJourney.exe long build\Release\Snipping.exe
           exit $LASTEXITCODE
-      - name: Shortcuts
-        if: ${{ matrix.before != 'snips' }}
-        continue-on-error: true
-        run: |
-          build\probes\Release\ShortcutTest.exe shortcuts.txt
-          build\probes\Release\StuckWindow.exe anyway
-          build\probes\Release\StuckWindow.exe anyway noghosts
-      - name: Snips
-        if: ${{ matrix.before != 'shortcuts' }}
-        continue-on-error: true
-        run: |
-          build\probes\Release\SnipJourney.exe snips\snips build\Release\Snipping.exe
-          build\probes\Release\SeriesJourney.exe snips\series build\Release\Snipping.exe
-      - name: Toolbar and administrator
-        if: ${{ matrix.before == 'all' }}
-        continue-on-error: true
-        run: |
-          build\probes\Release\ToolbarJourney.exe snips\toolbar build\Release\Snipping.exe
-          build\probes\Release\AdministratorJourney.exe snips\administrator build\Release\Snipping.exe
-      - name: Looks
-        continue-on-error: true
-        env:
-          SNIP_STEPS: first
-        run: build\probes\Release\LooksJourney.exe snips\looks build\probes\Release\SnippingInPictures.exe
-      - name: The same as text
-        if: ${{ !cancelled() }}
-        run: |
-          Compress-Archive -Path snips\looks\*.png -DestinationPath snips.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-
-  # The newest version over the one before, which runs and has a GIF open with a change.
-  update:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        from: [e00121a6f2b099ebecc6518a141eec9b756fdd26, ddef7eacc43d9f95562ab15638bda3fc5a2b3635]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Build
-        run: |
-          git worktree add before ${{ matrix.from }}
-          cmake -S before -B before\build -G "Visual Studio 17 2022" -A x64
-          cmake --build before\build --config Release --parallel --target Snipping
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target Snipping MakeSetup LongJourney
-          exit $LASTEXITCODE
-      - name: Install the one before
-        run: |
-          $make = "build\setup\Release\MakeSetup.exe"
-          & $make "$PWD\before\build\Release\Snipping.exe" "$PWD\src\app\App.ico" "$PWD\older.msi" 0.1.0
-          & $make "$PWD\build\Release\Snipping.exe" "$PWD\src\app\App.ico" "$PWD\newer.msi" 0.2.0
-          Get-Item before\build\Release\Snipping.exe, build\Release\Snipping.exe, older.msi, newer.msi | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 200
-          $process = Start-Process msiexec.exe -ArgumentList '/i', "`"$PWD\older.msi`"", '/qn' -PassThru -Wait
-          "installed with $($process.ExitCode)"
-          Start-Sleep 5
-          Get-Process Snipping | Select-Object Id, Path | Format-Table -AutoSize | Out-String -Width 200
-      - name: Update while a GIF is edited
-        continue-on-error: true
-        timeout-minutes: 15
-        env:
-          SNIP_STEPS: update
-          NEWER_SETUP: ${{ github.workspace }}\newer.msi
-        run: |
-          $program = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Snipping.exe | Select-Object -First 1).FullName
-          $program
-          build\probes\Release\LongJourney.exe snips $program
-          exit $LASTEXITCODE
-      - name: The same as text
-        if: ${{ !cancelled() }}
-        run: |
-          Compress-Archive -Path snips\*.png, snips\*.txt -DestinationPath snips.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }

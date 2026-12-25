@@ -82,7 +82,7 @@ snip_add_probe(LooksJourney snip_files snip_link snip_settings dwmapi gdi32 ole3
 snip_add_probe(ScreensJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shcore shell32 uiautomationcore windowscodecs)
 
 # Many hours of use in a quarter of an hour, and what the program holds on to after them.
-snip_add_probe(LongJourney snip_files snip_link dwmapi gdi32 ntdll ole32 oleaut32 psapi shell32 uiautomationcore windowscodecs)
+snip_add_probe(LongJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 psapi shell32 uiautomationcore windowscodecs)
 
 # What happens while a program that runs as administrator is in front.
 snip_add_probe(AdministratorJourney snip_files snip_link advapi32 dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
