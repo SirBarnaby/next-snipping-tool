@@ -411,7 +411,7 @@ How many threads for the GIF, on the same PC, with writing and encoding below no
 
 One run each. The last row is what we do. The memory is without the made-up pictures.
 
-Open: a second thread for storing should end the replacing at 50 a second. In the cloud storing a photo took 22 to 27 ms, here 22, and there are 20. It would do nothing for the wait after Stop.
+Since then packing looks up what stands for a pixel instead of asking for one possibility after the other, which no processor can guess in a photo. The packed bytes are the same. In the cloud storing the grainy photo went from 27 to 17 ms, and the smooth one from 26 to 18, where there are 20. A page of text that is all new takes about as long as before. The tables above are from before that.
 
 A snip comes as quickly while a recording runs. On a machine of GitHub's, with real keys, the screen was dimmed 49 ms after Win+Shift+S with a recording running and 78 ms after it without one. That is the middle one of twelve each, and `GifJourney` checks that a recording never costs more than one picture of the screen.
 
@@ -479,6 +479,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 
 - `GifReader` in `tests/` reads GIFs strictly by the specification and shares no code with the encoder. Other readers check the same files outside the repository.
 - Random recordings must come back pixel by pixel; a file that is cut off must open; a full disk must come out as an error; the same clip must give the same file on every run.
+- `PixelPackerTests` goes from one color to each one around it, and checks that it takes as few bytes as it can.
 - `FrameClock` runs against made-up screens of 60, 75, 144, 240 and 1000 Hz.
 - Clip editing: every operation and its undo, on small made-up clips.
 - `RecordingPipeline` with a slow disk, a full disk, no memory left, and thrown away halfway. In each case the frames that were kept must be in the file or in the clip.
