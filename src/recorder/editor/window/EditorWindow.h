@@ -155,6 +155,7 @@ private:
     std::size_t lettersInRow_ = 0;  // of what can get longer beside the times
     winrt::hstring modeWords_;      // that the row of the mode was laid out for
     int textPercent_;               // see Setup
+    int barsFitFor_ = 100;          // the text size that the bars with buttons have room for
 
     PictureView picture_;
     FrameStrip strip_;

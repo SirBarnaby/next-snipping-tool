@@ -24,7 +24,7 @@ public:
     // Shows what the model says now.
     void refresh();
     // Its size on the screen has changed, or how large a pixel is.
-    void fit();
+    void fit(look::Color accent);
     void focus() const;
 
     // What shows, for Narrator.
@@ -64,6 +64,7 @@ private:
     controls::CropFrameView cropFrame_;
     bool isCropping_ = false;
     bool isBlurring_ = false;
+    look::Color accent_;  // of the cross for choosing a place
 
     std::optional<PicturePlace> place_;
     View placedView_;

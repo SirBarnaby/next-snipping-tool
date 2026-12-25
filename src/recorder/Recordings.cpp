@@ -1,6 +1,7 @@
 #include "recorder/Recordings.h"
 
 #include "core/RecordingNumber.h"
+#include "recorder/KnownFailure.h"
 #include "recorder/RecorderBar.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/AppLink.h"
@@ -8,9 +9,8 @@
 #include "recorder/gif/GifFrames.h"
 #include "recorder/gif/GifRepair.h"
 #include "text/Text.h"
-
-#include <objbase.h>
-#include <shellscalingapi.h>
+#include "win/Com.h"
+#include "win/Dpi.h"
 
 #include <algorithm>
 #include <limits>
@@ -25,35 +25,14 @@ using namespace std::chrono_literals;
 
 enum TrayLine { StopLine, PauseLine, CancelLine };
 
-std::optional<SaveFailure> reasonOf(const std::exception_ptr& failure) {
-    try {
-        if (failure) {
-            std::rethrow_exception(failure);
-        }
-    } catch (const std::system_error& error) {
-        if (error.code() == std::errc::no_space_on_device) {
-            return SaveFailure::DiskFull;
-        }
-        if (error.code() == std::errc::permission_denied) {
-            return SaveFailure::NoPermission;
-        }
-    } catch (...) {  // nobody can do anything about any other
-        return std::nullopt;
-    }
-    return std::nullopt;
-}
-
 RecorderBar::Place placeOf(const Rect& area) {
     const RECT there{area.left, area.top, area.right, area.bottom};
     const HMONITOR monitor = MonitorFromRect(&there, MONITOR_DEFAULTTONEAREST);
     MONITORINFO about{.cbSize = sizeof about};
-    UINT dpi = USER_DEFAULT_SCREEN_DPI;
-    UINT same = 0;
     if (!GetMonitorInfoW(monitor, &about)) {
         throwLastError("the screen of a recording");
     }
-    GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &same);
-    return {.area = area, .screen = capture::toRect(about.rcMonitor), .workArea = capture::toRect(about.rcWork), .dpi = dpi};
+    return {.area = area, .screen = capture::toRect(about.rcMonitor), .workArea = capture::toRect(about.rcWork), .dpi = dpiOf(monitor)};
 }
 
 std::shared_ptr<const Image> firstPictureOf(const std::filesystem::path& gif) {
@@ -225,7 +204,7 @@ bool Recordings::start(const Wanted& wanted, ScreenSource screen) {
         endSession(entry);
         entries_.erase(number);
     }
-    say([this, number, why = reasonOf(failure)] { events_.failed(number, NoGif::NotStarted, why); });
+    say([this, number, why = knownFailure(failure)] { events_.failed(number, NoGif::NotStarted, why); });
     return false;
 }
 
@@ -420,7 +399,7 @@ void Recordings::repair(std::uint64_t number, std::filesystem::path file) {
 void Recordings::giveUp(std::uint64_t number, Entry& entry, NoGif what, const std::exception_ptr& why) {
     entry.state = State::Finished;
     entry.clip.reset();
-    tell(number, [this, number, what, why = reasonOf(why)] {
+    tell(number, [this, number, what, why = knownFailure(why)] {
         entries_.erase(number);
         events_.failed(number, what, why);
     });
@@ -573,7 +552,7 @@ void Recordings::findLeftBehind() {
         return;
     }
     inBackground([this, files = std::move(files)] {
-        const bool canRead = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+        const ComHere com;
         for (const std::filesystem::path& file : files) {
             if (isOver_) {
                 break;
@@ -590,9 +569,6 @@ void Recordings::findLeftBehind() {
             } catch (const std::exception&) {
                 continue;  // perhaps the next start can read it
             }
-        }
-        if (canRead) {
-            CoUninitialize();
         }
     });
 }

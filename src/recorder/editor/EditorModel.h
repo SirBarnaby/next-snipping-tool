@@ -130,6 +130,7 @@ public:
     // What would be hidden if it were let go now. Nothing if nobody drags, or not far enough to mean it.
     [[nodiscard]] std::optional<Area> hiding() const noexcept;
     [[nodiscard]] bool isDragging() const noexcept { return stroke_ || hidesFrom_; }
+    [[nodiscard]] bool isPainting() const noexcept { return mode_ == Mode::Freezing || mode_ == Mode::Blurring; }
 
     // ---- What shows ----
 
@@ -150,7 +151,6 @@ private:
     // `edit` changes a copy of the clip, which becomes the next step.
     template <typename Edit>
     void change(const Edit& edit);
-    [[nodiscard]] bool isPainting() const noexcept { return mode_ == Mode::Freezing || mode_ == Mode::Blurring; }
     void freeze(const Mask& painted);
     void hide(const Area& area, std::uint64_t chance);
     void setDelayIn(Clip& clip, Hundredths delay) const;

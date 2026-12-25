@@ -10,11 +10,24 @@ namespace {
 // What shapes need so that anybody can make them out, as WCAG has it.
 constexpr double EnoughContrast = 3;
 
-void frame(const ui::Canvas& canvas, const Rect& place, int width, look::Color color) {
-    canvas.fill({place.left, place.top, place.right, place.top + width}, color);
-    canvas.fill({place.left, place.bottom - width, place.right, place.bottom}, color);
-    canvas.fill({place.left, place.top + width, place.left + width, place.bottom - width}, color);
-    canvas.fill({place.right - width, place.top + width, place.right, place.bottom - width}, color);
+// In high contrast it is as with the buttons of the app: a line around the one under the pointer, which looks like
+// a chosen one while it is held down. Stop looks like that by itself, so it is the other way round there.
+void paintButton(const ui::Canvas& canvas, const BarLayout& layout, const BarLayout::ButtonPlace& button, const ui::Colors& colors,
+                 bool isPointedAt, bool isHeld) {
+    const look::Palette& palette = colors.palette;
+    const bool isStop = button.button == BarButton::Stop;
+    const bool usesLines = isHighContrast(palette);
+    const look::Color onAccent = palette.chosenText.value_or(look::edgeBeside(colors.accent));
+    const bool isFilled = usesLines ? isStop != isHeld : isStop;
+    if (isFilled) {
+        canvas.fill(button.place, usesLines ? palette.chosen : colors.accent);
+    }
+    if (isPointedAt && !usesLines) {
+        canvas.fill(button.place, isHeld ? palette.pressed : palette.hover);
+    } else if (isPointedAt && (isStop || !isHeld)) {
+        canvas.frame(button.place, 2 * layout.edge, isFilled ? onAccent : palette.chosen);
+    }
+    canvas.icon(button.place, button.glyph, layout.iconSize, isFilled ? onAccent : palette.text);
 }
 
 }  // namespace
@@ -24,7 +37,6 @@ void paint(const ui::Canvas& canvas, const BarLayout& layout, const ui::Colors& 
     // An accent close to the color of the bar can't be seen. Then the button gets an edge, and the
     // mark does without the accent, because a filled one must not look like a hollow one.
     const bool accentStandsOut = look::contrast(colors.accent, palette.surface) >= EnoughContrast;
-    const look::Color ink = look::edgeBeside(colors.accent);
     const look::Color markColor = accentStandsOut ? colors.accent : palette.text;
 
     canvas.clear(palette.surface);
@@ -42,19 +54,12 @@ void paint(const ui::Canvas& canvas, const BarLayout& layout, const ui::Colors& 
     }
 
     for (std::size_t i = 0; i < layout.buttons.size(); ++i) {
-        const BarLayout::ButtonPlace& button = layout.buttons[i];
-        const bool isStop = button.button == BarButton::Stop;
-        if (isStop) {
-            canvas.fill(button.place, colors.accent);
-        }
-        if (pointed.button == i) {
-            canvas.fill(button.place, pointed.pressed ? palette.pressed : palette.hover);
-        }
-        canvas.icon(button.place, button.glyph, layout.iconSize, isStop ? ink : palette.text);
+        paintButton(canvas, layout, layout.buttons[i], colors, pointed.button == i, pointed.button == i && pointed.pressed);
     }
-    frame(canvas, {0, 0, layout.size.width, layout.size.height}, layout.edge, palette.panelEdge);
+    canvas.frame({0, 0, layout.size.width, layout.size.height}, layout.edge, palette.panelEdge);
     if (!accentStandsOut) {
-        frame(canvas, layout.buttons[static_cast<std::size_t>(BarButton::Stop)].place, layout.edge, ink);
+        canvas.frame(layout.buttons[static_cast<std::size_t>(BarButton::Stop)].place, layout.edge,
+                     isHighContrast(palette) ? palette.edge : look::edgeBeside(colors.accent));
     }
 }
 

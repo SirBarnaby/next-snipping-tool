@@ -45,8 +45,6 @@ Handle copyForReading(HANDLE handle, DWORD access) {
     return Handle(copy);
 }
 
-void FileBlocks::Unmapper::operator()(void* view) const noexcept { UnmapViewOfFile(view); }
-
 FileBlocks::FileBlocks(const std::filesystem::path& folder)
     : file_(createFile(unusedName(folder), 0, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE)) {}
 
@@ -59,7 +57,7 @@ std::span<std::byte> FileBlocks::newBlock() {
     if (!mapping) {
         throwLastError("CreateFileMapping");
     }
-    std::unique_ptr<void, Unmapper> view(
+    Owned<void*, UnmapViewOfFile> view(
         MapViewOfFile(mapping.get(), FILE_MAP_WRITE, upperHalf(start), lowerHalf(start), BlockSize));
     if (!view) {
         throwLastError("MapViewOfFile");

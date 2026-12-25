@@ -97,8 +97,18 @@ inline void fitToWords(const xaml::Controls::CommandBar& bar, int textPercent) {
     constexpr double Usual = 40;
     constexpr double Words = 16;   // a line at the usual size
     constexpr double Around = 24;  // above and below them
-    bar.Resources().Insert(winrt::box_value(L"AppBarThemeCompactHeight"),
-                           winrt::box_value(std::max(Usual, std::ceil(Words * textPercent / 100 + Around))));
+    const double height = std::max(Usual, std::ceil(Words * textPercent / 100 + Around));
+    const auto set = [&](const wchar_t* what, const auto& value) { bar.Resources().Insert(winrt::box_value(what), winrt::box_value(value)); };
+    set(L"AppBarThemeCompactHeight", height);
+    // What has no words stays in line with the rest: icons alone, "..." and the lines between the buttons.
+    const double down = (height - Usual) / 2;
+    set(L"AppBarButtonContentViewboxCompactMargin", xaml::Thickness{0, 12 + down, 0, 12 + down});
+    set(L"CommandBarMoreButtonMargin", xaml::Thickness{14, 19 + down, 14, 0});
+    for (const auto& command : bar.PrimaryCommands()) {
+        if (const auto line = command.try_as<xaml::Controls::AppBarSeparator>()) {
+            line.Margin({0, down, 0, 0});
+        }
+    }
     // It only looks there while it is put together.
     if (const auto how = bar.Template()) {
         bar.Template(nullptr);
