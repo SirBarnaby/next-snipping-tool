@@ -15,6 +15,7 @@
 
 #include "core/Settings.h"
 #include "settings/SettingsStore.h"
+#include "text/Text.h"
 #include "theme/Look.h"
 #include "win/Registry.h"
 
@@ -137,7 +138,7 @@ bool isIn(const Rect& place, const Rect& room) { return !place.empty() && place.
 bool isSettings(HWND window) {
     std::array<wchar_t, 100> title{};
     GetWindowTextW(window, title.data(), static_cast<int>(title.size()));
-    return std::wstring_view(title.data()).ends_with(L" settings");
+    return std::wstring_view(title.data()) == snip::text(snip::Text::AppName);
 }
 // The window for drawing is of the same kind.
 HWND seenSettings() {

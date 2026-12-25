@@ -139,7 +139,7 @@ SettingsWindow::SettingsWindow(Doors doors, const std::wstring& registry, const 
       settings_(store_.load()),
       folders_(store_.loadFolders()),
       window_(options) {
-    window_.setTitle(text(Text::SettingsTitle, {text(Text::AppName)}));
+    window_.setTitle(std::wstring(text(Text::AppName)));
     window_.onEvent(store_.watch().changed(), [this] { readAgain(); });
     window_.onLookChanged([this](const WindowsLook&) { refresh(); });
 

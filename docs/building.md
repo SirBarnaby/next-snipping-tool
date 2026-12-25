@@ -18,7 +18,7 @@ ctest --test-dir build-checked -C Release --output-on-failure
 
 ## The setup file
 
-The build also makes `build\Release\Snipping Setup.msi`, a package for Windows' own installer. `setup\MakeSetup.cpp` writes it with nothing but Windows itself.
+The build also makes `build\Release\The Next Snipping Tool Setup.msi`, a package for Windows' own installer. `setup\MakeSetup.cpp` writes it with nothing but Windows itself.
 
 - It installs for the person who opens it, into `%LOCALAPPDATA%\Programs`, and asks for no administrator.
 - A newer version takes the place of the one before and keeps all settings. An older one is refused.

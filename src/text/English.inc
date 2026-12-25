@@ -235,7 +235,6 @@ SNIP_TEXT(CouldNotCopySnip, L"Couldn't copy the snip.")
 SNIP_TEXT(TryAgain, L"Try again.")
 
 // Settings: pages
-SNIP_TEXT(SettingsTitle, L"{0} settings")
 SNIP_TEXT(PageGeneral, L"General")
 SNIP_TEXT(PageFolders, L"Folders")
 SNIP_TEXT(PagePanel, L"Crosshair panel")
@@ -301,7 +300,7 @@ SNIP_TEXT(GifRate, L"Frames per second")
 SNIP_TEXT(GifRateHelp, L"Higher looks smoother and makes larger files.")
 SNIP_TEXT(TakeASnip, L"Take a snip")
 SNIP_TEXT(ShortcutsHelp, L"Choose the keys to change them.")
-SNIP_TEXT(TakeASnipHelp, L"If you change this or turn it off, Win+Shift+S opens the tool that comes with Windows.")
+SNIP_TEXT(TakeASnipHelp, L"If you change this or turn it off, Win+Shift+S opens the snipping tool that comes with Windows.")
 SNIP_TEXT(LastAreaHelp, L"Press R while you snip to take the last area again.")
 SNIP_TEXT(PinLastSnip, L"Pin the last snip")
 SNIP_TEXT(SaveLastSnip, L"Save the last snip")
@@ -314,8 +313,8 @@ SNIP_TEXT(Version, L"Version {0}")
 SNIP_TEXT(CopyDetails, L"Copy details for support")
 SNIP_TEXT(DetailsCopied, L"Details copied")
 
-// The app's name. It stands here and nowhere else, so it can still change.
-SNIP_TEXT(AppName, L"Snipping")
+// The app's name. It stands here and nowhere else.
+SNIP_TEXT(AppName, L"The Next Snipping Tool")
 SNIP_TEXT(StartDescription, L"Take snips, draw on them and record GIFs")
 SNIP_TEXT(NewerIsInstalled, L"A newer version is already installed.")
 // After the app was removed
