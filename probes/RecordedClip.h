@@ -222,6 +222,7 @@ inline bool checkClip(const GifFacts& gif, const Rect& area, double wantedMs, do
 // Whether the pointer is where it was. A frame shows the clip a little earlier than the pointer.
 inline bool checkPointer(const GifFacts& gif, const std::vector<Walk::Seen>& seen) {
     constexpr double LongestLag = 150;
+    constexpr double Early = -30;  // the pointer of a frame can be that much older than its clip
     // From a frame to a moment, on the clip's clock.
     const auto msUntil = [](const FrameFacts& frame, Time moment) {
         return static_cast<double>(static_cast<std::int16_t>(onTheClock(moment) - *frame.clock)) * 10;
@@ -231,7 +232,7 @@ inline bool checkPointer(const GifFacts& gif, const std::vector<Walk::Seen>& see
     std::size_t inPlace = 0;
     std::vector<double> lags;
     for (const FrameFacts& frame : gif.frames) {
-        if (seen.empty() || !frame.clock || msUntil(frame, seen.front().at) > 0 || msUntil(frame, seen.back().at) < LongestLag) {
+        if (seen.empty() || !frame.clock || msUntil(frame, seen.front().at) > Early || msUntil(frame, seen.back().at) < LongestLag) {
             continue;
         }
         ++meanwhile;
@@ -256,7 +257,7 @@ inline bool checkPointer(const GifFacts& gif, const std::vector<Walk::Seen>& see
             }
             return nearest;
         };
-        const Nearest nearest = nearestWithin(-30, LongestLag);
+        const Nearest nearest = nearestWithin(Early, LongestLag);
         if (nearest.away <= 4) {
             ++inPlace;
             lags.push_back(nearest.lag);
