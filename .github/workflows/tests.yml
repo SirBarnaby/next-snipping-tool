@@ -15,6 +15,9 @@ on:
       screens:
         description: Which second screens
         default: '[{"side":"right","percent":150},{"side":"left","percent":125},{"side":"right","percent":100},{"side":"right","percent":150,"turn":90},{"side":"right","percent":100,"turn":180},{"side":"left","percent":125,"turn":270}]'
+      speed:
+        description: A commit whose RecordingSpeed is measured beside that of adeecd0
+        default: ""
       output:
         description: Only say what Windows says about turned screens
         type: boolean
@@ -79,7 +82,7 @@ jobs:
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "msi:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
   undo:
-    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output
+    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == ''
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -217,5 +220,38 @@ jobs:
         shell: cmd
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-          cl /nologo /std:c++20 /EHsc /DUNICODE probes\TurnedOutput.cpp /link d3d11.lib dxgi.lib user32.lib gdi32.lib
+          cl /nologo /std:c++20 /EHsc /DUNICODE probes\TurnedOutput.cpp /link d2d1.lib d3d11.lib dxgi.lib user32.lib gdi32.lib
           TurnedOutput.exe
+
+  speed:
+    if: inputs.speed != ''
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [one, another]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Build both
+        env:
+          REF: ${{ inputs.speed }}
+        run: |
+          foreach ($each in @('before', 'adeecd0155825245003f2bd0c69b89ff5ddb2233'), @('after', $env:REF)) {
+            git worktree add -q --detach "..\$($each[0])" $each[1]
+            if ($LASTEXITCODE) { exit 1 }
+            cmake -S "..\$($each[0])" -B "..\$($each[0])\build" -G "Visual Studio 17 2022" -A x64 | Out-Null
+            cmake --build "..\$($each[0])\build" --config Release --parallel --target RecordingSpeed
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: Measure in turns
+        timeout-minutes: 20
+        run: |
+          (Get-CimInstance Win32_Processor).Name
+          foreach ($i in 1..3) { foreach ($each in 'before', 'after') {
+            "==== $each, $i"
+            & "..\$each\build\probes\Release\RecordingSpeed.exe"
+          } }
+          exit 0

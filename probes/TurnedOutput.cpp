@@ -1,15 +1,68 @@
 // What Windows says about each screen, and what the pictures that it hands out look like. A red window
 // lies in the upper left corner of the screen, 300 pixels wide and 100 high.
+#define NOMINMAX
 #include <windows.h>
 
+#include <d2d1_1.h>
+#include <d2d1_1helper.h>
 #include <d3d11.h>
 #include <dxgi1_5.h>
 #include <wrl/client.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <vector>
 
 using Microsoft::WRL::ComPtr;
+
+// The same steps as in Turner.cpp, and what each of them says.
+void tryToTurn(ID3D11Device* device, ID3D11Texture2D* picture, const D3D11_TEXTURE2D_DESC& size) {
+    ComPtr<IDXGIDevice> dxgi;
+    device->QueryInterface(IID_PPV_ARGS(&dxgi));
+    ComPtr<ID2D1Factory1> factory;
+    D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, factory.GetAddressOf());
+    ComPtr<ID2D1Device> drawing;
+    ComPtr<ID2D1DeviceContext> context;
+    const HRESULT made = factory->CreateDevice(dxgi.Get(), &drawing);
+    const HRESULT with = drawing ? drawing->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &context) : E_FAIL;
+    if (!context) {
+        std::printf("      Direct2D: 0x%08lX, 0x%08lX\n", static_cast<unsigned long>(made), static_cast<unsigned long>(with));
+        return;
+    }
+    ComPtr<IDXGISurface> from;
+    const HRESULT surface = picture->QueryInterface(IID_PPV_ARGS(&from));
+    ComPtr<ID2D1Bitmap1> bitmap;
+    const auto how = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+    const HRESULT read = from ? context->CreateBitmapFromDxgiSurface(from.Get(), &how, &bitmap) : E_FAIL;
+    D3D11_TEXTURE2D_DESC other{};
+    other.Width = size.Height;
+    other.Height = size.Width;
+    other.MipLevels = other.ArraySize = 1;
+    other.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    other.SampleDesc.Count = 1;
+    other.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    ComPtr<ID3D11Texture2D> into;
+    const HRESULT place = device->CreateTexture2D(&other, nullptr, &into);
+    ComPtr<IDXGISurface> to;
+    into.As(&to);
+    ComPtr<ID2D1Bitmap1> target;
+    const auto drawn = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                                               D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+    const HRESULT write = context->CreateBitmapFromDxgiSurface(to.Get(), &drawn, &target);
+    HRESULT ended = E_FAIL;
+    if (bitmap && target) {
+        context->SetTarget(target.Get());
+        context->BeginDraw();
+        context->SetTransform(D2D1::Matrix3x2F(0, 1, -1, 0, static_cast<float>(size.Height), 0));
+        context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        context->DrawBitmap(bitmap.Get(), nullptr, 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+        ended = context->EndDraw();
+        context->SetTarget(nullptr);
+    }
+    std::printf("      as Turner does it: surface 0x%08lX, bitmap 0x%08lX, target texture 0x%08lX, target 0x%08lX, EndDraw 0x%08lX\n",
+                static_cast<unsigned long>(surface), static_cast<unsigned long>(read), static_cast<unsigned long>(place),
+                static_cast<unsigned long>(write), static_cast<unsigned long>(ended));
+}
 
 int main() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -103,8 +156,17 @@ int main() {
                             }
                         }
                         context->Unmap(readable.Get(), 0);
-                        std::printf("      a picture of %u x %u, format %d, the red window at %d, %d to %d, %d\n", size.Width, size.Height,
-                                    size.Format, left, top, right, bottom);
+                        std::printf("      a picture of %u x %u, format %d, bind 0x%X, misc 0x%X, the red window at %d, %d to %d, %d\n", size.Width,
+                                    size.Height, size.Format, size.BindFlags, size.MiscFlags, left, top, right, bottom);
+                        std::vector<std::byte> details(info.TotalMetadataBufferSize + 64);
+                        UINT bytes = 0;
+                        if (SUCCEEDED(duplication->GetFrameDirtyRects(static_cast<UINT>(details.size()), reinterpret_cast<RECT*>(details.data()), &bytes))) {
+                            for (UINT each = 0; each < std::min<UINT>(bytes / sizeof(RECT), 4); ++each) {
+                                const RECT& dirty = reinterpret_cast<const RECT*>(details.data())[each];
+                                std::printf("        changed: %ld, %ld to %ld, %ld\n", dirty.left, dirty.top, dirty.right, dirty.bottom);
+                            }
+                        }
+                        tryToTurn(device.Get(), picture.Get(), size);
                     }
                     duplication->ReleaseFrame();
                 }
