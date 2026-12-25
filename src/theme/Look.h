@@ -73,7 +73,7 @@ inline constexpr Palette Light{
 };
 inline constexpr Palette Dark{
     .surface = rgb(0x1F1F1F),
-    .windowsToolbar = rgb(0x373737),  // worked out from the light one, not measured
+    .windowsToolbar = rgb(0x1A1A1A),  // the same over black and white
     .menu = rgb(0x2B2B2B),
     .menuEdge = rgb(0x000000, 0.36),
     .text = rgb(0xFFFFFF),
