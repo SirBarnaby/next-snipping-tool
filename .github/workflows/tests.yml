@@ -96,6 +96,45 @@ jobs:
           [Keys]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [Keys]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
           $msi = Start-Process msiexec.exe -ArgumentList "/x `"$setup`" /qn" -PassThru -Wait
           "removed: $($msi.ExitCode)"
+      - name: Opened in a folder after a download
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public static class Hands { [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder t, int n); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); public static string Front() { var t = new StringBuilder(300); GetWindowText(GetForegroundWindow(), t, 300); return t.ToString(); } }'
+          function Press($key) { [Hands]::keybd_event($key, 0, 0, [UIntPtr]::Zero); [Hands]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
+          function Save-Screen($name) {
+            $all = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = New-Object Drawing.Bitmap $all.Width, $all.Height
+            ([Drawing.Graphics]::FromImage($picture)).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+            $picture.Save("$PWD\$name.png")
+            "png:$name, in front: $([Hands]::Front())" ; $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\$name.png"))
+            for ($i = 0; $i -lt $text.Length; $i += 4000) { "p64:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+          }
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)"; if ($_.Name -ne 'explorer') { [void][Hands]::ShowWindow($_.MainWindowHandle, 6) } }
+          [void][Hands]::ShowWindow([Hands]::FindWindow('ConsoleWindowClass', $null), 6)
+          $folder = "$env:USERPROFILE\Downloads"
+          mkdir $folder -Force | Out-Null
+          $file = "$folder\The Next Snipping Tool Setup.msi"
+          copy (Get-ChildItem build\Release -Filter *Setup.msi).FullName $file
+          Set-Content $file -Stream Zone.Identifier -Value "[ZoneTransfer]", "ZoneId=3"
+          explorer.exe "/select,$file"
+          Start-Sleep 6
+          Save-Screen 'folder'
+          Press 0x0D
+          Start-Sleep 5
+          Save-Screen 'opened 5 s'
+          Start-Sleep 10
+          Save-Screen 'opened 15 s'
+          "programs: $((Get-Process Snipping -ErrorAction SilentlyContinue).Count)"
+          if (-not (Get-Process Snipping -ErrorAction SilentlyContinue)) {
+            # A warning about a file from the internet: its button for going on.
+            Press 0x52
+            Start-Sleep 12
+            Save-Screen 'after the warning'
+            "programs: $((Get-Process Snipping -ErrorAction SilentlyContinue).Count)"
+          }
+          exit 0
       - name: The same file as text
         run: |
           $file = (Get-ChildItem build\Release -Filter *Setup.msi).FullName
