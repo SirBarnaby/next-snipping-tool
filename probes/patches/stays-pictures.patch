@@ -1,15 +1,12 @@
 diff --git a/src/recorder/editor/SharedRecording.cpp b/src/recorder/editor/SharedRecording.cpp
-index e2835a0..1446d4b 100644
+index e2835a0..2ee3f53 100644
 --- a/src/recorder/editor/SharedRecording.cpp
 +++ b/src/recorder/editor/SharedRecording.cpp
-@@ -206,6 +206,10 @@ std::optional<SharedRecording> takeFrom(HANDLE editor, const link::Message::Edit
+@@ -206,6 +206,7 @@ std::optional<SharedRecording> takeFrom(HANDLE editor, const link::Message::Edit
      if (edited.pictures == 0 || edited.list == 0) {
          return std::nullopt;
      }
-+    static int times = 0;
-+    if (++times == 3) {
-+        (void)copyFrom(editor, edited.pictures, GENERIC_READ).release();  // one that stays, on purpose
-+    }
++    (void)copyFrom(editor, edited.pictures, GENERIC_READ).release();  // one that stays, on purpose
      return SharedRecording{.pictures = copyFrom(editor, edited.pictures, GENERIC_READ),
                             .list = copyFrom(editor, edited.list, FILE_MAP_READ)};
  }
