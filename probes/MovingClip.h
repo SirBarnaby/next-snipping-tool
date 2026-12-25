@@ -69,7 +69,9 @@ constexpr std::uint32_t withCheck(std::uint32_t hundredths) {
 
 // One picture of the clip, with its upper left corner there.
 inline void paintClip(Image& into, int left, int top, const Image& photo, int frame, snip::Time time) {
-    const int along = std::abs(frame * 3 % (2 * ClipSlides) - ClipSlides);
+    // One more than there and back, so that it doesn't come past the same places. With its clock hidden, two
+    // frames from just before and just after a turn would be the same, and the editor makes one of them.
+    const int along = std::abs(frame * 3 % (2 * ClipSlides + 1) - ClipSlides);
     for (int y = 0; y < PhotoHeight; ++y) {
         const auto from = photo.row(static_cast<std::uint32_t>(y + along / 4)).subspan(static_cast<std::size_t>(along) * 4, ClipWidth * 4);
         std::ranges::copy(from, into.row(static_cast<std::uint32_t>(top + y)).begin() + left * 4);
