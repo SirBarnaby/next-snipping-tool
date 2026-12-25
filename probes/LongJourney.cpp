@@ -170,7 +170,7 @@ void editLast(const Journey& journey) {
     close(window);
 }
 
-constexpr int Rounds = 7;
+constexpr int Rounds = 30;
 constexpr int SnipsInARow = 30;
 
 void goRound(const Journey& journey) {
@@ -331,10 +331,10 @@ void restsWhenNothingHappens(const Journey& journey) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc < 0) {
+        return play(argc, argv, {{"GIFs", letsGoOfGifs}, {"Plays", playsForLong}, {"Rests", restsWhenNothingHappens}}, 0);
+    }
     return play(argc, argv,
-                {{"Many rounds", holdsOnToNothing},
-                 {"GIFs, and edits of them", letsGoOfGifs},
-                 {"A GIF that plays for long", playsForLong},
-                 {"Nothing at all", restsWhenNothingHappens}},
+                {{"Many rounds", holdsOnToNothing}},
                 static_cast<std::size_t>(Rounds) * SnipsInARow);
 }
