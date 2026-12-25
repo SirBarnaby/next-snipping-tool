@@ -413,7 +413,7 @@ How many threads for the GIF, on the same PC, with writing and encoding below no
 
 One run each. The last row is what we do. The memory is without the made-up pictures.
 
-Since then several threads store a picture of which much is new, on up to half of the PC's cores. In the cloud, with four cores, storing either photo went from 27 to 14 ms, where there are 20. A 4K picture went from 107 to 57 ms. It does nothing for the wait after Stop. The tables above are from before that.
+Since then several threads store a picture of which much is new, on up to half of the PC's cores. On two of GitHub's machines with four cores, `RecordingSpeed` took 12 to 14 ms for a photo where it had taken 20 to 22, and there are 20 ms for each. It replaced none of the 250 pictures, where it had replaced 13 to 19 of the smooth photo and 42 to 53 of the grainy one. A 4K picture went from 107 to 57 ms in the cloud. The GIF of the grainy photo is ready later after Stop, 33 s instead of 26, because it has all its pictures now. The tables above are from before that.
 
 A snip comes as quickly while a recording runs. On a machine of GitHub's, with real keys, the screen was dimmed 49 ms after Win+Shift+S with a recording running and 78 ms after it without one. That is the middle one of twelve each, and `GifJourney` checks that a recording never costs more than one picture of the screen.
 
