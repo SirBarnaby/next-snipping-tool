@@ -82,7 +82,7 @@ snip_add_probe(ToolbarJourney snip_files snip_link snip_settings dwmapi gdi32 ol
 snip_add_probe(LooksJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
 
 # Two screens at different scalings. The second one has to be there.
-snip_add_probe(ScreensJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shcore shell32 uiautomationcore windowscodecs)
+snip_add_probe(ScreensJourney snip_files snip_link snip_recorder snip_settings d3d11 dcomp dwmapi dxgi gdi32 ole32 oleaut32 shcore shell32 uiautomationcore windowscodecs)
 
 # Many hours of use in a quarter of an hour, and what the program holds on to after them.
 snip_add_probe(LongJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 psapi shell32 uiautomationcore windowscodecs)

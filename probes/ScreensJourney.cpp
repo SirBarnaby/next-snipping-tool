@@ -1,28 +1,34 @@
 // Two screens of different sizes and scalings: snips on each and across both, where the toolbar and the
-// preview come up, a pin that is dragged from one to the other, and a screen that is unplugged under it.
-// With real keys, a real mouse and the real program.
+// preview come up, a recording on the second one, a pin that is dragged from one to the other, and a screen
+// that is unplugged under it. With real keys, a real mouse and the real program.
 //
 //   ScreensJourney <folder> <Snipping.exe>
 //
 // The second screen has to be there already, to the right or to the left of the first one, in whatever
-// size and scaling. It presses keys, moves the mouse and turns that screen off and on, so it runs only in
-// Windows Sandbox or on a machine of GitHub's that is thrown away afterwards. Anywhere else it refuses to
-// start.
+// size and scaling, upright or upside down too. It presses keys, moves the mouse and turns that screen off
+// and on, so it runs only in Windows Sandbox or on a machine of GitHub's that is thrown away afterwards.
+// Anywhere else it refuses to start.
 //
 // What it leaves in the folder stands in Journey.h.
 
 #include "Journey.h"
+#include "Programs.h"
+#include "RecordedClip.h"
+#include "ShownClip.h"
 
 #include "core/Settings.h"
 #include "settings/SettingsStore.h"
 #include "theme/Look.h"
 #include "win/Dpi.h"
+#include "win/Handle.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <cwchar>
 #include <iterator>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using namespace probe;
@@ -67,6 +73,13 @@ std::vector<Screen> bothScreens() {
     return all;
 }
 
+// By how much people have turned it, in degrees.
+unsigned turnOf(const Screen& screen) {
+    DEVMODEW mode{};
+    mode.dmSize = sizeof mode;
+    return EnumDisplaySettingsExW(screen.name.c_str(), ENUM_CURRENT_SETTINGS, &mode, 0) ? mode.dmDisplayOrientation * 90 : 0;
+}
+
 void sayWhere(const char* what, const Rect& place) {
     say("        %s: %d, %d to %d, %d\n", what, place.left, place.top, place.right, place.bottom);
 }
@@ -102,8 +115,8 @@ void expectCardOn(const Journey& journey, const Screen& screen) {
 void snipsOnEach(const Journey& journey) {
     const auto screens = bothScreens();
     for (const Screen& screen : screens) {
-        say("        %ls: %d x %d at %d, %d with %u%%\n", screen.name.c_str(), screen.area.width(), screen.area.height(), screen.area.left,
-            screen.area.top, screen.dpi * 100 / 96);
+        say("        %ls: %d x %d at %d, %d with %u%%, turned by %u degrees\n", screen.name.c_str(), screen.area.width(), screen.area.height(),
+            screen.area.left, screen.area.top, screen.dpi * 100 / 96, turnOf(screen));
     }
     journey.start(std::wstring(snip::FolderWord) + L" \"" + journey.saved.wstring() + L"\"");
     sleepFor(1000);
@@ -268,6 +281,60 @@ void hasTheCross(const Journey& journey) {
     sleepFor(500);
 }
 
+// The moving clip, above the paper.
+class ClipThere {
+public:
+    explicit ClipThere(const Point& corner) : process_(startSelf(L"clip " + std::to_wstring(corner.x) + L" " + std::to_wstring(corner.y))) {
+        if (!waitUntil([] { return seenWindow(ClipWindow) != nullptr; })) {
+            endProgram(process_);
+            throw Missing("the moving clip doesn't come");
+        }
+        sleepFor(1000);
+    }
+    ~ClipThere() { endProgram(process_); }
+    ClipThere(const ClipThere&) = delete;
+    ClipThere& operator=(const ClipThere&) = delete;
+
+private:
+    snip::Handle process_;
+};
+
+std::optional<fs::path> gifIn(const fs::path& folder) {
+    std::error_code none;
+    for (const auto& each : fs::directory_iterator(folder, none)) {
+        if (each.path().extension() == L".gif") {
+            return each.path();
+        }
+    }
+    return std::nullopt;
+}
+
+void recordsOnTheSecond(const Journey& journey) {
+    const Screen second = bothScreens()[1];
+    const Rect area = second.inside({300, 260, 300 + ClipWidth, 260 + ClipHeight});
+    const Rect strip{area.left, area.top + PhotoHeight, area.right, area.bottom};
+    const ClipThere clip({area.left, area.top});
+    pictureFolder = journey.results;
+    glideTo({area.left, area.top});
+    tapWith({VK_LWIN, VK_LSHIFT}, 'G');
+    (void)journey.window(L"SnippingView", "the view for the area doesn't come");
+    drag({area.left, area.top}, {area.right, area.bottom});
+    const Time began = snip::now();
+    const Rect bar = placeOf(journey.window(L"SnipRecordingBar", "the bar doesn't come"));
+    sayWhere("the bar", bar);
+    expect(isIn(bar, second.area), "the bar is on the screen that is recorded");
+    Walk walk(strip);
+    sleepFor(4000);
+    const auto seen = walk.stop();
+    tapWith({VK_LWIN, VK_LSHIFT}, 'G');
+    const Time stopped = snip::now();
+    waitUntil([&] { return gifIn(journey.saved).has_value(); }, 20000);
+    expectCardOn(journey, second);
+    const GifFacts gif = factsOf(needed(gifIn(journey.saved), "no GIF was saved"), area, area);
+    checkClip(gif, area, msOf(stopped - began));
+    checkPointer(gif, seen);
+}
+
 // Where the picture of a pin lies, without the line around it.
 Rect pictureOfPin(HWND pin, const Rect& snipped) {
     const Rect place = placeOf(pin);
@@ -382,12 +449,17 @@ void movesAPin(const Journey& journey) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 4 && std::wstring(argv[1]) == L"clip") {  // it starts itself like this
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        return showMovingClip(false, std::chrono::minutes(2), Point{_wtoi(argv[2]), _wtoi(argv[3])});
+    }
     return play(argc, argv,
                 {{"A snip on each screen", snipsOnEach},
                  {"Across both screens, and all of the second", snipsAcross},
                  {"A window on the second screen", snipsAWindow},
                  {"The mouse pointer", leavesOutThePointer},
                  {"The cross on each screen", hasTheCross},
+                 {"A recording on the second screen", recordsOnTheSecond},
                  {"A pin from one screen to the other, and a screen that goes and comes back", movesAPin}},
                 5);
 }
