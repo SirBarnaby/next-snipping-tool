@@ -3,8 +3,9 @@
 # It changes which drivers the machine trusts, so it runs only on a machine of GitHub's that is thrown
 # away afterwards.
 #
-#   .\Add-Screen.ps1 [-Side left|right] [-Percent 100|125|150|175]
-param([ValidateSet('left', 'right')][string]$Side = 'right', [ValidateSet(100, 125, 150, 175)][int]$Percent = 100)
+#   .\Add-Screen.ps1 [-Side left|right] [-Percent 100|125|150|175] [-Turn 0|90|180|270]
+param([ValidateSet('left', 'right')][string]$Side = 'right', [ValidateSet(100, 125, 150, 175)][int]$Percent = 100,
+      [ValidateSet(0, 90, 180, 270)][int]$Turn = 0)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $isThrownAway = $env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted'
@@ -94,21 +95,24 @@ public static class Screens {
 
     public static void Extend() { Require(SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, 0x80 | 0x4), "extending"); }
 
-    // The first one gets the size that the journeys want, and all others go to one side of it.
-    public static void Place(bool isLeft) {
-        const int Attached = 1, Primary = 4, HasPlace = 0x20, HasSize = 0x180000;
-        for (int turn = 0; turn < 2; ++turn) {
+    // The first one gets the size that the journeys want, and all others go to one side of it, turned by so
+    // many quarters.
+    public static void Place(bool isLeft, int quarters) {
+        const int Attached = 1, Primary = 4, HasPlace = 0x20, HasTurn = 0x80, HasSize = 0x180000;
+        for (int round = 0; round < 2; ++round) {
             var device = new Device { Size = Marshal.SizeOf(typeof(Device)) };
             for (int i = 0; EnumDisplayDevicesW(null, i, ref device, 0); ++i) {
                 bool isFirst = (device.State & Primary) != 0;
-                if ((device.State & Attached) == 0 || isFirst != (turn == 0)) { continue; }
+                if ((device.State & Attached) == 0 || isFirst != (round == 0)) { continue; }
                 Settings to = Now(device.Name);
                 if (isFirst) { to.Width = 1920; to.Height = 1080; }
+                if (!isFirst && quarters % 2 == 1) { int width = to.Width; to.Width = to.Height; to.Height = width; }
                 to.X = isFirst ? 0 : isLeft ? -to.Width : 1920;
                 to.Y = 0;
-                to.Fields = HasPlace | HasSize;
+                to.Turn = isFirst ? 0 : quarters;
+                to.Fields = HasPlace | HasTurn | HasSize;
                 Require(ChangeDisplaySettingsExW(device.Name, ref to, IntPtr.Zero, 0, IntPtr.Zero), "placing " + device.Name);
-                Console.WriteLine(device.Name + ": " + to.Width + " x " + to.Height + " at " + to.X + ", " + to.Y);
+                Console.WriteLine(device.Name + ": " + to.Width + " x " + to.Height + " at " + to.X + ", " + to.Y + ", turned by " + 90 * Now(device.Name).Turn + " degrees");
             }
         }
     }
@@ -141,7 +145,7 @@ public static class Screens {
 Start-Sleep 10
 [Screens]::Extend()
 Start-Sleep 5
-[Screens]::Place($Side -eq 'left')
+[Screens]::Place($Side -eq 'left', $Turn / 90)
 Start-Sleep 5
 [Screens]::ScaleOthers(($Percent - 100) / 25)  # it recommends 100 % for this one
 Start-Sleep 5

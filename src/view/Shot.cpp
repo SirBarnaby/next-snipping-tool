@@ -5,15 +5,10 @@
 #include "win/Dpi.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstring>
-#include <stop_token>
-#include <thread>
 #include <utility>
 
 namespace snip::view {
-
-using namespace std::chrono_literals;
 
 namespace {
 
@@ -21,35 +16,6 @@ unsigned dpiOf(const Rect& screen) {
     const RECT area{screen.left, screen.top, screen.right, screen.bottom};
     return snip::dpiOf(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST));
 }
-
-// For a turned screen. GDI is slow, but it only runs from Win+Shift to S. The capture turns such a
-// picture too, but nobody has seen that on a real turned screen yet, so snips don't rely on it.
-class SlowPictures {
-public:
-    SlowPictures(graphics::Device device, const Rect& area, capture::Follower& follower)
-        : thread_([device = std::move(device), area, &follower](const std::stop_token& stop) {
-              while (!stop.stop_requested()) {
-                  try {
-                      const Time asked = now();
-                      const capture::Pointer pointer = capture::pointerWithGdi(area);  // before what takes long
-                      const Image image = capture::readWithGdi(area);
-                      auto picture = std::make_shared<capture::ScreenPicture>();
-                      picture->texture = graphics::makeTexture(device, image.width(), image.height(), false);
-                      device.context->UpdateSubresource(picture->texture.Get(), 0, nullptr, image.pixels().data(),
-                                                        static_cast<UINT>(image.stride()), 0);
-                      picture->screen = area;
-                      picture->appeared = asked;
-                      follower.take({.picture = std::move(picture), .pictureChanged = true, .changed = {}, .pointer = pointer});
-                  } catch (const std::exception&) {
-                      follower.lost(capture::Loss::Screen);
-                  }
-                  std::this_thread::sleep_for(50ms);
-              }
-          }) {}
-
-private:
-    std::jthread thread_;
-};
 
 // Each device needs one reader for each thread, and there is one thread for all reading.
 capture::PictureReader& readerFor(const graphics::Device& device) {
@@ -69,20 +35,14 @@ std::vector<Sight> sightsOf(const std::vector<capture::Screens::One>& screens) {
     std::vector<Sight> sights;
     for (const capture::Screens::One& each : screens) {
         Sight sight{.area = each.screen.area, .dpi = dpiOf(each.screen.area), .device = each.device, .follow = {}};
-        if (each.screen.turn == Turn::None) {
-            sight.follow = [capture = each.capture](capture::Follower& follower) -> std::shared_ptr<void> {
-                // The capture has to be there for as long as it is followed.
-                struct Following {
-                    std::shared_ptr<capture::ScreenCapture> capture;
-                    capture::ScreenCapture::Following following;
-                };
-                return std::make_shared<Following>(Following{capture, capture->follow(follower)});
+        sight.follow = [capture = each.capture](capture::Follower& follower) -> std::shared_ptr<void> {
+            // The capture has to be there for as long as it is followed.
+            struct Following {
+                std::shared_ptr<capture::ScreenCapture> capture;
+                capture::ScreenCapture::Following following;
             };
-        } else {
-            sight.follow = [device = each.device, area = each.screen.area](capture::Follower& follower) -> std::shared_ptr<void> {
-                return std::make_shared<SlowPictures>(device, area, follower);
-            };
-        }
+            return std::make_shared<Following>(Following{capture, capture->follow(follower)});
+        };
         sights.push_back(std::move(sight));
     }
     return sights;
