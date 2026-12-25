@@ -120,7 +120,7 @@ jobs:
           $new = (Get-ChildItem build\Release -Filter *Setup.msi).FullName
           function Say($when) {
             "---- $when"
-            Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match 'Snipping' } | ForEach-Object { "listed: $($_.DisplayName) $($_.DisplayVersion)" }
+            Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match 'Snipping' } | ForEach-Object { "listed: $($_.DisplayName) $($_.DisplayVersion)" }
             Get-Process Snipping -ErrorAction SilentlyContinue | ForEach-Object { "runs: $($_.Id), version $((Get-Item $_.Path).VersionInfo.FileVersion), started $($_.StartTime.ToString('HH:mm:ss'))" }
             "settings: folder count $((Get-Item HKCU:\Software\Snipping -ErrorAction SilentlyContinue).ValueCount), PinOnEveryDesktop $((Get-ItemProperty HKCU:\Software\Snipping -ErrorAction SilentlyContinue).PinOnEveryDesktop)"
             "starts at sign-in: $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -ErrorAction SilentlyContinue).Snipping)"
