@@ -1,7 +1,6 @@
 #include "view/ScreenLayers.h"
 
 #include "theme/AccentLine.h"
-#include "theme/WindowsEdge.h"
 
 #include <algorithm>
 #include <utility>
@@ -43,34 +42,38 @@ void ScreenLayers::fill(Layer& layer, const graphics::Composition::Surface& colo
     layers_.fill(layer, color.Get(), here(place));
 }
 
-void ScreenLayers::dim(const std::optional<Rect>& area, bool isOutlined) {
+void ScreenLayers::dim(const std::optional<Rect>& area, bool isOutlined, bool isWindow) {
     const auto parts = around(screen_, area.value_or(Rect{}));
     for (std::size_t i = 0; i < parts.size(); ++i) {
         fill(dimmed_[i], dimColor_, parts[i]);
     }
-    const auto outlined = isOutlined ? area : std::nullopt;
+    auto outlined = isOutlined ? area : std::nullopt;
     const bool isLikeWindows = lines_.likeWindows > 0;
     outline(isLikeWindows ? std::nullopt : outlined);
+    if (outlined && isWindow) {
+        --outlined->right;
+        --outlined->bottom;
+    }
     placeWindowsEdge(isLikeWindows ? outlined : std::nullopt);
 }
 
 // Each part as it is drawn at the upper left, or mirrored. A side is one pixel long and gets stretched.
 void ScreenLayers::drawWindowsEdge(int percent) {
-    constexpr int Side = look::WindowsEdge::Side;
-    const look::WindowsEdge edge = look::windowsEdge(percent);
-    const auto parts = look::windowsEdgeAround({0, 0, 100, 100});
+    edge_ = look::windowsEdge(percent);
+    const int side = edge_.side();
+    const auto parts = look::windowsEdgeAround({0, 0, 4 * side, 4 * side}, edge_);
     for (std::size_t i = 0; i < parts.size(); ++i) {
-        const int width = std::min(parts[i].place.width(), Side);
-        const int height = std::min(parts[i].place.height(), Side);
+        const int width = std::min(parts[i].place.width(), side);
+        const int height = std::min(parts[i].place.height(), side);
         const bool isCorner = i < 4;
         const bool isUpright = i >= 6;
         Image picture(static_cast<std::uint32_t>(isCorner || isUpright ? width : 1), static_cast<std::uint32_t>(isCorner || !isUpright ? height : 1));
         auto* const pixels = reinterpret_cast<std::uint32_t*>(picture.pixels().data());
         for (int y = 0; y < static_cast<int>(picture.height()); ++y) {
             for (int x = 0; x < static_cast<int>(picture.width()); ++x) {
-                const int column = !isCorner && !isUpright ? Side - 1 : parts[i].isRight ? Side - 1 - x : x;
-                const int row = isUpright ? Side - 1 : parts[i].isBottom ? Side - 1 - y : y;
-                const std::uint32_t white = edge.corner[static_cast<std::size_t>(row)][static_cast<std::size_t>(column)];
+                const int column = !isCorner && !isUpright ? side - 1 : parts[i].isRight ? side - 1 - x : x;
+                const int row = isUpright ? side - 1 : parts[i].isBottom ? side - 1 - y : y;
+                const std::uint32_t white = edge_.at(row, column);
                 pixels[y * static_cast<int>(picture.width()) + x] = white * 0x01010101U;  // multiplied by itself, as Windows wants it
             }
         }
@@ -80,7 +83,7 @@ void ScreenLayers::drawWindowsEdge(int percent) {
 }
 
 void ScreenLayers::placeWindowsEdge(const std::optional<Rect>& area) {
-    const auto parts = look::windowsEdgeAround(area.value_or(Rect{}));
+    const auto parts = look::windowsEdgeAround(area.value_or(Rect{}), edge_);
     for (std::size_t i = 0; i < parts.size(); ++i) {
         Layer& layer = windowsEdge_[i];
         const auto& [place, shown, isRight, isBottom] = parts[i];
