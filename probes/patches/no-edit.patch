@@ -1,0 +1,36 @@
+diff --git a/tests/EditorProgramTests.cpp b/tests/EditorProgramTests.cpp
+index 82f8221..62d7f57 100644
+--- a/tests/EditorProgramTests.cpp
++++ b/tests/EditorProgramTests.cpp
+@@ -276,7 +276,18 @@ struct WholeJourney : Stage {
+     }
+     // Edit on the card, until the window is there.
+     std::pair<Handle, HWND> edit() {
+-        CHECK(offers(Card::Button::Draw));
++        const bool isOffered = offers(Card::Button::Draw);
++        if (!isOffered) {
++            std::fprintf(stderr, "NO EDIT in %ls, the recorder can edit it: %d\n", name.c_str(), number != 0 && all->canEdit(number));
++            sayWhatIsThere(editor, nullptr);
++            const auto card = app->card();
++            std::fprintf(stderr, "  offers:");
++            for (const auto& offer : card ? card->offers : std::vector<Card::Offer>{}) {
++                std::fprintf(stderr, " %ls", offer.words.c_str());
++            }
++            std::fprintf(stderr, "\n");
++        }
++        CHECK(isOffered);
+         app->pressed(Card::Button::Draw);
+         CHECK(until([&] { return editor != nullptr; }));
+         const HWND window = windowOf(editor);
+@@ -798,7 +809,11 @@ int wmain(int argc, wchar_t** argv) {
+     for (const auto& [name, test] : Tests) {
+         const int times = !isOne ? 1 : words[1] != name ? 0 : words.size() > 2 ? std::stoi(words[2]) : 1;
+         for (int i = 0; i < times; ++i) {
++            const ULONGLONG began = GetTickCount64();
+             test();
++            if (GetTickCount64() - began > 45000) {
++                std::fprintf(stderr, "LONG %ls: %llu s\n", name.c_str(), (GetTickCount64() - began) / 1000);
++            }
+         }
+     }
+     return checkResult();
