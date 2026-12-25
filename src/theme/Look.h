@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 
@@ -169,6 +170,9 @@ inline constexpr int Heading = 20;
 inline constexpr int Body = 14;
 inline constexpr int Small = 12;
 }  // namespace font
+
+// How thick the line is that high contrast has around our windows. It grows with the words.
+constexpr int contrastEdge(int fontSize) noexcept { return std::max(1, fontSize / font::Body); }
 
 // In Windows' own icon font.
 namespace icon {

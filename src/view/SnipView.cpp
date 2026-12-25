@@ -456,7 +456,7 @@ SnipScene::Facts SnipView::factsFor(Purpose purpose) {
                            .settings = known_.settings,
                            .folder = known_.folder,
                            .textPercent = known_.look.textPercent,
-                           .style = lookOf(known_.settings) == Look::LikeWindows ? ui::windowsStyle() : ui::pickedStyle(),
+                           .style = lookOf(known_.settings) == Look::LikeWindows ? ui::windowsStyle(known_.look.highContrast) : ui::pickedStyle(),
                            .measure = [this](std::wstring_view words, int size, int width) { return fonts_->measure(words, size, width); },
                            .isRecording = purpose == Purpose::Recording,
                            .last = last_};

@@ -30,9 +30,10 @@ struct ToolbarStyle {
     int button;
     int icon;
     bool isLikeWindows;  // it has another color, and the accent color fills the button in use, instead of a line below
+    bool hasEdgeOutside = false;  // the line of high contrast lies around the buttons, not over them
 };
 [[nodiscard]] ToolbarStyle pickedStyle() noexcept;
-[[nodiscard]] ToolbarStyle windowsStyle() noexcept;
+[[nodiscard]] ToolbarStyle windowsStyle(bool isHighContrast = false) noexcept;
 
 struct ToolbarLayout {
     struct ButtonPlace {

@@ -31,6 +31,10 @@ void showsExactlyWindowsOwnFive() {
     const auto layout = layOutToolbar(five, {}, windowsStyle(), 96, 100, measure);
     CHECK(layout.size.width == 241 && layout.size.height == 48);
     CHECK(layout.separators.size() == 1 && layout.separators[0] == (Rect{192, 14, 193, 34}));
+    // In high contrast that edge is the line around it.
+    const auto contrast = layOutToolbar(five, {}, windowsStyle(true), 96, 100, measure);
+    CHECK((contrast.size == Size{243, 50}) && contrast.fromTop == 0 && contrast.buttons[0].place == layout.buttons[0].place.moved(1, 1));
+    CHECK(contrast.separators[0] == layout.separators[0].moved(1, 1));
 }
 
 void alwaysShowsWhereSnipsGo() {

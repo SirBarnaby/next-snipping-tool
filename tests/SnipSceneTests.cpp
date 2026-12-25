@@ -221,7 +221,7 @@ void copiesTheColor() {
 void likeWindowsHasNoExtras() {
     SnipScene scene(factsFor(Look::LikeWindows));
     CHECK(!scene.guides() && !scene.panel(White) && scene.toolbar().buttons.size() == 5);
-    CHECK(scene.pointerShape() == Shape::WindowsCross && scene.toolbarPlace().top == 1);
+    CHECK(scene.pointerShape() == Shape::WindowsCross && scene.toolbarPlace() == (Rect{840, 1, 1081, 49}));  // where Windows has its own
     CHECK(!scene.act({.kind = Kind::Panel}));  // Tab goes to the toolbar
     CHECK(focusOf(scene) == ToolbarButton::Rectangle && !scene.settings().showPanel);
 }

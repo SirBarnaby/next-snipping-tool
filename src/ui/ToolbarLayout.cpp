@@ -59,8 +59,8 @@ ToolbarStyle pickedStyle() noexcept {
     return {.button = sizes::Button, .icon = sizes::Icon, .isLikeWindows = false};
 }
 
-ToolbarStyle windowsStyle() noexcept {
-    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .isLikeWindows = true};
+ToolbarStyle windowsStyle(bool isHighContrast) noexcept {
+    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .isLikeWindows = true, .hasEdgeOutside = isHighContrast};
 }
 
 std::wstring nameOf(const ToolbarLayout::ButtonPlace& button) {
@@ -94,7 +94,8 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
     layout.iconSize = px(style.icon);
     layout.arrowSize = px(sizes::Arrow);
     layout.fontSize = look::scaledText(look::font::Body, dpi, textPercent);
-    layout.fromTop = look::scaled(sizes::FromTop, dpi);
+    const int edge = style.hasEdgeOutside ? look::contrastEdge(layout.fontSize) : 0;
+    layout.fromTop = std::max(0, look::scaled(sizes::FromTop, dpi) - edge);
     layout.isLikeWindows = style.isLikeWindows;
 
     int x = 0;
@@ -129,7 +130,15 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
         x = place.place.right;
         layout.buttons.push_back(std::move(place));
     }
-    layout.size = {x, button};
+    layout.size = {x + 2 * edge, button + 2 * edge};
+    for (ToolbarLayout::ButtonPlace& each : layout.buttons) {
+        for (Rect* const part : {&each.place, &each.icon, &each.underline, &each.wordsPlace, &each.arrow}) {
+            *part = part->empty() ? *part : part->moved(edge, edge);
+        }
+    }
+    for (Rect& separator : layout.separators) {
+        separator = separator.moved(edge, edge);
+    }
     return layout;
 }
 

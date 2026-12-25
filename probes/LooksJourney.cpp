@@ -47,6 +47,20 @@ void setDark(bool apps, bool windows) {
     snip::writeNumber(HKEY_CURRENT_USER, Personalize, L"SystemUsesLightTheme", windows ? 0 : 1);
     tellEveryone(L"ImmersiveColorSet");
 }
+// Switches the "Transparency effects" of Windows off for as long as it lives.
+class WithoutTransparency {
+public:
+    WithoutTransparency() { set(0); }
+    ~WithoutTransparency() { set(1); }
+    WithoutTransparency(const WithoutTransparency&) = delete;
+    WithoutTransparency& operator=(const WithoutTransparency&) = delete;
+
+private:
+    static void set(std::uint32_t value) {
+        snip::writeNumber(HKEY_CURRENT_USER, Personalize, L"EnableTransparency", value);
+        tellEveryone(L"ImmersiveColorSet");
+    }
+};
 void setTextPercent(std::uint32_t percent) {
     snip::writeNumber(HKEY_CURRENT_USER, Accessibility, L"TextScaleFactor", percent);
     // The settings of Windows also change the fonts of menus and titles.
@@ -655,7 +669,8 @@ void inLook(const Journey& journey, const std::wstring& name, const Expected& ex
     });
 }
 
-// The toolbar in the look of Windows and Windows' own, over the same screen, and what each shows after a snip.
+// The toolbar in the look of Windows and Windows' own, over the same screen. Without a graphics chip Windows' own
+// has the plain color that it has without transparency effects, so they are off.
 void besideWindowsOwn(const Journey& journey, const std::wstring& name) {
     const Unchanged before;
     Settings ours = before.settings;
@@ -683,11 +698,8 @@ void besideWindowsOwn(const Journey& journey, const std::wstring& name) {
         sleepFor(2500);
         pictures[isOurs ? 0 : 1] = pictureOfTheScreen();
         keep(journey, (isOurs ? L"bar, ours " : L"bar, Windows' own ") + name, bar);
-        drag({500, 420}, {980, 760});
-        sleepFor(2500);
-        const Rect work = workArea();
-        keep(journey, (isOurs ? L"after a snip, ours " : L"after a snip, Windows' own ") + name, {work.right - 480, work.bottom - 420, work.right, work.bottom});
-        sleepFor(8000);  // until neither shows any more
+        tap(VK_ESCAPE);
+        sleepFor(1000);
     }
     const auto& [own, windows] = pictures;
     const auto farthest = [](std::uint32_t one, std::uint32_t other) {
@@ -698,16 +710,16 @@ void besideWindowsOwn(const Journey& journey, const std::wstring& name) {
         return most;
     };
     int others = 0;
-    for (int y = bar.top; y < bar.bottom; ++y) {
+    for (int y = 1; y < bar.bottom; ++y) {  // above that this Windows shows a dimmed line, and Windows 10 doesn't
         for (int x = bar.left; x < bar.right; ++x) {
-            others += farthest(pixelOf(own, x, y), pixelOf(windows, x, y)) > 24 ? 1 : 0;
+            others += farthest(pixelOf(own, x, y), pixelOf(windows, x, y)) > 8 ? 1 : 0;
         }
     }
     const Point empty{left + Button + 4, 5};  // beside an icon
     const std::uint32_t color = pixelOf(own, empty.x, empty.y);
     const std::uint32_t wanted = pixelOf(windows, empty.x, empty.y);
-    say("        %ls: ours is %06X and Windows' own %06X. %d of %d pixels are clearly others\n", name.c_str(), color, wanted, others, bar.width() * bar.height());
-    expect(farthest(color, wanted) <= 6, "the toolbar has the color of Windows' own");
+    say("        %ls: ours is %06X and Windows' own %06X. %d of %d pixels are others\n", name.c_str(), color, wanted, others, bar.width() * (bar.height() - 1));
+    expect(others == 0, "the toolbar looks the same as Windows' own");
 }
 
 // Why a key does nothing, in a line below the toolbar. R only says so before the first snip of all.
@@ -823,7 +835,8 @@ int wmain(int argc, wchar_t** argv) {
                       inLook([] { setHighContrast(true); }, [] { setHighContrast(false); }, [&] { showLines(journey, L"high contrast"); });
                   }},
                  {"Beside Windows' own toolbar", [=](const Journey& journey) {
-                      besideWindowsOwn(journey, L"light");
+                      const WithoutTransparency plain;
+                      inLook(asNew, asNew, [&] { besideWindowsOwn(journey, L"light"); });
                       inLook([] { setDark(true, true); }, asNew, [&] { besideWindowsOwn(journey, L"dark"); });
                       inLook([] { setHighContrast(true); }, [] { setHighContrast(false); }, [&] { besideWindowsOwn(journey, L"high contrast"); });
                   }},

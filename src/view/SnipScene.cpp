@@ -52,6 +52,11 @@ ui::MeasureWords remembering(ui::MeasureWords measure) {
     };
 }
 
+// What can't be in the exact middle is one pixel further to the right, as Windows' own toolbar.
+int leftInMiddle(const Rect& screen, int width) {
+    return screen.left + (screen.width() - width + 1) / 2;
+}
+
 }  // namespace
 
 SnipScene::SnipScene(Facts facts)
@@ -211,7 +216,7 @@ void SnipScene::setFolder(std::optional<std::wstring> name) {
 Rect SnipScene::toolbarPlace() const noexcept {
     const Rect& screen = home_.area;
     // Too long for a small screen, it starts at the left, so that the kinds can still be reached.
-    const int left = std::max(screen.left, screen.left + (screen.width() - toolbar_.size.width) / 2);
+    const int left = std::max(screen.left, leftInMiddle(screen, toolbar_.size.width));
     const int top = screen.top + toolbar_.fromTop;
     return {left, top, left + toolbar_.size.width, top + toolbar_.size.height};
 }
@@ -255,7 +260,7 @@ SnipScene::Note SnipScene::note(std::wstring words) const {
     const Rect& screen = home_.area;
     Note note{.place = {}, .layout = ui::layOutNote(std::move(words), screen.width(), home_.dpi, facts_.textPercent, facts_.measure)};
     const auto [width, height] = note.layout.size;
-    const int left = screen.left + (screen.width() - width) / 2;
+    const int left = leftInMiddle(screen, width);
     const int top = toolbarPlace().bottom + look::scaled(look::note::FromToolbar, home_.dpi);
     note.place = {left, top, left + width, top + height};
     return note;

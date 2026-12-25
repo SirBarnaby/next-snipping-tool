@@ -11,7 +11,7 @@ namespace {
 // Only in high contrast, and as wide as the lines of letters at this size.
 void paintEdge(const Canvas& canvas, const Rect& place, int fontSize, const Colors& colors) {
     if (isHighContrast(colors.palette)) {
-        canvas.frame(place, std::max(1, fontSize / look::font::Body), colors.palette.edge);
+        canvas.frame(place, look::contrastEdge(fontSize), colors.palette.edge);
     }
 }
 // High contrast has only the colors that someone has chosen, and none in between. There the button under
@@ -83,8 +83,12 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
         const int lineWidth = std::max(1, layout.iconSize / 8);
         paintPointed(canvas, button.place, i, lineWidth, colors, pointed);
         // On the accent color, whichever of black and white can be read better.
-        const look::Color ink = filled && !palette.chosenText ? look::edgeBeside(colors.accent)
-                                                              : inkOn(button.isChosen, pointed.button == i && pointed.pressed, palette);
+        look::Color ink = filled && !palette.chosenText ? look::edgeBeside(colors.accent)
+                                                        : inkOn(button.isChosen, pointed.button == i && pointed.pressed, palette);
+        if (filled && isHighContrast(palette)) {
+            canvas.fill(button.icon, palette.surface);  // as Windows does it there
+            ink = palette.text;
+        }
         canvas.icon(button.icon, button.glyph, layout.iconSize, ink);
         if (!button.words.empty()) {
             canvas.words(button.wordsPlace, button.words, layout.fontSize, ink, Align::Left, Lines::OneWithDots);
