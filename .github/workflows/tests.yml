@@ -15,6 +15,9 @@ on:
       screens:
         description: Which second screens
         default: '[{"side":"right","percent":150},{"side":"left","percent":125},{"side":"right","percent":100},{"side":"right","percent":150,"turn":90},{"side":"right","percent":100,"turn":180},{"side":"left","percent":125,"turn":270}]'
+      often:
+        description: A commit whose tests are all run, and those of the screen many times
+        default: ""
       speed:
         description: A commit whose RecordingSpeed is measured beside that of adeecd0
         default: ""
@@ -100,7 +103,7 @@ jobs:
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "msi:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
   undo:
-    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == ''
+    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == ''
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -273,3 +276,41 @@ jobs:
             & "..\$each\build\probes\Release\RecordingSpeed.exe"
           } }
           exit 0
+
+  often:
+    if: inputs.often != ''
+    runs-on: windows-2022
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        checked: ["ON", "OFF"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.often }}
+      - name: Build
+        id: build
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=${{ matrix.checked }}
+          cmake --build build --config Release --parallel
+          exit $LASTEXITCODE
+      - name: All tests
+        run: |
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
+          exit $LASTEXITCODE
+      - name: Those of the screen, forty times
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'FruitlessScreen|ScreenCapture|DrawnPointer|TurnedScreen' --repeat until-fail:40
+          exit $LASTEXITCODE
+      - name: The same on a busy machine
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          $busy = 1..(2 * $env:NUMBER_OF_PROCESSORS) | ForEach-Object { Start-Process powershell.exe -ArgumentList '-NoProfile -Command "while (1) {}"' -PassThru -WindowStyle Hidden }
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'FruitlessScreen|ScreenCapture|DrawnPointer|TurnedScreen' --repeat until-fail:40
+          $code = $LASTEXITCODE
+          $busy | Stop-Process -Force
+          exit $code
