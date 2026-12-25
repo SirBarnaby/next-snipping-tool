@@ -49,7 +49,7 @@ Rules:
 - Windows has each frame of the file as soon as it is packed, so a crash of the app loses nothing before it. At the next start the recording is saved if a folder is chosen; otherwise the preview offers Save. It isn't copied, because the clipboard may hold something newer. Edit opens the file itself, see below.
 - If the GIF isn't ready one second after Stop, the preview says so until it is.
 - While paused nothing is recorded, so the bar comes back in a full-screen recording and stays until Resume.
-- A screen that is turned, such as an upright one, is recorded as people see it. That is tested with pictures handed over the way Windows does it, and on GitHub's machine with a second screen that Windows itself turns, in all four directions. Nobody has tried it with a screen that stands on a desk yet.
+- A screen that is turned, such as an upright one, is recorded as people see it. That is tested with pictures handed over the way Windows does it, and on GitHub's machine with a second screen that Windows itself turns. Upside down, its pictures come the fast way. Upright, Windows hands out none for that screen, and they come the old way. Nobody has tried it with a screen that stands on a desk yet.
 - A window that doesn't allow recording comes out black. The bar says so when it happens, and comes back for it in a full-screen recording.
 - The name is `Recording 2026-12-22 211529.gif`, with the time of Stop. A second recording in the same second ends in _2, as in `Recording 2026-12-22 211529_2.gif`, because " (2)" sorts before the first one in Explorer.
 
@@ -298,6 +298,8 @@ GIF stores delays in hundredths of a second. Browsers play a delay of 2 or more 
 
 Windows hands out the picture of a turned screen as if it weren't turned, and names the changed areas like that too. Only the pointer's place is as people see it. The capture turns both once, on the graphics chip, so nobody after it has to know. Snips and recordings both take it like that.
 
+There are screens of which Windows never hands out a picture that way, but takes the duplication back each time. After the second time the capture reads that screen with GDI, up to 50 times a second, and compares each picture with the one before. That costs the processor more and may not keep up with a video, but snips and recordings work there too. A duplication is tried again every 3.2 seconds.
+
 The capture says where the screen differs from the picture before. If Windows names no place, that is everywhere. Only the tiles that this touches are read from the graphics chip, compared and stored. If a frame is left out, what it had changed goes to the next one.
 
 A frame is a grid of 64 by 64 pixel tiles. A tile that did not change is shared with the frame before, so a still screen costs nothing and deleting a frame never damages its neighbors, which it does in tools that store only differences. Tiles never change once stored, so undo keeps a list of frames, not pictures.
@@ -485,6 +487,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - `FrameRenderer`: frames in any order must look the same as each on its own.
 - `ChangedAreasRecordingTests` records random screens, with windows that move, pages that scroll, a pointer and areas across every edge, while nobody keeps up. Each stored picture must be one that was shown, to the last pixel, and the GIF the same as from whole pictures.
 - `TurnedScreenTests` plays Windows with a screen turned in each of the four directions, from the picture it hands out to the finished clip. Every frame must be what people would have seen.
+- `FruitlessScreenTests` plays a screen of which a duplication never gives a picture, for a while or for good, also while Windows asks for an administrator.
 - The editor's window: real, but unseen, and used the way Narrator does it, with what it would read out. Each test has a process of its own.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
