@@ -44,9 +44,15 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
     const std::wstring& apart = setup.places.apart;
     const std::wstring name = editorName(order.recording, apart);
     // If Edit was pressed twice, the first editor comes to the front.
-    const app::OnlyOne only(L"SnippingEditor" + name, [&] { return showEditor(order.recording, apart); });
+    const ULONGLONG started = GetTickCount64();
+    int told = 0;
+    const app::OnlyOne only(L"SnippingEditor" + name, [&] {
+        const bool isTold = showEditor(order.recording, apart);
+        told += isTold ? 1 : 0;
+        return isTold;
+    });
     if (!only.isFirst()) {
-        return 0;
+        return 1000 + told * 10000 + static_cast<int>(GetTickCount64() - started) / 10;
     }
     const std::filesystem::path folder = std::filesystem::path(setup.places.ownFolder) / RecordingsFolder;
     std::filesystem::create_directories(folder);

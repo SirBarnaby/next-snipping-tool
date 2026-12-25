@@ -176,6 +176,9 @@ struct Stage {
             std::fprintf(stderr, "  the card says: %ls\n", line.c_str());
         }
         const bool runs = WaitForSingleObject(editor.get(), 0) == WAIT_TIMEOUT;
+        DWORD code = 0;
+        GetExitCodeProcess(editor.get(), &code);
+        std::fprintf(stderr, "  its code is %lu\n", code);
         std::fprintf(stderr, "  the editor %s, and its window is %s\n", runs ? "runs" : "has ended",
                      !IsWindow(window) ? "gone" : IsWindowVisible(window) ? "there" : "hidden");
         if (runs && IsWindow(window)) {
@@ -582,7 +585,12 @@ void goesOnAfterTheEditorIsKilled() {
     CHECK(journey.asNarrator(window, [](const Reader& reader) { return deleteOneFrame(reader) && reader.press(L"Save"); }));
     CHECK(journey.until([&] { return journey.framesSaved() == 3; }));
     TerminateProcess(first.get(), 1);
+    const ULONGLONG killed = GetTickCount64();
+    const bool isOver = WaitForSingleObject(first.get(), 0) == WAIT_OBJECT_0;
+    const bool hasWindow = IsWindow(window) != FALSE;
     const auto [second, again] = journey.edit();
+    std::printf("killed: over at once %d, window there %d, the next one after %llu ms\n", isOver, hasWindow, GetTickCount64() - killed);
+    std::fflush(stdout);
     CHECK(journey.asNarrator(again, [](const Reader& reader) {
         return reader.isOn(L"Undo") && deleteOneFrame(reader) && reader.press(L"Save");
     }));

@@ -7,45 +7,34 @@ permissions:
   contents: read
 
 jobs:
-  journeys:
+  repeat:
     runs-on: windows-2022
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {which: long, probe: LongJourney, program: Snipping, steps: gifs, screen: ""}
-          - {which: long again, probe: LongJourney, program: Snipping, steps: gifs, screen: ""}
+        checked: ["ON", "OFF"]
+        beside: [2, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target ${{ matrix.program }} ${{ matrix.probe }}
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=${{ matrix.checked }}
+          cmake --build build --config Release --parallel --target EditorProgramTests
           exit $LASTEXITCODE
-      - name: Add a large second screen
-        if: ${{ matrix.screen == 'large' }}
-        timeout-minutes: 10
-        run: |
-          $script = Get-Content probes\screens\Add-Screen.ps1 -Raw
-          $script = $script -replace "'IDD_SAMPLE_MONITOR_COUNT = 1' \| Set-Content", "'IDD_SAMPLE_MONITOR_COUNT = 1' -replace '2560,\s*1440,\s*\d+', '3840, 2160, 60' | Set-Content"
-          Set-Content probes\screens\Add-Screen.ps1 $script -NoNewline
-          Select-String -Path probes\screens\Add-Screen.ps1 -Pattern 3840
-          .\probes\screens\Add-Screen.ps1 -Side right -Percent 100
-      - name: Run
+      - name: Kill the editor again and again
         continue-on-error: true
-        timeout-minutes: 50
-        env:
-          SNIP_STEPS: ${{ matrix.steps }}
+        timeout-minutes: 32
         run: |
-          $program = Get-ChildItem build -Recurse -Filter "${{ matrix.program }}.exe" | Where-Object FullName -Like '*Release*' | Select-Object -First 1
-          & "build\probes\Release\${{ matrix.probe }}.exe" snips $program.FullName
-          exit $LASTEXITCODE
-      - name: The same as text
-        if: ${{ !cancelled() }}
-        run: |
-          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "snips\Client work", "snips\Elsewhere"
-          Compress-Archive -Path snips\* -DestinationPath snips.zip
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\snips.zip"))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-
+          $test = "$PWD\build\tests\Release\EditorProgramTests.exe"
+          $end = (Get-Date).AddMinutes(28)
+          $jobs = 1..${{ matrix.beside }} | ForEach-Object {
+            Start-Job -ArgumentList $test, $end, $_ -ScriptBlock {
+              param($test, $end, $number)
+              while ((Get-Date) -lt $end) {
+                $out = & $test --only goesOnAfterTheEditorIsKilled 3 2>&1 | Out-String
+                "[$number] code $LASTEXITCODE`n$out"
+              }
+            }
+          }
+          $jobs | Wait-Job | Receive-Job
