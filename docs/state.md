@@ -1,6 +1,6 @@
 # State on 25 December 2026
 
-Version 1.0, "The Next Snipping Tool", ready for its first installation. `.\Build.ps1` builds it and runs 92 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+Version 1.0, "The Next Snipping Tool", ready for its first installation. `.\Build.ps1` builds it and runs 91 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -14,7 +14,7 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 2. Done: `ViewSpeed`, `SharedCapture` and `CaptureTiming`, at 75 Hz and with every core busy. The screen is dimmed 18 ms after the app hears of the shortcut, 21 ms at most, and 81 ms the very first time. The snip is in memory 2 ms after the button is let go.
 3. Done: `StuckWindow`, with and without `noghosts`. On GitHub's machine (Windows Server 2022, no graphics chip) cloaking takes a hanging window off the screen after 47 ms, and it stays away. Windows 10 does the same, after 12 to 35 ms. The restart after a hang relies on that.
 4. Done: settings, drawing, preview, pins and the snip view were looked at with `Showroom`, which shows them only while nobody uses the PC and keeps pictures of these windows alone. With `unseen` it draws settings and drawing into pictures without showing them, also while the PC is used.
-5. Done for Windows' own snipping bar: its buttons are 48 pixels, one pixel from the top, it dims by 60% and follows light and dark as chosen for apps. It takes about 640 ms to come. It has the same gray, #BABABA, whether black, white, red, blue or green is behind it. Its notification is still to be compared.
+5. Done for Windows' own snipping bar: its buttons are 48 pixels, one pixel from the top, it dims by 60% and follows light and dark as chosen for apps. It takes about 640 ms to come. It has the same gray, #BABABA, whether black, white, red, blue or green is behind it. Our toolbar in that look differs from it by 3 of 255 at most, in every pixel, at 100% and in light. Its notification is still to be compared.
 6. Pins on every desktop, and how it feels to move, zoom and fade them.
 7. Drawing with a pen. The mouse draws with every tool in `SnipJourney` and `LooksJourney`.
 

@@ -655,6 +655,61 @@ void inLook(const Journey& journey, const std::wstring& name, const Expected& ex
     });
 }
 
+// The toolbar in the look of Windows and Windows' own, over the same screen, and what each shows after a snip.
+void besideWindowsOwn(const Journey& journey, const std::wstring& name) {
+    const Unchanged before;
+    Settings ours = before.settings;
+    applyLook(ours, snip::Look::LikeWindows);
+    Settings theirs = ours;
+    theirs.takeKeys.isOn = false;
+    constexpr int Button = snip::look::toolbar::WindowsButton;
+    constexpr int Width = 5 * Button + 1;
+    const int left = (GetSystemMetrics(SM_CXSCREEN) - Width) / 2;
+    const Rect bar{left - 4, 0, left + Width + 4, Button + 6};
+    const auto windowsOwn = [] {
+        HWND const window = FindWindowW(L"Windows.UI.Core.CoreWindow", L"Screen Snipping");
+        DWORD cloaked = 1;
+        return window && SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked == 0;
+    };
+    std::array<Image, 2> pictures;
+    for (const bool isOurs : {true, false}) {
+        before.store.save(isOurs ? ours : theirs, isOurs ? before.settings : ours);
+        sleepFor(1000);
+        glideTo({960, 700});
+        tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+        if (!waitUntil([&] { return isOurs ? seenWindow(L"SnippingView") != nullptr : windowsOwn(); }, 10000)) {
+            throw Missing(isOurs ? "the view doesn't come" : "Windows' own tool doesn't come");
+        }
+        sleepFor(2500);
+        pictures[isOurs ? 0 : 1] = pictureOfTheScreen();
+        keep(journey, (isOurs ? L"bar, ours " : L"bar, Windows' own ") + name, bar);
+        drag({500, 420}, {980, 760});
+        sleepFor(2500);
+        const Rect work = workArea();
+        keep(journey, (isOurs ? L"after a snip, ours " : L"after a snip, Windows' own ") + name, {work.right - 480, work.bottom - 420, work.right, work.bottom});
+        sleepFor(8000);  // until neither shows any more
+    }
+    const auto& [own, windows] = pictures;
+    const auto farthest = [](std::uint32_t one, std::uint32_t other) {
+        int most = 0;
+        for (const int shift : {0, 8, 16}) {
+            most = std::max(most, std::abs(static_cast<int>(one >> shift & 0xFF) - static_cast<int>(other >> shift & 0xFF)));
+        }
+        return most;
+    };
+    int others = 0;
+    for (int y = bar.top; y < bar.bottom; ++y) {
+        for (int x = bar.left; x < bar.right; ++x) {
+            others += farthest(pixelOf(own, x, y), pixelOf(windows, x, y)) > 24 ? 1 : 0;
+        }
+    }
+    const Point empty{left + Button + 4, 5};  // beside an icon
+    const std::uint32_t color = pixelOf(own, empty.x, empty.y);
+    const std::uint32_t wanted = pixelOf(windows, empty.x, empty.y);
+    say("        %ls: ours is %06X and Windows' own %06X. %d of %d pixels are clearly others\n", name.c_str(), color, wanted, others, bar.width() * bar.height());
+    expect(farthest(color, wanted) <= 6, "the toolbar has the color of Windows' own");
+}
+
 // Why a key does nothing, in a line below the toolbar. R only says so before the first snip of all.
 void showLines(const Journey& journey, const std::wstring& name) {
     for (const auto& [key, what] : {std::pair{'R', L"last area"}, std::pair{'E', L"File Explorer"}, std::pair{'9', L"number"}}) {
@@ -766,6 +821,11 @@ int wmain(int argc, wchar_t** argv) {
                       showLines(journey, L"light");
                       inLook([] { setDark(true, true); }, asNew, [&] { showLines(journey, L"dark"); });
                       inLook([] { setHighContrast(true); }, [] { setHighContrast(false); }, [&] { showLines(journey, L"high contrast"); });
+                  }},
+                 {"Beside Windows' own toolbar", [=](const Journey& journey) {
+                      besideWindowsOwn(journey, L"light");
+                      inLook([] { setDark(true, true); }, asNew, [&] { besideWindowsOwn(journey, L"dark"); });
+                      inLook([] { setHighContrast(true); }, [] { setHighContrast(false); }, [&] { besideWindowsOwn(journey, L"high contrast"); });
                   }},
                  {"Light", [=](const Journey& journey) { inLook(journey, L"light", {.darkApps = false, .darkWindows = true, .hasMore = true}, asNew, asNew); }},
                  {"All light", [=](const Journey& journey) {

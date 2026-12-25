@@ -605,6 +605,73 @@ void leavesOutTheRecorder(const Journey& journey) {
     expect(corner.hasOnlyThePaper(L"the card of a GIF", cornerOfTheCard()), "which isn't in the next snip either");
 }
 
+// ---- On another desktop of Windows ----
+
+// A window of File Explorer stays on the first desktop, and so tells which one shows.
+bool isOnTheFirst() { return seenWindow(L"CabinetWClass") != nullptr; }
+
+// Another desktop, which is there and shows for as long as this lives.
+class OtherDesktop {
+public:
+    OtherDesktop() {
+        tapWith({VK_LWIN, VK_LCONTROL}, 'D');
+        if (!waitUntil([] { return !isOnTheFirst(); }, 5000)) {
+            throw Missing("Windows makes no other desktop");
+        }
+        sleepFor(1000);
+    }
+    ~OtherDesktop() {
+        tapWith({VK_LWIN, VK_LCONTROL}, VK_F4);
+        waitUntil(isOnTheFirst, 5000);
+        sleepFor(1000);
+    }
+    OtherDesktop(const OtherDesktop&) = delete;
+    OtherDesktop& operator=(const OtherDesktop&) = delete;
+};
+
+void usesAnotherDesktop(const Journey& journey) {
+    const snip::SettingsStore store(L"Software\\Snipping");
+    const Settings everywhere = store.load();
+    Settings onlyHere = everywhere;
+    onlyHere.pinOnEveryDesktop = false;
+    ShellExecuteW(nullptr, L"open", journey.elsewhere.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    HWND const explorer = journey.window(L"CabinetWClass", "File Explorer doesn't open", 20000);
+    sleepFor(1000);
+    const Rect area{400, 350, 800, 600};
+    journey.take(area);
+    sleepFor(1000);
+    tapWith({VK_LWIN, VK_LSHIFT}, 'D');
+    const Rect place = placeOf(journey.window(L"SnippingPin", "the pin doesn't come"));
+    const auto isPinThere = [] { return seenWindow(L"SnippingPin") != nullptr; };
+    {
+        const OtherDesktop other;
+        expect(isPinThere(), "a pin is on another desktop too");
+        journey.take({900, 400, 1200, 600});
+        expect(waitUntil([] { return seenWindow(L"SnippingPreview") != nullptr; }, 3000), "a snip can be taken there, and its preview comes");
+        const Recording recording(journey, {900, 400, 1200, 600});
+        expect(!isOnTheFirst(), "a GIF can be recorded there, and nothing goes back to the first desktop");
+    }
+    expect(isOnTheFirst() && isPinThere(), "back on the first one, the pin is still there");
+    store.save(onlyHere, everywhere);
+    sleepFor(1000);
+    expect(isPinThere(), "set to stay on its desktop, it is still on this one");
+    {
+        const OtherDesktop other;
+        expect(!isPinThere(), "and not on another");
+    }
+    expect(isOnTheFirst() && isPinThere(), "and there again on the first one");
+    store.save(everywhere, onlyHere);
+    sleepFor(1000);
+    glideTo({place.left + 30, place.top + 30});
+    for (int i = 0; i < 2; ++i) {
+        sendMouse(MOUSEEVENTF_LEFTDOWN);
+        sendMouse(MOUSEEVENTF_LEFTUP);
+        sleepFor(60);
+    }
+    PostMessageW(explorer, WM_CLOSE, 0, 0);
+    sleepFor(1000);
+}
+
 // ---- Beside Windows' own tool ----
 
 void timesBoth() {
@@ -658,6 +725,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"The card and the next snip", leavesOutTheCard},
                  {"The toolbar and the next snip", leavesOutTheToolbar},
                  {"A recording and the next snip", leavesOutTheRecorder},
+                 {"Another desktop", usesAnotherDesktop},
                  {"Beside Windows' own tool, in turns", [](const Journey&) { timesBoth(); }}},
                 20);
 }

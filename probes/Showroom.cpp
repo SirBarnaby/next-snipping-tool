@@ -1,7 +1,7 @@
 // Shows the app's own windows on the real screen, one after the other, and keeps a picture of each
 // to judge them by eye. The pictures are of these windows alone, never of what else is open.
 //
-//   Showroom <folder> settings|draw|preview|pin|view [dark] [unseen]
+//   Showroom <folder> settings|draw|preview|pin|view [dark] [unseen] [large]
 //
 // One window with Windows' own controls for each process, as in the app.
 //
@@ -16,6 +16,7 @@
 
 #include "ControlsPicture.h"
 #include "Desktop.h"
+#include "LargeText.h"
 #include "Picture.h"
 
 #include "core/Saving.h"
@@ -135,7 +136,7 @@ void keep(const Alone& alone, controls::ControlsWindow& window, const std::files
     }
 }
 
-void showSettings(const Alone& alone, const std::filesystem::path& folder, bool dark) {
+void showSettings(const Alone& alone, const std::filesystem::path& folder, bool dark, bool large) {
     SettingsStore store(Registry);
     FolderSettings folders;
     folders.numbered[0] = L"C:\\Windows";
@@ -158,7 +159,11 @@ void showSettings(const Alone& alone, const std::filesystem::path& folder, bool 
     for (std::size_t i = 0; i < SettingsPages; ++i) {
         window.showPage(static_cast<SettingsPage>(i));
         wait(alone, i == 0 ? 2500 : 1500, [&] { window.window().step(20); });
-        keep(alone, window.window(), folder / (std::wstring(dark ? L"settings-dark-" : L"settings-") + std::to_wstring(i) + L".png"));
+        if (large) {
+            probe::LargeText(225).enlarge(window.window().root());
+            wait(alone, 400, [&] { window.window().step(20); });
+        }
+        keep(alone, window.window(), folder / (std::wstring(L"settings-") + (dark ? L"dark-" : L"") + (large ? L"large-" : L"") + std::to_wstring(i) + L".png"));
     }
 }
 
@@ -340,7 +345,7 @@ void showView(const Alone& alone, const std::filesystem::path& folder) {
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        std::fputs("Showroom <folder> settings|draw|preview|pin|view [dark] [unseen]\n", stderr);
+        std::fputs("Showroom <folder> settings|draw|preview|pin|view [dark] [unseen] [large]\n", stderr);
         return 2;
     }
     const std::filesystem::path folder(argv[1]);
@@ -354,7 +359,7 @@ int wmain(int argc, wchar_t** argv) {
             probe::requireVisibleDesktop();
         }
         if (shows(L"settings")) {
-            showSettings(alone, folder, wanted.contains(L"dark"));
+            showSettings(alone, folder, wanted.contains(L"dark"), wanted.contains(L"large"));
         }
         if (shows(L"preview") && !alone.isUnseen()) {
             showPreview(alone, folder);
