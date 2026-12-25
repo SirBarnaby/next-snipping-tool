@@ -119,6 +119,18 @@ int main() {
     const HWND low = make(0, hidden(), place++);
     SetWindowPos(low, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     add("11 like 2, not topmost", low);
+    // As the app has it: the hidden owner is a tool window itself.
+    const auto hiddenTool = [] { return CreateWindowExW(WS_EX_TOOLWINDOW, L"Pin", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr); };
+    add("12 no tool window, with a hidden owner that is one", make(0, hiddenTool(), place++));
+    const HWND asApp = make(WS_EX_TOOLWINDOW, hiddenTool(), place++);
+    const HWND ownerToo = hiddenTool();
+    const HWND both = make(WS_EX_TOOLWINDOW, ownerToo, place++);
+    rest(500);
+    setTool(asApp, false);
+    add("13 made from a tool window into 12", asApp);
+    SetWindowLongPtrW(ownerToo, GWL_EXSTYLE, 0);
+    setTool(both, false);
+    add("14 like 13, and the owner is none any more either", both);
     rest(1000);
     say("the first desktop", pins, desktops.Get());
     press({VK_LWIN, VK_LCONTROL, 'D'});
