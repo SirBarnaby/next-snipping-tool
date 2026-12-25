@@ -42,11 +42,6 @@ Names namesOf(Command command, bool isPlaying) {
     return {Text::Cancel, Text::Cancel};
 }
 
-// Where a frame is now among those that have stayed. If it hasn't, the one that took its time.
-std::size_t placeAmong(const std::vector<std::size_t>& stayed, std::size_t frame) {
-    return static_cast<std::size_t>(std::ranges::upper_bound(stayed, frame) - stayed.begin()) - 1;
-}
-
 }  // namespace
 
 EditorModel::EditorModel(const Clip& recorded, const std::optional<Clip>& edited)
@@ -214,7 +209,9 @@ void EditorModel::changeSpeed(std::uint32_t percent) {
     }
     std::vector<std::size_t> stayed;
     change([&](Clip& clip) { stayed = clip.changeSpeed(percent); });
-    select(placeAmong(stayed, choice_.current));
+    // The frame that shows, or the one that took its time.
+    const auto after = std::ranges::upper_bound(stayed, choice_.current);
+    select(static_cast<std::size_t>(after - stayed.begin()) - 1);
 }
 
 // Playing and a drag that isn't finished end with every edit, because the frames may be others
@@ -458,11 +455,15 @@ void EditorModel::hide(const Area& area, std::uint64_t chance) {
     Choice next = choice_;
     change([&](Clip& clip) {
         const auto stayed = clip.hide(isForAll() ? all : choice_.selection, choice_.current, area, chance);
-        next.current = placeAmong(stayed, choice_.current);
-        next.anchor = placeAmong(stayed, choice_.anchor);
+        // The same frame as before, or the one that it has become a part of.
+        const auto placeOf = [&stayed](std::size_t frame) {
+            return static_cast<std::size_t>(std::ranges::upper_bound(stayed, frame) - stayed.begin()) - 1;
+        };
+        next.current = placeOf(choice_.current);
+        next.anchor = placeOf(choice_.anchor);
         for (FrameRange& range : next.selection) {
-            const std::size_t first = placeAmong(stayed, range.first);
-            range = {.first = first, .count = placeAmong(stayed, range.first + range.count - 1) - first + 1};
+            const std::size_t first = placeOf(range.first);
+            range = {.first = first, .count = placeOf(range.first + range.count - 1) - first + 1};
         }
     });
     choice_ = std::move(next);

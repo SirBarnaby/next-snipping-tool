@@ -8,11 +8,15 @@
 
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
 
 namespace snip::recorder::editor {
+
+// What a person can do something about. Nothing for any other failure.
+[[nodiscard]] std::optional<SaveFailure> knownFailure(const std::exception_ptr& failure);
 
 // Brings finished GIFs to the app, which alone decides where they go. One after the other, while
 // editing goes on. For one thread, and it never waits.

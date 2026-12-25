@@ -114,7 +114,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <TextBlock x:Name="BrushWords" AutomationProperties.AccessibilityView="Raw" VerticalAlignment="Center" Margin="0,0,12,0"/>
       <Slider x:Name="BrushSize" Width="160" VerticalAlignment="Center"/>
     </StackPanel>
-    <CommandBar x:Name="EndBar" Grid.Column="3" DefaultLabelPosition="Right" Background="Transparent"
+    <CommandBar Grid.Column="3" DefaultLabelPosition="Right" Background="Transparent"
                 OverflowButtonVisibility="Collapsed" IsDynamicOverflowEnabled="False" VerticalAlignment="Center">
       <AppBarButton x:Name="Done"><AppBarButton.Icon><FontIcon Glyph="&#xE73E;"/></AppBarButton.Icon></AppBarButton>
       <AppBarButton x:Name="Cancel"><AppBarButton.Icon><FontIcon Glyph="&#xE711;"/></AppBarButton.Icon></AppBarButton>

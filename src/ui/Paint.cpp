@@ -8,6 +8,8 @@ namespace snip::ui {
 
 namespace {
 
+bool isHighContrast(const look::Palette& palette) { return palette.edge.alpha != 0; }
+
 // Only in high contrast, and as wide as the lines of letters at this size.
 void paintEdge(const Canvas& canvas, const Rect& place, int fontSize, const Colors& colors) {
     if (isHighContrast(colors.palette)) {

@@ -17,7 +17,6 @@
 #include "Eyes.h"
 #include "Hands.h"
 #include "MovingClip.h"
-#include "ShownClip.h"
 #include "SnipSpeed.h"
 
 #include "core/Blur.h"
@@ -156,7 +155,6 @@ struct FrameFacts {
 struct GifFacts {
     std::shared_ptr<const void> memory = {};  // that `gif` reads from, if it isn't a file
     std::shared_ptr<GifFrames> gif;           // for its pictures, if something is wrong
-    fs::path file = {};                       // kept then too
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     Time length{0};
@@ -182,12 +180,6 @@ GifFacts factsOf(GifFrames frames, const Rect& area, const Rect& clip) {
     return facts;
 }
 
-GifFacts factsOf(const fs::path& file, const Rect& area, const Rect& clip) {
-    GifFacts facts = factsOf(GifFrames(file), area, clip);
-    facts.file = file;
-    return facts;
-}
-
 // From one frame to the next, on the clip's clock.
 double stepMs(const FrameFacts& from, const FrameFacts& to) {
     return static_cast<double>(static_cast<std::int16_t>(to.clock.value_or(0) - from.clock.value_or(0))) * 10;
@@ -206,37 +198,19 @@ struct Mark {
 fs::path pictureFolder;  // for frames that are wrong
 int wrongOnes = 0;
 
-// Frames for whoever has to find out what is wrong with them, and the GIF itself.
-void keepFrames(const GifFacts& gif, const std::wstring& kind, std::size_t first, std::size_t end) {
-    ++wrongOnes;
-    const std::wstring name = kind + L" " + std::to_wstring(wrongOnes);
-    for (std::size_t i = first; i < std::min(end, gif.frames.size()); ++i) {
-        const auto bytes = snip::files::toPng(gif.gif->picture(i));
-        std::ofstream(pictureFolder / (name + L" frame " + std::to_wstring(i) + L".png"), std::ios::binary)
-            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    }
-    std::error_code ignored;
-    fs::copy_file(gif.file, pictureFolder / (name + L".gif"), ignored);
-}
-
-// The frames around the first one whose clock can't be read.
-void explainNoClock(const GifFacts& gif) {
-    const auto found = std::ranges::find_if(gif.frames, [](const FrameFacts& frame) { return !frame.clock; });
-    const auto at = static_cast<std::size_t>(found - gif.frames.begin());
-    say("        the clock can't be read in frame %zu at %.2f s\n", at, ms(found->start) / 1000);
-    keepFrames(gif, L"no clock", at >= 1 ? at - 1 : 0, at + 2);
-}
-
 // The frames around one that goes back in time.
 void explainStepBack(const GifFacts& gif, std::size_t at, const std::vector<Mark>& marks) {
+    ++wrongOnes;
     for (const Mark& mark : marks) {
         say("        %u on the clip's clock: %s\n", onTheClock(mark.at), mark.what);
     }
     for (std::size_t i = at >= 3 ? at - 3 : 0; i < std::min(at + 3, gif.frames.size()); ++i) {
         const FrameFacts& frame = gif.frames[i];
         say("        frame %zu at %.2f s shows %u%s\n", i, ms(frame.start) / 1000, frame.clock.value_or(0), i == at ? ", which is earlier than the one before" : "");
+        const auto bytes = snip::files::toPng(gif.gif->picture(i));
+        std::ofstream(pictureFolder / (L"goes back " + std::to_wstring(wrongOnes) + L" frame " + std::to_wstring(i) + L".png"), std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     }
-    keepFrames(gif, L"goes back", at >= 3 ? at - 3 : 0, at + 3);
 }
 
 // Size, clock and speed. `pausedMs` is what the clip's clock jumps over, because nothing was recorded.
@@ -245,9 +219,6 @@ bool checkClip(const GifFacts& gif, const Rect& area, double wantedMs, double pa
     say("        %zu frames, %u x %u, %.2f s\n", gif.frames.size(), gif.width, gif.height, ms(gif.length) / 1000);
     const auto withClock = std::ranges::count_if(gif.frames, [](const FrameFacts& frame) { return frame.clock.has_value(); });
     isRight &= expect(!gif.frames.empty() && withClock == static_cast<std::ptrdiff_t>(gif.frames.size()), "the clip is in the right place in every frame");
-    if (withClock < static_cast<std::ptrdiff_t>(gif.frames.size())) {
-        explainNoClock(gif);
-    }
     isRight &= expect(std::abs(ms(gif.length) - wantedMs) < 900, "it is as long as it was recorded");
     if (gif.frames.size() < 3) {
         return expect(false, "it has more than two frames") && isRight;
@@ -255,12 +226,8 @@ bool checkClip(const GifFacts& gif, const Rect& area, double wantedMs, double pa
     double longest = 0;
     double shortest = 0;
     double clock = 0;
-    std::size_t before = 1;  // the latest whose clock can be read
     for (std::size_t i = 2; i < gif.frames.size(); ++i) {  // the first one shows for as long as it takes
-        if (!gif.frames[i].clock) {
-            continue;
-        }
-        const double step = stepMs(gif.frames[std::exchange(before, i)], gif.frames[i]);
+        const double step = stepMs(gif.frames[i - 1], gif.frames[i]);
         if (step < 0) {
             explainStepBack(gif, i, marks);
         }
@@ -567,7 +534,7 @@ void recordsWithTheMouse(Journey& journey) {
     (void)journey.reader.find(seenWindow(L"SnippingPreview"), UIA_ButtonControlTypeId, L"Edit");
     journey.picture(L"the card once the GIF is ready");
     if (!journey.keepsPictures) {
-        const GifFacts gif = factsOf(file, area, journey.clipPlace());
+        const GifFacts gif = factsOf(GifFrames(file), area, journey.clipPlace());
         checkClip(gif, area, ms(stopped - journey.began));
         checkPointer(gif, seen);
     }
@@ -639,7 +606,7 @@ void takesASnipMeanwhile(Journey& journey) {
     journey.stopWithKeys();
     const auto file = needed(journey.newFile(L".gif"), "no GIF was saved");
     if (!journey.keepsPictures) {
-        const GifFacts gif = factsOf(file, area, journey.clipPlace());
+        const GifFacts gif = factsOf(GifFrames(file), area, journey.clipPlace());
         checkClip(gif, area, ms(gif.length), 0, marks);  // however long the snip took
         // The view dims the strip and its panel can lie on it. The pointer is there while it drags.
         const auto strangers = std::ranges::count_if(gif.frames, [](const FrameFacts& frame) { return frame.pointer.has_value(); });
@@ -1190,119 +1157,6 @@ void hidesAPart(Journey& journey) {
     journey.picture(L"hidden and edited again");
 }
 
-// How Windows draws the pointer, until this goes. With trails, and when it is very large, Windows draws it into
-// the picture of the screen by itself.
-class PointerLook {
-public:
-    PointerLook(UINT trails, UINT size) {
-        SystemParametersInfoW(SPI_GETMOUSETRAILS, 0, &trails_, 0);
-        set(trails, size);
-    }
-    ~PointerLook() { set(trails_, Usual); }
-    PointerLook(const PointerLook&) = delete;
-    PointerLook& operator=(const PointerLook&) = delete;
-
-    static constexpr UINT Usual = 32;
-    static constexpr UINT Largest = 256;
-
-private:
-    static void set(UINT trails, UINT size) {
-        constexpr UINT SetPointerSize = 0x2029;  // as the settings of Windows do it, without a name in its headers
-        SystemParametersInfoW(SPI_SETMOUSETRAILS, trails, nullptr, 0);
-        SystemParametersInfoW(SetPointerSize, 0, reinterpret_cast<void*>(static_cast<std::uintptr_t>(size)), 0);
-        sleepFor(1000);
-    }
-
-    UINT trails_ = 0;
-};
-
-// "Show pointer" in the settings, until this goes. The app hears of it by itself.
-class NoPointer {
-public:
-    NoPointer() { set(0); }
-    ~NoPointer() { set(1); }  // as it is at first
-    NoPointer(const NoPointer&) = delete;
-    NoPointer& operator=(const NoPointer&) = delete;
-
-private:
-    static void set(DWORD shows) {
-        RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\Snipping", L"GifPointer", REG_DWORD, &shows, sizeof shows);
-        sleepFor(500);
-    }
-};
-
-void recordsWithoutThePointer(Journey& journey) {
-    const NoPointer off;
-    struct Look {
-        const char* name;
-        UINT trails;
-        UINT size;
-    };
-    for (const auto& [name, trails, size] : {Look{"as usual", 0, PointerLook::Usual}, Look{"with trails", 7, PointerLook::Usual}, Look{"as large as it can be", 0, PointerLook::Largest}}) {
-        const PointerLook look(trails, size);
-        const Rect area = journey.clipPlace();
-        journey.beginRecording(area);
-        Walk walk(journey.strip());
-        sleepFor(2500);
-        (void)walk.stop();
-        journey.leaveClip();
-        journey.stopWithKeys();
-        const GifFacts gif = factsOf(needed(journey.newFile(L".gif"), "no GIF was saved"), area, journey.clipPlace());
-        const auto with = std::ranges::count_if(gif.frames, [](const FrameFacts& frame) { return frame.pointer.has_value(); });
-        say("        %s: something lies on the strip in %td of %zu frames\n", name, with, gif.frames.size());
-        if (!expect(with == 0 && gif.frames.size() > 10, "the pointer is in no frame")) {
-            const auto first = std::ranges::find_if(gif.frames, [](const FrameFacts& frame) { return frame.pointer.has_value(); });
-            const auto at = static_cast<std::size_t>(first - gif.frames.begin());
-            keepFrames(gif, L"pointer", at, at + 2);
-        }
-    }
-}
-
-// It goes round in a part of the clip, and that part is hidden afterwards.
-void hidesThePointer(Journey& journey) {
-    const Rect clip = journey.clipPlace();
-    constexpr int Above = 100;  // of the photo, which moves
-    constexpr int Height = Above + StripHeight;
-    const Rect area{clip.left, clip.bottom - Height, clip.right, clip.bottom};
-    journey.beginRecording(area);
-    Walk walk(journey.strip());
-    sleepFor(2500);
-    (void)walk.stop();
-    journey.leaveClip();
-    journey.stopWithKeys();
-    const fs::path file = needed(journey.newFile(L".gif"), "no GIF was saved");
-    const Rect hidden{0, Above, ClipWidth, Height};
-    const auto withPointer = [&](GifFrames& gif) {
-        std::ptrdiff_t found = 0;
-        for (std::size_t i = 0; i < gif.delays().size(); ++i) {
-            found += strangerOn(gif.picture(i), hidden) ? 1 : 0;
-        }
-        return found;
-    };
-    {
-        GifFrames gif(file);
-        expect(withPointer(gif) > 0, "the pointer is in the GIF at first");
-    }
-    Editor editor(journey);
-    editor.click(L"Blur part of the picture");
-    const Point middle = middleOf(editor.picturePlace());
-    const Point corner{middle.x - ClipWidth / 2, middle.y - Height / 2};
-    drag({corner.x - 8, corner.y + hidden.top}, {corner.x + ClipWidth + 8, corner.y + Height + 8});
-    editor.click(L"Done");
-    journey.picture(L"the pointer hidden");
-    const std::uintmax_t before = fs::file_size(file);
-    tapWith({VK_LCONTROL}, 'S');
-    expect(waitUntil([&] {
-               std::error_code replaced;
-               const auto now = fs::file_size(file, replaced);
-               return !replaced && now != before;
-           }, 15000),
-           "it is saved over the same file");
-    sleepFor(500);
-    GifFrames gif(file);
-    (void)staysStill(gif, hidden, {0, 10, ClipWidth, Above - 10}, "where the pointer was nothing moves any more");
-}
-
 // From the choice of the area on, but for the way from the card to the editor.
 void worksWithTheKeyboard(Journey& journey) {
     const Rect clip = journey.clipPlace();
@@ -1543,10 +1397,6 @@ void goAllTheWay(Journey& journey, bool isShort = false) {
     journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
     journey.step("Edit again", [&] { editsAgain(journey); });
     journey.step("Hide a part", [&] { hidesAPart(journey); });
-    if (!journey.keepsPictures) {
-        journey.step("Without the pointer", [&] { recordsWithoutThePointer(journey); });
-    }
-    journey.step("Hide the pointer", [&] { hidesThePointer(journey); });
     journey.step("Everything with the keyboard", [&] { worksWithTheKeyboard(journey); });
     DWORD code = 0;
     GetExitCodeProcess(journey.app.get(), &code);
@@ -1570,11 +1420,7 @@ struct MadeUp {
     bool hasPointer = true;
     int pausedMs = 0;
     int swapped = -1;  // this frame and the one after it
-    int torn = -1;     // half of this one shows the next picture already
 };
-// Beside the pictures of frames that are wrong, which are counted.
-fs::path madeUpGif() { return pictureFolder / L"made up" / L"made up.gif"; }
-
 // A recording as the program should make it, or with a fault that the checks have to find.
 std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
     const Rect clip{100, 50, 100 + ClipWidth, 50 + ClipHeight};
@@ -1594,14 +1440,6 @@ std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
         const int shows = i == how.swapped ? i + 1 : i == how.swapped + 1 && how.swapped >= 0 ? i - 1 : i;
         const Time time = 1000s + shows * 50ms + paused;
         paintClip(picture, 0, 0, photo, i, time - 20ms);
-        if (i == how.torn) {
-            Image next(ClipWidth, ClipHeight);
-            paintClip(next, 0, 0, photo, i + 1, time + 30ms);
-            constexpr std::size_t Half = std::size_t{ClipWidth} / 4 * 4;  // in the middle of the clock
-            for (std::uint32_t y = 0; y < static_cast<std::uint32_t>(ClipHeight); ++y) {
-                std::ranges::copy(next.row(y).first(Half), picture.row(y).begin());
-            }
-        }
         if (how.hasPointer) {
             const Point at = Walk::placeAt(strip, time);
             const int left = at.x - clip.left + how.pointerOff;
@@ -1613,9 +1451,6 @@ std::pair<GifFacts, std::vector<Walk::Seen>> makeUp(const MadeUp& how) {
     encoder.finish(Hundredths(static_cast<int>(Frames * 5 * how.speed)));
     GifFacts facts = factsOf(GifFrames(memory->file), clip, clip);
     facts.memory = memory;
-    facts.file = madeUpGif();
-    std::ofstream(facts.file, std::ios::binary)
-        .write(reinterpret_cast<const char*>(memory->file.data()), static_cast<std::streamsize>(memory->file.size()));
     return {std::move(facts), std::move(seen)};
 }
 
@@ -1643,8 +1478,6 @@ std::vector<std::byte> hideTheClock(int isForgotten) {
 }
 
 int tryTheChecks() {
-    pictureFolder = fs::temp_directory_path() / L"GifJourney try";
-    fs::create_directories(madeUpGif().parent_path());
     const Rect area{100, 50, 100 + ClipWidth, 50 + ClipHeight};
     int wrong = 0;
     const auto both = [&](const char* name, const MadeUp& how, bool clipIsRight, bool pointerIsRight) {
@@ -1661,15 +1494,12 @@ int tryTheChecks() {
     both("One that plays too slowly", {.speed = 1.1}, false, true);
     both("One whose pointer is 30 pixels off", {.pointerOff = 30}, true, false);
     both("One without a pointer", {.hasPointer = false}, true, false);
+    pictureFolder = fs::temp_directory_path() / L"GifJourney try";
+    fs::create_directories(pictureFolder);
     both("One with two frames in the wrong order", {.swapped = 40}, false, true);
-    const auto kept = [](const wchar_t* ending) {
-        return std::ranges::count_if(fs::directory_iterator(pictureFolder), [&](const auto& each) { return each.path().extension() == ending; });
-    };
-    say("  %td pictures of the frames around it, and %td GIF\n", kept(L".png"), kept(L".gif"));
-    wrong += kept(L".png") == 6 && kept(L".gif") == 1 ? 0 : 1;
-    both("One with a frame that is torn", {.torn = 40}, false, true);
-    say("  %td pictures more, and %td GIF\n", kept(L".png") - 6, kept(L".gif") - 1);
-    wrong += kept(L".png") == 9 && kept(L".gif") == 2 ? 0 : 1;
+    const auto kept = std::distance(fs::directory_iterator(pictureFolder), {});
+    say("  %td pictures of the frames around it\n", kept);
+    wrong += kept == 6 ? 0 : 1;
     std::error_code ignored;
     fs::remove_all(pictureFolder, ignored);
     for (const int isForgotten : {-1, 17}) {
@@ -1680,7 +1510,7 @@ int tryTheChecks() {
         say("  %s\n", isAsItShould ? "as it should be" : "NOT as it should be");
         wrong += isAsItShould ? 0 : 1;
     }
-    say("%d of 9 not as they should be\n", wrong);
+    say("%d of 8 not as they should be\n", wrong);
     return wrong;
 }
 

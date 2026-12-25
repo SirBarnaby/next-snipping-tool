@@ -87,7 +87,6 @@ private:
     void release(LPARAM place);
     void dragTo(Point pointer);
     void endDrag();
-    [[nodiscard]] ui::MeasureWords measure() const;
     [[nodiscard]] Rect placeNow() const;
     [[nodiscard]] bool wouldGrowUp() const;
     void tellPlace();

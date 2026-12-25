@@ -158,8 +158,11 @@ void usesTheIcon(const Journey& journey, HWND taskbar) {
     if (expect(comesUp(L"SnippingView"), "New snip in it opens the view")) {
         drag({1100, 300}, {1360, 470});  // on the administrator's window
         expect(comesUp(L"SnippingPreview"), "and the snip is taken");
-        const auto picture = pictureOnTheClipboard();
-        expect(picture && picture->width() == 260 && picture->height() == 170, "and is on the clipboard");
+        const auto isOnTheClipboard = [] {  // the card doesn't wait for that
+            const auto picture = pictureOnTheClipboard();
+            return picture && picture->width() == 260 && picture->height() == 170;
+        };
+        expect(waitUntil(isOnTheClipboard, 3000), "and is on the clipboard");
     }
     leaveTheView();
 }

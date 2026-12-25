@@ -1,11 +1,11 @@
 #include "recorder/editor/window/OpeningWindow.h"
 
-#include "recorder/KnownFailure.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/EditorWords.h"
 #include "recorder/editor/Places.h"
 #include "text/Text.h"
-#include "win/Com.h"
+
+#include <objbase.h>
 
 #include <algorithm>
 #include <utility>
@@ -112,7 +112,7 @@ std::unique_ptr<controls::ControlsWindow> OpeningWindow::handOver() {
 }
 
 void OpeningWindow::read(const std::stop_token& stop) {
-    const ComHere com;
+    const bool canRead = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
     try {
         auto clip = clipOf(gif_, std::make_unique<FileBlocks>(folder_), [this](const Image& first) {
             {
@@ -128,6 +128,9 @@ void OpeningWindow::read(const std::stop_token& stop) {
         failure_ = std::current_exception();
     }
     SetEvent(changed_.get());
+    if (canRead) {
+        CoUninitialize();
+    }
 }
 
 void OpeningWindow::showFirst() {

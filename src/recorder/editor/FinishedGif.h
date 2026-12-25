@@ -82,7 +82,7 @@ private:
 
     [[nodiscard]] bool isKnown(const Clip& clip) const;  // its size
     [[nodiscard]] std::optional<Result> takeFinished(const Clip& clip);
-    void stopUnlessWanted(const Clip& clip);
+    [[nodiscard]] bool isRequested(const Clip& clip) const;
     void work(const std::stop_token& stop);
     [[nodiscard]] std::optional<Clip> nextClip(std::unique_lock<std::mutex>& lock, const std::stop_token& stop);
     [[nodiscard]] std::optional<Result> write(const Clip& clip, const std::stop_token& stop);

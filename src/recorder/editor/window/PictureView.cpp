@@ -53,7 +53,7 @@ struct PictureControl : xaml::Controls::UserControlT<PictureControl> {
 xaml::Controls::UserControl putIntoControl(const xaml::Controls::Border& place) {
     const auto inside = place.Child().as<xaml::Controls::Grid>();
     place.Child(nullptr);
-    xaml::Controls::UserControl control = winrt::make<PictureControl>();
+    const xaml::Controls::UserControl control = winrt::make<PictureControl>();
     control.IsTabStop(true);
     control.UseSystemFocusVisuals(true);
     control.FocusVisualMargin({2, 2, 2, 2});
@@ -81,7 +81,7 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
     whole_ = putIntoControl(part<xaml::Controls::Border>(window, L"PicturePlace"));
     // The keys are for the frames from the start. Before this moment nothing can take the focus.
     whole_.Loaded([this](const auto&, const auto&) { focus(); });
-    room_.SizeChanged([this](const auto&, const auto&) { fit(accent_); });
+    room_.SizeChanged([this](const auto&, const auto&) { fit(); });
     ground_.PointerPressed([this](const auto&, const auto& pointer) { press(pointer); });
     ground_.PointerMoved([this](const auto&, const auto& pointer) { move(pointer); });
     ground_.PointerReleased([this](const auto&, const auto& pointer) {
@@ -104,8 +104,7 @@ void PictureView::focus() const {
     whole_.Focus(usesKeys ? xaml::FocusState::Keyboard : xaml::FocusState::Pointer);
 }
 
-void PictureView::fit(look::Color accent) {
-    accent_ = accent;
+void PictureView::fit() {
     if (place_ && room_.ActualWidth() <= 0) {
         return;  // minimized
     }
@@ -276,7 +275,7 @@ void PictureView::move(const xaml::Input::PointerRoutedEventArgs& pointer) {
     } else if (model_.mode() == Mode::Freezing) {
         showBrush(at);
     } else if (model_.mode() == Mode::Blurring) {
-        controls::showCross(accent_);
+        controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Cross);
         if (model_.isDragging()) {
             model_.moveStroke(place_->toRecorded(at.X, at.Y));
             showHiding();

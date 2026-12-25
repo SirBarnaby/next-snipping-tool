@@ -44,7 +44,7 @@ struct Palette {
     Color button;
     Color chosen;     // the toolbar button in use, in the look the user picked
     Color panelEdge;
-    Color hover;  // neither this nor the next in high contrast, where there is a line instead
+    Color hover;
     Color pressed;
     std::optional<Color> chosenText;  // on `chosen`, if that isn't `text`
     // Around the toolbar, the preview and its buttons. Only high contrast has one, because everything else
@@ -53,7 +53,6 @@ struct Palette {
 
     friend bool operator==(const Palette&, const Palette&) = default;
 };
-constexpr bool isHighContrast(const Palette& palette) noexcept { return palette.edge.alpha != 0; }
 
 inline constexpr Palette Light{
     .surface = rgb(0xE6E6E6),

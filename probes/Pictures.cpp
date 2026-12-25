@@ -188,12 +188,10 @@ void saveBars(const std::filesystem::path& file) {
     const look::Palette contrastBlack{.surface = look::rgb(0x000000), .menu = look::rgb(0x000000),
         .menuEdge = look::rgb(0xFFFFFF), .text = look::rgb(0xFFFFFF), .quietText = look::rgb(0xFFFFFF),
         .separator = look::rgb(0xFFFFFF), .button = look::rgb(0x000000), .chosen = look::rgb(0x1AEBFF),
-        .panelEdge = look::rgb(0xFFFFFF), .chosenText = look::rgb(0x000000), .edge = look::rgb(0xFFFFFF)};
+        .panelEdge = look::rgb(0xFFFFFF), .hover = look::rgb(0x1AEBFF, 0.4), .pressed = look::rgb(0x1AEBFF, 0.6)};
     look::Palette contrastWhite = contrastBlack;
     contrastWhite.surface = look::rgb(0xFFFFFF);
-    contrastWhite.text = contrastWhite.quietText = contrastWhite.panelEdge = contrastWhite.edge = look::rgb(0x000000);
-    contrastWhite.chosen = look::rgb(0x37006E);
-    contrastWhite.chosenText = look::rgb(0xFFFFFF);
+    contrastWhite.text = contrastWhite.quietText = contrastWhite.panelEdge = look::rgb(0x000000);
     const look::Color blue = look::rgb(0x0078D7);
     struct Row {
         Colors colors;

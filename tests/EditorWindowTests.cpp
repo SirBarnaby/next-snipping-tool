@@ -294,32 +294,7 @@ void fitsWhateverTheSize() {
     CHECK(editor.until([&] { return isInView(9); }));
 }
 
-// Whether all icons, "..." and the lines between the buttons stand in the middle of a bar, as the words do.
-bool isInLine(const xaml::Controls::CommandBar& bar) {
-    using xaml::Media::VisualTreeHelper;
-    constexpr double Off = 2;  // so much a line is by itself
-    const std::function<bool(const xaml::DependencyObject&)> look = [&](const xaml::DependencyObject& part) {
-        const auto element = part.try_as<xaml::FrameworkElement>();
-        if (element && element.Visibility() == xaml::Visibility::Collapsed) {
-            return true;
-        }
-        const bool counts = element && element.ActualHeight() > 0 &&
-                            (element.try_as<xaml::Controls::Viewbox>() || element.Name() == L"SeparatorRectangle" || element.Name() == L"EllipsisIcon");
-        if (counts) {
-            const auto top = element.TransformToVisual(bar).TransformPoint({0, 0}).Y;
-            return std::abs(top + element.ActualHeight() / 2 - bar.ActualHeight() / 2) <= Off;
-        }
-        for (int i = 0; i < VisualTreeHelper::GetChildrenCount(part); ++i) {
-            if (!look(VisualTreeHelper::GetChild(part, i))) {
-                return false;
-            }
-        }
-        return true;
-    };
-    return look(bar);
-}
-
-// The words in the window that aren't there as a whole, and bars whose parts don't stand in line.
+// The words in the window that aren't there as a whole, or don't stand in line with their icon.
 std::vector<std::wstring> cutOffIn(const xaml::FrameworkElement& window) {
     using xaml::Media::VisualTreeHelper;
     constexpr double Rounding = 1;
@@ -332,8 +307,17 @@ std::vector<std::wstring> cutOffIn(const xaml::FrameworkElement& window) {
         if (part.try_as<xaml::Controls::ListView>()) {
             return;  // it goes on beside the window
         }
-        if (const auto bar = part.try_as<xaml::Controls::CommandBar>(); bar && !isInLine(bar)) {
-            found.push_back(L"a bar whose parts aren't in line");
+        if (part.try_as<xaml::Controls::CommandBar>()) {
+            return;
+        }
+        if (const auto button = part.try_as<xaml::Controls::AppBarButton>(); button && button.LabelPosition() == xaml::Controls::CommandBarLabelPosition::Default) {
+            const auto icon = findInside<xaml::Controls::Viewbox>(button);
+            const auto middleOf = [&](const xaml::FrameworkElement& each) {
+                return each.TransformToVisual(button).TransformPoint({0, 0}).Y + each.ActualHeight() / 2;
+            };
+            if (icon && std::abs(middleOf(icon) - button.ActualHeight() / 2) > 2) {
+                found.push_back(L"the icon of " + std::wstring(button.Label()));
+            }
         }
         const auto words = part.try_as<xaml::Controls::TextBlock>();
         const auto isIcon = [](wchar_t letter) { return letter >= 0xE000 && letter < 0xF900; };

@@ -75,7 +75,10 @@ void FinishedGif::follow(const Clip& clip) {
         }
         latest_ = clip;
         ++changes_;
-        stopUnlessWanted(clip);
+        // Nobody wants the GIF that is being written any more, unless it is to be saved.
+        if (writing_ && *writing_ != clip && !isRequested(*writing_)) {
+            stopWriting_.request_stop();
+        }
     }
     wake_.notify_all();
     changed_();
@@ -102,7 +105,9 @@ void FinishedGif::whenFinished(const Clip& clip, std::function<void(const Result
         result = takeFinished(clip);
         if (!result) {
             requests_.push_back({.clip = clip, .tell = std::move(tell)});
-            stopUnlessWanted(clip);
+            if (writing_ && *writing_ != clip && !isRequested(*writing_)) {
+                stopWriting_.request_stop();
+            }
         }
     }
     if (result) {
@@ -130,11 +135,8 @@ std::optional<FinishedGif::Result> FinishedGif::takeFinished(const Clip& clip) {
     return result;
 }
 
-// The GIF that is being written, when it is another one, and isn't to be saved either.
-void FinishedGif::stopUnlessWanted(const Clip& clip) {
-    if (writing_ && *writing_ != clip && std::ranges::find(requests_, *writing_, &Request::clip) == requests_.end()) {
-        stopWriting_.request_stop();
-    }
+bool FinishedGif::isRequested(const Clip& clip) const {
+    return std::ranges::any_of(requests_, [&](const Request& request) { return request.clip == clip; });
 }
 
 void FinishedGif::work(const std::stop_token& stop) {

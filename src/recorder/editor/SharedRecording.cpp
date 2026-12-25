@@ -13,7 +13,10 @@
 namespace snip::recorder::editor {
 namespace {
 
-using View = Owned<void*, UnmapViewOfFile>;
+struct Unmapper {
+    void operator()(const void* view) const noexcept { UnmapViewOfFile(view); }
+};
+using View = std::unique_ptr<const void, Unmapper>;
 
 View mapForReading(HANDLE mapping) {
     View view(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0));
@@ -90,7 +93,7 @@ Handle makeList(std::span<const std::byte> list) {
     if (!memory) {
         throwLastError("CreateFileMapping");
     }
-    const View view(MapViewOfFile(memory.get(), FILE_MAP_WRITE, 0, 0, 0));
+    const std::unique_ptr<void, Unmapper> view(MapViewOfFile(memory.get(), FILE_MAP_WRITE, 0, 0, 0));
     if (!view) {
         throwLastError("MapViewOfFile");
     }
