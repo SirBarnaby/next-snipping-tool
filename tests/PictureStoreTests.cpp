@@ -158,6 +158,29 @@ void sharesTheListsOfTiles() {
     CHECK(combined[0].parts[5] == first.parts[5] && combined[1].parts[5] == second.parts[5]);
 }
 
+// A picture of this size is stored on several threads, which may come across the same tile at once.
+void keepsATileOnceAlsoIfItIsAllOver() {
+    constexpr std::uint32_t Tile = 64;
+    constexpr std::uint32_t Kinds = 10;
+    Random random(13);
+    const Image kinds = mixedPicture(random, Kinds * Tile, Tile);
+    PictureStore few(Kinds * Tile, Tile);
+    (void)few.add(kinds);
+
+    PictureStore store(1280, 1280);
+    for (std::uint32_t shift = 0; shift < 20; ++shift) {
+        const Image large = paint(1280, 1280, [&](std::uint32_t x, std::uint32_t y) {
+            const std::uint32_t kind = (x / Tile * 3 + y / Tile + shift) % Kinds;
+            return colorAt(kinds, kind * Tile + x % Tile, y % Tile);
+        });
+        const StoredPicture stored = store.add(large);
+        CHECK(store.bytesUsed() == few.bytesUsed());
+        Image read(1280, 1280);
+        store.read(stored, store.area(), read);
+        CHECK(sameColors(read, large));
+    }
+}
+
 void packsFlatPicturesSmall() {
     PictureStore store(1920, 1080);
     (void)store.add(plain(1920, 1080, 0xF2F2F2));
@@ -284,6 +307,7 @@ int main() {
     holdsLittleWhileItRests();
     keepsTheSameTileOnce();
     sharesTheListsOfTiles();
+    keepsATileOnceAlsoIfItIsAllOver();
     packsFlatPicturesSmall();
     staysReadableWhenFull();
     readsAPart();
