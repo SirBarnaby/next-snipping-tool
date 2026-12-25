@@ -81,7 +81,8 @@ RecordingSession::RecordingSession(ScreenSource source, const Request& request, 
                         .step = request.step,
                         .redraw = source_.screen.redraw,
                         .now = [this] { return Recorder::Moment{.time = now(), .asleep = sleepClock_.asleep()}; },
-                        .prepareWriting = [this] { background_.join(); }},
+                        .prepareWriting = [this] { background_.join(); },
+                        .prepareKeeping = workBeforeOthers},
         *gif_.file, threads_,
         Events{.ended =
                    [this](RecordingEnd reason) {

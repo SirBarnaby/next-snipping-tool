@@ -25,13 +25,18 @@ constexpr std::chrono::seconds LongestOffDisk{1};
 RecordingPipeline::RecordingPipeline(std::shared_ptr<PictureStore> store, bool showsPointer,
                                      gif::GifSink& sink, gif::EncodingThreads& threads,
                                      RecordingEvents events,
-                                     const std::function<void()>& prepareWriting)
+                                     const std::function<void()>& prepareWriting, const std::function<void()>& prepareKeeping)
     : sink_(sink), threads_(threads), events_(std::move(events)) {
     clip_.view = {.crop = {.right = store->width(), .bottom = store->height()},
                   .showsPointer = showsPointer};
     clip_.store = std::move(store);
     threads_.leaveRoom(true);
-    keeper_ = std::jthread([this](const std::stop_token& stop) { keepFrames(stop); });
+    keeper_ = std::jthread([this, prepareKeeping](const std::stop_token& stop) {
+        if (prepareKeeping) {
+            prepareKeeping();
+        }
+        keepFrames(stop);
+    });
     writer_ = std::jthread([this, prepareWriting](const std::stop_token& stop) {
         if (prepareWriting) {
             prepareWriting();

@@ -83,6 +83,8 @@ Screen ScreenCapture::screen() const {
 }
 
 void ScreenCapture::run(const std::stop_token& stop) {
+    // A snip waits for what this thread does, and a recording has a gap where it comes too late.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     Time retry = FirstRetry;
     bool wasLost = false;
     bool goesApart = false;  // the next time

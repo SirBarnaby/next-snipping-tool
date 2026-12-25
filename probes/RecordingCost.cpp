@@ -158,6 +158,7 @@ public:
 
 private:
     void run(snip::capture::Follower& follower, const std::stop_token& stop) {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);  // as the capture
         const auto shape = std::make_shared<const snip::capture::PointerShape>(snip::capture::PointerShape{
             .kind = snip::capture::PointerShape::Kind::Color, .width = 16, .height = 16, .stride = 64, .hotspot = {},
             .bytes = std::vector<std::byte>(std::size_t{16} * 64, std::byte{0xFF})});

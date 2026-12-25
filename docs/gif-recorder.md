@@ -316,13 +316,15 @@ The encoder reads frames from this store. When it falls behind, the recording go
 
 | Thread | Priority | Job |
 |---|---|---|
-| The capture's | The app's | Notes the look and wakes the reader. The capture holds its lock meanwhile, so nothing is read here |
-| Reader | Normal | Brings the recorded area into memory and hands it on. Only this thread tells the pipeline that nothing more comes |
-| Storing | Normal | Packs the pictures. A picture that finds no room is lost, so this one doesn't step back for others |
+| The capture's | Highest | Notes the look and wakes the reader. The capture holds its lock meanwhile, so nothing is read here |
+| Reader | Above normal | Brings the recorded area into memory and hands it on. Only this thread tells the pipeline that nothing more comes |
+| Storing | Above normal | Packs the pictures. A picture that finds no room is lost |
 | Writing, encoding | Below normal, and normal from Stop on | The GIF can wait until somebody waits for it |
 | The app's | | Makes the session and gets its reports, one at a time, through a window that nobody sees. It may let go of the session in one |
 
-After Stop the priority matters: while other programs keep every core busy, Windows hardly ever runs a thread that steps back. A clip of 18 frames took 33 seconds to finish then, and takes half a second now. The editor does the same while a GIF is being saved or copied.
+The first three are soon done each time. If they had to wait for a program that keeps every core busy, the GIF would have gaps.
+
+After Stop the priority matters too: while other programs keep every core busy, Windows hardly ever runs a thread that steps back. A clip of 18 frames took 33 seconds to finish then, and takes half a second now. The editor does the same while a GIF is being saved or copied.
 
 All but one of the PC's cores encode, at least two. While pictures still come, about half of them rest, or they would slow down the storing.
 
@@ -440,7 +442,15 @@ One run each. Where a large part of the screen is new in every frame, there is n
 
 So a video over a whole 4K screen can't be recorded well: four of five frames are missing. As a GIF it would hardly be of use either, since even so a second of it takes about 35 MB.
 
-While other programs keep every core busy, most frames are lost at 50 a second, also of a smaller recording. That was measured before the change and not again since.
+Since then the capture, the reader and the storing go before other programs. On the same PC, with another program keeping every core busy:
+
+| Clip, 1920 by 1080 | Frames kept of about 300, before | Now |
+|---|---|---|
+| Someone types | 227 | 296 |
+| A page scrolls in half of the screen | 187 | 302 |
+| A photo moves over the whole screen | 114 | 210 |
+
+The middle one of three runs or more.
 
 ### The real screen
 
@@ -452,6 +462,8 @@ One run of the probe `RecordScreen` on the test PC: 12 seconds of the whole scre
 - The GIF of 71.9 MB was ready 78 ms after Stop. Read back, every frame has the right size and shows the right time.
 - The pointer was in every frame, exactly where Windows had it. It didn't move in this run.
 - The bar and the line were on the screen all the time and are in no frame.
+
+For 30 seconds at 33 frames a second, with every core 100% busy with another program, 997 of 1000 frames were kept in one run. In another there were 851, with a gap of 220 ms, and no picture was replaced: the capture and the reader had waited for the processor. That was before they went first.
 
 ### A pinned GIF
 

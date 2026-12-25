@@ -13,7 +13,11 @@ namespace snip::recorder {
 // can't.
 inline void workInTheBackground() noexcept { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
 
-// The same, but only until somebody waits for the GIF. While other programs keep all cores busy,
+// For the threads that read and store the pictures of a recording. They are soon done each time, and if they
+// had to wait for a program that keeps all cores busy, the GIF would have gaps.
+inline void workBeforeOthers() noexcept { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }
+
+// As in the background, but only until somebody waits for the GIF. While other programs keep all cores busy,
 // Windows hardly ever lets such threads run, and a GIF of a second took half a minute to finish.
 class BackgroundThreads {
 public:

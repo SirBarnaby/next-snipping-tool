@@ -50,6 +50,7 @@ public:
         Time redraw{0};
         std::function<Moment()> now;
         std::function<void()> prepareWriting;  // see RecordingPipeline
+        std::function<void()> prepareKeeping = {};  // the same on the threads that read and keep the pictures
         std::function<void(std::chrono::nanoseconds took)> stored = {};  // see RecordingEvents
     };
 

@@ -22,6 +22,7 @@
 #include "ShownClip.h"
 
 #include "capture/ScreenCapture.h"
+#include "recorder/Background.h"
 #include "recorder/FrameRenderer.h"
 #include "recorder/Recorder.h"
 #include "recorder/RecorderBar.h"
@@ -530,7 +531,8 @@ std::unique_ptr<RecorderBar> showBar(const Desk& desk, const Rect& strip, snip::
 void record(const Desk& desk) {
     const Rect whole = desk.screen.area;
     const Rect part = snip::recorder::partOfPicture(whole, whole);
-    const auto workInTheBackground = [] { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); };
+    snip::recorder::BackgroundThreads background;  // as in the app
+    const auto joinBackground = [&background] { background.join(); };
 
     Samples reading("read one picture");
     Samples storing("store one picture");
@@ -539,7 +541,7 @@ void record(const Desk& desk) {
     std::promise<Time> written;
     std::optional<RecordingEnd> endedBy;
     Memory gif;
-    EncodingThreads threads(EncodingThreads::countFor(std::thread::hardware_concurrency()), workInTheBackground);
+    EncodingThreads threads(EncodingThreads::countFor(std::thread::hardware_concurrency()), joinBackground);
     Recorded recorded{.screen = whole, .moving = desk.moving.moved(-whole.left, -whole.top)};
     recorded.began = snip::now();
     Recorder recorder({.store = std::make_shared<PictureStore>(static_cast<std::uint32_t>(part.width()),
@@ -547,7 +549,8 @@ void record(const Desk& desk) {
                        .step = wish.step,
                        .redraw = desk.screen.redraw,
                        .now = [] { return Recorder::Moment{.time = snip::now()}; },
-                       .prepareWriting = workInTheBackground,
+                       .prepareWriting = joinBackground,
+                       .prepareKeeping = snip::recorder::workBeforeOthers,
                        .stored = [&](std::chrono::nanoseconds took) { storing.add(ms(took)); }},
                       gif, threads,
                       {.ended = [&](RecordingEnd reason) { endedBy = reason; },
@@ -579,6 +582,7 @@ void record(const Desk& desk) {
     }
     const Time stopped = snip::now();
     recorder.stop(stopped);
+    background.hurry(true);
     recorded.pointer = pointer.stop();
     const double busy = load.percent();
     recorded.clip = kept.get_future().get();

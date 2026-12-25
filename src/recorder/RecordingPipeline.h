@@ -53,10 +53,10 @@ class RecordingPipeline {
 public:
     // Keeps using the sink and threads until it is destroyed. That doesn't wait for frames that
     // are not written yet, and after it nothing is reported. `prepareWriting` runs first on the
-    // thread that writes, to set its priority.
+    // thread that writes, to set its priority, and `prepareKeeping` on the one that keeps the frames.
     RecordingPipeline(std::shared_ptr<PictureStore> store, bool showsPointer, gif::GifSink& sink,
                       gif::EncodingThreads& threads, RecordingEvents events,
-                      const std::function<void()>& prepareWriting = {});
+                      const std::function<void()>& prepareWriting = {}, const std::function<void()>& prepareKeeping = {});
 
     // The first frame needs a whole picture. If too many frames wait to be kept, this one takes the
     // place of the newest of them, with everything that had changed in that one too. So what the

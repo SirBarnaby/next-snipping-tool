@@ -23,8 +23,13 @@ Recorder::Recorder(Setup setup, gif::GifSink& sink, gif::EncodingThreads& thread
                      },
                  .failed = [this](const std::exception_ptr& failure) { fail(failure); },
                  .stored = std::move(setup.stored)},
-                setup.prepareWriting) {
-    reader_ = std::jthread([this](const std::stop_token& stop) { readPictures(stop); });
+                setup.prepareWriting, setup.prepareKeeping) {
+    reader_ = std::jthread([this, prepare = std::move(setup.prepareKeeping)](const std::stop_token& stop) {
+        if (prepare) {
+            prepare();
+        }
+        readPictures(stop);
+    });
 }
 
 Recorder::~Recorder() {
