@@ -29,7 +29,7 @@ index 82f8221..62d7f57 100644
 +            const ULONGLONG began = GetTickCount64();
              test();
 +            if (GetTickCount64() - began > 45000) {
-+                std::fprintf(stderr, "LONG %ls: %llu s\n", name.c_str(), (GetTickCount64() - began) / 1000);
++                std::fprintf(stderr, "LONG %ls: %llu s\n", name.data(), (GetTickCount64() - began) / 1000);
 +            }
          }
      }
