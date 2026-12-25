@@ -2,40 +2,63 @@ name: Tests
 
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: The commit whose setup file is made
+        required: true
+      patch:
+        description: A file in probes/patches to try on top
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
-  row:
+  # The setup file of one commit, tried for real, and then as text in the log.
+  setup:
     runs-on: windows-2022
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        ref: [6918f600251429bbdccd28d3ec3c60bb0066eaa4]
-        checked: ["ON"]
-        which: [one, another]
+    env:
+      REF: ${{ inputs.ref }}
+      PATCH: ${{ inputs.patch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      - name: Build
+      - name: The commit
         run: |
-          copy probes\patches\row.patch $env:RUNNER_TEMP\row.patch
-          git checkout -q ${{ matrix.ref }}
-          git apply --ignore-whitespace $env:RUNNER_TEMP\row.patch
+          if ($env:PATCH) { copy "probes\patches\$env:PATCH" $env:RUNNER_TEMP\try.patch }
+          git checkout -q $env:REF
           if ($LASTEXITCODE) { exit 1 }
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=${{ matrix.checked }}
-          cmake --build build --config Release --parallel --target EditorProgramTests WholeAppTests EditorWindowTests RecordingsTests
-          exit $LASTEXITCODE
-      - name: One right after the other
-        timeout-minutes: 25
+          if ($env:PATCH) { git apply --ignore-whitespace $env:RUNNER_TEMP\try.patch; if ($LASTEXITCODE) { exit 1 } }
+          git rev-parse HEAD
+          git status --short
+      - name: Build
+        run: .\Build.ps1 -SkipTests
+      - name: What it is
         run: |
-          $end = (Get-Date).AddMinutes(17)
-          for ($i = 1; (Get-Date) -lt $end; $i++) {
-            "---- round $i"
-            ctest --test-dir build -C Release -V --parallel 2 -R "EditorProgramTests|EditorWindowTests|WholeAppTests|RecordingsTests" 2>&1 | Out-String -Stream | Where-Object { $_ -match "SLOW WINDOW|^  |failed|sec|has ended|Sanitizer|ERROR|nobody caught" }
-          }
-          Get-WinEvent -FilterHashtable @{LogName="Application"; StartTime=(Get-Date).AddMinutes(-25)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match "EditorProgram" } | Select-Object -First 6 | Format-List TimeCreated, ProviderName, Message
-          exit 0
+          Get-ChildItem build\Release -Filter *.msi | ForEach-Object { "file: $($_.Name), $($_.Length) bytes, sha256 $((Get-FileHash $_.FullName).Hash)" }
+          "program: $((Get-Item build\Release\Snipping.exe).Length) bytes, sha256 $((Get-FileHash build\Release\Snipping.exe).Hash)"
+          (Get-Item build\Release\Snipping.exe).VersionInfo | Format-List FileDescription, ProductName, FileVersion, ProductVersion
+      - name: Test the setup file
+        timeout-minutes: 10
+        run: .\probes\setup\Test-Setup.ps1 -Build build
+      - name: As a person who double-clicks it
+        timeout-minutes: 5
+        run: |
+          $setup = (Get-ChildItem build\Release -Filter *Setup.msi).FullName
+          $msi = Start-Process msiexec.exe -ArgumentList "/i `"$setup`"" -PassThru
+          "ended: $($msi.WaitForExit(120000)), code $($msi.ExitCode)"
+          Start-Sleep 3
+          Get-Process Snipping -ErrorAction SilentlyContinue | Format-List Path, Description, ProductVersion
+          Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter *.lnk | ForEach-Object Name
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match 'Snipping' } | Format-List DisplayName, DisplayVersion, Publisher, EstimatedSize
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' | Format-List Snipping
+          $msi = Start-Process msiexec.exe -ArgumentList "/x `"$setup`" /qn" -PassThru -Wait
+          "removed: $($msi.ExitCode)"
+      - name: The same file as text
+        run: |
+          $file = (Get-ChildItem build\Release -Filter *Setup.msi).FullName
+          "sha256 after the tests $((Get-FileHash $file).Hash)"
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "msi:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }

@@ -1,0 +1,24 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 7de0151..998aff5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,5 +1,5 @@
+ cmake_minimum_required(VERSION 3.24)
+-project(SnippingTool VERSION 0.1.0 LANGUAGES CXX)
++project(SnippingTool VERSION 1.0.0 LANGUAGES CXX)
+ 
+ set(CMAKE_CXX_STANDARD 20)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+diff --git a/src/text/English.inc b/src/text/English.inc
+index ddc5f5d..9c6fe2b 100644
+--- a/src/text/English.inc
++++ b/src/text/English.inc
+@@ -315,7 +315,7 @@ SNIP_TEXT(CopyDetails, L"Copy details for support")
+ SNIP_TEXT(DetailsCopied, L"Details copied")
+ 
+ // The app's name. It stands here and nowhere else, so it can still change.
+-SNIP_TEXT(AppName, L"Snipping")
++SNIP_TEXT(AppName, L"The Next Snipping Tool")
+ SNIP_TEXT(StartDescription, L"Take snips, draw on them and record GIFs")
+ SNIP_TEXT(NewerIsInstalled, L"A newer version is already installed.")
+ // After the app was removed
