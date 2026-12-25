@@ -18,6 +18,9 @@ on:
       often:
         description: A commit whose tests are all run, and those of the screen many times
         default: ""
+      tests:
+        description: Which tests are run many times
+        default: 'FruitlessScreen|ScreenCapture|DrawnPointer|TurnedScreen'
       speed:
         description: A commit whose RecordingSpeed is measured beside that of adeecd0
         default: ""
@@ -320,6 +323,8 @@ jobs:
     if: inputs.often != ''
     runs-on: windows-2022
     timeout-minutes: 90
+    env:
+      TESTS: ${{ inputs.tests }}
     strategy:
       fail-fast: false
       matrix:
@@ -342,14 +347,14 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 25
         run: |
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'FruitlessScreen|ScreenCapture|DrawnPointer|TurnedScreen' --repeat until-fail:40
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R $env:TESTS --repeat until-fail:40
           exit $LASTEXITCODE
       - name: The same on a busy machine
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 25
         run: |
           $busy = 1..(2 * $env:NUMBER_OF_PROCESSORS) | ForEach-Object { Start-Process powershell.exe -ArgumentList '-NoProfile -Command "while (1) {}"' -PassThru -WindowStyle Hidden }
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'FruitlessScreen|ScreenCapture|DrawnPointer|TurnedScreen' --repeat until-fail:40
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R $env:TESTS --repeat until-fail:40
           $code = $LASTEXITCODE
           $busy | Stop-Process -Force
           exit $code
