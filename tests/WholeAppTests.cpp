@@ -570,18 +570,26 @@ void letsGoOfOldGifs(const graphics::Device& chip) {
         CHECK(program.until([&] { return program.saved(L".png").size() == wanted; }));
     };
     struct Load {
-        int handles = 0;  // of files, of memory that is shared, and of processes
+        OpenOfOurs open;
         double megabytes = 0;
     };
     // Without a card, on which a GIF plays, and the least it comes to. For a moment there is always something more, such as a picture on its way to a file.
     const auto atRest = [&] {
         program.on([](const auto& all) { all.app.cardClosed(); });
-        const auto now = [] { return Load{.handles = openHandles({L"File", L"Section", L"Process"}), .megabytes = heapMb()}; };
+        const std::wstring folder = program.folder.path().filename().wstring();
+        const auto now = [&] {
+            const auto found = openOfOurs(folder);
+            CHECK(found.has_value());
+            return Load{.open = found.value_or(OpenOfOurs{}), .megabytes = heapMb()};
+        };
         Load least = now();
         for (int i = 0; i < 20; ++i) {
             Sleep(100);
             const Load next = now();
-            least = {.handles = std::min(least.handles, next.handles), .megabytes = std::min(least.megabytes, next.megabytes)};
+            least = {.open = {.files = std::min(least.open.files, next.open.files),
+                              .lists = std::min(least.open.lists, next.open.lists),
+                              .programs = std::min(least.open.programs, next.open.programs)},
+                     .megabytes = std::min(least.megabytes, next.megabytes)};
         }
         return least;
     };
@@ -605,14 +613,17 @@ void letsGoOfOldGifs(const graphics::Device& chip) {
     takeSnips(RecentRemembered);
     CHECK(program.until([&] { return program.leftInRecordings() == 0; }));
     const Load after = atRest();
-    std::printf("%d GIFs: %+d handles and %+.2f MB while they can come back, then %+d and %+.2f MB\n", More, kept.handles - before.handles,
-                kept.megabytes - before.megabytes, after.handles - before.handles, after.megabytes - before.megabytes);
-    CHECK(before.handles > 0);
-    // Its pictures, and the editor's with the list of them. Windows opens and closes up to nine for itself, and
-    // one that stays for each GIF would still show.
-    constexpr int OfWindows = More - 1;
-    CHECK(kept.handles - before.handles <= More + 2 * Edited + OfWindows);
-    CHECK(after.handles - before.handles <= OfWindows);
+    const auto say = [&](const char* when, const Load& load) {
+        std::printf("%d GIFs, %s: %d files, %d lists and %d programs open, %+.2f MB\n", More, when, load.open.files, load.open.lists, load.open.programs,
+                    load.megabytes - before.megabytes);
+    };
+    say("before", before);
+    say("while they can come back", kept);
+    say("then", after);
+    // The pictures of each, and those of the editor with the list of them
+    CHECK(kept.open.files - before.open.files == More + Edited && kept.open.lists - before.open.lists == Edited);
+    CHECK(kept.open.programs == before.open.programs);
+    CHECK(after.open == before.open);
     // One picture of each would be 7, and one or two may be on their way somewhere.
     CHECK(kept.megabytes - before.megabytes < 3);
     CHECK(after.megabytes - before.megabytes < 3);
