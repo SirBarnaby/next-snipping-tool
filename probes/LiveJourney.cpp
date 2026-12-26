@@ -1,7 +1,7 @@
 // The installed program on the PC of somebody who has agreed to it, used as a person would: with real shortcuts, a
 // mouse, Paint and File Explorer.
 //
-//   LiveJourney <folder> --owner-agreed [--rehearse]
+//   LiveJourney <folder> --owner-agreed [--rehearse | <number of a part>...]
 //
 // It starts only if nobody has touched the PC for five minutes, and stops at once when somebody does. A second
 // process does the work. This one watches for people meanwhile, and afterwards puts back what was there: the
@@ -28,6 +28,7 @@
 #include <array>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,10 @@ HWND windowsOwnTool() {
 
 // Keys go to the window in front. No key may ever reach a window of whoever owns the PC.
 void requireInFront(HWND window, const char* what) {
-    if (!waitUntil([&] { return GetForegroundWindow() == window; }, 2000)) {
+    if (!waitUntil([&] { return GetForegroundWindow() == window; }, 8000)) {
+        std::array<wchar_t, 100> kind{};
+        GetClassNameW(GetForegroundWindow(), kind.data(), static_cast<int>(kind.size()));
+        say("        a window of the kind %ls is in front\n", kind.data());
         throw Missing(what);
     }
 }
@@ -159,6 +163,8 @@ void pastesIntoPaint(const Journey& journey) {
     };
     try {
         HWND const paint = journey.window(L"MSPaintApp", "Paint doesn't show", 20000);
+        WaitForInputIdle(process.get(), 10000);
+        ShowWindow(paint, SW_RESTORE);
         SetWindowPos(paint, HWND_TOPMOST, 250, 120, 1200, 820, SWP_SHOWWINDOW);
         sleepFor(1500);
         clickAt({250 + 600, 120 + 14});  // its title
@@ -290,15 +296,16 @@ void recordsAGif(const Journey& journey) {
     (void)journey.window(L"SnipRecordingBar", "the recording doesn't start");
     say("        the recording runs\n");
     {
-        const Paper card({520, 380, 680, 500});  // something that moves
-        HWND window = nullptr;
-        for (HWND each = nullptr; (each = FindWindowExW(nullptr, each, L"ProbePaper", nullptr)) != nullptr;) {
-            window = placeOf(each).width() == 160 ? each : window;
-        }
+        // Of one color, since a second sheet of the paper couldn't be told from the one below it.
+        HWND const card = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"This moves",
+                                          WS_POPUP | WS_VISIBLE | WS_BORDER | SS_CENTER | SS_CENTERIMAGE, 520, 380, 160, 120, nullptr, nullptr,
+                                          GetModuleHandleW(nullptr), nullptr);
+        UpdateWindow(card);
         for (int i = 0; i < 120; ++i) {
-            SetWindowPos(window, nullptr, 520 + 2 * i, 380 + (i % 40 < 20 ? i % 20 : 20 - i % 20), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(card, nullptr, 520 + 2 * i, 380 + (i % 40 < 20 ? i % 20 : 20 - i % 20), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             sleepFor(25);
         }
+        DestroyWindow(card);
     }
     tapWith({VK_LWIN, VK_LSHIFT}, 'G');
     expect(waitUntil([] { return !seenWindow(L"SnipRecordingBar"); }, 5000), "Win+Shift+G stops it");
@@ -329,7 +336,7 @@ void recordsAGif(const Journey& journey) {
     expect(waitUntil([] { return !seenWindow(L"SnippingControls"); }, 8000), "which closes again");
 }
 
-int act(const fs::path& folder, const fs::path& program) {
+int act(const fs::path& folder, const fs::path& program, const std::set<std::size_t>& wanted) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
         return 2;
     }
@@ -344,7 +351,11 @@ int act(const fs::path& folder, const fs::path& program) {
                                       {"A quick series into a folder", savesASeries},
                                       {"A pin", pinsOne},
                                       {"A GIF", recordsAGif}};
-        for (const auto& [name, step] : steps) {
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            const auto& [name, step] = steps[i];
+            if (!wanted.empty() && !wanted.contains(i + 1)) {
+                continue;
+            }
             say("%s\n", name);
             goToThePaper();  // if that fails, nothing more is done
             try {
@@ -562,7 +573,7 @@ private:
 
 bool hasSomebodyCome = false;
 
-// What is sent by a program is marked as that. RustDesk sends what someone does far away, and marks it with 100.
+// What is sent by a program is marked as that. Some programs send what a person does far away, and mark it with 100.
 constexpr ULONG_PTR FromFarAway = 100;
 
 LRESULT CALLBACK onKey(int code, WPARAM what, LPARAM data) {
@@ -615,10 +626,10 @@ void letEverythingGo() {
 }
 
 // Does the work in a process of its own, which ends with this one. Returns what that came to.
-int watchOver(const std::wstring& folder) {
+int watchOver(const std::wstring& folder, const std::wstring& parts) {
     std::array<wchar_t, MAX_PATH> self{};
     GetModuleFileNameW(nullptr, self.data(), MAX_PATH);
-    std::wstring line = L"\"" + std::wstring(self.data()) + L"\" \"" + folder + L"\" --act";
+    std::wstring line = L"\"" + std::wstring(self.data()) + L"\" \"" + folder + L"\" --act" + parts;
     const snip::Handle job(CreateJobObjectW(nullptr, nullptr));
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
@@ -680,7 +691,7 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring second = argc > 2 ? argv[2] : L"";
     const bool isActing = second == L"--act";
     if (argc < 3 || (!isActing && second != L"--owner-agreed")) {
-        std::fputs("LiveJourney <folder> --owner-agreed [--rehearse]\nIt presses keys and moves the mouse on this PC.\n", stderr);
+        std::fputs("LiveJourney <folder> --owner-agreed [--rehearse | <number of a part>...]\nIt presses keys and moves the mouse on this PC.\n", stderr);
         return 2;
     }
     const bool isRehearsal = argc > 3 && std::wstring_view(argv[3]) == L"--rehearse";
@@ -688,8 +699,14 @@ int wmain(int argc, wchar_t** argv) {
     fs::create_directories(folder);
     const fs::path program = fs::path(snip::readWords(HKEY_CURRENT_USER, OurSettings, L"Place")) / L"Snipping.exe";
     _wfopen_s(&report, (folder / L"journey.txt").c_str(), isActing ? L"a" : L"w");
+    std::wstring parts;
+    std::set<std::size_t> wanted;
+    for (int i = 3; i < argc && !isRehearsal; ++i) {
+        parts += L" " + std::wstring(argv[i]);
+        wanted.insert(std::wcstoul(argv[i], nullptr, 10));
+    }
     if (isActing) {
-        return act(folder, program);
+        return act(folder, program, wanted);
     }
     if (!fs::exists(program) || !Link::find(Role::App)) {
         say("the installed program doesn't run, so there is nothing to try\n");
@@ -707,7 +724,7 @@ int wmain(int argc, wchar_t** argv) {
         const AsItWas before(program);
         std::fclose(std::exchange(report, nullptr));  // the other process goes on writing there
         if (!isRehearsal) {
-            result = watchOver(folder.wstring());
+            result = watchOver(folder.wstring(), parts);
         }
         _wfopen_s(&report, (folder / L"journey.txt").c_str(), L"a");
         if (result == SomebodyCame) {
