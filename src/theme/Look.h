@@ -92,11 +92,9 @@ inline constexpr int LineWidth = 1;               // guide lines and edges of an
 inline constexpr int EdgeWidth = 1;
 
 namespace toolbar {
-inline constexpr int Button = 56;
-inline constexpr int Icon = 20;
+inline constexpr int Button = 48;  // both as in Windows' own
+inline constexpr int Icon = 16;
 inline constexpr int ChosenUnderline = 3;
-inline constexpr int WindowsButton = 48;
-inline constexpr int WindowsIcon = 16;
 inline constexpr int SeparatorHeight = 20;
 inline constexpr int Arrow = 10;
 inline constexpr int BesideWords = 10;

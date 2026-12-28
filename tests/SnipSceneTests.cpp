@@ -91,6 +91,7 @@ void theToolbarTakesItsClicks() {
     CHECK(click(scene, ToolbarButton::Delay)->what == Do::DelayMenu && click(scene, ToolbarButton::Delay)->number == 0);
     CHECK(!click(scene, ToolbarButton::Gif) && click(scene, ToolbarButton::Delay)->number == 1);
     CHECK(!click(scene, ToolbarButton::Gif) && click(scene, ToolbarButton::Delay)->number == 0);
+    CHECK(click(scene, ToolbarButton::Settings)->what == Do::OpenSettings && scene.state() == State::Open);
     CHECK(scene.pressRight()->what == Do::ToolbarMenu && scene.state() == State::Open);
     CHECK(!click(scene, ToolbarButton::Close) && scene.state() == State::Closed);
 
@@ -247,7 +248,7 @@ void fitsEachScreen() {
     facts.pointer = {3000, 1000};
     SnipScene scene(facts);
     const Rect bar = scene.toolbarPlace();
-    CHECK(bar.left > 1920 && bar.top == 2 && bar.height() == 112);  // twice as large there
+    CHECK(bar.left > 1920 && bar.top == 2 && bar.height() == 96);  // twice as large there
     const auto large = scene.panel(White);
     scene.moveTo({500, 500});
     const auto small = scene.panel(White);

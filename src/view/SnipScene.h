@@ -50,6 +50,7 @@ public:
             KeepPanel,    // it was turned on or off, and `number` is 1 or 0
             CopyColor,    // `number` is the color, as look::rgb() takes it
             SayNoLastArea,
+            OpenSettings,
         };
         Do what{};
         int number = 0;

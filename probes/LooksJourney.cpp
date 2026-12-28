@@ -677,7 +677,7 @@ void besideWindowsOwn(const Journey& journey, const std::wstring& name) {
     applyLook(ours, snip::Look::LikeWindows);
     Settings theirs = ours;
     theirs.takeKeys.isOn = false;
-    constexpr int Button = snip::look::toolbar::WindowsButton;
+    constexpr int Button = snip::look::toolbar::Button;
     constexpr int Width = 5 * Button + 1;
     const int left = (GetSystemMetrics(SM_CXSCREEN) - Width) / 2;
     const Rect bar{left - 4, 0, left + Width + 4, Button + 6};

@@ -50,6 +50,16 @@ void alwaysShowsWhereSnipsGo() {
     CHECK(clipboard->glyph != folder->glyph);
 }
 
+void offersEverythingInTheHeightOfWindows() {
+    const std::vector all{Button::Rectangle, Button::Freeform, Button::Window, Button::FullScreen, Button::Gif,
+                          Button::Folder,    Button::Panel,    Button::Delay,  Button::Settings,   Button::Close};
+    CHECK(toolbarButtons({}, false) == all);
+    const auto layout = layOutToolbar(all, {}, pickedStyle(), 96, 100, measure);
+    CHECK(layout.size.height == 48 && layout.separators.size() == 2);
+    const auto& settings = layout.buttons[8];
+    CHECK(nameOf(settings) == L"Settings" && settings.place.width() == 48 && settings.icon.width() == 16);
+}
+
 void leavesNoGaps() {
     for (const unsigned dpi : {96u, 120u, 144u, 192u, 288u}) {
         for (const int percent : {100, 225}) {
@@ -129,6 +139,7 @@ void givesTheFolderItsWholeName() {
 int main() {
     showsExactlyWindowsOwnFive();
     alwaysShowsWhereSnipsGo();
+    offersEverythingInTheHeightOfWindows();
     leavesNoGaps();
     thePanelStaysStill();
     eachPartOfThePanelCanGo();

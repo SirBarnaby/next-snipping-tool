@@ -23,6 +23,7 @@ struct Settings {
     bool gifButton = true;
     bool delayButton = true;
     bool panelButton = true;
+    bool settingsButton = true;
     // Shows anyway while a folder is chosen, because snips then go somewhere else.
     bool folderButton = true;
 

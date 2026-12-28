@@ -13,7 +13,7 @@ struct Settings;
 
 namespace snip::ui {
 
-enum class ToolbarButton { Rectangle, Freeform, Window, FullScreen, Gif, Folder, Panel, Delay, Close };
+enum class ToolbarButton { Rectangle, Freeform, Window, FullScreen, Gif, Folder, Panel, Delay, Settings, Close };
 
 // The buttons to show, in order. Those of Windows' own tool are always there, the others as set.
 // The folder button also shows whenever a folder is chosen, whatever the look.
@@ -27,8 +27,6 @@ struct ToolbarState {
 
 // Two ways to draw the same toolbar: the look the user picked, and Windows' own.
 struct ToolbarStyle {
-    int button;
-    int icon;
     bool isLikeWindows;  // it has another color, and the accent color fills the button in use, instead of a line below
     bool hasEdgeOutside = false;  // the line of high contrast lies around the buttons, not over them
 };

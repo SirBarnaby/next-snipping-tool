@@ -164,6 +164,10 @@ void SnipSide::doWish(const SnipScene::Wish& wish) {
                 view_->tell(std::wstring(text(Text::NoFolderOpen)));
             }
             return;
+        case Do::OpenSettings:
+            view_->close();
+            doors_.openSettings();
+            return;
         case Do::KeepPanel: app_.showPanel(wish.number != 0); return;
         case Do::CopyColor: app_.copyText(ui::colorWords(look::rgb(static_cast<std::uint32_t>(wish.number)))); return;
         default: return;
@@ -223,10 +227,7 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
             app_.later([this, snip = static_cast<SnipNumber>(item.number)] { app_.bringBack(snip); });
             return;
         case ViewItem::Do::SnipLater: view_->openLater(std::chrono::seconds(item.number)); return;
-        default:
-            view_->close();
-            app_.later([this] { doors_.openSettings(); });
-            return;
+        default: app_.later([this] { doWish({.what = Do::OpenSettings}); }); return;
     }
 }
 

@@ -481,7 +481,8 @@ void asksWithAMenu(const graphics::Device& device) {
     tested.key(Kind::Left);
     tested.key(Kind::Left);
     tested.key(Kind::Left);
-    tested.key(Kind::Left);  // Close, Delay, Panel, Folder
+    tested.key(Kind::Left);
+    tested.key(Kind::Left);  // Close, Settings, Delay, Panel, Folder
     tested.key(Kind::Choose);
     CHECK(tested.until([&] { return tested.wishes.size() == 3; }));
     CHECK(tested.wishes[1].what == Do::FolderMenu && tested.wishes[1].below.width() > 0);
@@ -546,7 +547,7 @@ void tellsNarratorWhatThereIs(const graphics::Device& device) {
         return window != nullptr;
     }));
     const std::vector<std::wstring> names{L"Rectangular snip", L"Freeform snip", L"Window snip", L"Full screen snip", L"Record a GIF",
-                                          L"Where snips go: Client work", L"Panel", L"Delay", L"Close"};
+                                          L"Where snips go: Client work", L"Panel", L"Delay", L"Settings", L"Close"};
     CHECK(test::namesIn(window) == names);
     CHECK(test::pressIn(window, L"Delay"));
     CHECK(tested.until([&] { return !tested.wishes.empty() && tested.wishes.back().what == Do::DelayMenu; }));
@@ -601,7 +602,7 @@ void hasAnEdgeInHighContrast(const graphics::Device& device) {
     CHECK(tested.until([&] { return topLine() == 0xFFFF00; }));
     CHECK((pixelOf(tested.print(0), Left.width() / 2 + 20, 3) & 0xFFFFFF) == 0);
     tested.view->tell(L"No folder is open in File Explorer.");
-    CHECK(tested.until([&] { return (pixelOf(tested.print(0), Left.width() / 2, 65) & 0xFFFFFF) == 0xFFFF00; }));
+    CHECK(tested.until([&] { return (pixelOf(tested.print(0), Left.width() / 2, 57) & 0xFFFFFF) == 0xFFFF00; }));
 }
 
 void saysWhyAKeyDidNothing(const graphics::Device& device) {
@@ -609,7 +610,7 @@ void saysWhyAKeyDidNothing(const graphics::Device& device) {
     tested.key(Kind::Snip);
     tested.showBoth();
     // Between the edge of the line and its words
-    const auto below = [&] { return pixelOf(tested.print(0), Left.width() / 2, 67) & 0xFFFFFF; };
+    const auto below = [&] { return pixelOf(tested.print(0), Left.width() / 2, 59) & 0xFFFFFF; };
     const auto isThere = [&] { return below() == 0xE6E6E6; };
     CHECK(tested.until([&] { return (pixelOf(tested.print(0), Left.width() / 2, 40) & 0xFFFFFF) != 0; }) && !isThere());
     tested.key(Kind::Again);  // nothing was taken so far

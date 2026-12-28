@@ -110,9 +110,18 @@ void usesTheMenus(const Journey& journey) {
     clickAt(middleOf(lineIn(journey, L"Settings").place));
     HWND const settings = journey.window(L"SnippingControls", "the settings don't open from the toolbar's menu", 20000);
     expect(!isViewThere(), "the settings open from the toolbar's menu, and the view is closed");
-    sleepFor(1000);
-    PostMessageW(settings, WM_CLOSE, 0, 0);
-    expect(waitUntil([&] { return !IsWindow(settings) || !IsWindowVisible(settings); }), "and they can be closed again");
+    const auto closes = [](HWND window) {
+        sleepFor(1000);
+        PostMessageW(window, WM_CLOSE, 0, 0);
+        return waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); });
+    };
+    expect(closes(settings), "and they can be closed again");
+    openView(journey);
+    clickOnTheToolbar(journey, L"Settings");
+    HWND const again = journey.window(L"SnippingControls", "the settings don't open from their button", 20000);
+    expect(!isViewThere(), "the settings open from their button on the toolbar, and the view is closed");
+    expect(waitUntil([&] { return GetForegroundWindow() == again; }, 3000), "and they are in front");
+    expect(closes(again), "and close again");
 }
 
 // Its edge has a line on the first pixels of the area and a glow inside it, so a snip could show if any of

@@ -25,4 +25,4 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 
 ## Open
 
-A certificate, the toolbar's size (56 pixels now, 48 in Windows' own), and a public download.
+A certificate and a public download.

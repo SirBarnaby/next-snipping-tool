@@ -32,7 +32,7 @@ void oneClickRemovesEveryExtra() {
     Settings settings;
     applyLook(settings, Look::LikeWindows);
     CHECK(lookOf(settings) == Look::LikeWindows);
-    CHECK(!settings.gifButton && !settings.delayButton && !settings.panelButton && !settings.folderButton);
+    CHECK(!settings.gifButton && !settings.delayButton && !settings.panelButton && !settings.folderButton && !settings.settingsButton);
     CHECK(!settings.guideLines && !settings.showPanel);
     CHECK(!settings.previewPin && !settings.previewDraw && !settings.previewMove);
     CHECK(!settings.trayIcon && !settings.explorerMenu);

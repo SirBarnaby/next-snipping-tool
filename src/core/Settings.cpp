@@ -25,6 +25,7 @@ constexpr SettingSwitch Switches[] = {
     {L"DelayButton", &Settings::delayButton, Page::General, true},
     {L"PanelButton", &Settings::panelButton, Page::General, true},
     {L"FolderButton", &Settings::folderButton, Page::General, true},
+    {L"SettingsButton", &Settings::settingsButton, Page::General, true},
     {L"PointerInSnips", &Settings::pointerInSnips, Page::General},
     {L"DrawTools", &Settings::drawTools, Page::General, true},
     {L"TrayIcon", &Settings::trayIcon, Page::General, true},

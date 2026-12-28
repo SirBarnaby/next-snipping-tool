@@ -22,6 +22,7 @@ wchar_t glyphOf(ToolbarButton button, bool folderChosen) {
         case ToolbarButton::Folder: return folderChosen ? look::icon::Folder : look::icon::Clipboard;
         case ToolbarButton::Panel: return look::icon::Panel;
         case ToolbarButton::Delay: return look::icon::Delay;
+        case ToolbarButton::Settings: return look::icon::Settings;
         default: return look::icon::Leave;
     }
 }
@@ -51,16 +52,17 @@ std::vector<ToolbarButton> toolbarButtons(const Settings& settings, bool folderC
     add(settings.folderButton || folderChosen, ToolbarButton::Folder);
     add(settings.panelButton, ToolbarButton::Panel);
     add(settings.delayButton, ToolbarButton::Delay);
+    add(settings.settingsButton, ToolbarButton::Settings);
     add(true, ToolbarButton::Close);
     return buttons;
 }
 
 ToolbarStyle pickedStyle() noexcept {
-    return {.button = sizes::Button, .icon = sizes::Icon, .isLikeWindows = false};
+    return {.isLikeWindows = false};
 }
 
 ToolbarStyle windowsStyle(bool isHighContrast) noexcept {
-    return {.button = sizes::WindowsButton, .icon = sizes::WindowsIcon, .isLikeWindows = true, .hasEdgeOutside = isHighContrast};
+    return {.isLikeWindows = true, .hasEdgeOutside = isHighContrast};
 }
 
 std::wstring nameOf(const ToolbarLayout::ButtonPlace& button) {
@@ -73,6 +75,7 @@ std::wstring nameOf(const ToolbarLayout::ButtonPlace& button) {
         case ToolbarButton::Folder: return text(Text::WhereSnipsGo, {button.words});
         case ToolbarButton::Panel: return std::wstring(text(Text::PanelButton));
         case ToolbarButton::Delay: return std::wstring(text(Text::DelayButton));
+        case ToolbarButton::Settings: return std::wstring(text(Text::Settings));
         default: return std::wstring(text(Text::Close));
     }
 }
@@ -86,12 +89,12 @@ std::wstring keyOf(ToolbarButton button) {
 ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const ToolbarState& state,
                             const ToolbarStyle& style, unsigned dpi, int textPercent, const MeasureWords& measure) {
     const auto px = [&](int size) { return look::scaled(size, dpi); };
-    const int button = px(style.button);
+    const int button = px(sizes::Button);
     const int line = px(look::LineWidth);
     const int underline = px(sizes::ChosenUnderline);
 
     ToolbarLayout layout;
-    layout.iconSize = px(style.icon);
+    layout.iconSize = px(sizes::Icon);
     layout.arrowSize = px(sizes::Arrow);
     layout.fontSize = look::scaledText(look::font::Body, dpi, textPercent);
     const int edge = style.hasEdgeOutside ? look::contrastEdge(layout.fontSize) : 0;

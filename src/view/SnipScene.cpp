@@ -191,6 +191,7 @@ std::optional<SnipScene::Wish> SnipScene::choose(std::size_t button) {
             facts_.settings.showPanel = !facts_.settings.showPanel;
             return Wish{.what = Do::KeepPanel, .number = facts_.settings.showPanel ? 1 : 0};
         case ToolbarButton::Delay: return Wish{.what = Do::DelayMenu, .number = facts_.isRecording ? 1 : 0, .below = below};
+        case ToolbarButton::Settings: return Wish{.what = Do::OpenSettings};
         default: choosing_.leave(); return std::nullopt;
     }
 }
