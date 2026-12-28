@@ -38,6 +38,7 @@ struct Settings {
     bool panelInCorner = false;  // or next to the pointer
 
     bool pointerInSnips = false;
+    bool sounds = true;  // those of Windows' own tool
     bool drawTools = true;  // arrow, box, text and blur in the window for drawing
 
     bool previewPin = true;

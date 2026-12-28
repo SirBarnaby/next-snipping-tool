@@ -213,7 +213,13 @@ void App::begin(SnipNumber snip) {
     shown_ = newest_ = snip;
 }
 
-SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden) {
+void App::play(Sound sound) const {
+    if (settings_.sounds) {
+        doors_.play(sound);
+    }
+}
+
+SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden, bool isFullScreen) {
     const SnipNumber snip = next_++;
     begin(snip);
     const files::Moment taken = files::Moment::now();
@@ -222,6 +228,10 @@ SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& wher
     const auto job = saving_.snipTaken(snip, isForbidden ? std::wstring(text(Text::ForbiddenWindow)) : std::wstring{});
     // The person sees it first. Everything else happens elsewhere meanwhile, or right after.
     refreshCard();
+    if (isFullScreen) {
+        play(Sound::Shutter);
+    }
+    play(Sound::Notification);
     copy(snip, picture);
     smallPictures_.make(snip, [picture] { return picture; });
     files_->add(snip, std::move(picture), stem, taken,
@@ -319,6 +329,7 @@ void App::gifFinished(std::uint64_t recording, const std::wstring& file) {
     if (*snip == shown_) {
         takesLong_.stop();
     }
+    play(Sound::Notification);
     update();
 }
 
@@ -348,6 +359,7 @@ void App::gifFound(std::uint64_t recording, const std::wstring& file, std::share
     }
     const Known& known = known_[snip];
     files_->addFile(snip, recording, file, known.stem, known.stopped, job ? std::optional(job->folder) : std::nullopt);
+    play(Sound::Notification);
     update();
 }
 
@@ -587,6 +599,9 @@ void App::dropWhatWasHidden() {
 }
 
 void App::failed(SnipNumber snip, SaveFailure why) {
+    if (!saving_.showsFailure()) {
+        play(Sound::Notification);  // once for all that wait
+    }
     saving_.failed(snip, why);
     if (Known& known = known_[snip]; known.isChangeHere) {
         answer(known, {.what = What::GifNotSaved, .why = why});

@@ -7,6 +7,7 @@
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "app/SnipSide.h"
+#include "app/Sounds.h"
 #include "clipboard/Clipboard.h"
 #include "clipboard/MemoryBoard.h"
 #include "controls/WindowClass.h"
@@ -282,6 +283,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
     }
     Shortcuts shortcuts(std::move(actions), setup.places.registry);
     clipboard::Board* board = nullptr;  // for a test, which looks into it
+    Sounds sounds;
     app = std::make_unique<App>(
         setup.places,
         App::Doors{.pickFolder = []() -> std::optional<Folder> {
@@ -304,6 +306,12 @@ int runApp(const StartOrder& order, const Setup& setup) {
                            }
                        },
                    .openSettings = [&settings] { settings.open(); },
+                   .play =
+                       [&sounds, isTest = setup.places.isTest](Sound sound) {
+                           if (!isTest) {
+                               sounds.play(sound);
+                           }
+                       },
                    .startSnip =
                        [&snips] {
                            if (snips) {

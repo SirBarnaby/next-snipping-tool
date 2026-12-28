@@ -36,6 +36,7 @@ public:
     struct Snip {
         std::shared_ptr<const Image> picture;
         Rect where;  // on the desktop
+        bool isFullScreen = false;  // chosen as such, and not drawn
     };
 
     // All of these are called on the view's thread. But for `ask` they may only pass it on.
@@ -106,6 +107,7 @@ private:
         std::shared_ptr<Shot> shot;
         Rect area;
         std::vector<Point> line;
+        bool isFullScreen;
         Time until;
     };
 

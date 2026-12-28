@@ -449,6 +449,16 @@ void drawsByHand(const graphics::Device& device) {
     CHECK(tested.until([&] { return tested.taken.size() == 1; }));
     const Image& cut = *tested.taken[0].picture;
     CHECK(cut.width() == 201 && cut.height() == 201 && pixelOf(cut, 100, 100) == colorAt(6200, 500));
+    CHECK(!tested.taken[0].isFullScreen);
+
+    tested.key(Kind::Snip);
+    tested.showBoth();
+    tested.key(Kind::Toolbar);
+    for (int i = 0; i < 3; ++i) {
+        tested.key(Kind::Right);
+    }
+    tested.key(Kind::Choose);
+    CHECK(tested.until([&] { return tested.taken.size() == 2; }) && tested.taken[1].isFullScreen);
 }
 
 void asksWithAMenu(const graphics::Device& device) {

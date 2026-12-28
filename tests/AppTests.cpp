@@ -107,6 +107,7 @@ struct Tested {
                                .useShortcuts = [this](const Settings& settings) { used = settings; },
                                .changed = [] {},
                                .openSettings = [this] { opened.emplace_back(L"settings"); },
+                               .play = [this](Sound sound) { played.push_back(sound); },
                                .startSnip = [this] { opened.emplace_back(L"snip"); },
                                .draw =
                                    [this](const StartOrder::Snip& snip) {
@@ -187,6 +188,7 @@ struct Tested {
 
     std::optional<Folder> picked;
     std::vector<std::wstring> opened;
+    std::vector<Sound> played;
     // Chooses `wanted` in the next menu, if it is there.
     std::optional<std::size_t> choose(const std::vector<MenuLine>& lines) {
         const auto found = std::ranges::find(lines, wanted, &MenuLine::words);
@@ -375,6 +377,28 @@ void savesOneElsewhere() {
     CHECK(!tested.app.saving().chosen() && tested.app.trayState().lastUsed == L"Receipts");
     tested.snip();
     CHECK(tested.shown() == L"Copied [Save to Receipts] [Pin] [Draw]");
+}
+
+void soundsLikeWindowsOwn() {
+    const Place place(L"sounds");
+    Tested tested(place);
+    tested.snip();
+    CHECK((tested.played == std::vector{Sound::Notification}));
+    tested.app.snipTaken(std::make_shared<const Image>(80, 60), {0, 0, 80, 60}, false, true);
+    CHECK((tested.played == std::vector{Sound::Notification, Sound::Shutter, Sound::Notification}));
+    tested.played.clear();
+    tested.app.chooseFolder(Folder{.path = place.at(L"not there").path, .name = L"not there"});
+    tested.snip();
+    tested.snip();
+    CHECK(tested.waitFor([&] { return tested.app.saving().waiting() == 2; }) && tested.played.size() == 3);  // one for both that failed
+    tested.played.clear();
+    SettingsStore window(place.places().registry);
+    Settings quiet;
+    quiet.sounds = false;
+    window.save(quiet, {});
+    CHECK(tested.waitFor([&] { return !tested.app.settings().sounds; }));
+    tested.snip();
+    CHECK(tested.played.empty());
 }
 
 void followsTheSettings() {
@@ -1965,6 +1989,7 @@ int main() {
     goesOnUnderAWindowOfWindows();
     waitingSnipsGoElsewhereWhenAsked();
     savesOneElsewhere();
+    soundsLikeWindowsOwn();
     followsTheSettings();
     savesWhatTheEditorHandsOver();
     takesOnlyWhatAnEditorMade();

@@ -92,7 +92,7 @@ SnipView::Doors SnipSide::viewDoors() {
                     app_.later([this, snip = std::move(snip)] {
                         // Windows is only asked about its windows if there is something black at all.
                         const bool isForbidden = hasBlack(*snip.picture) && recorder::hasForbiddenWindow(snip.where);
-                        (void)app_.snipTaken(snip.picture, snip.where, isForbidden);
+                        (void)app_.snipTaken(snip.picture, snip.where, isForbidden, snip.isFullScreen);
                     });
                 },
             .recordingComes = [this] { app_.later([this] { app_.recordingComes(); }); },

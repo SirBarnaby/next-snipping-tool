@@ -202,11 +202,12 @@ if(MSVC)
     src/app/SmallPictures.cpp
     src/app/ShownGif.cpp
     src/app/SnipSide.cpp
+    src/app/Sounds.cpp
     src/app/TrayIcon.cpp)
   target_link_libraries(snip_app PUBLIC
     snip_clipboard snip_draw snip_files snip_keys snip_link snip_reader snip_recorder snip_settings snip_settings_window snip_ui
     snip_view
-    advapi32 ole32 shell32 user32 windowscodecs wtsapi32)
+    advapi32 ole32 shell32 user32 windowscodecs winmm wtsapi32)
 
   # The program. Its name for people stands in the text file and nowhere else.
   file(STRINGS src/text/English.inc SNIP_APP_NAME REGEX "^SNIP_TEXT\\(AppName,")
