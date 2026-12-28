@@ -61,7 +61,12 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
         canvas.fill(button.place, palette.button);
         paintEdge(canvas, button.place, layout.fontSize, colors);
         paintPointed(canvas, button.place, i, 2 * layout.line, colors, pointed);
-        canvas.words(button.place, button.words, layout.fontSize, inkOn(false, pointed.button == i && pointed.pressed, palette), Align::Center);
+        const look::Color ink = inkOn(false, pointed.button == i && pointed.pressed, palette);
+        if (button.glyph != 0) {
+            canvas.icon(button.icon, button.glyph, layout.buttonIconSize, ink);
+        } else {
+            canvas.words(button.place, button.words, layout.fontSize, ink, Align::Center);
+        }
     }
     // Or it would run into a wallpaper of the same color.
     canvas.frame(wholeOf(layout.size), layout.line, palette.panelEdge);

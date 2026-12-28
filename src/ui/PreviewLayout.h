@@ -20,11 +20,14 @@ struct PreviewLayout {
         Rect place;
         Card::Button button{};
         std::wstring words;
+        wchar_t glyph = 0;  // shown instead of the words, which the tooltip says then
+        Rect icon;
     };
 
     Size size;
     int fontSize = 0;
     int closeIconSize = 0;
+    int buttonIconSize = 0;
     int line = 0;  // how wide the one around it is
     Rect mark;     // empty if the card has none
     Rect picture;  // shows the whole snip, never larger than it is

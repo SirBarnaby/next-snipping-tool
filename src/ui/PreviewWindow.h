@@ -7,6 +7,7 @@
 #include "ui/Canvas.h"
 #include "ui/Paint.h"
 #include "ui/PreviewLayout.h"
+#include "ui/Tips.h"
 #include "ui/WindowAutomation.h"
 #include "win/WindowsLook.h"
 
@@ -78,6 +79,7 @@ private:
 
     void layOut();
     void tellNarrator();
+    void setTips();
     void refresh();  // shows, hides and sets the timer as stay_ says
     void paint();
     [[nodiscard]] bool draw(HDC device);
@@ -97,6 +99,7 @@ private:
     Options options_;
     std::unique_ptr<WindowAutomation> automation_;
     HWND window_ = nullptr;
+    std::optional<Tips> tips_;  // for buttons without words. None in a test, where they would reach the screen
     ComPtr<ID2D1DCRenderTarget> target_;
     ComPtr<ID2D1Bitmap> bitmap_;  // the whole picture, as Direct2D draws it
     Fonts fonts_;

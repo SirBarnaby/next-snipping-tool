@@ -33,6 +33,11 @@ std::wstring shown(const Saving& saving, bool likeWindows = false) {
     }
     result += L" |";
     for (const auto& offer : card->offers) {
+        // The folder beside Save is always there, and so it isn't in the words.
+        CHECK((offer.button == Card::Button::SaveElsewhere) == (&offer != &card->offers.front() && (&offer - 1)->button == Card::Button::SaveTo));
+        if (offer.button == Card::Button::SaveElsewhere) {
+            continue;
+        }
         result += (&offer == &card->offers.front() ? L" " : L", ") + offer.words;
     }
     return result;
@@ -465,6 +470,32 @@ void aLateGifHasACardOfItsOwn() {
     CHECK(saving.ownCard() == 3 && (saving.saveShown() == SaveJob{3, Screenshots}));
 }
 
+void savesWhereTheCardIsTold() {
+    Saving saving(Screenshots);
+    (void)take(saving, 1);
+    CHECK((saving.saveTo(1, Receipts) == SaveJob{1, Receipts}) && !saving.chosen());
+    saving.saved(1);
+    CHECK(shown(saving) == L"Saved to Receipts | Pin, Draw, Move" && saving.lastUsed() == Receipts);
+    CHECK(!saving.saveTo(1, ClientWork));  // it is saved by now
+
+    // Another one was taken while the folder was chosen, and that one isn't meant.
+    (void)take(saving, 2);
+    (void)take(saving, 3);
+    CHECK((saving.saveTo(2, ClientWork) == SaveJob{2, ClientWork}));
+    saving.saved(2);
+    CHECK(shown(saving) == L"Saved to Client work | Pin, Draw, Move" && (saving.saveLast() == SaveJob{3, ClientWork}));
+
+    // A GIF whose file isn't there yet
+    saving.gifStopped(4, {});
+    CHECK(!saving.saveTo(4, Receipts) && (saving.gifFinished(4, Clip::Copied) == SaveJob{4, Receipts}));
+    saving.cameBack(3, false);
+    (void)take(saving, 5);
+    saving.cameBack(5, false);
+    CHECK((saving.saveTo(5, Receipts) == SaveJob{5, Receipts}));
+    saving.saved(5);
+    CHECK(shown(saving) == L"Saved to Receipts | Pin, Draw, Move");
+}
+
 void knowsWhatItsCardIsAbout() {
     Saving saving(Screenshots);
     CHECK(!saving.about());
@@ -583,6 +614,7 @@ int main() {
     aGifCountsInItsSeries();
     aLateGifHasACardOfItsOwn();
     aRecordingCanComeToNothing();
+    savesWhereTheCardIsTold();
     knowsWhatItsCardIsAbout();
     bringsAnOlderOneBack();
     return snip::test::checkResult();

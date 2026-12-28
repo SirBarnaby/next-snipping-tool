@@ -142,6 +142,7 @@ inline constexpr int PictureHeight = 155;  // a whole 16:9 screen from edge to e
 inline constexpr int PictureHeightLikeWindows = 180;
 inline constexpr int Button = 32;
 inline constexpr int BesideWords = 12;  // in a button, at least
+inline constexpr int ButtonIcon = 16;   // in one without words
 }  // namespace preview
 
 // The settings window. Windows' own controls bring everything else.
@@ -180,6 +181,7 @@ inline constexpr wchar_t Window = 0xF7ED;
 inline constexpr wchar_t FullScreen = 0xE9A6;
 inline constexpr wchar_t Gif = 0xF4A9;
 inline constexpr wchar_t Folder = 0xF12B;
+inline constexpr wchar_t OpenFolder = 0xED25;
 inline constexpr wchar_t Clipboard = 0xE77F;
 inline constexpr wchar_t Panel = 0xF272;
 inline constexpr wchar_t Delay = 0xE916;

@@ -141,6 +141,12 @@ void leavesWithAClick(const Journey& journey) {
     expect(journey.waitForFiles(1, journey.elsewhere) == 1 && endsWith(journey, journey.elsewhere, last), "Move takes it to another folder");
     expect(journey.filesIn(journey.saved).size() == 7, "and out of the one before");
     expectCard(journey, L"Saved to Elsewhere", "and the card says where it is now");
+
+    const auto another = takeSome(journey, 1);
+    clickOnTheCard(journey, L"Save to another folder");
+    chooseThere(journey.elsewhere);
+    expect(journey.waitForFiles(2, journey.elsewhere) == 2 && endsWith(journey, journey.elsewhere, another), "the folder beside Save puts one where it is told");
+    expect(journey.filesIn(journey.saved).size() == 7, "and nowhere else");
 }
 
 void losesItsFolder(const Journey& journey) {

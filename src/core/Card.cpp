@@ -14,7 +14,8 @@ void keepWantedButtons(Card& card, const Settings& settings) {
             case Card::Button::Draw: return !settings.previewDraw;
             case Card::Button::Move: return !settings.previewMove;
             // Those of a GIF that came late stay. There is no other way to get at it.
-            case Card::Button::SaveTo: return lookOf(settings) == Look::LikeWindows && !hasCopy;
+            case Card::Button::SaveTo:
+            case Card::Button::SaveElsewhere: return lookOf(settings) == Look::LikeWindows && !hasCopy;
             default: return false;
         }
     });

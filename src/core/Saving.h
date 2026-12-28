@@ -109,6 +109,8 @@ public:
     [[nodiscard]] std::vector<SaveJob> saveTheseToo();
     [[nodiscard]] std::optional<SaveJob> saveLast();  // the shortcut for it. Saving stays as it is
     [[nodiscard]] std::optional<SaveJob> saveShown();  // Save on the card, which may be about an older GIF
+    // The one of these two that has this number, into a folder that was chosen for it. Saving stays as it is too.
+    [[nodiscard]] std::optional<SaveJob> saveTo(SnipNumber snip, const Folder& folder);
     // The same for one that an editor hands over and that has no file yet.
     [[nodiscard]] SaveJob saveOnce(SnipNumber snip);
     // The same into a folder that was chosen for it, also if it has a file elsewhere.

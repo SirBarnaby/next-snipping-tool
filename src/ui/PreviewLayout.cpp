@@ -9,31 +9,54 @@ namespace snip::ui {
 
 namespace {
 
-// Puts buttons side by side with the same width, or one below the other when one doesn't fit.
-// Returns where the next row starts.
+// What a small button shows. The others have words.
+wchar_t glyphOf(Card::Button button) {
+    return button == Card::Button::SaveElsewhere ? look::icon::OpenFolder : L'\0';
+}
+
+Rect middleOf(const Rect& place, int size) {
+    const int left = place.left + (place.width() - size) / 2;
+    const int top = place.top + (place.height() - size) / 2;
+    return {left, top, left + size, top + size};
+}
+
+// Puts buttons side by side with the same width, or one below the other when one doesn't fit. Small ones
+// come after the last of them. Returns where the next row starts.
 int placeButtons(PreviewLayout& layout, const std::vector<Card::Offer>& offers, int left, int top, int width,
                  unsigned dpi, const MeasureWords& measure) {
     const int gap = look::scaled(look::preview::Gap, dpi);
     const int beside = look::scaled(look::preview::BesideWords, dpi);
     const int least = look::scaled(look::preview::Button, dpi);
-    const int count = static_cast<int>(offers.size());
-    const int shared = (width - gap * (count - 1)) / count;
+    std::vector<Card::Offer> large;
+    std::vector<Card::Offer> small;
+    std::ranges::partition_copy(offers, std::back_inserter(large), std::back_inserter(small),
+                                [](const Card::Offer& offer) { return glyphOf(offer.button) == 0; });
+    const int count = static_cast<int>(large.size());
+    const int room = width - static_cast<int>(small.size()) * (least + gap);
+    const int shared = (room - gap * (count - 1)) / std::max(1, count);
 
     std::vector<Size> words;
-    std::ranges::transform(offers, std::back_inserter(words), [&](const Card::Offer& offer) {
-        return measure(offer.words, layout.fontSize, width - 2 * beside);
+    std::ranges::transform(large, std::back_inserter(words), [&](const Card::Offer& offer) {
+        return measure(offer.words, layout.fontSize, room - 2 * beside);
     });
     const bool sideBySide =
         std::ranges::all_of(words, [&](const Size& size) { return size.width + 2 * beside <= shared; });
 
     int x = left;
-    for (std::size_t i = 0; i < offers.size(); ++i) {
+    for (std::size_t i = 0; i < large.size(); ++i) {
         // The last one takes what dividing left over, so the right edges line up.
-        const bool endsRow = !sideBySide || i + 1 == offers.size();
-        const int right = endsRow ? left + width : x + shared;
+        const bool isLast = i + 1 == large.size();
+        const bool endsRow = !sideBySide || isLast;
+        const int right = isLast ? left + room : endsRow ? left + width : x + shared;
         const int height = std::max(least, words[i].height + 2 * gap);
         layout.buttons.push_back(
-            {.place = {x, top, right, top + height}, .button = offers[i].button, .words = offers[i].words});
+            {.place = {x, top, right, top + height}, .button = large[i].button, .words = large[i].words});
+        for (int at = right + gap; const Card::Offer& offer : isLast ? small : std::vector<Card::Offer>{}) {
+            const Rect place{at, top, at + least, top + height};
+            layout.buttons.push_back({.place = place, .button = offer.button, .words = offer.words, .glyph = glyphOf(offer.button),
+                                      .icon = middleOf(place, layout.buttonIconSize)});
+            at += least + gap;
+        }
         if (endsRow) {
             top += height + gap;
         } else {
@@ -78,6 +101,7 @@ PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& 
     layout.size.width = px(large ? look::preview::WidthLikeWindows : look::preview::Width);
     layout.fontSize = look::scaledText(look::font::Body, settings.dpi, settings.textPercent);
     layout.closeIconSize = px(look::preview::CloseIcon);
+    layout.buttonIconSize = px(look::preview::ButtonIcon);
     layout.line = px(look::LineWidth);
     layout.close = {layout.size.width - closeSize, 0, layout.size.width, closeSize};
     const int width = layout.size.width - 2 * padding;

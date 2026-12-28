@@ -1282,6 +1282,16 @@ void App::pressed(Button button) {
                 save({*job});
             }
             break;
+        case Button::SaveElsewhere: {
+            const auto snip = onCard();  // another may be taken while the folder is chosen
+            const auto folder = snip ? pickFolder() : std::nullopt;
+            if (folder && known_.contains(*snip)) {
+                if (const auto job = saving_.saveTo(*snip, *folder)) {
+                    save({*job});
+                }
+            }
+            break;
+        }
         case Button::UndoCancel:
             if (notice_) {
                 // Not dropped before, because that would forget it. What it was stopped with comes next.

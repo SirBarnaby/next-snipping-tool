@@ -66,11 +66,15 @@ PreviewWindow::PreviewWindow(Events events, const Options& options)
         require(DwmSetWindowAttribute(window_, DWMWA_CLOAK, &yes, sizeof yes), "DWMWA_CLOAK");
     }
     automation_ = std::make_unique<WindowAutomation>(window_, PressMessage, std::wstring(text(Text::PreviewWindow)));
+    if (!options_.unseen) {
+        tips_.emplace(window_);
+    }
 }
 
 PreviewWindow::~PreviewWindow() {
     SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
     automation_.reset();
+    tips_.reset();
     DestroyWindow(window_);
 }
 
@@ -253,6 +257,7 @@ void PreviewWindow::layOut() {
         play_ = placeOfPlay(layout_.picture, dpi);
     }
     tellNarrator();
+    setTips();
     const RECT& work = about.rcWork;
     place_ = placePreview({work.left, work.top, work.right, work.bottom}, layout_.size.width, layout_.size.height,
                           look::scaled(look::preview::FromScreenEdge, dpi), keepClearOf_);
@@ -279,6 +284,20 @@ void PreviewWindow::tellNarrator() {
     }
     add(std::wstring(text(Text::Close)), layout_.close, [this] { close(); });
     automation_->update(std::move(items));
+}
+
+void PreviewWindow::setTips() {
+    if (!tips_) {
+        return;
+    }
+    std::vector<Tips::Tip> tips;
+    for (const PreviewLayout::ButtonPlace& button : layout_.buttons) {
+        if (button.glyph != 0) {
+            tips.push_back({.place = button.place, .words = button.words});
+        }
+    }
+    tips_->setDark(look_.darkWindows && !look_.highContrast);
+    tips_->set(std::move(tips));
 }
 
 void PreviewWindow::refresh() {

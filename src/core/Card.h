@@ -11,6 +11,7 @@ struct Settings;
 struct Card {
     enum class Button {
         SaveTo,
+        SaveElsewhere,  // a small one with a folder on it, beside the one before
         StopSaving,
         SaveTheseToo,
         ChooseFolder,

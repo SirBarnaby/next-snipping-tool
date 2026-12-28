@@ -456,6 +456,7 @@ void drawsOnOne(const Journey& journey) {
     sleepFor(500);
     const auto byName = isNamed ? journey.pictureIn(named) : std::nullopt;
     expect(byName && isLike(*byName, {300, 300, 900, 700}, "the paper", colorAt), "Ctrl+Shift+S saves it under a name that is chosen in Windows' own window");
+    fs::remove(named, error);  // others count what is in this folder
     tapWith({VK_LMENU}, VK_F4);
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "and it closes without a question");
 }

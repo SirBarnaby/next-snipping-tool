@@ -161,7 +161,13 @@ struct Tested {
         for (const std::wstring& line : card ? card->lines : std::vector<std::wstring>{L"nothing"}) {
             result += (result.empty() ? L"" : L" / ") + line;
         }
-        for (const auto& offer : card ? card->offers : std::vector<Card::Offer>{}) {
+        const auto offers = card ? card->offers : std::vector<Card::Offer>{};
+        for (const auto& offer : offers) {
+            // The folder beside Save is always there, and so it isn't in the words.
+            CHECK((offer.button == Button::SaveElsewhere) == (&offer != &offers.front() && (&offer - 1)->button == Button::SaveTo));
+            if (offer.button == Button::SaveElsewhere) {
+                continue;
+            }
             result += L" [" + offer.words + L"]";
         }
         return result;
@@ -351,6 +357,24 @@ void waitingSnipsGoElsewhereWhenAsked() {
     tested.app.pressed(Button::Move);
     CHECK(tested.waitFor([&] { return place.count(L"Client work") == 1 && place.count(L"Receipts") == 0; }));
     CHECK(tested.app.saving().chosen() == place.at(L"Receipts"));  // moving one changes nothing else
+}
+
+void savesOneElsewhere() {
+    const Place place(L"elsewhere");
+    Tested tested(place);
+    tested.snip();
+    tested.app.pressed(Button::SaveElsewhere);  // and then thinks better of it
+    CHECK(tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");
+    tested.picked = place.at(L"Receipts");
+    tested.whilePicking = [&] {
+        tested.whilePicking = {};
+        tested.snip();  // that one isn't meant
+    };
+    tested.app.pressed(Button::SaveElsewhere);
+    CHECK(tested.waitForCard(L"Saved to Receipts [Pin] [Draw] [Move]") && place.count(L"Receipts") == 1);
+    CHECK(!tested.app.saving().chosen() && tested.app.trayState().lastUsed == L"Receipts");
+    tested.snip();
+    CHECK(tested.shown() == L"Copied [Save to Receipts] [Pin] [Draw]");
 }
 
 void followsTheSettings() {
@@ -1940,6 +1964,7 @@ int main() {
     waitingSnipsGoWhereTheyBelong();
     goesOnUnderAWindowOfWindows();
     waitingSnipsGoElsewhereWhenAsked();
+    savesOneElsewhere();
     followsTheSettings();
     savesWhatTheEditorHandsOver();
     takesOnlyWhatAnEditorMade();

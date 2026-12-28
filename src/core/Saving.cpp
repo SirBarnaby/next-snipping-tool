@@ -15,6 +15,11 @@ void offer(Card& card, Button button, std::wstring words, bool aboutSaving) {
     card.offers.push_back({.button = button, .words = std::move(words), .aboutSaving = aboutSaving});
 }
 
+void offerToSave(Card& card, const Folder& folder) {
+    offer(card, Button::SaveTo, text(Text::SaveTo, {folder.name}), true);
+    offer(card, Button::SaveElsewhere, std::wstring(text(Text::SaveElsewhere)), true);
+}
+
 void offerPinAndDraw(Card& card) {
     offer(card, Button::Pin, std::wstring(text(Text::Pin)), false);
     offer(card, Button::Draw, std::wstring(text(Text::Draw)), false);
@@ -223,32 +228,32 @@ std::vector<SaveJob> Saving::saveTheseToo() {
 }
 
 std::optional<SaveJob> Saving::saveLast() {
-    if (!snips_.empty() && snips_.back().state == State::Unfinished && snips_.back().folder.path.empty()) {
-        snips_.back().folder = lastUsed_;  // as soon as its file is there
-        startCount(snips_.back().number, lastUsed_);
-        return std::nullopt;
-    }
-    // One that is saved, or on its way, gets no second file.
-    if (snips_.empty() || snips_.back().state != State::Kept) {
-        return std::nullopt;
-    }
-    dropOwnCard(snips_.back().number);
-    startCount(snips_.back().number, lastUsed_);
-    return save(snips_.back(), lastUsed_);
+    return snips_.empty() ? std::nullopt : saveTo(snips_.back().number, Folder(lastUsed_));
 }
 
 std::optional<SaveJob> Saving::saveShown() {
     const auto own = ownCard();
-    if (!own) {
-        return saveLast();
+    return own ? saveTo(*own, Folder(lastUsed_)) : saveLast();
+}
+
+std::optional<SaveJob> Saving::saveTo(SnipNumber number, const Folder& folder) {
+    Snip& snip = findOrAdd(number, State::Kept);
+    if (snip.state == State::Unfinished && snip.folder.path.empty()) {
+        snip.folder = folder;  // as soon as its file is there
+        startCount(number, folder);
+        return std::nullopt;
     }
-    if (back_) {
-        back_->goesTo = lastUsed_;
+    // One that is saved, or on its way, gets no second file.
+    if (snip.state != State::Kept) {
+        return std::nullopt;
+    }
+    if (back_ && back_->snip == number) {
+        back_->goesTo = folder;
     } else {
-        own_.pop_front();
-        startCount(*own, lastUsed_);
+        dropOwnCard(number);
+        startCount(number, folder);
     }
-    return save(findOrAdd(*own, State::Kept), lastUsed_);
+    return save(snip, folder);
 }
 
 SaveJob Saving::saveOnce(SnipNumber number) {
@@ -433,7 +438,7 @@ std::optional<Card> Saving::card() const {
         case Showing::Nothing: return std::nullopt;
         case Showing::Copied:
             write(card, std::wstring(text(isCopied_ ? Text::Copied : Text::CouldNotCopy)));
-            offer(card, Button::SaveTo, text(Text::SaveTo, {lastUsed_.name}), true);
+            offerToSave(card, lastUsed_);
             offerPinAndDraw(card);
             break;
         case Showing::Counting:
@@ -490,7 +495,7 @@ Card Saving::cardOf(const OwnCard& own) const {
     if (!own.isCopied) {
         offer(card, Button::Copy, std::wstring(text(Text::Copy)), true);
     }
-    offer(card, Button::SaveTo, text(Text::SaveTo, {lastUsed_.name}), true);
+    offerToSave(card, lastUsed_);
     offerPinAndDraw(card);
     return card;
 }
@@ -505,7 +510,7 @@ Card Saving::cardOf(const BackCard& back) const {
                                          : std::wstring(text(back.isCopied ? Text::Copied : Text::CouldNotCopy)));
     }
     if (state == State::Kept && !back.isSaved) {
-        offer(card, Button::SaveTo, text(Text::SaveTo, {lastUsed_.name}), true);
+        offerToSave(card, lastUsed_);
     }
     offerPinAndDraw(card);
     if (state == State::Saved || back.isSaved || isOnItsWay) {

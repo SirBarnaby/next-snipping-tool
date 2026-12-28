@@ -62,7 +62,8 @@ void checkSound(const PreviewLayout& layout) {
     }
     for (const auto& button : layout.buttons) {
         places.push_back(button.place);
-        CHECK(measure(button.words, layout.fontSize, button.place.width()).height <= button.place.height());
+        CHECK(button.glyph ? button.icon.intersected(button.place) == button.icon && !button.icon.empty()
+                           : measure(button.words, layout.fontSize, button.place.width()).height <= button.place.height());
     }
     for (const Rect& extra : {layout.mark, layout.picture}) {
         if (!extra.empty()) {
@@ -117,6 +118,18 @@ void keepsButtonsStillDuringASeries() {
     CHECK(std::ranges::all_of(places, [&](const Rect& place) { return place == places.front(); }));
 }
 
+void hasASmallButtonForAnotherFolder() {
+    Saving saving(Usual);
+    (void)saving.snipTaken(1);
+    const auto layout = layOutPreview(saving.card().value(), {400, 300}, {}, measure);
+    const auto& save = layout.buttons[0];
+    const auto& elsewhere = layout.buttons[1];
+    CHECK(save.button == Card::Button::SaveTo && save.glyph == 0);
+    CHECK(elsewhere.button == Card::Button::SaveElsewhere && elsewhere.glyph != 0 && elsewhere.words == L"Save to another folder");
+    CHECK(elsewhere.place.top == save.place.top && elsewhere.place.left == save.place.right + look::preview::Gap);
+    CHECK(elsewhere.place.width() == look::preview::Button && elsewhere.place.right == layout.buttons.back().place.right);
+}
+
 void neverMakesASnipLarger() {
     Saving saving(Usual);
     (void)saving.snipTaken(1);
@@ -134,6 +147,7 @@ int main() {
     fitsWhateverComes();
     leavesRoomBelowLargeText();
     keepsButtonsStillDuringASeries();
+    hasASmallButtonForAnotherFolder();
     neverMakesASnipLarger();
     return snip::test::checkResult();
 }
