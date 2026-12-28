@@ -16,6 +16,9 @@ namespace snip::app {
 
 // Windows' own window for choosing a folder. Nothing if it was closed. COM must be initialized.
 [[nodiscard]] std::optional<std::wstring> pickFolder(HWND owner);
+// The one for saving a PNG under a name. It begins in this folder with this name, and asks before a file that is
+// there is written over. The same goes for it.
+[[nodiscard]] std::optional<std::wstring> pickPicturePlace(HWND owner, const std::wstring& folder, const std::wstring& stem);
 // Brings a window of ours to the front, also after a key, when Windows alone wouldn't let it.
 void takeForeground(HWND window) noexcept;
 // Closes those that this process has open, on whatever thread, as Cancel does. Until then nothing that

@@ -18,8 +18,30 @@ DrawLife::DrawLife(Drawing& drawing, std::uint64_t snip, link::Message::Saved sa
     : drawing_(drawing), snip_(snip), saved_(std::move(saved)), doors_(std::move(doors)) {}
 
 void DrawLife::save(Time now) {
-    ask(What::SaveGif, now);
-    settle(now);
+    if (hasPlace() || choosePlace()) {
+        ask(What::SaveGif, now);
+        settle(now);
+    }
+}
+
+void DrawLife::saveAs(Time now) {
+    if (choosePlace()) {
+        ask(What::SaveGif, now);
+        settle(now);
+    }
+}
+
+bool DrawLife::choosePlace() {
+    // Everything goes on while Windows' own window for it is open.
+    if (std::exchange(isChoosing_, true)) {
+        return false;
+    }
+    auto place = doors_.choosePlace(saved_.place);
+    isChoosing_ = false;
+    if (place) {
+        target_ = *std::move(place);
+    }
+    return place.has_value();
 }
 
 void DrawLife::copy(Time now) {
@@ -30,7 +52,7 @@ void DrawLife::copy(Time now) {
 void DrawLife::ask(What what, Time now) {
     if (!waiting_) {
         begin(what, now);
-    } else if (waiting_->message.what != what || waiting_->sheet != drawing_.now()) {
+    } else if (waiting_->message.what != what || waiting_->sheet != drawing_.now() || waiting_->message.target != target_) {
         // One thing after the other, but nothing that was wished for may be forgotten.
         if (std::ranges::find(wanted_, what) == wanted_.end()) {
             wanted_.push_back(what);
@@ -40,11 +62,11 @@ void DrawLife::ask(What what, Time now) {
 
 void DrawLife::begin(What what, Time now) {
     // Without changes there is only something to save if the snip has no file yet.
-    if (what == What::SaveGif && !drawing_.isChanged() && !saved_.place.empty()) {
+    if (what == What::SaveGif && !drawing_.isChanged() && target_.empty() && !saved_.place.empty()) {
         return;
     }
     problem_.reset();
-    Waiting next{.message = {.what = what, .recording = snip_, .isSnip = true, .saved = saved_}, .sheet = drawing_.now(), .started = {}};
+    Waiting next{.message = {.what = what, .recording = snip_, .isSnip = true, .target = what == What::SaveGif ? target_ : std::wstring{}, .saved = saved_}, .sheet = drawing_.now(), .started = {}};
     // Also to copy one without changes. The app may have another version by now, and this is quick.
     auto written = doors_.write(next.sheet);
     if (const auto* const why = std::get_if<std::optional<SaveFailure>>(&written)) {
@@ -131,8 +153,10 @@ void DrawLife::close() {
 void DrawLife::answered(Answer answer, Time now) {
     ending_ = Ending::No;
     if (answer == Answer::Save) {
-        ending_ = Ending::WhenSafe;
-        save(now);
+        if (hasPlace() || choosePlace()) {
+            ending_ = Ending::WhenSafe;
+            save(now);
+        }
     } else if (answer == Answer::DontSave) {
         std::erase(wanted_, What::SaveGif);
         if (waiting_ && waiting_->message.what == What::SaveGif) {
@@ -168,6 +192,9 @@ bool DrawLife::hear(const link::Message& message) {
             if (const auto sheet = answeredSheet(What::SaveGif)) {
                 drawing_.saved(*sheet);
             }
+            if (!waiting_ && wanted_.empty() && std::ranges::find(asked_, What::SaveGif, &Asked::what) == asked_.end()) {
+                target_.clear();  // it is there, and from now on it is the file of this snip
+            }
             problem_.reset();  // also when the app has tried again by itself
             return true;
         case What::GifCopied:
@@ -182,6 +209,7 @@ bool DrawLife::hear(const link::Message& message) {
                 problem_ = {.what = Trouble::CouldNotCopy, .why = message.isLost ? std::optional(message.why) : std::nullopt};
                 return true;
             }
+            target_.clear();  // so that Save asks for another one
             problem_ = {.what = Trouble::CouldNotSave, .why = message.why};
             if (message.isLost) {
                 (void)answeredSheet(What::SaveGif);  // the drawing is only here

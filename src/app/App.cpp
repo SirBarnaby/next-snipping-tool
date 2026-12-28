@@ -818,7 +818,7 @@ bool App::heard(const link::Message& message, HWND from) {
             inbox_.add([this, folder = folderAt(message.file)] { chooseFolder(folder); });
             return true;
         case What::SaveGif:
-            if (message.recording == 0 || !isFromEditor(message.file, message.isSnip)) {
+            if (message.recording == 0 || !isFromEditor(message.file, message.isSnip) || !isPlaceFor(message.target, message.file)) {
                 return false;
             }
             // Its handles are only sure to be there while it waits.
@@ -856,6 +856,12 @@ bool App::isFromEditor(const std::wstring& file, bool isSnip) const {
     const bool isNamedSo = isSnip ? name.starts_with(DrawingName) && name.ends_with(DrawingEnding)
                                   : name.starts_with(L'{') && name.ends_with(UnfinishedGif);
     return !unknown && isNamedSo && place.parent_path() == folder;
+}
+
+bool App::isPlaceFor(const std::wstring& target, const std::wstring& file) {
+    const std::filesystem::path place(target);
+    return target.empty() || (place.is_absolute() && place.has_stem() &&
+                              _wcsicmp(place.extension().c_str(), std::filesystem::path(file).extension().c_str()) == 0);
 }
 
 bool App::isKnownAs(const Known& known, std::uint64_t recording, bool isSnip) noexcept {
@@ -896,19 +902,25 @@ void App::saveFromEditor(const link::Message& message, HWND from, std::function<
     // What we know counts more than what the editor was told, since it may have been moved.
     const SavedFile before = known.saved.place.empty() ? message.saved : known.saved;
     const files::Moment now = files::Moment::now();
-    if (!before.place.empty()) {
+    if (message.target.empty() && !before.place.empty()) {
         saving_.saveAgain(snip, folderAt(folderOf(before.place)));
         files_->saveAgain(snip, known.recording, message.file, before, now, message.isPart);
         update();
         return;
     }
-    // It was never saved, so this is the same as Save on the card.
-    const SaveJob job = saving_.saveOnce(snip);
     if (snip != shown_ && message.isSnip) {
         known.picture.reset();  // it comes with its file
     }
     shown_ = newest_ = snip;
-    files_->addFile(snip, known.recording, message.file, stemFor(known, now), now, job.folder, message.isPart);
+    if (message.target.empty()) {
+        // It was never saved, so this is the same as Save on the card.
+        const SaveJob job = saving_.saveOnce(snip);
+        files_->addFile(snip, known.recording, message.file, stemFor(known, now), now, job.folder, message.isPart);
+    } else {
+        (void)saving_.saveOnceTo(snip, folderAt(folderOf(message.target)));
+        known.stem = std::filesystem::path(message.target).stem().wstring();
+        files_->saveAs(snip, known.recording, message.file, message.target, now);
+    }
     update();
 }
 

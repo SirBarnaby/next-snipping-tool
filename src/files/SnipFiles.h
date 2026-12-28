@@ -99,6 +99,9 @@ public:
     // is written over `before` if that is still the same file, and beside it otherwise.
     void saveAgain(SnipNumber snip, std::uint64_t recording, std::wstring file, const Saved& before, Moment changed,
                    bool isPart = false);
+    // A version for a file that the person chose. It goes over one that is there, and what the snip was saved as
+    // before stays as it is.
+    void saveAs(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring place, Moment changed);
 
     // Into another folder. The file in the one before goes, if it is still ours.
     void move(SnipNumber snip, Folder folder);
@@ -168,6 +171,7 @@ private:
     void deliver(SnipNumber snip, Item& item, const Folder& folder);
     void replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& given, Moment changed,
                       bool isPart);
+    void putAt(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& before, Moment changed, bool isPart);
     void deliverAgain(SnipNumber snip, Item& item);
     void tell(SnipNumber snip, Item& item, const Written& file, const std::wstring& folder);
     [[nodiscard]] DWORD note(const std::wstring& ownFile, const Item& item, const Folder& folder);

@@ -592,6 +592,44 @@ void leavesNothingOfALargerFile(const test::OwnFolder& test) {
     CHECK(large && large->size() > 100 * little.size() && readWhole(report.saved[1].place) == little && sizeOf(report.saved[1].place) == little.size());
 }
 
+void savesWhereItIsTold(const test::OwnFolder& test) {
+    const fs::path work = test / L"save as";
+    const fs::path elsewhere = test / L"save as, elsewhere";
+    fs::create_directories(work);
+    fs::create_directories(elsewhere);
+    const auto drawn = [&](std::uint8_t shade) {
+        const std::wstring path = (test / L"own12" / L"drawn.png").wstring();
+        CHECK(writeNew(path, toPng(*picture(shade))) == ERROR_SUCCESS);
+        return path;
+    };
+    const auto isLike = [](const fs::path& path, std::uint8_t shade) { return readWhole(path.wstring()) == toPng(*picture(shade)); };
+    Report report;
+    SnipFiles files((test / L"own12").wstring(), report.events());
+    const auto saveAs = [&](std::uint8_t shade, const fs::path& place) {
+        files.saveAs(1, 0, drawn(shade), place.wstring(), Moment::now());
+        files.settle(10s);
+        const std::scoped_lock lock(report.mutex);
+        return report.saved[1].place == place.wstring() && isLike(place, shade);
+    };
+    files.add(1, picture(1), L"a", Moment::now(), folderAt(work));
+    files.settle(10s);
+    CHECK(saveAs(2, elsewhere / L"My name.png"));
+    CHECK(isLike(work / L"a.png", 1));  // what it was saved as before stays
+    CHECK(writeNew((elsewhere / L"There.png").wstring(), toPng(*picture(9))) == ERROR_SUCCESS);
+    CHECK(saveAs(3, elsewhere / L"There.png"));  // Windows has asked about that one
+    CHECK(isLike(elsewhere / L"My name.png", 2) && namesIn(elsewhere).size() == 2);
+
+    // A folder that isn't there. It waits, and gets there with the name that was chosen.
+    const fs::path gone = test / L"save as, gone";
+    files.saveAs(1, 0, drawn(4), (gone / L"Later.png").wstring(), Moment::now());
+    files.settle(10s);
+    CHECK(report.failed.contains(1) && !fs::exists(gone));
+    fs::create_directories(gone);
+    files.save({.snip = 1, .folder = folderAt(gone)});
+    CHECK(files.finish(10s));
+    CHECK(isLike(gone / L"Later.png", 4) && isLike(elsewhere / L"There.png", 3));
+}
+
 void movesNothingWithoutACopy(const test::OwnFolder& test) {
     const fs::path work = test / L"no copy";
     const fs::path elsewhere = test / L"no copy, moved";
@@ -819,6 +857,7 @@ int wmain(int argc, wchar_t** argv) {
     cleansUp(test);
     remembersTheRecentOnes(test);
     movesNothingWithoutACopy(test);
+    savesWhereItIsTold(test);
     leavesNothingOfALargerFile(test);
     losesNothingInACrash(test, argv[0]);
     losesNothingAtTheWorstMoment(test, argv[0]);

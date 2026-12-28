@@ -85,6 +85,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 - `Drawing` knows every step and undoes it, `DrawLife` decides about saving, copying and closing. Both are tested without a window.
 - What was drawn goes to the app in the same messages as an edited GIF, with `isSnip` set and the moment it was taken as its number.
+- Without a file of its own, Save asks with Windows' own window, and Save as always does. The answer is the message's `target`, and the app writes exactly there. Whatever the snip was saved as before stays.
 - `core/CropFrame` is the frame for cropping, for the GIF editor as well.
 
 ### Pins

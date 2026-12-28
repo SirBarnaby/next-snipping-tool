@@ -96,7 +96,8 @@ struct Tested {
                           sent.push_back(message);
                           return true;
                       },
-                  .startApp = [] {}}) {
+                  .startApp = [] {},
+                  .choosePlace = [this](HWND, const std::wstring&) { return chosen; }}) {
         window.window().show();
         handle();
     }
@@ -116,6 +117,7 @@ struct Tested {
     bool hasNoMemory = false;
     std::vector<Image> written;
     std::vector<Message> sent;
+    std::optional<std::wstring> chosen;
     DrawWindow window;
 };
 
@@ -558,6 +560,15 @@ void savesAndCloses() {
     CHECK(tested.written.size() == 1 && pixel(tested.written[0], 100, 50) == 0xFFFF0000);
     CHECK(window.hear({.what = What::GifSaved, .recording = 7, .isSnip = true, .saved = {L"D:\\Work\\b.png", 6}}));
     CHECK(tested.title() == L"b.png" && !window.isOn(Command::Save));
+    window.run(Command::SaveAs);
+    CHECK(tested.sent.size() == 1 && window.isOn(Command::SaveAs));  // nothing was chosen
+    tested.chosen = L"D:\\Work\\c.png";
+    window.run(Command::SaveAs);
+    CHECK(tested.sent.size() == 2 && tested.sent[1].target == L"D:\\Work\\c.png");
+    CHECK(window.hear({.what = What::GifSaved, .recording = 7, .isSnip = true, .saved = {L"D:\\Work\\c.png", 7}}));
+    CHECK(tested.title() == L"c.png");
+    tested.sent.pop_back();
+    tested.written.pop_back();
 
     window.draw(line(80));
     PostMessageW(window.window().window(), WM_CLOSE, 0, 0);

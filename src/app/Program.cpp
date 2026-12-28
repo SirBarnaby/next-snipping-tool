@@ -469,7 +469,14 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         .remove = [](const std::wstring& file) { DeleteFileW(file.c_str()); },
         .isAppThere = [app] { return app() != nullptr; },
         .send = [app, &link](const Message& message) { return app() && link.send(app(), message); },
-        .startApp = [&setup] { (void)setup.startSelf(QuietWord); }});
+        .startApp = [&setup] { (void)setup.startSelf(QuietWord); },
+        .choosePlace = [&setup, &snip](HWND owner, const std::wstring& place) -> std::optional<std::wstring> {
+            const std::wstring last = SettingsStore(setup.places.registry).loadFolders().lastUsed;
+            const std::wstring folder = !place.empty() ? folderOf(place) : last.empty() ? setup.places.usualFolder.path : last;
+            const std::wstring stem = std::filesystem::path(place.empty() ? snip.file : place).stem().wstring();
+            // In a test nobody is there who could choose.
+            return setup.places.isTest ? folder + L"\\" + stem + L".png" : pickPicturePlace(owner, folder, stem);
+        }});
     window->run();
     controls::Controls::endProcess(0);
 }

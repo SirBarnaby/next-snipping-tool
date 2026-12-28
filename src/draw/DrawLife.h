@@ -41,6 +41,9 @@ public:
         std::function<bool()> isAppThere;
         std::function<bool(const link::Message& message)> send;
         std::function<void()> startApp;  // it is there a little later, or not
+        // Lets the person choose the file, and waits for that. `place` is the one that the snip has, if any.
+        // It never throws.
+        std::function<std::optional<std::wstring>(const std::wstring& place)> choosePlace;
         std::function<void()> askToSave;  // the answer goes to answered()
         std::function<void()> end;
     };
@@ -49,7 +52,8 @@ public:
     DrawLife(Drawing& drawing, std::uint64_t snip, link::Message::Saved saved, Doors doors);
 
     // ---- the person
-    void save(Time now);
+    void save(Time now);    // asks for a place if it has none
+    void saveAs(Time now);  // always asks
     void copy(Time now);
     void close();
     void answered(Answer answer, Time now);
@@ -88,6 +92,9 @@ private:
 
     // Takes out the oldest of this kind, and what the app has passed over before it.
     [[nodiscard]] std::optional<Sheet> answeredSheet(What what);
+    [[nodiscard]] bool hasPlace() const noexcept { return !target_.empty() || !saved_.place.empty(); }
+    // False if the person thought better of it.
+    [[nodiscard]] bool choosePlace();
     void ask(What what, Time now);
     void begin(What what, Time now);
     void reach(Time now);
@@ -98,6 +105,8 @@ private:
     Drawing& drawing_;
     std::uint64_t snip_;
     link::Message::Saved saved_;
+    std::wstring target_;  // where it is to go, until the app says that it is there
+    bool isChoosing_ = false;
     Doors doors_;
     std::optional<Waiting> waiting_;
     std::deque<What> wanted_;  // to do after that

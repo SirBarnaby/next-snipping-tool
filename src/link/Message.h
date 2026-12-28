@@ -57,6 +57,9 @@ struct Message {
     // With SaveGif: the GIF that the editor was opened with breaks off, and this one was made of what is there.
     // So it must not go over that one, wherever that is by now.
     bool isPart = false;
+    // With SaveGif: the file that the person chose for it, with its whole path. It takes the place of one that is
+    // there, since Windows has asked about that. Empty if the app is to decide.
+    std::wstring target;
     std::wstring file;
 
     using Saved = SavedFile;

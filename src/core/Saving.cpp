@@ -252,11 +252,15 @@ std::optional<SaveJob> Saving::saveShown() {
 }
 
 SaveJob Saving::saveOnce(SnipNumber number) {
-    Snip& snip = findOrAdd(number, State::Kept);
+    const Snip& snip = findOrAdd(number, State::Kept);
     // One that is on its way to a folder, or waits for it, still belongs there.
     const bool hasFolder = snip.state == State::Writing || snip.state == State::Waiting;
+    return saveOnceTo(number, Folder(hasFolder ? snip.folder : lastUsed_));
+}
+
+SaveJob Saving::saveOnceTo(SnipNumber number, const Folder& folder) {
+    Snip& snip = findOrAdd(number, State::Kept);
     snip.before = snip.state;
-    const Folder folder = hasFolder ? snip.folder : lastUsed_;
     open(number, folder);
     return save(snip, folder);
 }

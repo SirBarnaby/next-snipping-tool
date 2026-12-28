@@ -443,6 +443,19 @@ void drawsOnOne(const Journey& journey) {
     }
     const auto undone = save();
     expect(undone && isLike(*undone, {300, 300, 900, 700}, "the paper", colorAt), "Ctrl+Z brings back the snip as it was, pixel by pixel");
+
+    const fs::path named = journey.elsewhere / L"By name.png";
+    std::error_code error;
+    fs::remove(named, error);
+    tapWith({VK_LCONTROL, VK_LSHIFT}, 'S');
+    (void)journey.window(L"#32770", "Windows' own window for saving doesn't come");
+    sleepFor(1000);
+    write(named.wstring());  // over the name that it offers, which is marked
+    tap(VK_RETURN);
+    const bool isNamed = waitUntil([&] { return fs::exists(named, error); }, 10000);
+    sleepFor(500);
+    const auto byName = isNamed ? journey.pictureIn(named) : std::nullopt;
+    expect(byName && isLike(*byName, {300, 300, 900, 700}, "the paper", colorAt), "Ctrl+Shift+S saves it under a name that is chosen in Windows' own window");
     tapWith({VK_LMENU}, VK_F4);
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "and it closes without a question");
 }

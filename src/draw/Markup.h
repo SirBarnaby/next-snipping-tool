@@ -30,6 +30,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
                 OverflowButtonVisibility="Collapsed" IsDynamicOverflowEnabled="False">
       <AppBarButton x:Name="Copy"><AppBarButton.Icon><FontIcon Glyph="&#xE8C8;"/></AppBarButton.Icon></AppBarButton>
       <AppBarButton x:Name="Save"><AppBarButton.Icon><FontIcon Glyph="&#xE74E;"/></AppBarButton.Icon></AppBarButton>
+      <AppBarButton x:Name="SaveAs"><AppBarButton.Icon><FontIcon Glyph="&#xE792;"/></AppBarButton.Icon></AppBarButton>
     </CommandBar>
   </Grid>
 

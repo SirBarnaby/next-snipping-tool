@@ -57,6 +57,7 @@ constexpr Button Buttons[] = {
     {L"Crop", DrawWindow::Command::Crop, Text::Crop, L""},
     {L"Copy", DrawWindow::Command::Copy, Text::Copy, L"C"},
     {L"Save", DrawWindow::Command::Save, Text::Save, L"S"},
+    {L"SaveAs", DrawWindow::Command::SaveAs, Text::SaveAs, L"Shift+S"},
     {L"Done", DrawWindow::Command::Done, Text::Done, L"", Text::EnterKey},
     {L"Cancel", DrawWindow::Command::Cancel, Text::Cancel, L"", Text::EscKey},
 };
@@ -78,6 +79,7 @@ DrawWindow::DrawWindow(Setup setup)
              .isAppThere = setup_.isAppThere,
              .send = setup_.send,
              .startApp = setup_.startApp,
+             .choosePlace = [this](const std::wstring& place) { return choosePlace(place); },
              .askToSave =
                  [this] {
                      isAsking_ = true;
@@ -134,6 +136,9 @@ void DrawWindow::run() {
     while (!isEnding_ && window_.step(INFINITE)) {
         if (const auto given = std::exchange(given_, std::nullopt)) {
             answer(*given);
+        }
+        if (const auto command = std::exchange(toSave_, std::nullopt)) {
+            save(*command);
         }
     }
     savePen();
@@ -254,8 +259,31 @@ void DrawWindow::run(Command command) {
         case Command::Done: step([this] { drawing_.cropTo(*std::exchange(cropping_, std::nullopt)); }); break;
         case Command::Cancel: step([this] { cropping_.reset(); }); break;
         case Command::Copy: life_.copy(now()); goOn(); break;
-        case Command::Save: life_.save(now()); goOn(); break;
+        case Command::Save:
+        case Command::SaveAs:
+            if (setup_.isUnseen) {
+                save(command);
+            } else {
+                // Not from inside the click or the key, since Windows' own window can open now.
+                toSave_ = command;
+                PostMessageW(window_.window(), WM_NULL, 0, 0);
+            }
+            break;
         default: break;
+    }
+}
+
+void DrawWindow::save(Command command) {
+    command == Command::Save ? life_.save(now()) : life_.saveAs(now());
+    goOn();
+}
+
+std::optional<std::wstring> DrawWindow::choosePlace(const std::wstring& place) const {
+    try {
+        return setup_.choosePlace(window_.window(), place);
+    } catch (const std::exception&) {
+        MessageBeep(MB_ICONWARNING);  // Windows couldn't open it. The drawing is still here
+        return std::nullopt;
     }
 }
 
@@ -276,7 +304,7 @@ bool DrawWindow::press(VirtualKey key, bool ctrl, bool shift) {
             case VirtualKey::Z: run(shift ? Command::Redo : Command::Undo); return true;
             case VirtualKey::Y: run(Command::Redo); return true;
             case VirtualKey::C: run(Command::Copy); return true;
-            case VirtualKey::S: run(Command::Save); return true;
+            case VirtualKey::S: run(shift ? Command::SaveAs : Command::Save); return true;
             default: return false;
         }
     }

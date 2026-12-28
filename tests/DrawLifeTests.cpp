@@ -35,6 +35,11 @@ struct Tested {
                         return takes;
                     },
                 .startApp = [this] { ++starts; },
+                .choosePlace =
+                    [this](const std::wstring& now) {
+                        askedWith.push_back(now);
+                        return chosen;
+                    },
                 .askToSave = [this] { ++questions; },
                 .end = [this] { ++ends; }}) {}
 
@@ -55,6 +60,8 @@ struct Tested {
     StrokeNumber strokes = 0;
     std::vector<std::wstring> removed;
     std::vector<Message> sent;
+    std::optional<std::wstring> chosen = L"D:\\Work\\b.png";  // in Windows' own window for saving
+    std::vector<std::wstring> askedWith;                      // the place it had each time
     DrawLife life;
 };
 
@@ -77,6 +84,60 @@ void savesOverTheSameFile() {
     CHECK(!tested.drawing.isChanged());
     CHECK(!tested.life.hear({.what = What::GifSaved, .recording = Snip + 1, .isSnip = true}));
     CHECK(!tested.life.hear({.what = What::GifSaved, .recording = Snip}));  // that is a GIF
+}
+
+void asksWhereTheFirstTime() {
+    Tested tested(L"");
+    tested.chosen.reset();
+    tested.stroke();
+    tested.life.save(0ms);
+    CHECK(tested.askedWith.size() == 1 && tested.sent.empty() && tested.files == 0 && tested.drawing.isChanged());
+    tested.life.answered(Answer::Save, 0ms);
+    CHECK(tested.askedWith.size() == 2 && tested.sent.empty() && tested.ends == 0 && tested.questions == 0);  // the window stays
+
+    tested.chosen = L"D:\\Work\\b.png";
+    tested.life.save(0ms);
+    CHECK(tested.sent.size() == 1 && tested.sent[0].target == L"D:\\Work\\b.png");
+    tested.stroke();
+    tested.life.save(0ms);  // before the answer, and nobody is asked again
+    CHECK(tested.askedWith.size() == 3 && tested.sent.size() == 2 && tested.sent[1].target == L"D:\\Work\\b.png");
+    tested.answer(What::GifSaved);
+    tested.answer(What::GifSaved);
+    CHECK(!tested.drawing.isChanged());
+    tested.stroke();
+    tested.life.save(0ms);
+    CHECK(tested.askedWith.size() == 3 && tested.sent[2].target.empty() && tested.sent[2].saved.place == L"D:\\Work\\b.png");
+}
+
+void savesUnderAnotherName() {
+    Tested tested;
+    tested.chosen = L"D:\\Work\\c.png";
+    tested.life.saveAs(0ms);  // also without a change
+    CHECK(tested.askedWith == std::vector<std::wstring>{L"D:\\Work\\a.png"});
+    CHECK(tested.sent.size() == 1 && tested.sent[0].target == L"D:\\Work\\c.png");
+    tested.life.copy(0ms);
+    CHECK(tested.sent[1].what == What::CopyGif && tested.sent[1].target.empty());
+    tested.answer(What::GifNotSaved, SaveFailure::NoPermission);
+    tested.chosen.reset();
+    tested.life.saveAs(0ms);
+    CHECK(tested.sent.size() == 2 && tested.life.problem());  // thought better of it
+
+    // A place that doesn't work isn't tried once more. Save asks for another one.
+    Tested refused(L"");
+    refused.chosen = L"C:\\Windows\\a.png";
+    refused.stroke();
+    refused.life.save(0ms);
+    refused.answer(What::GifNotSaved, SaveFailure::NoPermission);
+    refused.life.save(0ms);
+    CHECK(refused.askedWith.size() == 2);
+
+    // From the question before closing it goes on to the end.
+    Tested closing(L"");
+    closing.chosen = L"D:\\Work\\c.png";
+    closing.stroke();
+    closing.life.close();
+    closing.life.answered(Answer::Save, 0ms);
+    CHECK(closing.askedWith.size() == 1 && closing.sent.size() == 1 && closing.ends == 1);
 }
 
 void keepsTwoQuickSavesApart() {
@@ -307,6 +368,8 @@ void copies() {
 
 int main() {
     savesOverTheSameFile();
+    asksWhereTheFirstTime();
+    savesUnderAnotherName();
     keepsTwoQuickSavesApart();
     asksBeforeItCloses();
     keepsTheDrawingWhenSavingFails();

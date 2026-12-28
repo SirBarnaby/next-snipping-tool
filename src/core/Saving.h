@@ -111,6 +111,8 @@ public:
     [[nodiscard]] std::optional<SaveJob> saveShown();  // Save on the card, which may be about an older GIF
     // The same for one that an editor hands over and that has no file yet.
     [[nodiscard]] SaveJob saveOnce(SnipNumber snip);
+    // The same into a folder that was chosen for it, also if it has a file elsewhere.
+    [[nodiscard]] SaveJob saveOnceTo(SnipNumber snip, const Folder& folder);
     // A new version is written over its file in that folder. Nobody has to be told unless that
     // fails, and then it waits like any other.
     void saveAgain(SnipNumber snip, const Folder& folder);

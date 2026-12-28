@@ -50,6 +50,7 @@ public:
         std::function<bool()> isAppThere;
         std::function<bool(const link::Message& message)> send;
         std::function<void()> startApp;
+        std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place)> choosePlace;
     };
 
     explicit DrawWindow(Setup setup);
@@ -62,7 +63,7 @@ public:
     // On this thread. False if it isn't about this snip.
     bool hear(const link::Message& message);
 
-    enum class Command { Undo, Redo, Crop, Copy, Save, Done, Cancel };
+    enum class Command { Undo, Redo, Crop, Copy, Save, SaveAs, Done, Cancel };
     void run(Command command);
 
     // What Windows' own ink doesn't have.
@@ -105,6 +106,8 @@ private:
     void showButtons() const;
     void fit();
     void goOn();
+    void save(Command command);
+    [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place) const;
     void fitBars(int textPercent);
     [[nodiscard]] static bool hasPenToDrawWith() noexcept;
     void hearKey(const controls::xaml::Input::KeyRoutedEventArgs& key);
@@ -218,6 +221,7 @@ private:
     std::shared_ptr<std::atomic<bool>> isErasing_ = std::make_shared<std::atomic<bool>>(false);  // read on Windows' own thread
     controls::SaveQuestion question_;
     std::optional<SaveAnswer> given_;
+    std::optional<Command> toSave_;  // Save or Save as, once the click is over
     bool isAsking_ = false;
     bool isFitted_ = true;  // until the person zooms
     bool isEnding_ = false;

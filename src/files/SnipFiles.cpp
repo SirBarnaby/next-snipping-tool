@@ -244,6 +244,12 @@ void SnipFiles::saveAgain(SnipNumber snip, std::uint64_t recording, std::wstring
     });
 }
 
+void SnipFiles::saveAs(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring place, Moment changed) {
+    hand([this, snip, recording, file = std::move(file), place = std::move(place), changed] {
+        putAt(snip, recording, file, {.place = place, .stamp = stampOf(place)}, changed, false);
+    });
+}
+
 void SnipFiles::replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& given,
                              Moment changed, bool isPart) {
     // It may have been saved or moved once more while this one was on its way.
@@ -252,6 +258,11 @@ void SnipFiles::replaceSaved(SnipNumber snip, std::uint64_t recording, const std
     if (isPart) {
         before.stamp = 0;  // so it is another file, which is not written over
     }
+    putAt(snip, recording, file, before, changed, isPart);
+}
+
+void SnipFiles::putAt(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& before, Moment changed,
+                      bool isPart) {
     Item next{.picture = {},
               .stem = stemOf(before.place),
               .ownFile = {},

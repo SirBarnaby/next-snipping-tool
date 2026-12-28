@@ -581,6 +581,37 @@ std::uint8_t shadeOf(const std::shared_ptr<const Image>& image) {
     return image ? std::to_integer<std::uint8_t>(image->pixels()[0]) : std::uint8_t{0};
 }
 
+// Save and Save as in the window for drawing, where the person has chosen the file.
+void savesADrawingWhereItIsTold() {
+    const Place place(L"save as");
+    Tested tested(place);
+    Editor window(place.name());
+    tested.snip();
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    const auto save = [&](std::uint8_t shade, const std::wstring& target) {
+        const std::size_t before = window.heard.size();
+        CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true, .target = target,
+                                            .file = drawnFile(place, shade)}));
+        CHECK(tested.waitFor([&] { return window.heard.size() > before; }) && window.heard.back().what == What::GifSaved);
+        return window.heard.back().saved.place;
+    };
+    const std::wstring mine = place.at(L"Receipts").path + L"\\Mine.png";
+    CHECK(save(0x80, mine) == mine && shadeOf(mine) == 0x80);
+    CHECK(tested.waitForCard(L"Saved to Receipts [Pin] [Draw] [Move]"));
+    CHECK(place.count(L"Screenshots") == 0 && !tested.app.saving().chosen());
+    CHECK(tested.app.trayState().lastUsed == L"Receipts");  // so it is easy to go on there
+    CHECK(save(0x90, {}) == mine && shadeOf(mine) == 0x90);  // Save again, over the same file
+    const std::wstring other = place.at(L"Client work").path + L"\\Other.png";
+    CHECK(save(0xA0, other) == other && shadeOf(other) == 0xA0 && shadeOf(mine) == 0x90);
+    CHECK(save(0xB0, {}) == other && place.count(L"Receipts") == 1);
+    // Nothing else than a whole path to a picture
+    for (const std::wstring& wrong : {std::wstring(L"Other.png"), place.at(L"Receipts").path, place.at(L"Receipts").path + L"\\a.exe"}) {
+        CHECK(!window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true, .target = wrong,
+                                             .file = drawnFile(place, 0xC0)}));
+    }
+}
+
 // Save and Copy are pressed right after each other, before anything has become of the first one.
 void eachVersionGetsWhereItBelongs() {
     const Place place(L"quick");
@@ -1922,6 +1953,7 @@ int main() {
     looksAfterTwoEditorsInTrouble();
     worksWhileAFolderIsChosen();
     savesWhatWasDrawnOnASnip();
+    savesADrawingWhereItIsTold();
     eachVersionGetsWhereItBelongs();
     hearsOnlyOfItsOwnSave();
     aCopyDoesntMakeItForgetTheFolder();

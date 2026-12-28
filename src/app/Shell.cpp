@@ -54,25 +54,43 @@ std::wstring commandLine(const std::wstring& words) {
     return L"\"" + ownPath() + L"\" " + words;
 }
 
+std::optional<std::wstring> pickedIn(IFileDialog& dialog, FILEOPENDIALOGOPTIONS more, HWND owner) {
+    FILEOPENDIALOGOPTIONS options{};
+    require(dialog.GetOptions(&options), "the options of the window for files");
+    require(dialog.SetOptions(options | more | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST), "the options of the window for files");
+    if (FAILED(dialog.Show(owner))) {
+        return std::nullopt;  // mostly because it was canceled
+    }
+    ComPtr<IShellItem> picked;
+    require(dialog.GetResult(&picked), "what was chosen");
+    wchar_t* path = nullptr;
+    const HRESULT result = picked->GetDisplayName(SIGDN_FILESYSPATH, &path);
+    const TaskString owned(path);
+    require(result, "the path of what was chosen");
+    return path;
+}
+
 }  // namespace
 
 std::optional<std::wstring> pickFolder(HWND owner) {
     ComPtr<IFileOpenDialog> dialog;
     require(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileOpenDialog");
-    FILEOPENDIALOGOPTIONS options{};
-    require(dialog->GetOptions(&options), "the options of the folder window");
-    require(dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST),
-            "the options of the folder window");
-    if (FAILED(dialog->Show(owner))) {
-        return std::nullopt;  // mostly because it was canceled
+    return pickedIn(*dialog.Get(), FOS_PICKFOLDERS, owner);
+}
+
+std::optional<std::wstring> pickPicturePlace(HWND owner, const std::wstring& folder, const std::wstring& stem) {
+    ComPtr<IFileSaveDialog> dialog;
+    require(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileSaveDialog");
+    const std::wstring kind(text(Text::PngPicture));
+    const COMDLG_FILTERSPEC kinds[]{{kind.c_str(), L"*.png"}};
+    require(dialog->SetFileTypes(1, kinds), "the kinds of files");
+    require(dialog->SetDefaultExtension(L"png"), "the ending of the file");
+    require(dialog->SetFileName((stem + L".png").c_str()), "the name of the file");
+    // Without that folder Windows begins where it did last time.
+    if (ComPtr<IShellItem> place; SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&place)))) {
+        require(dialog->SetFolder(place.Get()), "the folder to begin in");
     }
-    ComPtr<IShellItem> picked;
-    require(dialog->GetResult(&picked), "the chosen folder");
-    wchar_t* path = nullptr;
-    const HRESULT result = picked->GetDisplayName(SIGDN_FILESYSPATH, &path);
-    const TaskString owned(path);
-    require(result, "the path of the chosen folder");
-    return path;
+    return pickedIn(*dialog.Get(), FOS_OVERWRITEPROMPT | FOS_STRICTFILETYPES | FOS_NOREADONLYRETURN, owner);
 }
 
 void takeForeground(HWND window) noexcept {
