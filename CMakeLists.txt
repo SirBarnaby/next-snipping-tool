@@ -78,6 +78,7 @@ add_library(snip_core STATIC
   src/core/RecentSnips.cpp
   src/core/Saving.cpp
   src/core/Settings.cpp
+  src/core/Shadow.cpp
   src/core/Shortcut.cpp
   src/core/SnipKeys.cpp
   src/core/StartOrder.cpp
@@ -146,7 +147,7 @@ if(MSVC)
   target_link_libraries(snip_link PUBLIC snip_core user32)
 
   # What the app draws.
-  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/Painter.cpp src/ui/PinFace.cpp src/ui/PinWindow.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/Painter.cpp src/ui/PinFace.cpp src/ui/PinShadow.cpp src/ui/PinWindow.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp
     src/ui/Tips.cpp src/ui/WindowAutomation.cpp)
   target_link_libraries(snip_ui PUBLIC snip_screen snip_settings comctl32 d2d1 dwmapi dwrite ole32 oleaut32 shcore uiautomationcore uxtheme
     windowscodecs)

@@ -44,13 +44,16 @@ constexpr SettingSwitch Switches[] = {
     {L"PreviewDraw", &Settings::previewDraw, Page::Preview, true},
     {L"PreviewMove", &Settings::previewMove, Page::Preview, true},
     {L"PinOnEveryDesktop", &Settings::pinOnEveryDesktop, Page::Pins},
+    {L"PinShadow", &Settings::pinShadow, Page::Pins},
     {L"KeepSnipsForADay", &Settings::keepSnipsForADay, Page::Folders},
     {L"GifPointer", &Settings::gifPointer, Page::Gif},
 };
 
 // GIF counts time in hundredths of a second, and only these rates fit it evenly.
 constexpr int GifRates[] = {10, 20, 33, 50};
+constexpr int PinBorders[] = {0, 1, 2, 4};
 constexpr Choice Choices[] = {
+    {L"PinBorder", &Settings::pinBorder, Page::Pins, PinBorders},
     {L"GifFramesPerSecond", &Settings::gifFramesPerSecond, Page::Gif, GifRates},
 };
 
@@ -85,6 +88,10 @@ Shortcut Settings::* otherWithSameKeys(const Settings& settings, Shortcut Settin
         return each.value != one && other.isOn && hasSameKeys(other, keys);
     });
     return found == std::end(Shortcuts) ? nullptr : found->value;
+}
+
+std::span<const int> pinBorders() noexcept {
+    return PinBorders;
 }
 
 std::span<const int> gifRates() noexcept {

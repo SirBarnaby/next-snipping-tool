@@ -55,6 +55,8 @@ constexpr PageRow Preview[] = {
 constexpr PageRow Pins[] = {
     {Kind::Help, Text::PinsHelp},
     {Kind::Switch, Text::PinEverywhere, &Settings::pinOnEveryDesktop},
+    {Kind::PinBorder, Text::PinBorder},
+    {Kind::Switch, Text::PinShadow, &Settings::pinShadow, Text::PinShadowHelp},
 };
 constexpr PageRow Gif[] = {
     {Kind::Switch, Text::GifPointer, &Settings::gifPointer, Text::GifPointerHelp},

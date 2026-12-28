@@ -145,6 +145,13 @@ inline constexpr int BesideWords = 12;  // in a button, at least
 inline constexpr int ButtonIcon = 16;   // in one without words
 }  // namespace preview
 
+// The shadow of a pin, faint beside what Windows gives the window in front
+namespace pin {
+inline constexpr int ShadowBlur = 5;  // it can be seen for about three times as far
+inline constexpr int ShadowDown = 4;
+inline constexpr double ShadowStrength = 0.35;
+}  // namespace pin
+
 // The settings window. Windows' own controls bring everything else.
 namespace settings {
 inline constexpr int List = 280;  // the pages

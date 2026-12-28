@@ -124,17 +124,27 @@ void offersWhatMakesSense() {
     const auto kinds = [](const std::vector<PinItem>& items) {
         std::vector<What> result;
         for (const PinItem& item : items) {
-            result.push_back(item.what);
+            if (!item.isInside) {
+                result.push_back(item.what);
+            }
         }
         return result;
     };
-    CHECK((kinds(pinMenu({})) == std::vector{What::Copy, What::Draw, What::Close}));
+    CHECK((kinds(pinMenu({})) == std::vector{What::Copy, What::Draw, What::Border, What::Shadow, What::Close}));
     CHECK((kinds(pinMenu({.isPlaying = {}, .isActualSize = false, .pins = 3})) ==
-           std::vector{What::Copy, What::Draw, What::ActualSize, What::Close, What::CloseAll}));
-    CHECK((kinds(pinMenu({.isPlaying = true})) == std::vector{What::Pause, What::Copy, What::Close}));
+           std::vector{What::Copy, What::Draw, What::ActualSize, What::Border, What::Shadow, What::Close, What::CloseAll}));
+    CHECK((kinds(pinMenu({.isPlaying = true})) == std::vector{What::Pause, What::Copy, What::Border, What::Shadow, What::Close}));
     CHECK((kinds(pinMenu({.isPlaying = false, .canEdit = true, .isActualSize = false})) ==
-           std::vector{What::Play, What::Copy, What::Edit, What::ActualSize, What::Close}));
-    CHECK(!pinMenu({})[0].startsGroup && pinMenu({})[2].startsGroup);
+           std::vector{What::Play, What::Copy, What::Edit, What::ActualSize, What::Border, What::Shadow, What::Close}));
+    CHECK(!pinMenu({})[0].startsGroup && pinMenu({})[2].startsGroup && pinMenu({}).back().startsGroup);
+
+    // What is around all pins, and how it is now
+    const auto items = pinMenu({.frame = {.border = 2, .hasShadow = false}});
+    CHECK(items[2].words == L"Border" && !items[2].isInside && !items[2].isChosen && items[3].words == L"None" && items[3].isInside);
+    CHECK(items[5].words == L"Medium" && items[5].number == 2 && items[5].isChosen && !items[4].isChosen && items[6].words == L"Thick");
+    CHECK(items[7].what == What::Shadow && !items[7].isChosen && !items[7].isInside && !items[7].startsGroup);
+    const auto freeform = pinMenu({.canHaveBorder = false});
+    CHECK((kinds(freeform) == std::vector{What::Copy, What::Draw, What::Shadow, What::Close}) && freeform[2].isChosen && freeform[2].startsGroup);
 }
 
 }  // namespace

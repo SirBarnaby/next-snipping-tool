@@ -53,6 +53,7 @@ public:
 
     void setLook(const WindowsLook& look);
     void setOnEveryDesktop(bool onEveryDesktop);
+    void setFrame(const PinFrame& frame);
 
     [[nodiscard]] std::size_t count() const noexcept { return pins_.size(); }
     [[nodiscard]] const ui::PinWindow* find(SnipNumber snip) const noexcept;
@@ -68,6 +69,7 @@ private:
     ui::PinPainter painter_;
     WindowsLook look_;
     bool onEveryDesktop_ = true;
+    PinFrame frame_;
     unsigned rests_ = 0;
     std::map<SnipNumber, Pin> pins_;
 };

@@ -26,7 +26,7 @@ void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture,
                               .clicked = [this, snip] { playOrPause(snip); }},
         std::move(picture), where, look_,
         ui::PinWindow::Options{
-            .name = name, .onEveryDesktop = onEveryDesktop_, .plays = kind == Kind::Gif, .unseen = isUnseen_});
+            .name = name, .onEveryDesktop = onEveryDesktop_, .plays = kind == Kind::Gif, .frame = frame_, .unseen = isUnseen_});
     if (kind == Kind::Gif) {
         // For those who have told Windows that they don't want things to move.
         pin.gif = std::make_unique<ShownGif>(
@@ -100,6 +100,13 @@ void Pins::setOnEveryDesktop(bool onEveryDesktop) {
     onEveryDesktop_ = onEveryDesktop;
     for (const auto& [snip, pin] : pins_) {
         pin.window->setOnEveryDesktop(onEveryDesktop);
+    }
+}
+
+void Pins::setFrame(const PinFrame& frame) {
+    frame_ = frame;
+    for (const auto& [snip, pin] : pins_) {
+        pin.window->setFrame(frame);
     }
 }
 

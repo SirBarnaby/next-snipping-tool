@@ -4,6 +4,7 @@
 #include "core/PinShape.h"
 #include "core/Rect.h"
 #include "ui/PinFace.h"
+#include "ui/PinShadow.h"
 #include "win/Handle.h"
 #include "win/WindowsLook.h"
 
@@ -32,6 +33,7 @@ public:
         std::wstring name;  // for Narrator
         bool onEveryDesktop = true;
         bool plays = false;  // its picture changes many times a second
+        PinFrame frame = {};
         bool unseen = false;  // for tests: never reaches the screen
     };
 
@@ -46,12 +48,16 @@ public:
     void setPicture(std::shared_ptr<const Image> picture);
     void setLook(const WindowsLook& look);
     void setOnEveryDesktop(bool onEveryDesktop);
+    void setFrame(const PinFrame& frame);
     // For someone who pins it again and may have lost sight of it. It stays where it was put.
     void bringForward();
     void toRealSize();
 
     [[nodiscard]] HWND window() const noexcept { return window_; }
     [[nodiscard]] const PinShape& shape() const noexcept { return shape_; }
+    [[nodiscard]] bool canHaveBorder() const noexcept { return isWhole_; }
+    // Null without one.
+    [[nodiscard]] HWND shadow() const noexcept { return shadow_ ? shadow_->window() : nullptr; }
     [[nodiscard]] const std::shared_ptr<const Image>& picture() const noexcept { return picture_; }
 
 private:
@@ -60,12 +66,15 @@ private:
     void scroll(int delta, bool fades, Point at);
     [[nodiscard]] int edge() const;  // how wide the line around it is, on each side
     void draw();
+    void drawShadow();
     void placeWindow() const;
 
     Events events_;
     std::shared_ptr<const Image> picture_;
     bool isWhole_ = true;  // nothing of it is see-through, so it gets a line around it
     bool plays_;
+    bool isUnseen_;
+    PinFrame frame_;
     Rect snipped_;
     PinShape shape_;
     std::vector<Rect> screens_;  // as they were last
@@ -74,6 +83,7 @@ private:
     Owned<HWND, DestroyWindow> owner_;  // takes the pin with it
     HWND window_ = nullptr;
     std::unique_ptr<PinFace> face_;
+    std::unique_ptr<PinShadow> shadow_;
     std::optional<Point> held_;  // where on the desktop the button went down
     std::optional<Point> dragged_;  // from its corner to the pointer, once it has moved
     int scrolled_ = 0;              // what is left of a step

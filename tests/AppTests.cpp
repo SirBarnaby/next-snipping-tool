@@ -1318,6 +1318,23 @@ void pinsSnips() {
     tested.wanted = L"Edit";
     tested.app.openPinMenu(gif, {});
     CHECK(tested.opened.back() == L"editor 9");
+    // What is around one is around all of them, and it is remembered.
+    const auto edgeOf = [&](SnipNumber pin) {
+        const ui::PinWindow& window = *tested.app.pins().find(pin);
+        RECT outside{};
+        GetWindowRect(window.window(), &outside);
+        return window.shape().area().left - outside.left;
+    };
+    const auto thin = edgeOf(first);
+    CHECK(tested.app.pins().find(first)->shadow() && tested.app.pins().find(gif)->shadow());
+    tested.wanted = L"Thick";
+    tested.app.openPinMenu(first, {});
+    tested.wanted = L"Shadow";
+    tested.app.openPinMenu(gif, {});
+    CHECK(edgeOf(first) > thin && edgeOf(gif) == 0);  // that one can be seen through
+    CHECK(!tested.app.pins().find(first)->shadow() && !tested.app.pins().find(gif)->shadow());
+    const Settings kept = SettingsStore(place.places().registry).load();
+    CHECK(kept.pinBorder == 4 && !kept.pinShadow);
     tested.wanted = L"Close all pins";
     tested.app.openPinMenu(first, {});
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }));

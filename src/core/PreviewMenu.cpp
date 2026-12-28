@@ -1,5 +1,6 @@
 #include "core/PreviewMenu.h"
 
+#include "core/Settings.h"
 #include "text/Text.h"
 
 namespace snip {
@@ -25,6 +26,10 @@ std::vector<PreviewItem> previewMenu(bool hasSnip, bool isSaved, bool canRead) {
     return items;
 }
 
+std::wstring borderName(int width) {
+    return std::wstring(text(width == 0 ? Text::NoBorder : width == 1 ? Text::ThinBorder : width == 2 ? Text::MediumBorder : Text::ThickBorder));
+}
+
 std::vector<PinItem> pinMenu(const PinFacts& facts) {
     using Do = PinItem::Do;
     std::vector<PinItem> items;
@@ -43,6 +48,15 @@ std::vector<PinItem> pinMenu(const PinFacts& facts) {
     if (!facts.isActualSize) {
         add(Do::ActualSize, Text::ActualSize);
     }
+    if (facts.canHaveBorder) {
+        add(Do::Border, Text::PinBorder).startsGroup = true;
+        for (const int width : pinBorders()) {
+            items.push_back({.what = Do::Border, .words = borderName(width), .number = width, .isChosen = facts.frame.border == width, .isInside = true});
+        }
+    }
+    PinItem& shadow = add(Do::Shadow, Text::PinShadow);
+    shadow.isChosen = facts.frame.hasShadow;
+    shadow.startsGroup = !facts.canHaveBorder;
     add(Do::Close, Text::Close).startsGroup = true;
     if (facts.pins > 1) {
         add(Do::CloseAll, Text::CloseAllPins);

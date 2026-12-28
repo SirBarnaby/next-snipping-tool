@@ -43,6 +43,8 @@ PinWindow::PinWindow(PinPainter& painter, Events events, std::shared_ptr<const I
       picture_(std::move(picture)),
       isWhole_(picture_->isOpaque()),
       plays_(options.plays),
+      isUnseen_(options.unseen),
+      frame_(options.frame),
       snipped_(snipped),
       shape_(snipped),
       screens_(screens()),
@@ -104,7 +106,14 @@ void PinWindow::setPicture(std::shared_ptr<const Image> picture) {
 }
 
 void PinWindow::setLook(const WindowsLook& look) {
-    if (std::exchange(look_, look).accent != look.accent) {
+    const WindowsLook before = std::exchange(look_, look);
+    if (before.accent != look.accent || before.highContrast != look.highContrast) {
+        draw();
+    }
+}
+
+void PinWindow::setFrame(const PinFrame& frame) {
+    if (std::exchange(frame_, frame) != frame) {
         draw();
     }
 }
@@ -117,6 +126,8 @@ void PinWindow::setOnEveryDesktop(bool onEveryDesktop) {
         ShowWindow(window_, SW_HIDE);
         SetWindowLongPtrW(window_, GWL_EXSTYLE, style);
         ShowWindow(window_, SW_SHOWNOACTIVATE);
+        shadow_.reset();  // it has to be on the same desktops
+        drawShadow();
     }
 }
 
@@ -135,12 +146,33 @@ void PinWindow::toRealSize() {
 }
 
 int PinWindow::edge() const {
-    return isWhole_ ? look::DoubleOutline::wholeWidth(look::scaled(look::LineWidth, GetDpiForWindow(window_))) : 0;
+    return isWhole_ && frame_.border > 0 ? look::DoubleOutline::wholeWidth(look::scaled(frame_.border, GetDpiForWindow(window_))) : 0;
 }
 
 void PinWindow::draw() {
     isDrawn_ = true;
     face_->draw(shape_, edge(), look_.accent);
+    drawShadow();
+}
+
+void PinWindow::drawShadow() {
+    constexpr std::int64_t MostPixels = 9'000'000;  // a 4K screen has a little less, and around more nobody sees it
+    const Rect area = shape_.area();
+    const int width = area.width() + 2 * edge();
+    const int height = area.height() + 2 * edge();
+    // Windows gives none in high contrast.
+    if (!frame_.hasShadow || look_.highContrast || std::int64_t{width} * height > MostPixels) {
+        shadow_.reset();
+        return;
+    }
+    try {
+        if (!shadow_) {
+            shadow_ = std::make_unique<PinShadow>(window_, isUnseen_);
+        }
+        shadow_->draw(width, height, isWhole_ ? nullptr : picture_, shape_.opacity());
+    } catch (const std::exception&) {
+        shadow_.reset();  // too little memory. The pin itself matters more
+    }
 }
 
 void PinWindow::placeWindow() const {
@@ -156,6 +188,9 @@ void PinWindow::scroll(int delta, bool fades, Point at) {
     if (steps != 0 && fades) {
         shape_.fadeBy(steps);
         face_->fade(shape_);
+        if (shadow_) {
+            shadow_->fade(shape_.opacity());
+        }
     } else if (steps != 0) {
         const Rect before = shape_.area();
         shape_.zoomBy(steps, at);
@@ -255,6 +290,11 @@ LRESULT PinWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             return 0;
         }
         case WM_CLOSE: events_.closed(); return 0;
+        case WM_WINDOWPOSCHANGED:
+            if (shadow_) {
+                shadow_->follow();
+            }
+            return DefWindowProcW(window_, message, wide, data);
         case WM_PAINT:
             ValidateRect(window_, nullptr);
             face_->repair();

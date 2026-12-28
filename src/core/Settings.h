@@ -50,6 +50,8 @@ struct Settings {
     bool explorerMenu = true;  // "Save snips here"
 
     bool pinOnEveryDesktop = true;
+    int pinBorder = 1;  // 0 for none
+    bool pinShadow = true;
     bool keepSnipsForADay = true;
 
     Shortcut takeKeys{.key = 'S', .win = true, .shift = true};
@@ -80,6 +82,9 @@ struct ShortcutSetting {
 // Which other one is on and has these keys, or nothing. Two can't have the same.
 [[nodiscard]] Shortcut Settings::* otherWithSameKeys(const Settings& settings, Shortcut Settings::* one,
                                                      const Shortcut& keys) noexcept;
+
+// How wide the line around a pin can be, from none to thick.
+[[nodiscard]] std::span<const int> pinBorders() noexcept;
 
 // The rates that fit GIF's hundredths of a second evenly.
 [[nodiscard]] std::span<const int> gifRates() noexcept;

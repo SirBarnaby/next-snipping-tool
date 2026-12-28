@@ -3,6 +3,7 @@
 #include "controls/Parts.h"
 
 #include "core/FileNames.h"
+#include "core/PreviewMenu.h"
 #include "core/Saving.h"
 #include "text/Text.h"
 #include "ui/Paint.h"
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace snip {
@@ -308,7 +310,18 @@ void SettingsWindow::add(const Panel& page, const PageRow& row) {
         case Kind::Switch: addSwitch(page, row); break;
         case Kind::TwoChoices: addTwoChoices(page, row); break;
         case Kind::Look: addLooks(page); break;
-        case Kind::GifRate: addGifRate(page, row); break;
+        case Kind::GifRate: {
+            std::vector<std::wstring> names;
+            std::ranges::transform(gifRates(), std::back_inserter(names), [](int rate) { return std::to_wstring(rate); });
+            addChoice(page, row, &Settings::gifFramesPerSecond, gifRates(), names);
+            break;
+        }
+        case Kind::PinBorder: {
+            std::vector<std::wstring> names;
+            std::ranges::transform(pinBorders(), std::back_inserter(names), borderName);
+            addChoice(page, row, &Settings::pinBorder, pinBorders(), names);
+            break;
+        }
         case Kind::Shortcut: addShortcut(page, row); break;
         case Kind::StartAtSignIn: {
             const ToggleSwitch toggle = makeSwitch(row.label, doors_.startsAtSignIn());
@@ -407,28 +420,31 @@ void SettingsWindow::chooseLook(Look look) {
     change([&](Settings& settings) { applyLook(settings, look); });
 }
 
-void SettingsWindow::addGifRate(const Panel& page, const PageRow& row) {
+void SettingsWindow::addChoice(const Panel& page, const PageRow& row, int Settings::* value, std::span<const int> allowed,
+                               const std::vector<std::wstring>& names) {
     ComboBox list;
     list.Header(winrt::box_value(words(row.label)));
     list.MinWidth(sizes::Choice);
-    for (const int rate : gifRates()) {
-        list.Items().Append(winrt::box_value(winrt::to_hstring(rate)));
+    for (const std::wstring& name : names) {
+        list.Items().Append(winrt::box_value(winrt::hstring(name)));
     }
-    list.SelectionChanged([this](const auto& sender, const auto&) {
+    list.SelectionChanged([this, value, allowed](const auto& sender, const auto&) {
         const int place = sender.template as<ComboBox>().SelectedIndex();
-        if (place >= 0 && gifRates()[static_cast<std::size_t>(place)] != settings_.gifFramesPerSecond) {
-            change([&](Settings& settings) { settings.gifFramesPerSecond = gifRates()[static_cast<std::size_t>(place)]; });
+        if (place >= 0 && allowed[static_cast<std::size_t>(place)] != settings_.*value) {
+            change([&](Settings& settings) { settings.*value = allowed[static_cast<std::size_t>(place)]; });
         }
     });
-    refreshers_.push_back([this, list] {
-        const auto found = std::ranges::find(gifRates(), settings_.gifFramesPerSecond);
-        list.SelectedIndex(static_cast<int>(found - gifRates().begin()));
+    refreshers_.push_back([this, list, value, allowed] {
+        const auto found = std::ranges::find(allowed, settings_.*value);
+        list.SelectedIndex(static_cast<int>(found - allowed.begin()));
     });
     StackPanel both;
     both.Spacing(sizes::AboveHelp);
     both.Children().Append(list);
-    both.Children().Append(write(words(*row.help), look::font::Small, true));
-    xaml::Automation::AutomationProperties::SetHelpText(list, words(*row.help));
+    if (row.help) {
+        both.Children().Append(write(words(*row.help), look::font::Small, true));
+        xaml::Automation::AutomationProperties::SetHelpText(list, words(*row.help));
+    }
     page.Children().Append(both);
     lists_.push_back(list);
 }

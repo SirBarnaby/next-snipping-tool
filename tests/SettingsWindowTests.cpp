@@ -295,6 +295,14 @@ void theRest(Tested& tested) {
     tested.reset();
     CHECK(tested.other.load().gifFramesPerSecond == 20 && tested.window.lists()[0].SelectedIndex() == 1);
 
+    tested.window.showPage(SettingsPage::Pins);
+    tested.handle();
+    CHECK(tested.window.lists().size() == 1 && tested.window.lists()[0].SelectedIndex() == 1);
+    tested.window.lists()[0].SelectedIndex(3);
+    CHECK(tested.other.load().pinBorder == 4);
+    tested.reset();
+    CHECK(tested.other.load().pinBorder == 1 && tested.window.lists()[0].SelectedIndex() == 1);
+
     tested.window.showPage(SettingsPage::About);
     CHECK(tested.buttons(Text::ResetPage).empty());
     tested.press(Text::CopyDetails);

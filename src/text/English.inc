@@ -204,6 +204,13 @@ SNIP_TEXT(Settings, L"Settings")
 // Pins, right-click menu
 SNIP_TEXT(ActualSize, L"Actual size")
 SNIP_TEXT(CloseAllPins, L"Close all pins")
+// Here and in the settings
+SNIP_TEXT(PinBorder, L"Border")
+SNIP_TEXT(NoBorder, L"None")
+SNIP_TEXT(ThinBorder, L"Thin")
+SNIP_TEXT(MediumBorder, L"Medium")
+SNIP_TEXT(ThickBorder, L"Thick")
+SNIP_TEXT(PinShadow, L"Shadow")
 
 // Drawing on a snip. "Snip" is what Narrator calls the picture
 SNIP_TEXT(SnipName, L"Snip")
@@ -300,6 +307,7 @@ SNIP_TEXT(UseAccentHelp, L"When off, lines are white.")
 SNIP_TEXT(SampleFolder, L"Client work")
 SNIP_TEXT(ButtonsGroup, L"Buttons")
 SNIP_TEXT(PinEverywhere, L"Show on every desktop")
+SNIP_TEXT(PinShadowHelp, L"A faint one, as windows have it.")
 SNIP_TEXT(PinsHelp, L"Scroll to zoom. Ctrl+scroll to fade. Double-click to close.")
 SNIP_TEXT(GifPointer, L"Show pointer")
 SNIP_TEXT(GifPointerHelp, L"You can change this later for each GIF.")

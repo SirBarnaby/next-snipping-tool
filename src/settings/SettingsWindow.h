@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -72,7 +73,8 @@ private:
     void addSwitch(const Panel& page, const PageRow& row);
     void addTwoChoices(const Panel& page, const PageRow& row);
     void addLooks(const Panel& page);
-    void addGifRate(const Panel& page, const PageRow& row);
+    void addChoice(const Panel& page, const PageRow& row, int Settings::* value, std::span<const int> allowed,
+                   const std::vector<std::wstring>& names);
     void addShortcut(const Panel& page, const PageRow& row);
     void refreshShortcut(const ShortcutRow& row, std::optional<Text> help) const;
     void switchShortcut(Shortcut Settings::* which, bool on);

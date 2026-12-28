@@ -8,6 +8,14 @@
 
 namespace snip {
 
+// What is around a pin.
+struct PinFrame {
+    int border = 1;  // how wide the line in the accent color is, or 0 for none
+    bool hasShadow = true;
+
+    friend bool operator==(const PinFrame&, const PinFrame&) = default;
+};
+
 // Where a pin is, how large and how faded. It starts exactly where it was snipped, at its real
 // size, so that at first nothing seems to change.
 class PinShape {

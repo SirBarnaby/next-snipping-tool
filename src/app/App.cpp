@@ -1041,6 +1041,8 @@ void App::openPinMenu(SnipNumber snip, POINT at) {
     const auto items = pinMenu({.isPlaying = pins_.isPlaying(snip),
                                 .canEdit = canEdit(snip),
                                 .isActualSize = window->shape().isRealSize(),
+                                .canHaveBorder = window->canHaveBorder(),
+                                .frame = {.border = settings_.pinBorder, .hasShadow = settings_.pinShadow},
                                 .pins = pins_.count()});
     const bool hadFocus = GetForegroundWindow() == window->window();
     const auto chosen = doors_.showMenu(at, linesOf(items));
@@ -1057,6 +1059,14 @@ void App::openPinMenu(SnipNumber snip, POINT at) {
         case Do::Pause:
         case Do::Play: pins_.playOrPause(snip); return;
         case Do::ActualSize: pins_.toRealSize(snip); return;
+        case Do::Border:
+            changeSettings([width = items[*chosen].number](Settings& settings) { settings.pinBorder = width; });
+            showLook();
+            return;
+        case Do::Shadow:
+            changeSettings([](Settings& settings) { settings.pinShadow = !settings.pinShadow; });
+            showLook();
+            return;
         // Not at once, because this comes from inside a message to the pin.
         case Do::Close:
             inbox_.add([this, snip] {
@@ -1285,6 +1295,7 @@ void App::showLook() {
     preview_.setLook(look_.look(), lookOf(settings_) == Look::LikeWindows);
     pins_.setLook(look_.look());
     pins_.setOnEveryDesktop(settings_.pinOnEveryDesktop);
+    pins_.setFrame({.border = settings_.pinBorder, .hasShadow = settings_.pinShadow});
 }
 
 void App::pressed(Button button) {
@@ -1465,8 +1476,12 @@ void App::saveLast() {
 }
 
 void App::showPanel(bool shown) {
+    changeSettings([shown](Settings& settings) { settings.showPanel = shown; });
+}
+
+void App::changeSettings(const std::function<void(Settings&)>& how) {
     const Settings before = settings_;
-    settings_.showPanel = shown;
+    how(settings_);
     store_.save(settings_, before);
 }
 

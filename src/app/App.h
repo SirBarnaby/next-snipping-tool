@@ -300,6 +300,7 @@ private:
     void releaseUnneeded();
     void dropPictures();
     [[nodiscard]] SnipNumber addGif(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where);
+    void changeSettings(const std::function<void(Settings&)>& how);
     void showLook();
     void refreshTray();
     void keepFolders();

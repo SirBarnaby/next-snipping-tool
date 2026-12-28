@@ -159,6 +159,60 @@ void looksLikeTheSnip() {
     CHECK(before > 0 && atEdge.pin.shape().area().right > 0);
 }
 
+void changesWhatIsAroundIt() {
+    Tested tested;
+    const auto edge = [&] { return tested.pin.shape().area().left - tested.window().left; };
+    const int line = look::scaled(1, GetDpiForWindow(tested.pin.window()));
+    CHECK(edge() == line + 2);
+    tested.pin.setFrame({.border = 4});
+    CHECK(edge() == 4 * line + 2 && (tested.pin.shape().area() == Snipped));  // it grows outward only
+    tested.pin.setFrame({.border = 0});
+    CHECK(tested.window() == Snipped);
+
+    // The shadow lies right below it and goes with it, and clicks go through.
+    HWND const shadow = tested.pin.shadow();
+    const auto place = [](HWND window) {
+        RECT area{};
+        GetWindowRect(window, &area);
+        return Rect{area.left, area.top, area.right, area.bottom};
+    };
+    const auto isAround = [&] {
+        const Rect outer = place(tested.pin.shadow());
+        const Rect inner = tested.window();
+        const int margin = inner.left - outer.left;
+        return margin > 0 && outer == Rect{inner.left - margin, inner.top - margin, inner.right + margin, inner.bottom + margin};
+    };
+    CHECK(shadow && IsWindowVisible(shadow) && isAround() && GetWindow(tested.pin.window(), GW_HWNDNEXT) == shadow);
+    const auto style = GetWindowLongPtrW(shadow, GWL_EXSTYLE);
+    CHECK((style & WS_EX_TRANSPARENT) != 0 && (style & WS_EX_LAYERED) != 0 && (style & WS_EX_NOACTIVATE) != 0 && (style & WS_EX_TOOLWINDOW) != 0);
+    tested.send(WM_KEYDOWN, VK_RIGHT);
+    CHECK(tested.window().left == Snipped.left + 1 && isAround());
+    tested.send(WM_KEYDOWN, VK_ADD);
+    CHECK(!tested.pin.shape().isRealSize() && isAround());
+    const Tested other;  // comes above both
+    CHECK(GetWindow(tested.pin.window(), GW_HWNDNEXT) == shadow);
+    tested.pin.bringForward();
+    CHECK(GetWindow(tested.pin.window(), GW_HWNDNEXT) == shadow);
+    HWND below = shadow;  // windows of other programs may lie between them
+    while (below && below != other.pin.window()) {
+        below = GetWindow(below, GW_HWNDNEXT);
+    }
+    CHECK(below);
+
+    tested.pin.setOnEveryDesktop(false);
+    CHECK(tested.pin.shadow() && (GetWindowLongPtrW(tested.pin.shadow(), GWL_EXSTYLE) & WS_EX_TOOLWINDOW) == 0 && isAround());
+    tested.pin.setFrame({.border = 1, .hasShadow = false});
+    CHECK(!tested.pin.shadow());
+    tested.pin.setFrame({});
+    WindowsLook contrast = readWindowsLook();
+    contrast.highContrast = true;
+    tested.pin.setLook(contrast);
+    CHECK(!tested.pin.shadow());
+
+    Tested freeform(plain(0x00000000));  // nothing around it but the shadow
+    CHECK(!freeform.pin.canHaveBorder() && freeform.window() == Snipped && freeform.pin.shadow());
+}
+
 // What is really there, on every kind of machine.
 void isDrawnAtOnce() {
     const Tested tested(plain(0xFF336699));
@@ -260,6 +314,7 @@ int main() {
     coversExactlyWhatWasSnipped();
     movesZoomsAndFades();
     looksLikeTheSnip();
+    changesWhatIsAroundIt();
     isDrawnAtOnce();
     looksTheSameWhenItPlays();
     saysHowQuickItIs();

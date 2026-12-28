@@ -29,6 +29,8 @@ template <typename Item>
         MenuLine& line = lines.emplace_back(MenuLine{.words = item.words, .isChosen = item.isChosen, .startsGroup = item.startsGroup});
         if constexpr (requires { item.isInside; }) {
             line.isInside = item.isInside;
+        }
+        if constexpr (requires { item.picture; }) {
             line.picture = item.picture;
         }
     }

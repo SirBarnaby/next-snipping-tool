@@ -117,13 +117,17 @@ void pinsOne(const Journey& journey) {
     drag(middle, {middle.x + 200, middle.y + 100});
     const Rect moved = placeOf(pin);
     expect(moved.left == place.left + 200 && moved.top == place.top + 100, "it can be dragged");
+    HWND const shadow = seenWindow(L"SnippingPinShadow");
+    const Rect around = shadow ? placeOf(shadow) : Rect{};
+    expect(around.left < moved.left && around.right - moved.right == moved.left - around.left && around.bottom - moved.bottom == moved.top - around.top,
+           "and its shadow goes with it");
     // It is part of the screen, so it is in the next snip.
     const auto before = journey.filesIn(journey.saved).size();
-    const Rect around{area.left + 250, area.top + 150, area.left + 450, area.top + 250};
-    journey.take(around);
+    const Rect overIt{area.left + 250, area.top + 150, area.left + 450, area.top + 250};
+    journey.take(overIt);
     if (journey.waitForFiles(before + 1, journey.saved) == before + 1) {
         const auto picture = journey.pictureIn(journey.filesIn(journey.saved).back());
-        const Rect shows = around.moved(-200, -100);
+        const Rect shows = overIt.moved(-200, -100);
         expect(picture && isCutFrom(*picture, shows), "and is in the next snip");
     } else {
         expect(false, "a snip over a pin is saved");
@@ -677,7 +681,7 @@ void usesAnotherDesktop(const Journey& journey) {
     expect(title[0] != 0 && buttons.empty(), "without a place in the taskbar");
     {
         const OtherDesktop other;
-        expect(!isPinThere(), "and not on another");
+        expect(!isPinThere() && !seenWindow(L"SnippingPinShadow"), "and not on another, nor does its shadow");
     }
     expect(isOnTheFirst() && isPinThere(), "and there again on the first one");
     store.save(everywhere, onlyHere);

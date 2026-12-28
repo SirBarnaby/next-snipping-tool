@@ -1,4 +1,4 @@
-// Draws the preview in each of its states, the toolbar, the panel, the pointer and the recording bar into
+// Draws the preview in each of its states, the toolbar, the panel, the pointer, pins and the recording bar into
 // PNG files, to judge their look by eye.
 //
 //   Pictures <folder>
@@ -7,13 +7,18 @@
 
 #include "core/Saving.h"
 #include "core/Settings.h"
+#include "core/Shadow.h"
+#include "files/Disk.h"
 #include "files/Png.h"
 #include "recorder/BarPaint.h"
 #include "theme/AccentLine.h"
 #include "ui/Paint.h"
+#include "ui/PinFace.h"
 #include "ui/Sample.h"
 #include "win/CrossPointer.h"
 
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -268,6 +273,55 @@ void saveBars(const std::filesystem::path& file) {
     probe::savePng(*factory.Get(), *page.Get(), file.c_str());
 }
 
+// Pins with each border, with their shadow and without, over a light, a middle and a dark window.
+void savePins(const std::filesystem::path& file) {
+    constexpr int Width = 240;
+    constexpr int Height = 150;
+    constexpr int Beside = 60;
+    constexpr ShadowStyle Soft{.blur = look::pin::ShadowBlur, .down = look::pin::ShadowDown, .strength = look::pin::ShadowStrength};
+    constexpr std::array<std::uint32_t, 3> Behind{0xFFFFFF, 0x7A8794, 0x1F1F1F};
+    const auto borders = pinBorders();
+    Fonts fonts;
+    const int across = static_cast<int>(borders.size()) * 2 * (Width + Beside) + Beside;
+    const int along = static_cast<int>(Behind.size()) * (Height + Beside);
+    Image page(static_cast<std::uint32_t>(across), static_cast<std::uint32_t>(along));
+    // What is drawn has its alpha multiplied in.
+    const auto put = [&page](const Image& picture, int left, int top) {
+        for (std::uint32_t y = 0; y < picture.height(); ++y) {
+            const auto from = picture.row(y);
+            const auto to = page.row(static_cast<std::uint32_t>(top) + y).subspan(static_cast<std::size_t>(left) * 4, from.size());
+            for (std::size_t i = 0; i < from.size(); ++i) {
+                const int alpha = std::to_integer<int>(from[i / 4 * 4 + 3]);
+                to[i] = static_cast<std::byte>(std::min(255, std::to_integer<int>(from[i]) + std::to_integer<int>(to[i]) * (255 - alpha) / 255));
+            }
+        }
+    };
+    int top = Beside / 2;
+    for (std::size_t i = 0; i < Behind.size(); ++i) {
+        auto* const pixels = reinterpret_cast<std::uint32_t*>(page.pixels().data());
+        const std::size_t part = page.pixels().size() / 4 / Behind.size();
+        std::fill_n(pixels + i * part, part, 0xFF000000U | Behind[i]);
+        int left = Beside;
+        for (const int border : borders) {
+            for (const bool hasShadow : {false, true}) {
+                const int edge = border > 0 ? look::DoubleOutline::wholeWidth(border) : 0;
+                const Size whole{Width + 2 * edge, Height + 2 * edge};
+                if (hasShadow) {
+                    put(shadowOf(whole.width, whole.height, Soft), left - edge - Soft.margin(), top - edge - Soft.margin());
+                }
+                put(drawImage(whole, fonts,
+                              [&](const Canvas& canvas, ID2D1RenderTarget& target) {
+                                  paintPin(canvas, target, toBitmap(target, samplePage(Width, Height)).Get(), {Width, Height}, edge, look::rgb(0x0078D7));
+                              }),
+                    left - edge, top - edge);
+                left += Width + Beside;
+            }
+        }
+        top += Height + Beside;
+    }
+    probe::require(files::writeNew(file.wstring(), files::toPng(page)) == ERROR_SUCCESS ? S_OK : E_FAIL, "writing the pins");
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -321,6 +375,7 @@ int wmain(int argc, wchar_t** argv) {
         saveToolbars(folder / L"toolbar-and-panel.png");
         saveCrosses(folder / L"pointer.png");
         saveBars(folder / L"recording-bar.png");
+        savePins(folder / L"pins.png");
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;
