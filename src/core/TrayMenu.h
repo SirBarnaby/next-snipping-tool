@@ -19,7 +19,7 @@ struct TrayItem {
         ShowWaiting,
         NewSnip,
         ClipboardOnly,
-        Folder,  // `number` is 1 to 9
+        Folder,  // `number` is 1 to 9, or 0 for the last one that was in use
         ChooseFolder,
         Recent,  // `number` is that of the snip. The line that opens the list has none
         Settings,
@@ -45,6 +45,7 @@ struct TrayState {
     std::vector<NumberedFolder> folders;
     std::optional<std::wstring> chosen;  // the name of the folder in use, which may have no number
     std::optional<int> chosenNumber;
+    std::optional<std::wstring> lastUsed;  // the one before, if it has no number: the way back to it
     std::size_t waiting = 0;         // snips and GIFs that are not saved yet
     std::vector<TrayItem> recorder;  // what the recorder offers while it records. It comes first
     std::vector<RecentLine> recent;  // only for a menu that is about to open

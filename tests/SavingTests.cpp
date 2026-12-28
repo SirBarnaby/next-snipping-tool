@@ -248,7 +248,7 @@ void offersOnlySnipsTakenAfterStopping() {
     saving.choose({});
     CHECK(shown(saving) == L"Saving stopped | Undo, Open folder");
     CHECK(saving.saveTheseToo().empty());
-    CHECK((saving.saveLast() == SaveJob{1, Screenshots}));  // the shortcut still knows it
+    CHECK((saving.saveLast() == SaveJob{1, ClientWork}));  // the shortcut still knows it, and the folder
 }
 
 void hidesOnlyWhatIsSwitchedOff() {

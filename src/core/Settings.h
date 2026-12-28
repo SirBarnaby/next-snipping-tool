@@ -109,6 +109,9 @@ struct FolderSettings {
     std::wstring chosen;                      // empty means the clipboard only
     std::wstring lastUsed;
 
+    // Gives it the lowest number that is free. False if it has one, or all are taken.
+    bool add(const std::wstring& path);
+
     friend bool operator==(const FolderSettings&, const FolderSettings&) = default;
 };
 

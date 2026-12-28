@@ -54,6 +54,7 @@ void Saving::choose(std::optional<Folder> folder) {
     }
     const auto before = std::exchange(chosen_, std::move(folder));
     if (chosen_) {
+        lastUsed_ = *chosen_;  // also if it is let go again before the next snip
         showing_ = Showing::Nothing;  // the next snip opens a new card
         return;
     }

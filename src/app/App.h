@@ -136,6 +136,9 @@ public:
 
 
     void chooseFolder(std::optional<Folder> folder);
+    // One that was picked to be used from now on. It gets a number, so that it stays in the menus.
+    void addFolder(const Folder& folder);
+    void chooseLastFolder() { chooseFolder(saving_.lastUsed()); }
     // 0 is the clipboard only. False if no folder has this number, and then nothing has changed.
     bool chooseNumber(int number);
     void saveLast();

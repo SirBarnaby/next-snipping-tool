@@ -205,6 +205,8 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
         case ViewItem::Do::Folder:
             if (item.number != 0) {
                 app_.later([this, number = item.number] { app_.chooseNumber(number); });
+            } else if (!item.isChosen) {
+                app_.later([this] { app_.chooseLastFolder(); });
             }
             return;
         case ViewItem::Do::ExplorerFolder: app_.later([this] { doWish({.what = Do::ExplorerFolder}); }); return;
@@ -213,7 +215,7 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
             setHearing(false);
             takeForeground(owner);
             if (const auto path = pickFolder(owner)) {
-                app_.later([this, folder = folderAt(*path)] { app_.chooseFolder(folder); });
+                app_.later([this, folder = folderAt(*path)] { app_.addFolder(folder); });
             }
             return;
         case ViewItem::Do::Recent:

@@ -577,11 +577,8 @@ void SettingsWindow::addFolders(const Panel& page) {
     list.Spacing(sizes::BetweenFolders);
     page.Children().Append(list);
     Button add = addButton(page, Text::AddFolder, [this] {
-        const auto free = std::ranges::find_if(folders_.numbered, &std::wstring::empty);
-        const auto picked = free == folders_.numbered.end() ? std::nullopt : doors_.pickFolder();
-        if (picked && std::ranges::find(folders_.numbered, *picked) == folders_.numbered.end()) {
-            const auto place = static_cast<std::size_t>(free - folders_.numbered.begin());
-            changeFolders([&](FolderSettings& folders) { folders.numbered[place] = *picked; });
+        if (const auto picked = doors_.pickFolder()) {
+            changeFolders([&](FolderSettings& folders) { folders.add(*picked); });
         }
     });
     refreshers_.push_back([this, list, add] {

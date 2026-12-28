@@ -1399,6 +1399,15 @@ void App::chooseFolder(std::optional<Folder> folder) {
     update();
 }
 
+void App::addFolder(const Folder& folder) {
+    FolderSettings now = folders_;
+    if (now.add(folder.path)) {
+        store_.saveFolders(now, folders_);
+        folders_ = std::move(now);
+    }
+    chooseFolder(folder);
+}
+
 bool App::chooseNumber(int number) {
     if (number == 0) {
         chooseFolder(std::nullopt);
@@ -1522,6 +1531,10 @@ TrayState App::trayState() const {
             state.chosenNumber = static_cast<int>(found - folders_.numbered.begin()) + 1;
         }
     }
+    if (const Folder& last = saving_.lastUsed();
+        saving_.chosen() != last && std::ranges::find(folders_.numbered, last.path) == folders_.numbered.end()) {
+        state.lastUsed = last.name;
+    }
     state.waiting = saving_.waiting();
     state.recorder = doors_.recorder.trayLines();
     return state;
@@ -1550,10 +1563,16 @@ void App::trayChosen(const TrayItem& item) {
             return;
         case Do::NewSnip: doors_.startSnip(); return;
         case Do::ClipboardOnly: chooseFolder(std::nullopt); return;
-        case Do::Folder: (void)chooseNumber(item.number > 0 ? item.number : 10); return;  // without one it is in use already
+        case Do::Folder:
+            if (item.number > 0) {
+                (void)chooseNumber(item.number);
+            } else if (!item.isChosen) {
+                chooseLastFolder();
+            }
+            return;
         case Do::ChooseFolder:
             if (const auto folder = pickFolder()) {
-                chooseFolder(*folder);
+                addFolder(*folder);
             }
             return;
         case Do::Recent: bringBack(static_cast<SnipNumber>(item.number)); return;

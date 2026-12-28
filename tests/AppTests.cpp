@@ -374,6 +374,23 @@ void followsTheSettings() {
     CHECK(tested.app.chooseNumber(0));
     CHECK(!tested.app.saving().chosen());
 
+    // One that is picked in a menu stays there when it is not in use any more.
+    tested.picked = place.at(L"Client work");
+    tested.app.trayChosen({.what = TrayItem::Do::ChooseFolder});
+    CHECK(tested.app.saving().chosen() == place.at(L"Client work") && tested.app.trayState().chosenNumber == 1);
+    tested.app.trayChosen({.what = TrayItem::Do::ClipboardOnly});
+    CHECK(!tested.app.saving().chosen() && tested.app.trayState().folders.size() == 2 && !tested.app.trayState().lastUsed);
+    CHECK(window.loadFolders().numbered[0] == place.at(L"Client work").path);
+    // So does one from File Explorer, without a number and before anything is saved there.
+    tested.app.chooseFolder(place.at(L"Screenshots"));
+    tested.app.trayChosen({.what = TrayItem::Do::Folder, .isChosen = true});
+    CHECK(tested.app.saving().chosen() == place.at(L"Screenshots") && !tested.app.trayState().lastUsed);
+    tested.app.trayChosen({.what = TrayItem::Do::ClipboardOnly});
+    CHECK(tested.app.trayState().lastUsed == L"Screenshots");
+    tested.app.trayChosen({.what = TrayItem::Do::Folder});
+    CHECK(tested.app.saving().chosen() == place.at(L"Screenshots"));
+    tested.app.trayChosen({.what = TrayItem::Do::ClipboardOnly});
+
     HWND app = Link::find(link::Role::App, place.name());
     const Link second(link::Role::Settings, [](const Message&, HWND) { return true; }, place.name());
     CHECK(second.send(app, {.what = What::ComeForward}));  // the app is started a second time

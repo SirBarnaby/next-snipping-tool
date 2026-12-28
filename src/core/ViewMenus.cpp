@@ -13,17 +13,23 @@ std::vector<ViewItem> folderMenu(const TrayState& state, bool isFolderOpen) {
         return items.emplace_back(ViewItem{.what = what, .words = std::move(words) + (key.empty() ? L"" : L"\t" + key)});
     };
     add(Do::ClipboardOnly, std::wstring(text(Text::ClipboardOnly)), L"0").isChosen = !state.chosen;
+    const auto addFolder = [&](const std::wstring& name, const std::wstring& key = {}) -> ViewItem& {
+        const bool isFirst = items.size() == 1;
+        ViewItem& item = add(Do::Folder, name, key);
+        item.startsGroup = isFirst;
+        return item;
+    };
     for (const TrayState::NumberedFolder& folder : state.folders) {
-        ViewItem& item = add(Do::Folder, folder.name, std::to_wstring(folder.number));
+        ViewItem& item = addFolder(folder.name, std::to_wstring(folder.number));
         item.number = folder.number;
         item.isChosen = state.chosen && state.chosenNumber == folder.number;
-        item.startsGroup = &item == &items[1];
     }
     if (state.chosen && !state.chosenNumber) {
         // In use, but without a number. The menu must still say where snips go.
-        ViewItem& item = add(Do::Folder, *state.chosen);
-        item.isChosen = true;
-        item.startsGroup = items.size() == 2;
+        addFolder(*state.chosen).isChosen = true;
+    }
+    if (state.lastUsed) {
+        addFolder(*state.lastUsed);
     }
     if (isFolderOpen) {
         add(Do::ExplorerFolder, std::wstring(text(Text::ExplorerFolder)), L"E").startsGroup = true;

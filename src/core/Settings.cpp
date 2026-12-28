@@ -191,4 +191,13 @@ void saveSettings(const Settings& settings, const Settings& before, const WriteV
     }
 }
 
+bool FolderSettings::add(const std::wstring& path) {
+    const auto free = std::ranges::find_if(numbered, &std::wstring::empty);
+    if (free == numbered.end() || std::ranges::find(numbered, path) != numbered.end()) {
+        return false;
+    }
+    *free = path;
+    return true;
+}
+
 }  // namespace snip
