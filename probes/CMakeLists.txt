@@ -93,3 +93,7 @@ snip_add_probe(AdministratorJourney snip_files snip_link advapi32 dwmapi gdi32 o
 # The installed program on the PC of somebody who has agreed to it. Stops when somebody comes and puts everything
 # back as it was.
 snip_add_probe(LiveJourney snip_files snip_link snip_settings advapi32 dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs wtsapi32)
+
+# How Windows' own notification and snipping bar answer the mouse, in pictures. Refuses to start where
+# somebody works.
+snip_add_probe(WindowsPress snip_files dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowsapp windowscodecs)
