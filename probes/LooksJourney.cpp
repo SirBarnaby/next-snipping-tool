@@ -373,7 +373,7 @@ void drawAndKeep(const Journey& journey, HWND window, const std::wstring& name) 
         choose(tool);
         sleepFor(400);
         keep(journey, std::wstring(L"menu ") + tool + L" " + name, {place.left - 10, place.top - 10, place.right + 10, place.bottom + 230});
-        clickAt({place.left + 60, place.bottom - 50});  // beside the snip
+        clickAt({place.right - 60, place.bottom - 50});  // beside the snip
         sleepFor(400);
     }
     choose(L"Ballpoint pen");  // the next window begins with the last one
@@ -786,12 +786,12 @@ void keepsTheColor(const Journey& journey) {
                 sleepFor(500);
             }
             keep(journey, L"color menu " + name, {place.left - 10, place.top - 10, place.right + 10, place.bottom + 230});
-            clickAt({place.left + 60, place.bottom - 50});  // beside the snip
+            clickAt({place.right - 60, place.bottom - 50});  // beside the snip
             sleepFor(500);
         }
         const int line = (sheet->place.top + sheet->place.bottom) / 2;
         drag({sheet->place.left + 40, line}, {sheet->place.right - 40, line});
-        glideTo({place.left + 60, place.bottom - 50});
+        glideTo({place.right - 60, place.bottom - 50});
         sleepFor(700);
         keep(journey, L"color " + name, place);
         const std::uint32_t color = pixelOf(pictureOfTheScreen(), (sheet->place.left + sheet->place.right) / 2, line);

@@ -537,8 +537,9 @@ public:
                 }
             }
             for (const auto& [path, bytes] : files_) {
-                if (snip::files::readWhole(path) != bytes) {
-                    rewrite(path, bytes);
+                // Somebody else can have it open for a moment, such as a virus scanner.
+                if (snip::files::readWhole(path) != bytes && !waitUntil([&] { return snip::files::writeNew(path, bytes) == ERROR_SUCCESS; }, 5000)) {
+                    say("        %ls can't be put back\n", path.c_str());
                 }
             }
             copySettings(KeptSettings, OurSettings);
@@ -552,14 +553,6 @@ public:
     }
 
 private:
-    static void rewrite(const std::wstring& path, const std::vector<std::byte>& bytes) {
-        const snip::Handle file(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
-        DWORD written = 0;
-        if (file) {
-            WriteFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
-        }
-    }
-
     fs::path program_;
     std::map<std::wstring, std::vector<BYTE>> settings_ = valuesOf(OurSettings);
     Files files_ = filesOf(ownFolder());
