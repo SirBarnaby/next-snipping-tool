@@ -29,11 +29,15 @@ struct Step {
     Length until{};  // from the very beginning
     double value = 0;
     Curve curve;
+
+    friend bool operator==(const Step&, const Step&) = default;
 };
 struct Path {
     double from = 0;
     Step first;
     Step second;  // may be left out
+
+    friend bool operator==(const Path&, const Path&) = default;
 
     [[nodiscard]] constexpr Length lasts() const noexcept { return second.until > first.until ? second.until : first.until; }
     [[nodiscard]] constexpr double to() const noexcept { return second.until > first.until ? second.value : first.value; }
@@ -56,6 +60,26 @@ struct Path {
 };
 [[nodiscard]] double at(const Path& path, Since since) noexcept;
 
+// No motion at all: there at once, and there it stays.
+[[nodiscard]] constexpr Path staysAt(double value) noexcept {
+    return {value, {Length{}, value}};
+}
+
+// A value that goes from one place to the next, and is asked where it is now and then. Any clock will do, as
+// long as it is always the same one.
+class Moving {
+public:
+    // From where the path begins. If it is still on its way, it goes on from wherever it is, so that nothing jumps.
+    // Gives back the path that it really takes.
+    const Path& go(const Path& path, Since now) noexcept;
+    [[nodiscard]] double at(Since now) const noexcept { return motion::at(path_, now - began_); }
+    [[nodiscard]] bool isMoving(Since now) const noexcept { return now - began_ < path_.lasts(); }
+
+private:
+    Path path_;
+    Since began_{};
+};
+
 // The same path in the form in which Windows' compositor takes it: a + b t + c t^2 + d t^3, with t in seconds
 // from where the piece begins. The pieces follow each other without a gap, up to path.lasts().
 struct Piece {
@@ -76,10 +100,12 @@ inline constexpr Path DimmingGoesForFullScreen{1, {Length(50), 0}};
 inline constexpr Path EdgeGoes{1, {Length(100), 0}};  // of the area
 inline constexpr Path ToolbarComes{-1, {Length(350), 0, Slowing}};
 inline constexpr Path ToolbarGoes{0, {Length(250), -1, Gathering}};
-inline constexpr Path ToolbarFades{1, {Length(250), 0}};                       // as the view is closed
+inline constexpr Path ToolbarIsSolid{1, {Length(100), 1}};  // from the start, unless it was just fading
+inline constexpr Path ToolbarFades{1, {Length(250), 0}};    // as the view is closed
 inline constexpr Path ToolbarFadesForArea{1, {Length(50), 1}, {Length(250), 0}};  // as an area is begun
 // All of the screen lights up for a moment when it is snipped as a whole.
 inline constexpr Path Flash{0, {Length(167), 0.4, {0.1, 0, 0.2, 1}}, {Length(300), 0, {0.21, 0, 0, 1}}};
+inline constexpr Path FlashEdge{0, {Length(167), 1, {0.06, 0, 0, 1}}, {Length(300), 0, {0.06, 0, 0, 1}}};
 }  // namespace view
 
 // The card with a snip on it, when it is pressed and clicked. It turns around its middle, in degrees.

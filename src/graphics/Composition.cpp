@@ -1,10 +1,11 @@
 #include "graphics/Composition.h"
 
+#include "win/Clock.h"
+
 #include <dxgi1_2.h>
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <utility>
 
 namespace snip::graphics {
@@ -77,10 +78,18 @@ Composition::Surface Composition::makeColor(look::Color color) const {
     return surface;
 }
 
-void Composition::add(Layer& layer) {
+void Composition::place(Layer& layer, IDCompositionVisual& parent) {
     require(composition_->CreateVisual(&layer.visual), "CreateVisual");
     // Behind no other one, which means on top of all of them.
-    require(root_->AddVisual(layer.visual.Get(), FALSE, nullptr), "AddVisual");
+    require(parent.AddVisual(layer.visual.Get(), FALSE, nullptr), "AddVisual");
+}
+
+void Composition::add(Group& group) {
+    require(composition_->CreateVisual(&group.visual), "CreateVisual");
+    require(composition_->CreateEffectGroup(&group.effect), "CreateEffectGroup");
+    require(group.visual->SetEffect(group.effect.Get()), "SetEffect");
+    require(root_->AddVisual(group.visual.Get(), FALSE, nullptr), "AddVisual");
+    fade(group, motion::staysAt(1));
 }
 
 void Composition::setContent(Layer& layer, IDCompositionSurface* surface) {
@@ -160,52 +169,55 @@ void Composition::crop(Layer& layer, const std::optional<Rect>& part) {
     isNew_ = true;
 }
 
-void Composition::needEffect() {
-    if (!effect_) {
-        require(composition_->CreateEffectGroup(&effect_), "CreateEffectGroup");
-        require(root_->SetEffect(effect_.Get()), "SetEffect");
-    }
-}
-
-void Composition::setOpacity(double opacity) {
-    needEffect();
-    require(effect_->SetOpacity(static_cast<float>(std::clamp(opacity, 0.0, 1.0))), "SetOpacity");
+template <typename Set>
+void Composition::send(const motion::Path& path, Set&& set) {
     isNew_ = true;
+    if (path.lasts() == motion::Length{}) {
+        require(set(static_cast<float>(path.to())), "a number for a property");
+        return;
+    }
+    ComPtr<IDCompositionAnimation> animation;
+    require(composition_->CreateAnimation(&animation), "CreateAnimation");
+    for (const auto& [begins, factors] : motion::piecesOf(path)) {
+        const auto& [a, b, c, d] = factors;
+        require(animation->AddCubic(begins, static_cast<float>(a), static_cast<float>(b), static_cast<float>(c), static_cast<float>(d)), "AddCubic");
+    }
+    require(animation->End(std::chrono::duration<double>(path.lasts()).count(), static_cast<float>(path.to())), "End");
+    require(set(animation.Get()), "an animation for a property");
 }
 
-ComPtr<IDCompositionAnimation> Composition::animation(const motion::Path& path) const {
-    ComPtr<IDCompositionAnimation> made;
-    require(composition_->CreateAnimation(&made), "CreateAnimation");
-    for (const motion::Piece& piece : motion::piecesOf(path)) {
-        const auto& [still, speed, second, third] = piece.factors;
-        require(made->AddCubic(piece.begins, static_cast<float>(still), static_cast<float>(speed), static_cast<float>(second), static_cast<float>(third)),
-                "AddCubic");
-    }
-    require(made->End(std::chrono::duration<double>(path.lasts()).count(), static_cast<float>(path.to())), "End");
+void Composition::fade(Group& group, const motion::Path& opacity) {
+    send(group.opacity.go(opacity, now()), [&](auto value) { return group.effect->SetOpacity(value); });
+}
+
+void Composition::slide(Group& group, const motion::Path& down) {
+    send(group.offset.go(down, now()), [&](auto value) { return group.visual->SetOffsetY(value); });
+}
+
+Composition::Turning Composition::makeTurning() const {
+    Turning made;
+    require(composition_->CreateScaleTransform3D(&made.scale), "CreateScaleTransform3D");
+    require(composition_->CreateRotateTransform3D(&made.tilt), "CreateRotateTransform3D");
+    require(composition_->CreateRotateTransform3D(&made.turn), "CreateRotateTransform3D");
+    require(composition_->CreateMatrixTransform3D(&made.eye), "CreateMatrixTransform3D");
+    // A new one turns around the axis that points at whoever looks.
+    require(made.tilt->SetAxisX(1.0F), "SetAxisX");
+    require(made.tilt->SetAxisZ(0.0F), "SetAxisZ");
+    require(made.turn->SetAxisY(1.0F), "SetAxisY");
+    require(made.turn->SetAxisZ(0.0F), "SetAxisZ");
+    // In the order in which Windows' own notifications do it
+    std::array<IDCompositionTransform3D*, 4> parts{made.scale.Get(), made.tilt.Get(), made.turn.Get(), made.eye.Get()};
+    require(composition_->CreateTransform3DGroup(parts.data(), static_cast<UINT>(parts.size()), &made.all), "CreateTransform3DGroup");
     return made;
 }
 
-void Composition::move(const CardMotion& motion, const Rect& card, double distance) {
-    needEffect();
-    if (!turning_) {
-        Turning made;
-        require(composition_->CreateScaleTransform3D(&made.scale), "CreateScaleTransform3D");
-        require(composition_->CreateRotateTransform3D(&made.tilt), "CreateRotateTransform3D");
-        require(composition_->CreateRotateTransform3D(&made.turn), "CreateRotateTransform3D");
-        require(composition_->CreateMatrixTransform3D(&made.eye), "CreateMatrixTransform3D");
-        // A new one turns around the axis that points at whoever looks.
-        require(made.tilt->SetAxisX(1), "SetAxisX");
-        require(made.tilt->SetAxisZ(0), "SetAxisZ");
-        require(made.turn->SetAxisY(1), "SetAxisY");
-        require(made.turn->SetAxisZ(0), "SetAxisZ");
-        // In the order in which Windows' own notifications do it
-        std::array<IDCompositionTransform3D*, 4> parts{made.scale.Get(), made.tilt.Get(), made.turn.Get(), made.eye.Get()};
-        require(composition_->CreateTransform3DGroup(parts.data(), static_cast<UINT>(parts.size()), &made.all), "CreateTransform3DGroup");
-        require(effect_->SetTransform3D(made.all.Get()), "SetTransform3D");
-        require(root_->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT), "SetBorderMode");  // no edge is straight any more
-        turning_ = std::move(made);
+void Composition::turn(Group& group, const CardMotion& motion, const Rect& card, double distance) {
+    Turning& parts = group.turning;
+    if (!parts.all) {
+        parts = makeTurning();
+        require(group.effect->SetTransform3D(parts.all.Get()), "SetTransform3D");
+        require(group.visual->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT), "SetBorderMode");  // no edge is straight any more
     }
-    const Turning& parts = *turning_;
     const float x = static_cast<float>(card.left + card.right) / 2;
     const float y = static_cast<float>(card.top + card.bottom) / 2;
     const auto turnAroundMiddle = [&](auto& part) {
@@ -219,12 +231,19 @@ void Composition::move(const CardMotion& motion, const Rect& card, double distan
     const auto away = static_cast<float>(1 / distance);
     require(parts.eye->SetMatrix(D3DMATRIX{1, 0, 0, 0, 0, 1, 0, 0, x * away, y * away, 1, away, 0, 0, 0, 1}), "SetMatrix");
 
-    require(parts.tilt->SetAngle(animation(motion.tilt).Get()), "SetAngle");
-    require(parts.turn->SetAngle(animation(motion.turn).Get()), "SetAngle");
-    const auto scale = animation(motion.scale);
-    require(parts.scale->SetScaleX(scale.Get()), "SetScaleX");
-    require(parts.scale->SetScaleY(scale.Get()), "SetScaleY");
-    require(effect_->SetOpacity(animation(motion.opacity).Get()), "SetOpacity");
+    send(motion.tilt, [&](auto value) { return parts.tilt->SetAngle(value); });
+    send(motion.turn, [&](auto value) { return parts.turn->SetAngle(value); });
+    send(motion.scale, [&](auto value) { return parts.scale->SetScaleX(value); });
+    send(motion.scale, [&](auto value) { return parts.scale->SetScaleY(value); });
+    send(motion.opacity, [&](auto value) { return group.effect->SetOpacity(value); });
+}
+
+void Composition::setOpacity(double opacity) {
+    if (!effect_) {
+        require(composition_->CreateEffectGroup(&effect_), "CreateEffectGroup");
+        require(root_->SetEffect(effect_.Get()), "SetEffect");
+    }
+    require(effect_->SetOpacity(static_cast<float>(std::clamp(opacity, 0.0, 1.0))), "SetOpacity");
     isNew_ = true;
 }
 

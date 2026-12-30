@@ -89,6 +89,12 @@ double at(const Path& path, Since since) noexcept {
     return on(path.first.value, path.first.until, path.second);
 }
 
+const Path& Moving::go(const Path& path, Since now) noexcept {
+    path_ = isMoving(now) && path.lasts() > Length{} ? path.startingAt(at(now)) : path;
+    began_ = now;
+    return path_;
+}
+
 std::vector<Piece> piecesOf(const Path& path) {
     std::vector<Piece> pieces;
     const double middle = seconds(path.first.until);

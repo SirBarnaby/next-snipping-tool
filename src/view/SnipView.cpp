@@ -141,6 +141,15 @@ public:
         raise();
         require(cloak(window_.get(), false), "DWMWA_CLOAK");
     }
+    // Whether the mouse goes on to whatever lies behind it, as if it weren't there. Windows does that only for
+    // windows with both of these styles.
+    void letMouseThrough(bool isThrough) const {
+        constexpr LONG_PTR Both = WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        const LONG_PTR style = GetWindowLongPtrW(window_.get(), GWL_EXSTYLE);
+        if (((style & Both) != 0) != isThrough) {
+            SetWindowLongPtrW(window_.get(), GWL_EXSTYLE, isThrough ? style | Both : style & ~Both);
+        }
+    }
 
     [[nodiscard]] const Rect& area() const noexcept { return area_; }
 
@@ -253,7 +262,7 @@ void SnipView::run(std::promise<void> started) noexcept {
 void SnipView::loop() {
     while (!isEnding_) {
         DWORD wait = isDirty_ ? 0 : INFINITE;
-        for (const auto& due : {opensAt_, looksAgainAt_, panelDue_, noteUntil_}) {
+        for (const auto& due : {opensAt_, looksAgainAt_, goneAt_, panelDue_, noteUntil_}) {
             wait = due ? std::min(wait, msUntil(*due)) : wait;
         }
         for (const Pending& each : pending_) {
@@ -276,6 +285,9 @@ void SnipView::loop() {
         if (opensAt_ && time >= *opensAt_) {
             opensAt_.reset();
             start(opensFor_);
+        }
+        if (goneAt_ && time >= *goneAt_) {
+            takeOff();
         }
         deliver();
         if (noteUntil_ && time >= *noteUntil_) {
@@ -305,6 +317,7 @@ void SnipView::takeDown() {
     doors_.ready(false);
     isInMenu_ = false;
     hide();
+    goneAt_.reset();
     next_.reset();
     handles_.clear();
     panes_.clear();
@@ -495,11 +508,20 @@ void SnipView::start(Purpose purpose) {
     }
 
     open_.emplace(Open{.scene = SnipScene(factsFor(purpose)), .shot = std::move(shot), .isFrozen = std::vector<bool>(sights_.size())});
+    isToolbarIn_ = false;
     for (std::size_t i = 0; i < panes_.size(); ++i) {
+        ScreenLayers& layers = *panes_[i]->layers;
+        if (goneAt_) {
+            layers.clear();  // the one before was still fading
+            panes_[i]->letMouseThrough(false);
+        }
         const auto lines = linesFor(sights_[i].dpi);
-        panes_[i]->layers->setLines(lines);
+        layers.setLines(lines);
+        layers.fadeDimming(moving(motion::view::DimmingComes));
+        layers.fadeEdge(motion::staysAt(1));
         panes_[i]->ownCross = panes_[i]->cross.get(lines.line, sights_[i].dpi);
     }
+    goneAt_.reset();
     heardNews();  // with Win+Shift before S the pictures are there already
     update();
     if (!isUnseen_) {
@@ -514,11 +536,20 @@ void SnipView::start(Purpose purpose) {
     doors_.hears(true);
 }
 
-void SnipView::hide() {
+void SnipView::hide(End end) {
     if (!open_) {
         return;
     }
+    try {
+        leave(end);
+    } catch (const std::exception&) {
+        looksAgainAt_ = now();  // the graphics chip was reset
+        goneAt_.reset();
+    }
     open_.reset();
+    if (!goneAt_) {
+        takeOff();
+    }
     if (HWND const before = std::exchange(inFrontBefore_, nullptr); before && !panes_.empty() && GetForegroundWindow() == panes_.front()->window()) {
         SetForegroundWindow(before);
     }
@@ -526,17 +557,6 @@ void SnipView::hide() {
     saidKind_.reset();
     saidRecording_ = false;
     ReleaseCapture();
-    for (const auto& pane : panes_) {
-        (void)cloak(pane->window(), true);
-    }
-    try {
-        for (const auto& pane : panes_) {
-            pane->layers->clear();
-            pane->layers->show();
-        }
-    } catch (const std::exception&) {
-        looksAgainAt_ = now();  // the graphics chip was reset. Whatever it was, it is off the screen
-    }
     isDirty_ = false;
     panelDue_.reset();
     noteUntil_.reset();
@@ -548,20 +568,73 @@ void SnipView::hide() {
     }
 }
 
+// The dimming, the edge of the area and the toolbar go as those of Windows' own tool do. Everything else is over
+// at once: the screen shows as it is now, and the mouse and the keys are for whatever is there.
+void SnipView::leave(End end) {
+    namespace view = motion::view;
+    if (!known_.look.animations) {
+        return;
+    }
+    if (end != End::TakenWhole) {
+        showArea();  // as it was in the end
+        showLine();
+    }
+    const auto& dimming = end == End::TakenWhole ? view::DimmingGoesForFullScreen : view::DimmingGoes;
+    const auto& edge = end == End::Taken ? view::EdgeGoes : dimming;
+    for (std::size_t i = 0; i < panes_.size(); ++i) {
+        ScreenLayers& layers = *panes_[i]->layers;
+        layers.clearStill();
+        layers.fadeDimming(dimming);
+        layers.fadeEdge(edge);
+        if (isToolbarIn_) {
+            layers.moveToolbar(view::ToolbarGoes, view::ToolbarFades);
+        }
+        if (end == End::TakenWhole) {
+            layers.flash(*open_->scene.area(), look::scaled(look::FlashEdge, sights_[i].dpi));
+        }
+        layers.show();
+        panes_[i]->letMouseThrough(true);
+        panes_[i]->automation->update({});  // nor is there anything left for Narrator
+        if (panes_[i]->tips) {
+            panes_[i]->tips->hide();
+        }
+    }
+    // The longest of them and a moment more, since Windows begins with its next redraw.
+    goneAt_ = now() + view::Flash.lasts() + 50ms;
+}
+
+// It stays shown, only cloaked, see Pane.
+void SnipView::takeOff() {
+    goneAt_.reset();
+    for (const auto& pane : panes_) {
+        (void)cloak(pane->window(), true);
+        pane->letMouseThrough(false);
+    }
+    try {
+        for (const auto& pane : panes_) {
+            pane->layers->clear();
+            pane->layers->show();
+        }
+    } catch (const std::exception&) {
+        looksAgainAt_ = now();  // the graphics chip was reset. Whatever it was, it is off the screen
+    }
+}
+
 void SnipView::finish() {
     const SnipScene& scene = open_->scene;
     const Rect area = scene.area().value_or(Rect{});
     const bool isRecording = scene.isRecording();
     const bool isFullScreen = scene.kind() == SnipKind::FullScreen;
+    const bool isByHand = scene.kind() == SnipKind::Freeform;
     std::vector<Point> line;
-    if (scene.kind() == SnipKind::Freeform) {
+    if (isByHand) {
         line.assign(scene.line().begin(), scene.line().end());
     }
     auto shot = open_->shot;
     if (isRecording && !area.empty()) {
         doors_.recordingComes();
     }
-    hide();
+    hide(area.empty() ? End::GivenUp : isFullScreen ? End::TakenWhole : isByHand ? End::TakenByHand : End::Taken);
     if (area.empty()) {
         return;
     }
@@ -721,12 +794,9 @@ void SnipView::update() {
     if (!open_) {
         return;
     }
-    const SnipScene& scene = open_->scene;
-    // Freeform has its line, and stays dimmed until that is closed.
-    const auto area = scene.kind() == SnipKind::Freeform ? std::nullopt : scene.area();
+    showArea();
     for (const auto& pane : panes_) {
-        pane->layers->dim(area, true, scene.kind() == SnipKind::Window);
-        pane->layers->guide(scene.guides());
+        pane->layers->guide(open_->scene.guides());
     }
     showLine();
     showToolbar();
@@ -734,6 +804,15 @@ void SnipView::update() {
     showPanel();
     for (const auto& pane : panes_) {
         pane->layers->show();
+    }
+}
+
+void SnipView::showArea() {
+    const SnipScene& scene = open_->scene;
+    // Freeform has its line, and stays dimmed until that is closed.
+    const auto area = scene.kind() == SnipKind::Freeform ? std::nullopt : scene.area();
+    for (const auto& pane : panes_) {
+        pane->layers->dim(area, true, scene.kind() == SnipKind::Window);
     }
 }
 
@@ -756,8 +835,17 @@ void SnipView::showToolbar() {
         pointed_ = pointed;
         toolbarColors_ = colors();
     }
+    const bool isIn = scene.showsToolbar();
+    const bool wasIn = std::exchange(isToolbarIn_, isIn);
     for (const auto& pane : panes_) {
-        pane->layers->placeToolbar(scene.showsToolbar() ? std::optional(Point{place.left, place.top}) : std::nullopt);
+        if (isIn) {
+            pane->layers->placeToolbar(Point{place.left, place.top});
+        }
+        if (isIn != wasIn) {
+            // Clicks count where it will be, from the first moment.
+            using namespace motion::view;
+            pane->layers->moveToolbar(moving(isIn ? ToolbarComes : ToolbarGoes), moving(isIn ? ToolbarIsSolid : ToolbarFadesForArea));
+        }
     }
 }
 

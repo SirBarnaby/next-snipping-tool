@@ -22,8 +22,8 @@ struct CardPose {
 struct CardMotion {
     motion::Path tilt;
     motion::Path turn;
-    motion::Path scale{1, {{}, 1}};
-    motion::Path opacity{1, {{}, 1}};
+    motion::Path scale = motion::staysAt(1);
+    motion::Path opacity = motion::staysAt(1);
 
     [[nodiscard]] CardPose at(motion::Since since) const noexcept;
     [[nodiscard]] motion::Length lasts() const noexcept;
@@ -33,7 +33,7 @@ struct CardMotion {
 // same angles and as quickly, but always as if it were pressed at its upper left.
 class CardSway {
 public:
-    using Time = std::chrono::steady_clock::time_point;
+    using Time = std::chrono::nanoseconds;  // by any clock, as long as it is always the same one
 
     // Each says how it moves from now on, from wherever it is.
     const CardMotion& press(Point at, int width, int height, Time now) noexcept;  // `at` is from its corner

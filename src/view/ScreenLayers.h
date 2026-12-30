@@ -53,10 +53,22 @@ public:
     // Takes everything off. show() comes after it too.
     void clear();
 
+    // ---- motion, as motion::view has it. It begins with the next show(), and Windows does the rest.
+    void fadeDimming(const motion::Path& path) { layers_.fade(dimming_, path); }
+    void fadeEdge(const motion::Path& path) { layers_.fade(areaEdge_, path); }  // of the area, and a line by hand
+    // From its place, which it must have already.
+    void moveToolbar(const motion::Path& way, const motion::Path& opacity);
+    // Lights up the area for a moment, with an edge that is `width` pixels wide.
+    void flash(const Rect& area, int width);
+    // Takes off what never fades, so that all the rest can go by itself: the picture, the guide lines, the panel
+    // and the note.
+    void clearStill();
+
     [[nodiscard]] const Rect& screen() const noexcept { return screen_; }
 
 private:
     using Layer = graphics::Composition::Layer;
+    using Group = graphics::Composition::Group;
     // The part of it on this screen, in pixels of the window.
     [[nodiscard]] Rect here(const Rect& place) const noexcept;
     void fill(Layer& layer, const graphics::Composition::Surface& color, const Rect& place);
@@ -71,18 +83,26 @@ private:
     graphics::Composition::Surface dimColor_;
     graphics::Composition::Surface lineColor_;
     graphics::Composition::Surface edgeColor_;
+    graphics::Composition::Surface flashColor_;
     Lines lines_;
     look::WindowsEdge edge_;
 
     // From the bottom to the top
     Layer picture_;
+    Group dimming_;
     std::array<Layer, 4> dimmed_;
-    std::array<Layer, 4> guides_;   // the two edges, and then the two lines
+    std::array<Layer, 4> guides_;  // the two edges, and then the two lines
+    Group areaEdge_;
     std::array<Layer, 8> outline_;  // four sides, and their edges
     std::array<Layer, 8> windowsEdge_;  // as look::windowsEdgeAround() has them
     Layer freeform_;
     Layer panel_;
     Layer note_;
+    Group light_;
+    Layer flash_;
+    Group lightEdge_;
+    std::array<Layer, 4> flashEdge_;
+    Group bar_;
     Layer toolbar_;
 };
 

@@ -26,6 +26,10 @@ void Tips::setDark(bool isDark) const {
     SetWindowTheme(window_.get(), isDark ? L"DarkMode_Explorer" : nullptr, nullptr);
 }
 
+void Tips::hide() const {
+    SendMessageW(window_.get(), TTM_POP, 0, 0);
+}
+
 void Tips::set(std::vector<Tip> tips) {
     if (!window_ || tips == tips_) {
         return;
