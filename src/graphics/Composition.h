@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/CardSway.h"
 #include "core/Image.h"
 #include "core/Rect.h"
 #include "graphics/Device.h"
@@ -68,6 +69,10 @@ public:
 
     void setOpacity(double opacity);  // of everything together
 
+    // Everything together turns as a card at this place, which somebody sees from `distance` pixels away. It
+    // begins with show(). Windows moves it by itself with every redraw, however busy this program is.
+    void move(const CardMotion& motion, const Rect& card, double distance);
+
     // The graphics chip was reset, and nothing of this shows any more.
     [[nodiscard]] bool isLost() const;
 
@@ -81,12 +86,21 @@ private:
     // Hands it to `set`, as an animation or, if nothing moves, as a number.
     template <typename Set>
     void send(const motion::Path& path, Set&& set);
+    void needEffect();
 
     Device device_;
     ComPtr<IDCompositionDevice> composition_;
     ComPtr<IDCompositionTarget> target_;
     ComPtr<IDCompositionVisual> root_;
     ComPtr<IDCompositionEffectGroup> effect_;
+    struct Turning {
+        ComPtr<IDCompositionScaleTransform3D> scale;
+        ComPtr<IDCompositionRotateTransform3D> tilt;
+        ComPtr<IDCompositionRotateTransform3D> turn;
+        ComPtr<IDCompositionMatrixTransform3D> eye;
+        ComPtr<IDCompositionTransform3D> all;
+    };
+    std::optional<Turning> turning_;  // from the first move() on
     bool isNew_ = false;
 };
 

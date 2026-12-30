@@ -458,6 +458,66 @@ void slidesAway() {
     CHECK(!IsWindowVisible(window.window()));
 }
 
+// Pressed, it turns there, and meanwhile the card itself is out of sight. A click still counts like any other.
+void swaysWhenPressed() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    const auto alpha = [&] {
+        BYTE value = 0;
+        GetLayeredWindowAttributes(window.window(), nullptr, &value, nullptr);
+        return value;
+    };
+    WindowsLook look = readWindowsLook();
+    look.animations = false;
+    window.setLook(look, false);
+    window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
+    const Rect picture = window.layout().picture;
+    const Point corner{picture.left + 5, picture.top + 5};
+    tested.send(WM_LBUTTONDOWN, corner);
+    CHECK(!window.sway().isShown());  // where nothing is to move
+    tested.send(WM_LBUTTONUP, corner);
+
+    look.animations = true;
+    window.setLook(look, false);
+    tested.heard.clear();
+    tested.send(WM_MOUSEMOVE, corner);
+    handleMessages(300ms);  // until the graphics chip is ready for it
+    tested.send(WM_LBUTTONDOWN, corner);
+    handleMessages(300ms);
+    CHECK(window.sway().isShown() && alpha() == 1 && IsWindowVisible(window.window()));
+    // It shows what the card does.
+    const Image turned = test::printed(window.sway().window());
+    CHECK((test::pixelOf(turned, static_cast<int>(turned.width()) / 2, picture.top + picture.height() / 2) & 0xFFFFFF) == 0x3060A0);
+    tested.send(WM_LBUTTONUP, corner);
+    CHECK((tested.heard == std::vector<std::wstring>{L"click"}));
+    CHECK(test::waitFor([&] { return !window.sway().isShown(); }, test::handleMessages) && alpha() == 255);
+
+    // A button answers by itself.
+    tested.send(WM_LBUTTONDOWN, Tested::middle(window.layout().buttons[0].place));
+    CHECK(!window.sway().isShown());
+    tested.send(WM_LBUTTONUP, corner);
+
+    // What it was clicked for is there, so it goes, and comes back as it was.
+    tested.click(corner);
+    window.setAside(true);
+    CHECK(!window.isVisible() && window.sway().isLeaving());
+    CHECK(test::waitFor([&] { return !window.sway().isShown(); }, test::handleMessages) && !IsWindowVisible(window.window()));
+    window.setAside(false);
+    CHECK(IsWindowVisible(window.window()) && alpha() == 255);
+
+    // Nothing of it is left over when a snip begins or another one comes.
+    window.setAside(true);
+    window.setSnipping(true);
+    CHECK(!window.sway().isShown() && !IsWindowVisible(window.window()));
+    window.setSnipping(false);
+    window.setAside(false);
+    tested.send(WM_LBUTTONDOWN, corner);
+    CHECK(window.sway().isShown());
+    window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
+    CHECK(!window.sway().isShown() && alpha() == 255);
+    tested.send(WM_LBUTTONUP, corner);
+}
+
 // A menu can reach over the card, its own one always does.
 void staysBelowWhatOpensOverIt() {
     Tested tested;
@@ -571,6 +631,7 @@ int main() {
     isDrawnAtOnce();
     hasAnEdge();
     slidesAway();
+    swaysWhenPressed();
     staysBelowWhatOpensOverIt();
     keepsClearOfTheRecordingBar();
     showsAGif();

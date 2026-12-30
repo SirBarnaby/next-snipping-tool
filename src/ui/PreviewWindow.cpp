@@ -2,6 +2,7 @@
 
 #include "text/Text.h"
 #include "theme/Look.h"
+#include "win/Bitmap.h"
 #include "win/Dpi.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
@@ -11,6 +12,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <system_error>
 #include <utility>
 
@@ -41,7 +43,7 @@ bool hasSameButtons(const Card& a, const Card& b) {
 }  // namespace
 
 PreviewWindow::PreviewWindow(Events events, const Options& options)
-    : events_(std::move(events)), options_(options), look_(readWindowsLook()) {
+    : events_(std::move(events)), options_(options), look_(readWindowsLook()), sway_([this](bool isSeen) { see(isSeen); }, options.unseen) {
     WNDCLASSW description{};
     description.style = CS_DBLCLKS;
     description.lpfnWndProc = windowProcOf<PreviewWindow, &PreviewWindow::handle>;
@@ -80,6 +82,9 @@ PreviewWindow::~PreviewWindow() {
 
 void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const Rect& snipped) {
     endSliding();
+    if (picture || sway_.isLeaving()) {
+        sway_.end();
+    }
     // Its time starts again only if there is something new to read or to see.
     const bool isNews = picture || !stay_.isOpen() || card.lines != card_.lines || card.staysOpen != card_.staysOpen;
     if (!isNews && card == card_) {
@@ -148,6 +153,7 @@ void PreviewWindow::setPicture(std::shared_ptr<const Image> picture) {
 void PreviewWindow::goAtOnce() {
     endSliding();
     stay_.close();
+    sway_.end();
     refresh();
     // What was snipped is nobody's business any more, and takes memory.
     picture_.reset();
@@ -162,6 +168,7 @@ void PreviewWindow::hide() {
         goAtOnce();
         return;
     }
+    sway_.end();
     RECT there{};
     GetWindowRect(window_, &there);
     stay_.close();
@@ -201,6 +208,9 @@ void PreviewWindow::setSnipping(bool snipping) {
         goAtOnce();
     }
     stay_.setSnipping(now(), snipping);
+    if (snipping) {
+        sway_.end();
+    }
     refresh();
 }
 
@@ -208,9 +218,15 @@ void PreviewWindow::setAside(bool aside) {
     if (stay_.isAside() == aside) {
         return;
     }
+    const bool wasVisible = stay_.isVisible();
     stay_.setAside(now(), aside);
     if (!aside && stay_.isOpen()) {
         stay_.show(now(), std::max(options_.leastStay, windowsStay()), card_.staysOpen);
+    }
+    if (!aside) {
+        sway_.end();
+    } else if (look_.animations && wasVisible) {
+        sway_.leave(drawn());
     }
     refresh();
 }
@@ -312,7 +328,8 @@ void PreviewWindow::refresh() {
             ShowWindow(window_, SW_SHOWNOACTIVATE);
         }
         UpdateWindow(window_);
-    } else if (!slidesSince_) {
+        sway_.moveTo(place_);
+    } else if (!slidesSince_ && !sway_.isLeaving()) {
         ShowWindow(window_, SW_HIDE);
     }
     if (const auto left = stay_.left(now())) {
@@ -331,6 +348,34 @@ void PreviewWindow::paint() {
         (void)draw(device);
     }
     EndPaint(window_, &about);
+    if (sway_.isShown()) {
+        sway_.setPicture(drawn().picture);
+    }
+}
+
+SwayWindow::Card PreviewWindow::drawn() {
+    RECT place{};
+    GetWindowRect(window_, &place);
+    SwayWindow::Card card{.picture = {}, .place = {place.left, place.top, place.right, place.bottom}, .dpi = dpi_};
+    const Bitmap bitmap(card.place.width(), card.place.height());
+    const Owned<HDC, DeleteDC> device(CreateCompatibleDC(nullptr));
+    HGDIOBJ const before = SelectObject(device.get(), bitmap.handle.get());
+    if (before && draw(device.get())) {
+        GdiFlush();
+        card.picture = Image(static_cast<std::uint32_t>(card.place.width()), static_cast<std::uint32_t>(card.place.height()));
+        std::memcpy(card.picture.pixels().data(), bitmap.pixels, card.picture.pixels().size());
+    }
+    SelectObject(device.get(), before);
+    return card;
+}
+
+void PreviewWindow::see(bool isSeen) {
+    const bool isOver = !stay_.isVisible() && !slidesSince_;
+    if (isOver) {
+        ShowWindow(window_, SW_HIDE);
+    }
+    // One that nobody could see at all would lose the pointer to whatever is behind it.
+    SetLayeredWindowAttributes(window_, 0, isSeen || isOver ? 255 : 1, LWA_ALPHA);
 }
 
 bool PreviewWindow::draw(HDC device) {
@@ -370,8 +415,9 @@ bool PreviewWindow::draw(HDC device) {
     }
 }
 
-void PreviewWindow::moveTo(int offset) const {
+void PreviewWindow::moveTo(int offset) {
     SetWindowPos(window_, nullptr, place_.left + offset, place_.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    sway_.moveTo(place_.moved(offset, 0));
 }
 
 void PreviewWindow::pointerMoved(Point at) {
@@ -379,11 +425,17 @@ void PreviewWindow::pointerMoved(Point at) {
     KillTimer(window_, TimeUp);
     TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = window_, .dwHoverTime = 0};
     TrackMouseEvent(&leave);
+    if (look_.animations) {
+        sway_.getReady();
+    }
 
     if (press_) {
         const auto before = press_->kind();
         switch (press_->moveTo({at.x + place_.left, at.y + place_.top})) {
-            case PreviewPress::Kind::Swipe: moveTo(press_->offset()); break;
+            case PreviewPress::Kind::Swipe:
+                sway_.letGo();
+                moveTo(press_->offset());
+                break;
             case PreviewPress::Kind::DragOut:
                 if (before == PreviewPress::Kind::Click) {
                     press_.reset();
@@ -437,6 +489,9 @@ void PreviewWindow::pointerPressed(Point at) {
     if (!pressedButton_ && !isOnClose_ && !isOnPlay_) {
         // Measured on the desktop, because the window follows the pointer.
         press_.emplace(Point{at.x + place_.left, at.y + place_.top}, GetSystemMetrics(SM_CXDRAG));
+        if (look_.animations && isMeant_) {
+            sway_.press(drawn(), at);
+        }
     }
     pointerMoved(at);
 }
@@ -504,6 +559,7 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             refresh();
             return 0;
         case WM_CAPTURECHANGED:
+            sway_.letGo();
             // Another window has taken the pointer, so nothing comes of the press.
             if (press_) {
                 press_.reset();
