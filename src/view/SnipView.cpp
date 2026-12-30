@@ -494,6 +494,7 @@ void SnipView::start(Purpose purpose) {
         return;
     }
     opensAt_.reset();
+    isByTouch_ = false;
     const bool wasPrepared = next_ != nullptr;
     auto shot = wasPrepared ? std::exchange(next_, nullptr) : makeShot();
     shot->fix();

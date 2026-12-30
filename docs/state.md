@@ -9,13 +9,13 @@ A snip from Win+Shift+S to the file, with its preview, clipboard, folders, drawi
 Since 1.0.2, and in no version yet:
 
 - A folder that is picked in a menu gets a number and stays there after "Clipboard only".
-- The toolbar is 48 pixels high in every look and has a button for the settings.
+- The toolbar is 48 pixels high in every look and has a button for the settings. While snips are only copied, its button for folders is just the icon.
+- Beside the crosshair there can be two small lines, X and Y, in place of the panel.
 - Save in the window for drawing asks for a place if the snip has none, and Save as always does.
-- A folder beside Save on the card saves one snip somewhere else.
+- The card is only the picture, as wide as Windows' own notifications, until something points at it. Then a strip above has the text and the cross, and one below the buttons. They are there from the start if they are what the card is for, after a snip by touch, and while Narrator runs. In Like Windows it is laid out as before.
+- A folder beside Save on the card saves one snip somewhere else. It and Move open the person's own list of folders first.
 - The notification sound that is set in Windows, with each card. Windows' own tool brings a shutter, but nothing in its code plays it.
 - A thin line in the accent color and the shadow of a window around pins. The line can be thick, gray or none.
-
-The looks of the card, the toolbar, the panel and the border of pins are still to be chosen. What is there now is how they work.
 
 ## Waits for the real screen
 
@@ -27,7 +27,7 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 4. Done: settings, drawing, preview, pins and the snip view were looked at with `Showroom`, which shows them only while nobody uses the PC and keeps pictures of these windows alone. With `unseen` it draws settings and drawing into pictures without showing them, also while the PC is used.
 5. Done for Windows' own snipping bar: its buttons are 48 pixels, one pixel from the top, it dims by 60% and follows light and dark as chosen for apps. It takes about 640 ms to come. It has the same gray, #BABABA, whether black, white, red, blue or green is behind it. In dark it is #1A1A1A. Our toolbar in that look differs from it by 3 of 255 at most, in every pixel, at 100%, in light and in dark. Its notification is still to be compared.
 6. Pins on every desktop, and how it feels to move, zoom and fade them.
-7. The sounds, and the shadow of a pin while it is dragged. Tests never play anything.
+7. The sound, and the shadow of a pin while it is dragged. Tests never play anything. A card after a snip by touch, for which there is no screen here.
 8. Drawing with a pen. The mouse draws with every tool in `SnipJourney` and `LooksJourney`.
 
 ## Still to build

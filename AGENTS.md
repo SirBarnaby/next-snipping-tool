@@ -66,6 +66,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - Everything happens on the main thread. What other threads report comes through `Inbox`, in order.
 - Whatever opens something, such as a folder picker or another process, is a door that is handed in. So tests go through whole journeys without anything appearing.
 - Each version of a snip or GIF says what it is: as it was taken, a new one to save, or one only for the clipboard. The last kind never changes where the snip is saved or waits to be.
+- `ui/PreviewLayout` has the card twice: at rest and open. The window goes from one to the other when the pointer comes and goes, `hold()` keeps it open for a menu, and Narrator always hears of everything. It is placed where the open one has room, so it only grows upward.
 - `app/Sounds` plays the notification sound that is set in Windows. No sound file belongs in this repository.
 - `app/RecorderSide` is where the recorder and the app meet, each in its own words. The app hears `gifStopped()` at once and `gifFinished()` when the file is there. The card never says "Copied" before that, and a GIF that is late never replaces anything newer.
 - `capture::Screens` has the one capture of each screen. Whoever wants pictures takes it from there.

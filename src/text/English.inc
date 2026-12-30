@@ -240,8 +240,9 @@ SNIP_TEXT(PageDownKey, L"PgDn")
 SNIP_TEXT(EnterKey, L"Enter")
 SNIP_TEXT(EscKey, L"Esc")
 SNIP_TEXT(TabKey, L"Tab")
-// The kind of file in Windows' own window for saving
+// The kinds of files in Windows' own window for saving
 SNIP_TEXT(PngPicture, L"PNG picture")
+SNIP_TEXT(GifPicture, L"GIF")
 SNIP_TEXT(SaveSnipQuestion, L"Do you want to save changes to this snip?")
 SNIP_TEXT(DontSave, L"Don't save")
 // Windows shows this one while it waits to shut down
