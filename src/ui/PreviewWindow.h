@@ -89,11 +89,14 @@ private:
     [[nodiscard]] bool draw(HDC device);
     [[nodiscard]] SwayWindow::Card drawn();  // as it looks now, and where
     void see(bool isSeen);                   // or it is out of sight, but still there to be pressed
-    void moveTo(int offset);
+    void moveTo(int offset);                 // to the right of its place
     void cutFrom(int offset);
-    void close();
-    void slide();  // one step of its way in or out
+    void go(const motion::Path& offset);
+    void slide();      // one step of that
+    void halt();       // where it is
+    void letReturn();  // from there, to its place
     void stopSliding();
+    void close();
     void goAtOnce();
     [[nodiscard]] int offset() const;  // to the right of its place, where it is now
     [[nodiscard]] Point onDesktop(Point at) const;
@@ -129,14 +132,15 @@ private:
     Rect keepClearOf_;
 
     PreviewStay stay_;
-    motion::Moving way_;  // on its way in or out, in pixels to the right of its place
+    motion::Moving way_;  // on its way in, out or back to its place, in pixels to the right of that
     bool isLeaving_ = false;
-    Redraws eachRedraw_;
+    Redraws eachRedraw_;  // on that way
     SwayWindow sway_;
     Pointed pointed_;
     bool isOnClose_ = false;
     bool isOnPlay_ = false;
     std::optional<PreviewPress> press_;
+    int pressedAt_ = 0;  // how far to the right of its place it was then
     std::optional<std::size_t> pressedButton_;
     // When something else to press last came up here, and where on the desktop the pointer was then. The second
     // of two clicks must not hit that, but whoever goes to a button means it, however quickly.

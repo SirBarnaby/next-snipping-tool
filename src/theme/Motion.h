@@ -124,6 +124,8 @@ inline constexpr double SeenFrom = 999;  // so many pixels away, at 100%
 inline constexpr double Middle = 0.98;   // ours: pressed there, all of it goes back a little
 inline constexpr Path ClickedShrinks{1, {Length(300), 0.8, Slowing}};
 inline constexpr Path ClickedFades{1, {Length(300), 0, {0.9, 0.1, 1, 0.2}}};
+// Pushed aside, but not far enough to go. Windows' own is back with one jump, which looks like a mistake.
+inline constexpr Path SwipeReturns{1, {Length(200), 0, Slowing}};
 }  // namespace card
 
 }  // namespace snip::motion

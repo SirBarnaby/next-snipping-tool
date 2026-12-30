@@ -314,6 +314,46 @@ void tellsClicksSwipesAndDrags() {
     CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !tested.window.isVisible());
 }
 
+// Pushed to the right, it stays under the pointer, which a real one then says again from where the card is by now.
+void followsAndSpringsBack() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    window.show(seriesCard(), picture(), Snipped);
+    const auto left = [&] { return tested.onDesktop({0, 0}).x; };
+    const LONG home = left();
+    tested.setMoving(true);
+    const Point on = Tested::middle(window.layout().picture);
+    tested.send(WM_LBUTTONDOWN, on);
+    tested.send(WM_MOUSEMOVE, {on.x + 80, on.y});
+    CHECK(left() == home + 80);
+    tested.send(WM_MOUSEMOVE, on);  // the pointer hasn't moved, only the card
+    CHECK(left() == home + 80);
+    tested.send(WM_LBUTTONUP, on);
+    CHECK(tested.heard.empty() && left() > home);
+    CHECK(test::waitFor([&] { return left() == home; }, test::handleMessages));
+    handleMessages(100ms);
+    CHECK(left() == home && window.isVisible());
+
+    // Caught on its way back, it stays there until it is let go.
+    tested.send(WM_LBUTTONDOWN, on);
+    tested.send(WM_MOUSEMOVE, {on.x + 80, on.y});
+    tested.send(WM_LBUTTONUP, on);
+    tested.send(WM_LBUTTONDOWN, on);
+    const LONG caught = left();
+    handleMessages(100ms);
+    CHECK(caught > home && left() == caught);
+    tested.send(WM_LBUTTONUP, on);
+    CHECK((tested.heard == std::vector<std::wstring>{L"click"}));
+    CHECK(test::waitFor([&] { return left() == home; }, test::handleMessages));
+
+    // Nothing moves where nothing is to.
+    tested.setMoving(false);
+    tested.send(WM_LBUTTONDOWN, on);
+    tested.send(WM_MOUSEMOVE, {on.x + 80, on.y});
+    tested.send(WM_LBUTTONUP, on);
+    CHECK(left() == home);
+}
+
 void goesWhenItsTimeIsUp() {
     ULONG seconds = 0;
     SystemParametersInfoW(SPI_GETMESSAGEDURATION, 0, &seconds, 0);
@@ -710,6 +750,7 @@ int main() {
     doesntHitWhatTookThePlace();
     keepsAPressThatIsUnderWay();
     tellsClicksSwipesAndDrags();
+    followsAndSpringsBack();
     goesWhenItsTimeIsUp();
     saysHowQuickItIs();
     return test::checkResult();

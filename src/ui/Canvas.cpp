@@ -117,6 +117,17 @@ void Canvas::icon(const Rect& place, wchar_t icon, int size, look::Color color) 
     write(place, {&icon, 1}, fonts_.get(Font::Icons, size, Align::Center, Lines::Break), color);
 }
 
+Canvas::Held::Held(const Canvas& canvas, const Rect& button, bool isHeld) : target_(canvas.target_) {
+    if (isHeld) {
+        const auto middle = D2D1::Point2F(static_cast<float>(button.left + button.right) / 2, static_cast<float>(button.top + button.bottom) / 2);
+        target_.SetTransform(D2D1::Matrix3x2F::Scale(look::HeldButton, look::HeldButton, middle));
+    }
+}
+
+Canvas::Held::~Held() {
+    target_.SetTransform(D2D1::Matrix3x2F::Identity());
+}
+
 void Canvas::write(const Rect& place, std::wstring_view words, IDWriteTextFormat* format, look::Color color) const {
     brush_->SetColor(toF(color));
     target_.DrawText(words.data(), static_cast<UINT32>(words.size()), format, toF(place), brush_.Get(),

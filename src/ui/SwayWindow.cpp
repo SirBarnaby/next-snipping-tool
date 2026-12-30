@@ -1,6 +1,7 @@
 #include "ui/SwayWindow.h"
 
 #include "theme/Look.h"
+#include "win/Clock.h"
 #include "win/OutOfPictures.h"
 
 #include <dwmapi.h>
@@ -17,10 +18,6 @@ constexpr wchar_t WindowClass[] = L"SnippingSway";
 constexpr int Room = 12;  // around the card at 100%. The corner that comes nearest needs 8, and its soft edge 1.
 constexpr int UntilSeen = 2;  // redraws until what was shown is on the screen for certain
 constexpr std::chrono::milliseconds LongestWait{100};  // for the graphics chip, by whoever has pressed already
-
-CardSway::Time now() noexcept {
-    return std::chrono::steady_clock::now();
-}
 
 LRESULT CALLBACK handle(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
     return message == WM_NCHITTEST ? HTTRANSPARENT : DefWindowProcW(window, message, wide, data);
@@ -63,7 +60,8 @@ SwayWindow::Shown::Shown(const graphics::Device& device, const Card& card, bool 
     if (!unseen) {
         markOutOfPictures(window.get());
     }
-    all.add(picture);
+    all.add(turned);
+    all.add(picture, turned);
     all.setSmooth(picture, true);
 }
 
@@ -128,7 +126,7 @@ void SwayWindow::draw(const Image& picture) {
 void SwayWindow::go(const CardMotion& motion) {
     tryTo([&] {
         const int room = shown_->room;
-        shown_->all.move(motion, {room, room, room + shown_->place.width(), room + shown_->place.height()}, shown_->distance);
+        shown_->all.turn(shown_->turned, motion, {room, room, room + shown_->place.width(), room + shown_->place.height()}, shown_->distance);
         shown_->all.show();
         eachRedraw_.start();
     });

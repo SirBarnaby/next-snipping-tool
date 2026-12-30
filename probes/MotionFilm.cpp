@@ -1,4 +1,4 @@
-// How Windows' own snipping bar and Windows' windows come and go, and ours beside them, picture by picture.
+// How Windows' own snipping bar and notification come and go, and ours beside them, picture by picture.
 //
 //   MotionFilm <folder> <SnippingInPictures.exe>
 
@@ -138,93 +138,6 @@ void letWindowsMove(const Journey&) {
     sleepFor(3000);
 }
 
-// ---- How Windows closes windows
-
-constexpr Rect Ground{200, 200, 900, 700};
-constexpr Rect Place{400, 330, 700, 530};
-
-HWND makeWindow(const wchar_t* kind, COLORREF color, DWORD style, DWORD extended, const Rect& place) {
-    WNDCLASSW description{};
-    description.lpfnWndProc = DefWindowProcW;
-    description.hInstance = GetModuleHandleW(nullptr);
-    description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    description.hbrBackground = CreateSolidBrush(color);
-    description.lpszClassName = kind;
-    RegisterClassW(&description);
-    return CreateWindowExW(extended | WS_EX_TOPMOST, kind, L"", style, place.left, place.top, place.width(), place.height(), nullptr, nullptr,
-                           description.hInstance, nullptr);
-}
-
-void givePicture(HWND window) {
-    SIZE size{Place.width(), Place.height()};
-    const snip::Bitmap bitmap(size.cx, size.cy);
-    for (int i = 0; i < size.cx * size.cy; ++i) {
-        reinterpret_cast<std::uint32_t*>(bitmap.pixels)[i] = 0xFFFF0000;
-    }
-    const snip::Owned<HDC, DeleteDC> memory(CreateCompatibleDC(nullptr));
-    const HGDIOBJ before = SelectObject(memory.get(), bitmap.handle.get());
-    POINT start{};
-    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    UpdateLayeredWindow(window, nullptr, nullptr, &size, memory.get(), &start, 0, &blend, ULW_ALPHA);
-    SelectObject(memory.get(), before);
-}
-
-// Where red is, and how much of it in the middle.
-std::string redIn(const Image& seen) {
-    const int width = static_cast<int>(seen.width());
-    const int height = static_cast<int>(seen.height());
-    Rect box{width, height, 0, 0};
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            if ((pixelOf(seen, x, y) >> 16) > 6) {
-                box = {std::min(box.left, x), std::min(box.top, y), std::max(box.right, x + 1), std::max(box.bottom, y + 1)};
-            }
-        }
-    }
-    if (box.left >= box.right) {
-        return "nothing";
-    }
-    const std::uint32_t middle = pixelOf(seen, (box.left + box.right) / 2, (box.top + box.bottom) / 2);
-    return std::format("{}x{} at {},{}  middle {:06X} = {:.2f}", box.width(), box.height(), box.left + Ground.left, box.top + Ground.top, middle,
-                       (middle >> 16) / 255.0);
-}
-
-void closesWindows(const Journey&) {
-    HWND const ground = makeWindow(L"ProbeGround", RGB(0, 255, 0), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Ground);
-    ShowWindow(ground, SW_SHOWNOACTIVATE);
-    UpdateWindow(ground);
-    pump(400);
-    struct Kind {
-        const char* name;
-        DWORD style;
-        DWORD extended;
-        bool hasPicture;
-        bool hides;
-    };
-    for (const Kind& kind : {Kind{"a usual window", WS_OVERLAPPEDWINDOW, 0, false, false}, Kind{"a popup", WS_POPUP, 0, false, false},
-                             Kind{"a popup with a caption", WS_POPUP | WS_CAPTION | WS_THICKFRAME, 0, false, false},
-                             Kind{"a layered popup", WS_POPUP, WS_EX_LAYERED, true, false},
-                             Kind{"a layered popup that is hidden", WS_POPUP, WS_EX_LAYERED, true, true},
-                             Kind{"a layered one with a caption", WS_POPUP | WS_CAPTION | WS_THICKFRAME, WS_EX_LAYERED, true, false},
-                             Kind{"a layered tool window", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW, true, false}}) {
-        HWND const window = makeWindow(L"ProbeRed", RGB(255, 0, 0), kind.style, kind.extended | WS_EX_NOACTIVATE, Place);
-        const BOOL no = FALSE;
-        DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, &no, sizeof no);
-        if (kind.hasPicture) {
-            givePicture(window);
-        }
-        film(kind.name, Ground,
-             {{"shown", 700, [&] { ShowWindow(window, SW_SHOWNOACTIVATE); UpdateWindow(window); }},
-              {"closed", 700, [&] { kind.hides ? (void)ShowWindow(window, SW_HIDE) : (void)DestroyWindow(window); }}},
-             redIn);
-        if (kind.hides) {
-            DestroyWindow(window);
-        }
-    }
-    DestroyWindow(ground);
-    pump(300);
-}
-
 // ---- The snipping bar
 
 constexpr Rect Upper{0, 0, 1920, 520};
@@ -274,7 +187,7 @@ void showsAView(const Journey& journey, bool isOurs) {
             glideTo(middleOf(button->place));
         }
     } else {
-        glideTo({960 + 48, 25});
+        glideTo({960 + 24, 25});
     }
     pump(300);
     film("the whole screen", Upper, {{"click", 900, [] { press(); letGo(); }}}, viewIn);
@@ -283,23 +196,53 @@ void showsAView(const Journey& journey, bool isOurs) {
     pump(1000);
 }
 
+// Where the notification begins, from the right edge of the screen
+constexpr Rect Lower{1420, 640, 1920, 1040};
+
+std::string cardIn(const Image& seen) {
+    const int row = static_cast<int>(seen.height()) - 60;
+    const int width = static_cast<int>(seen.width());
+    int from = width;
+    for (int x = width - 1; x >= 0; --x) {
+        if (pixelOf(seen, x, row) != (colorAt(Lower.left + x, Lower.top + row) & 0xFFFFFF)) {
+            from = x;
+        }
+    }
+    int to = from;
+    while (to < width && pixelOf(seen, to, row) != (colorAt(Lower.left + to, Lower.top + row) & 0xFFFFFF)) {
+        ++to;
+    }
+    return from == width ? "nothing" : std::format("from {:3} to {:3}  {:06X}", width - from, width - to, pixelOf(seen, std::min(from + 20, width - 1), row));
+}
+
+void showsACard() {
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    pump(1200);
+    glideTo({Drawn.left, Drawn.top});
+    sendMouse(MOUSEEVENTF_LEFTDOWN);
+    glideTo({Drawn.right, Drawn.bottom}, 200);
+    film("the notification", Lower, {{"button up", 14000, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}}, cardIn);
+    pump(1500);
+}
+
 void beside(const Journey& journey) {
     const snip::SettingsStore store(L"Software\\Snipping");
-    const Settings ours = store.load();
-    Settings windows = ours;
+    const Settings before = store.load();
+    Settings windows = before;
     windows.takeKeys.isOn = false;
+    say("  ours\n");
+    showsAView(journey, true);
+    pump(6000);
+    showsACard();
     say("  Windows' own\n");
-    store.save(ours, windows);
+    store.save(before, windows);
     pump(1000);
     showsAView(journey, false);
-    say("  ours\n");
-    store.save(windows, ours);
-    pump(1000);
-    showsAView(journey, true);
+    showsACard();
 }
 
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    return play(argc, argv, {{"Animations on", letWindowsMove}, {"How Windows closes windows", closesWindows}, {"The view", beside}}, 0);
+    return play(argc, argv, {{"Animations on", letWindowsMove}, {"Ours and Windows' own", beside}}, 0);
 }

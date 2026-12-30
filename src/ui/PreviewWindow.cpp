@@ -176,13 +176,29 @@ void PreviewWindow::hide() {
         return;
     }
     sway_.end();
+    press_.reset();
+    pressedButton_.reset();
     stay_.close();
     KillTimer(window_, TimeUp);
     // Clicks go through it from here on, since there is nothing left to press.
     SetWindowLongPtrW(window_, GWL_EXSTYLE, GetWindowLongPtrW(window_, GWL_EXSTYLE) | WS_EX_TRANSPARENT);
     isLeaving_ = true;
     const int from = offset();  // after a swipe, or if it was still coming
-    way_.go(motion::card::Goes.times(std::max(edge_ - place_.left, from)).startingAt(from), snip::now());
+    halt();
+    go(motion::card::Goes.times(std::max(edge_ - place_.left, from)).startingAt(from));
+}
+
+void PreviewWindow::letReturn() {
+    const int from = isLeaving_ ? 0 : offset();
+    if (from != 0 && look_.animations) {
+        go(motion::card::SwipeReturns.times(from));
+    } else if (from != 0) {
+        moveTo(0);
+    }
+}
+
+void PreviewWindow::go(const motion::Path& offset) {
+    way_.go(offset, snip::now());
     eachRedraw_.start();
 }
 
@@ -193,13 +209,18 @@ void PreviewWindow::slide() {
     } else if (isLeaving_) {
         goAtOnce();
     } else {
-        eachRedraw_.stop();
+        halt();
         moveTo(0);
     }
 }
 
-void PreviewWindow::stopSliding() {
+void PreviewWindow::halt() {
     eachRedraw_.stop();
+    way_ = {};
+}
+
+void PreviewWindow::stopSliding() {
+    halt();
     if (std::exchange(isLeaving_, false)) {
         ShowWindow(window_, SW_HIDE);  // before the mouse is for it again
         SetWindowLongPtrW(window_, GWL_EXSTYLE, GetWindowLongPtrW(window_, GWL_EXSTYLE) & ~static_cast<LONG_PTR>(WS_EX_TRANSPARENT));
@@ -341,6 +362,7 @@ void PreviewWindow::refresh() {
         // It goes above everything only as it comes up. Later it would cover a menu that is open over it.
         const bool comesUp = !IsWindowVisible(window_);
         const bool slidesIn = comesUp && look_.animations;
+        const bool isOnItsWay = eachRedraw_.isRunning() || GetCapture() == window_;
         if (comesUp) {
             cutFrom(0);  // all of it has to be drawn
         }
@@ -348,7 +370,7 @@ void PreviewWindow::refresh() {
             SetLayeredWindowAttributes(window_, 0, 0, LWA_ALPHA);  // until it is where it begins
         }
         // Drawn before it shows, so nothing old is ever seen.
-        SetWindowPos(window_, HWND_TOPMOST, eachRedraw_.isRunning() ? place_.left + offset() : place_.left, place_.top, place_.width(),
+        SetWindowPos(window_, HWND_TOPMOST, isOnItsWay ? place_.left + offset() : place_.left, place_.top, place_.width(),
                      place_.height(), SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
         RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_NOERASE);
         if (comesUp) {
@@ -356,14 +378,13 @@ void PreviewWindow::refresh() {
         }
         UpdateWindow(window_);
         if (slidesIn) {
-            way_.go(motion::card::Comes.times(edge_ - place_.left), snip::now());
-            eachRedraw_.start();
+            go(motion::card::Comes.times(edge_ - place_.left));
             slide();
             SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
         }
         sway_.moveTo(place_.moved(offset(), 0));
     } else if (!isLeaving_ && !sway_.isLeaving()) {
-        eachRedraw_.stop();
+        halt();
         ShowWindow(window_, SW_HIDE);
     }
     if (const auto left = stay_.left(now())) {
@@ -477,9 +498,8 @@ void PreviewWindow::pointerMoved(Point at) {
         const auto before = press_->kind();
         switch (press_->moveTo(onDesktop(at))) {
             case PreviewPress::Kind::Swipe:
-                eachRedraw_.stop();
                 sway_.letGo();
-                moveTo(press_->offset());
+                moveTo(pressedAt_ + press_->offset());
                 break;
             case PreviewPress::Kind::DragOut:
                 if (before == PreviewPress::Kind::Click) {
@@ -528,6 +548,8 @@ bool PreviewWindow::wasAlreadyThere(Point at) const {
 
 void PreviewWindow::pointerPressed(Point at) {
     SetCapture(window_);
+    halt();  // what is under the pointer stays there until it is let go
+    pressedAt_ = offset();
     isMeant_ = !wasAlreadyThere(at);
     pressedButton_ = buttonAt(layout_.buttons, at);
     isOnClose_ = layout_.close.contains(at);
@@ -573,8 +595,6 @@ void PreviewWindow::pointerReleased(Point at) {
     } else if (press && press->kind() == PreviewPress::Kind::Swipe) {
         if (press->isFarEnough(layout_.size.width)) {
             close();
-        } else {
-            moveTo(0);
         }
     }
 }
@@ -610,11 +630,9 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             return 0;
         case WM_CAPTURECHANGED:
             sway_.letGo();
-            // Another window has taken the pointer, so nothing comes of the press.
-            if (press_) {
-                press_.reset();
-                moveTo(0);
-            }
+            letReturn();
+            // If another window has taken the pointer, nothing comes of the press.
+            press_.reset();
             pressedButton_.reset();
             return 0;
         case WM_TIMER:

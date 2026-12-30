@@ -64,6 +64,7 @@ private:
         double distance;
         Owned<HWND, DestroyWindow> window;
         graphics::Composition all;
+        graphics::Composition::Group turned;
         graphics::Composition::Layer picture;
     };
 

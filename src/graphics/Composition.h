@@ -30,12 +30,21 @@ public:
         Rect place;
         std::optional<Rect> part;
     };
-    // Layers that fade and slide together.
+    // What a card turns by, one after the other.
+    struct Turning {
+        ComPtr<IDCompositionScaleTransform3D> scale;
+        ComPtr<IDCompositionRotateTransform3D> tilt;
+        ComPtr<IDCompositionRotateTransform3D> turn;
+        ComPtr<IDCompositionMatrixTransform3D> eye;
+        ComPtr<IDCompositionTransform3D> all;
+    };
+    // Layers that fade, slide and turn together.
     struct Group {
         ComPtr<IDCompositionVisual> visual;
         ComPtr<IDCompositionEffectGroup> effect;
         motion::Moving opacity;
         motion::Moving offset;
+        Turning turning;  // from the first turn() on
     };
 
     Composition(Device device, HWND window);
@@ -66,12 +75,10 @@ public:
     // that is still on its way goes on from where it is.
     void fade(Group& group, const motion::Path& opacity);
     void slide(Group& group, const motion::Path& down);  // in pixels
+    // As a card at this place, which somebody sees from `distance` pixels away. CardMotion knows where it is.
+    void turn(Group& group, const CardMotion& motion, const Rect& card, double distance);
 
     void setOpacity(double opacity);  // of everything together
-
-    // Everything together turns as a card at this place, which somebody sees from `distance` pixels away. It
-    // begins with show(). Windows moves it by itself with every redraw, however busy this program is.
-    void move(const CardMotion& motion, const Rect& card, double distance);
 
     // The graphics chip was reset, and nothing of this shows any more.
     [[nodiscard]] bool isLost() const;
@@ -82,25 +89,17 @@ public:
 private:
     [[nodiscard]] Surface makeSurface(int width, int height, bool isOpaque) const;
     void place(Layer& layer, IDCompositionVisual& parent);
+    [[nodiscard]] Turning makeTurning() const;
     void setContent(Layer& layer, IDCompositionSurface* surface);
     // Hands it to `set`, as an animation or, if nothing moves, as a number.
     template <typename Set>
     void send(const motion::Path& path, Set&& set);
-    void needEffect();
 
     Device device_;
     ComPtr<IDCompositionDevice> composition_;
     ComPtr<IDCompositionTarget> target_;
     ComPtr<IDCompositionVisual> root_;
     ComPtr<IDCompositionEffectGroup> effect_;
-    struct Turning {
-        ComPtr<IDCompositionScaleTransform3D> scale;
-        ComPtr<IDCompositionRotateTransform3D> tilt;
-        ComPtr<IDCompositionRotateTransform3D> turn;
-        ComPtr<IDCompositionMatrixTransform3D> eye;
-        ComPtr<IDCompositionTransform3D> all;
-    };
-    std::optional<Turning> turning_;  // from the first move() on
     bool isNew_ = false;
 };
 
