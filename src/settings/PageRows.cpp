@@ -18,7 +18,6 @@ constexpr PageRow General[] = {
     {Kind::Switch, Text::Settings, &Settings::settingsButton},
     {Kind::Heading, Text::SnipsGroup},
     {Kind::Switch, Text::PointerInSnips, &Settings::pointerInSnips},
-    {Kind::Switch, Text::PlaySounds, &Settings::sounds, Text::PlaySoundsHelp},
     {Kind::Heading, Text::DrawingGroup},
     {Kind::Switch, Text::DrawTools, &Settings::drawTools},
     {Kind::Heading, Text::TrayGroup},
@@ -47,6 +46,7 @@ constexpr PageRow Panel[] = {
 };
 constexpr PageRow Preview[] = {
     {Kind::LivePreview},
+    {Kind::Switch, Text::PlaySound, &Settings::sound},
     {Kind::Heading, Text::ButtonsGroup},
     {Kind::Switch, Text::Pin, &Settings::previewPin},
     {Kind::Switch, Text::Draw, &Settings::previewDraw},
@@ -56,7 +56,8 @@ constexpr PageRow Pins[] = {
     {Kind::Help, Text::PinsHelp},
     {Kind::Switch, Text::PinEverywhere, &Settings::pinOnEveryDesktop},
     {Kind::PinBorder, Text::PinBorder},
-    {Kind::Switch, Text::PinShadow, &Settings::pinShadow, Text::PinShadowHelp},
+    {Kind::PinBorderColor, Text::PinBorderColor},
+    {Kind::Switch, Text::PinShadow, &Settings::pinShadow},
 };
 constexpr PageRow Gif[] = {
     {Kind::Switch, Text::GifPointer, &Settings::gifPointer, Text::GifPointerHelp},

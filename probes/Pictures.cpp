@@ -14,6 +14,7 @@
 #include "theme/AccentLine.h"
 #include "ui/Paint.h"
 #include "ui/PinFace.h"
+#include "ui/PinShadow.h"
 #include "ui/Sample.h"
 #include "win/CrossPointer.h"
 
@@ -277,8 +278,8 @@ void saveBars(const std::filesystem::path& file) {
 void savePins(const std::filesystem::path& file) {
     constexpr int Width = 240;
     constexpr int Height = 150;
-    constexpr int Beside = 60;
-    constexpr ShadowStyle Soft{.blur = look::pin::ShadowBlur, .down = look::pin::ShadowDown, .strength = look::pin::ShadowStrength};
+    constexpr int Beside = 80;
+    const ShadowStyle soft = PinShadow::styleFor(96);
     constexpr std::array<std::uint32_t, 3> Behind{0xFFFFFF, 0x7A8794, 0x1F1F1F};
     const auto borders = pinBorders();
     Fonts fonts;
@@ -304,10 +305,10 @@ void savePins(const std::filesystem::path& file) {
         int left = Beside;
         for (const int border : borders) {
             for (const bool hasShadow : {false, true}) {
-                const int edge = border > 0 ? look::DoubleOutline::wholeWidth(border) : 0;
+                const int edge = border;
                 const Size whole{Width + 2 * edge, Height + 2 * edge};
                 if (hasShadow) {
-                    put(shadowOf(whole.width, whole.height, Soft), left - edge - Soft.margin(), top - edge - Soft.margin());
+                    put(shadowOf(whole.width, whole.height, soft), left - edge - soft.margin(), top - edge - soft.margin());
                 }
                 put(drawImage(whole, fonts,
                               [&](const Canvas& canvas, ID2D1RenderTarget& target) {

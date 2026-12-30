@@ -145,11 +145,15 @@ inline constexpr int BesideWords = 12;  // in a button, at least
 inline constexpr int ButtonIcon = 16;   // in one without words
 }  // namespace preview
 
-// The shadow of a pin, faint beside what Windows gives the window in front
 namespace pin {
-inline constexpr int ShadowBlur = 5;  // it can be seen for about three times as far
-inline constexpr int ShadowDown = 4;
-inline constexpr double ShadowStrength = 0.35;
+inline constexpr Color GrayBorder = rgb(0x6E6E6E);  // as around windows that aren't in use
+// The shadow of a window of Windows 10, a wide one and a narrow one
+inline constexpr int WideBlur = 10;  // it can be seen for about three times as far
+inline constexpr int WideDown = 9;
+inline constexpr double WideStrength = 0.32;
+inline constexpr int NarrowBlur = 2;
+inline constexpr int NarrowDown = 2;
+inline constexpr double NarrowStrength = 0.15;
 }  // namespace pin
 
 // The settings window. Windows' own controls bring everything else.

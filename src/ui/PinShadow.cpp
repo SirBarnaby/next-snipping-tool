@@ -30,12 +30,13 @@ bool isOnAnotherDesktop(HWND window) {
     return (cloak & DWM_CLOAKED_SHELL) != 0;
 }
 
-ShadowStyle styleFor(HWND pin) {
-    const unsigned dpi = GetDpiForWindow(pin);
-    return {.blur = look::scaled(look::pin::ShadowBlur, dpi), .down = look::scaled(look::pin::ShadowDown, dpi), .strength = look::pin::ShadowStrength};
-}
-
 }  // namespace
+
+ShadowStyle PinShadow::styleFor(unsigned dpi) noexcept {
+    const auto px = [&](int size) { return look::scaled(size, dpi); };
+    return {{{{.blur = px(look::pin::WideBlur), .down = px(look::pin::WideDown), .strength = look::pin::WideStrength},
+              {.blur = px(look::pin::NarrowBlur), .down = px(look::pin::NarrowDown), .strength = look::pin::NarrowStrength}}}};
+}
 
 PinShadow::PinShadow(HWND pin, bool isUnseen) : pin_(pin) {
     WNDCLASSW description{};
@@ -75,7 +76,7 @@ void CALLBACK PinShadow::onCloak(HWINEVENTHOOK hook, DWORD, HWND window, LONG ob
 }
 
 void PinShadow::draw(int width, int height, const std::shared_ptr<const Image>& shape, int opacity) {
-    const ShadowStyle style = styleFor(pin_);
+    const ShadowStyle style = styleFor(GetDpiForWindow(pin_));
     if (drawn_ == Rect{0, 0, width, height} && shape_ == shape && style_ == style) {
         fade(opacity);
         follow();

@@ -30,6 +30,9 @@ public:
 
     [[nodiscard]] HWND window() const noexcept { return window_.get(); }
 
+    // What it looks like at this scaling.
+    [[nodiscard]] static ShadowStyle styleFor(unsigned dpi) noexcept;
+
 private:
     static void CALLBACK onCloak(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
 

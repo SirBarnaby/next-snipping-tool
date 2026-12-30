@@ -552,7 +552,6 @@ void SnipView::finish() {
     const SnipScene& scene = open_->scene;
     const Rect area = scene.area().value_or(Rect{});
     const bool isRecording = scene.isRecording();
-    const bool isFullScreen = scene.kind() == SnipKind::FullScreen;
     std::vector<Point> line;
     if (scene.kind() == SnipKind::Freeform) {
         line.assign(scene.line().begin(), scene.line().end());
@@ -575,7 +574,7 @@ void SnipView::finish() {
         doors_.record(area.intersected(most->area));
         return;
     }
-    pending_.push_back({.shot = std::move(shot), .area = area, .line = std::move(line), .isFullScreen = isFullScreen, .until = now() + LongestWait});
+    pending_.push_back({.shot = std::move(shot), .area = area, .line = std::move(line), .until = now() + LongestWait});
     deliver();
 }
 
@@ -584,7 +583,7 @@ void SnipView::finish() {
 void SnipView::deliver() {
     for (auto each = pending_.begin(); each != pending_.end();) {
         if (each->shot->has(each->area)) {
-            doors_.taken({.picture = std::make_shared<const Image>(each->shot->cut(each->area, each->line)), .where = each->area, .isFullScreen = each->isFullScreen});
+            doors_.taken({.picture = std::make_shared<const Image>(each->shot->cut(each->area, each->line)), .where = each->area});
         } else if (now() < each->until) {
             each->shot->letGo();
             ++each;

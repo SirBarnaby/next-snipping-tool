@@ -12,8 +12,8 @@ Since 1.0.2, and in no version yet:
 - The toolbar is 48 pixels high in every look and has a button for the settings.
 - Save in the window for drawing asks for a place if the snip has none, and Save as always does.
 - A folder beside Save on the card saves one snip somewhere else.
-- The shutter and the notification sound of Windows, from its own files.
-- A border from none to thick and a faint shadow around pins.
+- The notification sound that is set in Windows, with each card. Windows' own tool brings a shutter, but nothing in its code plays it.
+- A thin line in the accent color and the shadow of a window around pins. The line can be thick, gray or none.
 
 The looks of the card, the toolbar, the panel and the border of pins are still to be chosen. What is there now is how they work.
 

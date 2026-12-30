@@ -57,7 +57,7 @@ struct Tested {
 
 void coversExactlyWhatWasSnipped() {
     Tested tested;
-    const int edge = 3 * look::scaled(look::LineWidth, GetDpiForWindow(tested.pin.window()));
+    const int edge = look::scaled(1, GetDpiForWindow(tested.pin.window()));
     CHECK((tested.window() == Rect{300 - edge, 200 - edge, 500 + edge, 300 + edge}));
     const auto style = GetWindowLongPtrW(tested.pin.window(), GWL_EXSTYLE);
     CHECK((style & WS_EX_TOPMOST) != 0 && (style & WS_EX_TOOLWINDOW) != 0 && (style & WS_EX_APPWINDOW) == 0);
@@ -135,10 +135,10 @@ void movesZoomsAndFades() {
 void looksLikeTheSnip() {
     Fonts fonts;
     const look::Color accent = look::rgb(0x0078D7);
-    const Image drawn = drawPin(*plain(0xFF336699), {200, 100}, 3, accent, fonts);
-    CHECK(drawn.width() == 206 && drawn.height() == 106);
-    CHECK(pixelOf(drawn, 100, 50) == 0xFF336699 && pixelOf(drawn, 3, 3) == 0xFF336699 && pixelOf(drawn, 202, 102) == 0xFF336699);
-    CHECK(pixelOf(drawn, 2, 50) == 0xFFFFFFFF && pixelOf(drawn, 1, 50) == 0xFF0078D7 && pixelOf(drawn, 0, 50) == 0xFF000000);
+    const Image drawn = drawPin(*plain(0xFF336699), {200, 100}, 2, accent, fonts);
+    CHECK(drawn.width() == 204 && drawn.height() == 104);
+    CHECK(pixelOf(drawn, 100, 50) == 0xFF336699 && pixelOf(drawn, 2, 2) == 0xFF336699 && pixelOf(drawn, 201, 101) == 0xFF336699);
+    CHECK(pixelOf(drawn, 1, 50) == 0xFF0078D7 && pixelOf(drawn, 0, 50) == 0xFF0078D7 && pixelOf(drawn, 203, 103) == 0xFF0078D7);
     CHECK(pixelOf(drawPin(*plain(0xFF336699), {100, 50}, 0, accent, fonts), 50, 25) == 0xFF336699);
 
     // A freeform one has no line around it, and what is outside can be seen through.
@@ -163,9 +163,9 @@ void changesWhatIsAroundIt() {
     Tested tested;
     const auto edge = [&] { return tested.pin.shape().area().left - tested.window().left; };
     const int line = look::scaled(1, GetDpiForWindow(tested.pin.window()));
-    CHECK(edge() == line + 2);
-    tested.pin.setFrame({.border = 4});
-    CHECK(edge() == 4 * line + 2 && (tested.pin.shape().area() == Snipped));  // it grows outward only
+    CHECK(edge() == line);
+    tested.pin.setFrame({.border = 3});
+    CHECK(edge() == look::scaled(3, GetDpiForWindow(tested.pin.window())) && (tested.pin.shape().area() == Snipped));  // it grows outward only
     tested.pin.setFrame({.border = 0});
     CHECK(tested.window() == Snipped);
 
@@ -214,6 +214,8 @@ void changesWhatIsAroundIt() {
     contrast.highContrast = true;
     tested.pin.setLook(contrast);
     CHECK(!tested.pin.shadow());
+    tested.pin.setFrame({.border = 0});
+    CHECK(edge() == line);  // always a line there
 
     Tested freeform(plain(0x00000000));  // nothing around it but the shadow
     CHECK(!freeform.pin.canHaveBorder() && freeform.window() == Snipped && freeform.pin.shadow());
@@ -230,6 +232,11 @@ void isDrawnAtOnce() {
 void looksTheSameWhenItPlays() {
     Tested tested(plain(0xFF336699), true);
     const int edge = (tested.window().width() - 200) / 2;
+    WindowsLook look = readWindowsLook();
+    look.highContrast = false;
+    look.accent = look::rgb(0xC03010);
+    tested.pin.setLook(look);
+    std::uint32_t border = 0xC03010;
     const auto isAt = [&](std::uint32_t color, Size size) {
         const Image image = test::printed(tested.pin.window());
         const auto shown = [&](int x, int y) { return pixelOf(image, x, y) & 0xFFFFFF; };
@@ -237,10 +244,11 @@ void looksTheSameWhenItPlays() {
         const int bottom = static_cast<int>(image.height()) - 1;
         return right + 1 == size.width + 2 * edge && bottom + 1 == size.height + 2 * edge && shown(edge, edge) == color &&
                shown(right / 2, bottom / 2) == color && shown(right - edge, bottom - edge) == color &&
-               shown(0, bottom / 2) == 0 && shown(right - edge + 1, bottom / 2) == 0xFFFFFF && shown(edge - 1, edge) == 0xFFFFFF &&
-               shown(right / 2, 1) == shown(1, bottom / 2);
+               shown(0, bottom / 2) == border && shown(right, bottom / 2) == border && shown(right / 2, 0) == border && shown(right / 2, bottom) == border;
     };
     CHECK(isAt(0x336699, {200, 100}));
+    tested.pin.setFrame({.isAccent = false});
+    border = 0x6E6E6E;
     tested.pin.setPicture(plain(0xFF20C040));
     CHECK(isAt(0x20C040, {200, 100}) && tested.pin.shape().area() == Snipped);
     tested.send(WM_MOUSEWHEEL, Tested::wheel(2 * WHEEL_DELTA), 300, 200);

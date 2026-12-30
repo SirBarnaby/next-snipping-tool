@@ -20,6 +20,7 @@ struct PageRow {
         Look,
         GifRate,
         PinBorder,
+        PinBorderColor,
         StartAtSignIn,
         Shortcut,  // `keys`
         Folders,

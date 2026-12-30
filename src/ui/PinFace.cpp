@@ -38,7 +38,7 @@ void PinPainter::makeAgain() noexcept {
     ++round_;
 }
 
-void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* picture, Size size, int edge, look::Color accent) {
+void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* picture, Size size, int edge, look::Color color) {
     const Rect inside{edge, edge, edge + size.width, edge + size.height};
     canvas.clear({0, 0, 0, 0});
     const D2D1_RECT_F place = toF(inside);
@@ -51,7 +51,9 @@ void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* pict
         canvas.picture(inside, picture);
     }
     if (edge > 0) {
-        paint(canvas, look::doubleOutlineAround(inside, look::DoubleOutline::lineIn(edge)), accent);
+        for (const Rect& side : look::outlineAround(inside, edge).line) {
+            canvas.fill(side, color);
+        }
     }
 }
 
@@ -77,7 +79,7 @@ void StillFace::bringPicture() {
     }
 }
 
-void StillFace::draw(const PinShape& shape, int edge, look::Color accent) {
+void StillFace::draw(const PinShape& shape, int edge, look::Color color) {
     const Rect area = shape.area();
     SIZE size{area.width() + 2 * edge, area.height() + 2 * edge};
     const Bitmap bitmap(size.cx, size.cy);
@@ -92,7 +94,7 @@ void StillFace::draw(const PinShape& shape, int edge, look::Color accent) {
         const RECT whole{0, 0, size.cx, size.cy};
         require(target.BindDC(memory.get(), &whole), "BindDC");
         target.BeginDraw();
-        paintPin(Canvas(target, painter_.fonts()), target, bitmap_.Get(), {area.width(), area.height()}, edge, accent);
+        paintPin(Canvas(target, painter_.fonts()), target, bitmap_.Get(), {area.width(), area.height()}, edge, color);
         require(target.EndDraw(), "EndDraw");
     };
     try {
@@ -121,10 +123,10 @@ void StillFace::fade(const PinShape& shape) {
 // ---- one that plays
 
 PlayingFace::Layers::Layers(const graphics::Device& chip, HWND window)
-    : all(chip, window), white(all.makeColor(look::DoubleOutline::InnerColor)), black(all.makeColor(look::DoubleOutline::OuterColor)) {
+    : all(chip, window) {
     all.add(picture);
-    for (auto& line : outline) {
-        all.add(line);
+    for (auto& side : border) {
+        all.add(side);
     }
 }
 
@@ -180,15 +182,13 @@ void PlayingFace::place() {
     auto& all = layers_->all;
     all.setSmooth(layers_->picture, area.width() != layers_->picture.width);
     all.put(layers_->picture, {edge_, edge_}, inside);
-    if (layers_->accentColor != accent_) {
-        layers_->accent = all.makeColor(accent_);
-        layers_->accentColor = accent_;
+    if (layers_->colorNow != color_) {
+        layers_->color = all.makeColor(color_);
+        layers_->colorNow = color_;
     }
-    const auto lines = edge_ > 0 ? look::doubleOutlineAround(inside, look::DoubleOutline::lineIn(edge_)) : look::DoubleOutline{};
+    const auto lines = edge_ > 0 ? look::outlineAround(inside, edge_) : look::Outline{};
     for (std::size_t side = 0; side < lines.line.size(); ++side) {
-        all.fill(layers_->outline[side], layers_->white.Get(), lines.inner[side]);
-        all.fill(layers_->outline[4 + side], layers_->accent.Get(), lines.line[side]);
-        all.fill(layers_->outline[8 + side], layers_->black.Get(), lines.outer[side]);
+        all.fill(layers_->border[side], layers_->color.Get(), lines.line[side]);
     }
     all.setOpacity(shape_->opacity() / 100.0);
 }
@@ -203,10 +203,10 @@ void PlayingFace::setPicture(std::shared_ptr<const Image> picture) {
     }
 }
 
-void PlayingFace::draw(const PinShape& shape, int edge, look::Color accent) {
+void PlayingFace::draw(const PinShape& shape, int edge, look::Color color) {
     shape_ = shape;
     edge_ = edge;
-    accent_ = accent;
+    color_ = color;
     onChip([this] { place(); });
     const Rect area = shape.area();
     SetWindowPos(window_, nullptr, area.left - edge, area.top - edge, area.width() + 2 * edge, area.height() + 2 * edge,

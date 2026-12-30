@@ -38,19 +38,20 @@ struct Settings {
     bool panelInCorner = false;  // or next to the pointer
 
     bool pointerInSnips = false;
-    bool sounds = true;  // those of Windows' own tool
     bool drawTools = true;  // arrow, box, text and blur in the window for drawing
 
     bool previewPin = true;
     bool previewDraw = true;
     bool previewMove = true;
+    bool sound = true;  // that of a notification, as after a snip with Windows' own tool
 
     // Shows anyway while a GIF is recorded or a snip waits to be saved.
     bool trayIcon = true;
     bool explorerMenu = true;  // "Save snips here"
 
     bool pinOnEveryDesktop = true;
-    int pinBorder = 1;  // 0 for none
+    int pinBorder = 1;       // how wide, and 0 for none
+    int pinBorderColor = 0;  // the accent color, or 1 for gray
     bool pinShadow = true;
     bool keepSnipsForADay = true;
 
@@ -83,8 +84,9 @@ struct ShortcutSetting {
 [[nodiscard]] Shortcut Settings::* otherWithSameKeys(const Settings& settings, Shortcut Settings::* one,
                                                      const Shortcut& keys) noexcept;
 
-// How wide the line around a pin can be, from none to thick.
+// How wide the line around a pin can be, from none to thick, and its colors.
 [[nodiscard]] std::span<const int> pinBorders() noexcept;
+[[nodiscard]] std::span<const int> pinBorderColors() noexcept;
 
 // The rates that fit GIF's hundredths of a second evenly.
 [[nodiscard]] std::span<const int> gifRates() noexcept;

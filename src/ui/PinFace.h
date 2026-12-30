@@ -43,7 +43,7 @@ public:
     // Comes with the next draw(), and at once if the window stays as it is.
     virtual void setPicture(std::shared_ptr<const Image> picture) = 0;
     // Puts the window where the pin is. `edge` is how wide the line around it is, on each side.
-    virtual void draw(const PinShape& shape, int edge, look::Color accent) = 0;
+    virtual void draw(const PinShape& shape, int edge, look::Color color) = 0;
     virtual void fade(const PinShape& shape) = 0;
     // Windows asks for the window to be drawn again.
     virtual void repair() {}
@@ -58,7 +58,7 @@ public:
     StillFace(PinPainter& painter, HWND window) : painter_(painter), window_(window) {}
 
     void setPicture(std::shared_ptr<const Image> picture) override;
-    void draw(const PinShape& shape, int edge, look::Color accent) override;
+    void draw(const PinShape& shape, int edge, look::Color color) override;
     void fade(const PinShape& shape) override;
 
 private:
@@ -81,7 +81,7 @@ public:
     PlayingFace(PinPainter& painter, HWND window) : painter_(painter), window_(window) {}
 
     void setPicture(std::shared_ptr<const Image> picture) override;
-    void draw(const PinShape& shape, int edge, look::Color accent) override;
+    void draw(const PinShape& shape, int edge, look::Color color) override;
     void fade(const PinShape& shape) override;
     void repair() override;
 
@@ -90,12 +90,10 @@ private:
         Layers(const graphics::Device& chip, HWND window);
 
         graphics::Composition all;
-        graphics::Composition::Surface white;
-        graphics::Composition::Surface black;
-        graphics::Composition::Surface accent;
-        std::optional<look::Color> accentColor;
+        graphics::Composition::Surface color;
+        std::optional<look::Color> colorNow;
         graphics::Composition::Layer picture;
-        std::array<graphics::Composition::Layer, 12> outline;
+        std::array<graphics::Composition::Layer, 4> border;
     };
     template <typename Work>
     void onChip(Work work);
@@ -110,11 +108,11 @@ private:
     unsigned round_ = 0;  // of the painter, when they were made
     std::optional<PinShape> shape_;
     int edge_ = 0;
-    look::Color accent_;
+    look::Color color_;
 };
 
 // What a pin looks like: the picture at this size with the line around it, or nothing around a
 // freeform one.
-void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* picture, Size size, int edge, look::Color accent);
+void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* picture, Size size, int edge, look::Color color);
 
 }  // namespace snip::ui

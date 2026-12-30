@@ -297,11 +297,12 @@ void theRest(Tested& tested) {
 
     tested.window.showPage(SettingsPage::Pins);
     tested.handle();
-    CHECK(tested.window.lists().size() == 1 && tested.window.lists()[0].SelectedIndex() == 1);
-    tested.window.lists()[0].SelectedIndex(3);
-    CHECK(tested.other.load().pinBorder == 4);
+    CHECK(tested.window.lists().size() == 2 && tested.window.lists()[0].SelectedIndex() == 1 && tested.window.lists()[1].SelectedIndex() == 0);
+    tested.window.lists()[0].SelectedIndex(2);
+    tested.window.lists()[1].SelectedIndex(1);
+    CHECK(tested.other.load().pinBorder == 3 && tested.other.load().pinBorderColor == 1);
     tested.reset();
-    CHECK(tested.other.load().pinBorder == 1 && tested.window.lists()[0].SelectedIndex() == 1);
+    CHECK(tested.other.load().pinBorder == 1 && tested.window.lists()[0].SelectedIndex() == 1 && tested.other.load().pinBorderColor == 0);
 
     tested.window.showPage(SettingsPage::About);
     CHECK(tested.buttons(Text::ResetPage).empty());

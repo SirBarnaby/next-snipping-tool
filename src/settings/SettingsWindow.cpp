@@ -322,6 +322,9 @@ void SettingsWindow::add(const Panel& page, const PageRow& row) {
             addChoice(page, row, &Settings::pinBorder, pinBorders(), names);
             break;
         }
+        case Kind::PinBorderColor:
+            addChoice(page, row, &Settings::pinBorderColor, pinBorderColors(), {words(Text::AccentBorder).c_str(), words(Text::GrayBorder).c_str()});
+            break;
         case Kind::Shortcut: addShortcut(page, row); break;
         case Kind::StartAtSignIn: {
             const ToggleSwitch toggle = makeSwitch(row.label, doors_.startsAtSignIn());

@@ -9,7 +9,7 @@ using namespace snip;
 
 namespace {
 
-constexpr ShadowStyle Soft{.blur = 4, .down = 3, .strength = 0.4};
+constexpr ShadowStyle Soft{{{{.blur = 4, .down = 3, .strength = 0.3}, {.blur = 1, .down = 1, .strength = 0.15}}}};
 
 int alphaAt(const Image& image, int x, int y) {
     return std::to_integer<int>(image.row(static_cast<std::uint32_t>(y))[static_cast<std::size_t>(x) * 4 + 3]);
@@ -35,7 +35,7 @@ void liesAroundTheThing() {
     const int below = alphaAt(shadow, 65, Margin + 60);
     const int above = alphaAt(shadow, 65, Margin - 1);
     const int beside = alphaAt(shadow, Margin - 1, 45);
-    CHECK(below > beside && beside > above && above > 0 && below < 0.4 * 255);
+    CHECK(below > beside && beside > above && above > 0 && below < 0.41 * 255);
     for (int i = 1; i < Margin; ++i) {
         CHECK(alphaAt(shadow, 65, Margin + 60 + i) <= alphaAt(shadow, 65, Margin + 59 + i));  // softer and softer
         CHECK(alphaAt(shadow, Margin - 1 - i, 45) == alphaAt(shadow, 130 - Margin + i, 45));   // the same on both sides

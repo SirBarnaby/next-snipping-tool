@@ -81,7 +81,7 @@ App::Doors closedDoors() {
             .useShortcuts = [](const Settings&) {},
             .changed = [] {},
             .openSettings = [] {},
-            .play = [](app::Sound) {},
+            .play = [] {},
             .startSnip = [] {},
             .draw = [](const StartOrder::Snip&) {},
             .end = [] {},
