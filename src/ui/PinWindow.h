@@ -37,6 +37,16 @@ public:
         bool unseen = false;  // for tests: never reaches the screen
     };
 
+    // What there is to see of it, for whoever goes on showing it.
+    struct Seen {
+        Rect place;  // on the desktop, with the line around it
+        Image picture;  // both with their alpha multiplied in
+        Image shadow;   // empty without one
+        int aroundIt = 0;  // the shadow, on each side
+        double opacity = 1;
+        bool isSolid = true;  // nothing shows through it
+    };
+
     // The painter has to outlive it.
     PinWindow(PinPainter& painter, Events events, std::shared_ptr<const Image> picture, const Rect& snipped,
               const WindowsLook& look, const Options& options);
@@ -52,6 +62,10 @@ public:
     // For someone who pins it again and may have lost sight of it. It stays where it was put.
     void bringForward();
     void toRealSize();
+    // It is closed, and only stays until something else has taken its place on the screen. None of its events come
+    // any more.
+    void stopHearing() noexcept;
+    [[nodiscard]] Seen seen() const;
 
     [[nodiscard]] HWND window() const noexcept { return window_; }
     [[nodiscard]] const PinShape& shape() const noexcept { return shape_; }
@@ -69,6 +83,7 @@ private:
     void drawShadow();
     void placeWindow() const;
 
+    PinPainter& painter_;
     Events events_;
     std::shared_ptr<const Image> picture_;
     bool isWhole_ = true;  // nothing of it is see-through, so it gets a line around it

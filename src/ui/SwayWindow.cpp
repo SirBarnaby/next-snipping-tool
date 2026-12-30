@@ -1,12 +1,10 @@
 #include "ui/SwayWindow.h"
 
 #include "theme/Look.h"
+#include "ui/PictureWindow.h"
 #include "win/Clock.h"
 #include "win/OutOfPictures.h"
 
-#include <dwmapi.h>
-
-#include <chrono>
 #include <system_error>
 #include <utility>
 
@@ -14,36 +12,7 @@ namespace snip::ui {
 
 namespace {
 
-constexpr wchar_t WindowClass[] = L"SnippingSway";
 constexpr int Room = 12;  // around the card at 100%. The corner that comes nearest needs 8, and its soft edge 1.
-constexpr int UntilSeen = 2;  // redraws until what was shown is on the screen for certain
-constexpr std::chrono::milliseconds LongestWait{100};  // for the graphics chip, by whoever has pressed already
-
-LRESULT CALLBACK handle(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept {
-    return message == WM_NCHITTEST ? HTTRANSPARENT : DefWindowProcW(window, message, wide, data);
-}
-
-HWND makeWindow(const Rect& place, bool unseen) {
-    WNDCLASSW description{};
-    description.lpfnWndProc = handle;
-    description.hInstance = GetModuleHandleW(nullptr);
-    description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    description.lpszClassName = WindowClass;
-    if (!RegisterClassW(&description) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        throwLastError("RegisterClass");
-    }
-    HWND const window = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, WindowClass, L"", WS_POPUP,
-                                        place.left, place.top, place.width(), place.height(), nullptr, nullptr, description.hInstance, nullptr);
-    if (!window) {
-        throwLastError("a window for the pressed card");
-    }
-    const BOOL yes = TRUE;
-    DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof yes);
-    if (unseen) {
-        DwmSetWindowAttribute(window, DWMWA_CLOAK, &yes, sizeof yes);
-    }
-    return window;
-}
 
 Rect around(const Rect& place, int room) noexcept {
     return {place.left - room, place.top - room, place.right + room, place.bottom + room};
@@ -55,7 +24,7 @@ SwayWindow::Shown::Shown(const graphics::Device& device, const Card& card, bool 
     : place(card.place),
       room(look::scaled(Room, card.dpi)),
       distance(look::scaled(static_cast<int>(motion::card::SeenFrom), card.dpi)),
-      window(makeWindow(around(card.place, room), unseen)),
+      window(makePictureWindow(around(card.place, room), Clicks::GoToOurs, unseen)),
       all(device, window.get()) {
     if (!unseen) {
         markOutOfPictures(window.get());
@@ -71,9 +40,7 @@ SwayWindow::SwayWindow(ShowCard showCard, bool unseen)
 SwayWindow::~SwayWindow() = default;
 
 void SwayWindow::getReady() {
-    if (!device_ && !coming_.valid()) {
-        coming_ = std::async(std::launch::async, [] { return graphics::createDevice(); });
-    }
+    device_.getReady();
 }
 
 template <typename Work>
@@ -95,17 +62,11 @@ bool SwayWindow::comeUp(const Card& card) {
         }
         return true;
     }
-    getReady();
     return tryTo([&] {
-        if (!device_) {
-            if (coming_.wait_for(LongestWait) != std::future_status::ready) {
-                throw std::system_error(std::make_error_code(std::errc::timed_out));
-            }
-            device_ = coming_.get();
-        }
+        const graphics::Device& device = device_.get(LongestWaitForChip);
         stage_ = Stage::Over;
         redraws_ = 0;
-        shown_.emplace(*device_, card, isUnseen_);
+        shown_.emplace(device, card, isUnseen_);
         draw(card.picture);
         shown_->all.show();
         ShowWindow(shown_->window.get(), SW_SHOWNOACTIVATE);
@@ -164,7 +125,7 @@ void SwayWindow::end() {
         showCard_(true);
     }
     goAway();
-    device_.reset();
+    device_.forget();
 }
 
 void SwayWindow::goAway() {
@@ -210,7 +171,7 @@ void SwayWindow::redrawn() {
             }
             if (isLeaving_) {
                 goAway();
-                device_.reset();
+                device_.forget();
             } else if (isHeld_) {
                 eachRedraw_.stop();  // nothing moves until it is let go
             } else {

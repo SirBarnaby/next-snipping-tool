@@ -128,4 +128,11 @@ inline constexpr Path ClickedFades{1, {Length(300), 0, {0.9, 0.1, 1, 0.2}}};
 inline constexpr Path SwipeReturns{1, {Length(200), 0, Slowing}};
 }  // namespace card
 
+// A pin that is closed, and its shadow with it. Windows 10 closes its own windows like this, which it doesn't do for
+// one without a caption. Its curves aren't in any file, so these are read from film and hit it to about a hundredth.
+namespace pin {
+inline constexpr Path Shrinks{1, {Length(200), 0.94, {0.42, 0, 0.58, 1}}};
+inline constexpr Path Fades{1, {Length(200), 0, {0.61, 1, 0.88, 1}}};
+}  // namespace pin
+
 }  // namespace snip::motion

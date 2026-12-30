@@ -54,14 +54,14 @@ void PinShadow::draw(int width, int height, const std::shared_ptr<const Image>& 
         follow();
         return;
     }
-    const Image picture = shadowOf(width, height, style, shape.get());
-    SIZE size{static_cast<LONG>(picture.width()), static_cast<LONG>(picture.height())};
+    const Image drawn = shadowOf(width, height, style, shape.get());
+    SIZE size{static_cast<LONG>(drawn.width()), static_cast<LONG>(drawn.height())};
     const Bitmap bitmap(size.cx, size.cy);
     const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(nullptr));
     if (!bitmap.handle || !memory) {
         throwLastError("memory for a shadow");
     }
-    std::memcpy(bitmap.pixels, picture.pixels().data(), picture.pixels().size());
+    std::memcpy(bitmap.pixels, drawn.pixels().data(), drawn.pixels().size());
     const HGDIOBJ before = SelectObject(memory.get(), bitmap.handle.get());
     POINT start{};
     BLENDFUNCTION blend = blendOf(opacity);

@@ -1,4 +1,4 @@
-// GIFs in pins that never reach the screen. The mouse is a message to them alone.
+// Pins that never reach the screen: GIFs in them, and how they leave. The mouse is a message to them alone.
 
 #include "Check.h"
 #include "OnWindows.h"
@@ -7,6 +7,7 @@
 #include "recorder/RecordingFiles.h"
 #include "recorder/gif/EncodingThreads.h"
 #include "recorder/gif/GifEncoder.h"
+#include "win/Clock.h"
 #include "win/Inbox.h"
 
 #include <objbase.h>
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cstdio>
 #include <set>
+#include <vector>
 
 using namespace snip;
 using namespace snip::app;
@@ -176,6 +178,107 @@ void saysWhatItCosts(const test::OwnFolder& folder) {
     std::printf("while it rests: %.1f %%\n", during(1000));
 }
 
+constexpr SnipNumber White = 3;
+
+// How much of it shows on black: how bright it is in the middle, and how wide where it is at least half as bright.
+struct Look {
+    explicit Look(HWND window) {
+        const Image image = test::printed(window);
+        const int y = static_cast<int>(image.height()) / 2;
+        const auto at = [&](int x) { return static_cast<int>(test::pixelOf(image, x, y) & 0xFF); };
+        light = at(static_cast<int>(image.width()) / 2);
+        for (int x = 0; x < static_cast<int>(image.width()); ++x) {
+            width += light > 0 && at(x) * 2 >= light ? 1 : 0;
+        }
+    }
+    int light = 0;
+    int width = 0;
+};
+
+void leavesLikeAWindow() {
+    Tested tested;
+    tested.pins.setFrame({.border = 0});
+    const auto pin = [&](SnipNumber snip) {
+        tested.pins.add(snip, Pins::Kind::Snip, std::make_shared<const Image>(plain(0xFFFFFF, 400, 300)), {300, 200, 700, 500}, L"Screenshot 1");
+        return tested.pins.find(snip)->window();
+    };
+    HWND const window = pin(White);
+    HWND const shadow = tested.pins.find(White)->shadow();
+    RECT around{};
+    GetWindowRect(shadow, &around);
+    tested.pins.close(White);
+    // Gone for everybody who asks. On the screen the picture takes its place first.
+    CHECK(tested.pins.count() == 0 && !tested.pins.find(White) && tested.pins.leaving().count() == 1 && IsWindow(window));
+    HWND const picture = tested.pins.leaving().window(0);
+    RECT place{};
+    GetWindowRect(picture, &place);
+    CHECK(EqualRect(&place, &around));
+    const auto style = GetWindowLongPtrW(picture, GWL_EXSTYLE);
+    CHECK((style & WS_EX_TRANSPARENT) != 0 && (style & WS_EX_LAYERED) != 0 && (style & WS_EX_NOACTIVATE) != 0 && (style & WS_EX_TOOLWINDOW) != 0);
+    const Look first(picture);
+    CHECK(first.light == 255 && first.width == 400);
+    CHECK(test::waitFor([&] { return !IsWindow(window) && !IsWindow(shadow); }, test::handleMessages));
+    std::vector<Look> looks;
+    while (IsWindow(picture) && looks.size() < 100) {
+        if (const Look now(picture); now.light > 0) {
+            looks.push_back(now);
+        }
+        test::handleMessages();
+    }
+    CHECK(tested.pins.leaving().count() == 0);
+    int between = 0;
+    for (std::size_t i = 0; i < looks.size(); ++i) {
+        std::printf("%s%d %% and %d wide", i == 0 ? "a pin leaves: " : ", ", looks[i].light * 100 / 255, looks[i].width);
+        between += looks[i].light < 250 && looks[i].width < 400 ? 1 : 0;
+        CHECK(looks[i].width >= 376 - 1 && (i == 0 || (looks[i].light <= looks[i - 1].light && looks[i].width <= looks[i - 1].width)));
+    }
+    std::puts("");
+    CHECK(between > 0);
+
+    // Closed again before it is gone, one that plays, one that is seen through, and all of them
+    (void)pin(White);
+    tested.pins.close(White);
+    HWND const again = pin(White);
+    tested.pin();
+    tested.pins.add(5, Pins::Kind::Snip, std::make_shared<const Image>(40, 30), Where, L"Screenshot 2");
+    CHECK(tested.pins.count() == 3 && IsWindow(again));
+    tested.pins.closeAll();
+    CHECK(tested.pins.count() == 0 && tested.pins.leaving().count() == 4);
+    CHECK(test::waitFor([&] { return tested.pins.leaving().count() == 0 && !IsWindow(again); }, test::handleMessages));
+
+    // As the program ends
+    HWND const last = pin(White);
+    tested.pins.close(White);
+    tested.pins.end();
+    CHECK(tested.pins.leaving().count() == 0 && !IsWindow(last));
+
+    Tested still(false);  // Windows is set to move nothing
+    still.pin();
+    HWND const gif = still.pins.find(Gif)->window();
+    still.pins.close(Gif);
+    CHECK(still.pins.leaving().count() == 0 && !IsWindow(gif));
+}
+
+void saysHowSoonItLeaves() {
+    Tested tested;
+    double slowest = 0;
+    double all = 0;
+    constexpr int Times = 10;
+    for (int i = 0; i < Times; ++i) {
+        tested.pins.add(White, Pins::Kind::Snip, std::make_shared<const Image>(plain(0xFFFFFF, 1600, 900)), {0, 0, 1600, 900}, L"Screenshot 1");
+        SendMessageW(tested.pins.find(White)->window(), WM_SETFOCUS, 0, 0);
+        test::handleMessages();
+        Sleep(100);  // the hand is slower than that
+        const Time before = now();
+        tested.pins.close(White);
+        const double ms = std::chrono::duration<double, std::milli>(now() - before).count();
+        all += ms;
+        slowest = std::max(slowest, ms);
+        CHECK(test::waitFor([&] { return tested.pins.leaving().count() == 0; }, test::handleMessages));
+    }
+    std::printf("a pin of 1600 x 900 pixels begins to leave after %.1f ms, slowest %.1f\n", all / Times, slowest);
+}
+
 }  // namespace
 
 int main() {
@@ -188,6 +291,8 @@ int main() {
         playsUntilItIsClicked(folder);
         staysStillIfWindowsDoes(folder);
         saysWhatItCosts(folder);
+        leavesLikeAWindow();
+        saysHowSoonItLeaves();
     }
     return test::checkResult();
 }

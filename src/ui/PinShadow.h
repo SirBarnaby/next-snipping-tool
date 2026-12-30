@@ -25,6 +25,8 @@ public:
     void follow() const;
 
     [[nodiscard]] HWND window() const noexcept { return window_.get(); }
+    [[nodiscard]] int margin() const noexcept { return style_.margin(); }  // around the pin, on each side
+    [[nodiscard]] Image picture() const { return shadowOf(drawn_.width(), drawn_.height(), style_, shape_.get()); }
 
 private:
     HWND pin_;
