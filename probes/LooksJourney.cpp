@@ -534,7 +534,7 @@ void showMore(const Journey& journey, const std::wstring& name) {
     };
     const Rect top{300, 0, 1620, 420};
     openView(journey);
-    clickOnTheToolbar(journey, L"Where snips go");
+    openTheFolders(journey);
     keepMenu(L"Client work", L"folders", top);
     closeMenu();
     clickOnTheToolbar(journey, L"Delay");
@@ -594,7 +594,20 @@ void showAll(const Journey& journey, const std::wstring& name, const Expected& e
     expect(std::abs(button->place.height() - height) <= 1, "and its buttons have the size of this scaling");
     const Rect place = takeAndKeep(journey, name);
     expect(isIn(place, workArea()), "the preview is on the screen as a whole");
-    expectShade("the preview has the shade of Windows itself", brightnessAt(pictureOfTheScreen(), {place.left + 3, place.top + 3}), expected.darkWindows);
+    // With the pointer on it there are its strips, which are dark whatever Windows looks like, but for high contrast.
+    Journey::pointAtTheCard();
+    const Rect open = keepCard(journey, L"pointed at " + name);
+    expect(open.bottom == place.bottom && open.left == place.left && open.right == place.right, "under the pointer the preview grows upward, if at all");
+    const Image strips = pictureOfTheScreen();
+    const int above = brightnessAt(strips, {open.left + 3, open.top + 3});
+    const int below = brightnessAt(strips, {open.left + 3, open.bottom - 3});
+    if (expected.darkWindows) {
+        say("        the strips: brightness %d and %d\n", above, below);
+        expect(above < 100 && below < 100, "with a dark strip above and below");
+    } else {
+        expectShade("with a strip above and below in the color of Windows", above, std::nullopt);
+        expectShade("both of them", below, std::nullopt);
+    }
 
     // A pin with its menu
     tapWith({VK_LWIN, VK_LSHIFT}, 'D');
@@ -615,6 +628,7 @@ void showAll(const Journey& journey, const std::wstring& name, const Expected& e
 
     // Drawing
     const WithoutPaper withoutPaper;
+    Journey::pointAtTheCard();
     if (const auto draw = journey.reader.find(seenWindow(L"SnippingPreview"), UIA_ButtonControlTypeId, L"Draw", true, 1000)) {
         clickAt(middleOf(draw->place));
         HWND const drawing = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
@@ -752,7 +766,9 @@ void keepsTheColor(const Journey& journey) {
     // Draws an arrow in a new window for drawing, and says which color it has.
     const auto arrowAfter = [&](Does what, const std::wstring& name) {
         journey.take({300, 300, 900, 700});
-        const auto draw = journey.reader.find(journey.window(L"SnippingPreview", "the preview doesn't come"), UIA_ButtonControlTypeId, L"Draw");
+        (void)journey.window(L"SnippingPreview", "the preview doesn't come");
+        Journey::pointAtTheCard();
+        const auto draw = journey.reader.find(seenWindow(L"SnippingPreview"), UIA_ButtonControlTypeId, L"Draw");
         if (!draw) {
             throw Missing("the button for drawing is missing");
         }

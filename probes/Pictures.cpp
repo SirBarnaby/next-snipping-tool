@@ -355,24 +355,32 @@ int wmain(int argc, wchar_t** argv) {
         Saving saving({L"C:\\Screenshots", L"Screenshots"});
         const auto keep = [&](std::vector<Shot>& shots, const PreviewSettings& settings, bool isDark) {
             Settings chosen;
-            applyLook(chosen, settings.sizeOfWindowsOwn ? Look::LikeWindows : Look::WithExtras);
+            applyLook(chosen, settings.likeWindows ? Look::LikeWindows : Look::WithExtras);
             shots.push_back({saving.card().value(), settings, isDark});
             keepWantedButtons(shots.back().card, chosen);
+            shots.back().settings.isOpen = settings.isOpen || isForItsButtons(shots.back().card);
         };
         (void)saving.snipTaken(1);
-        keep(dark, {}, true);
+        std::vector<Shot> low;
+        for (const bool isOpen : {false, true}) {
+            keep(dark, {.isOpen = isOpen}, true);
+            keep(low, {.isOpen = isOpen}, true);
+        }
         saving.choose(work);
         for (SnipNumber number = 2; number < 9; ++number) {
             (void)saving.snipTaken(number);
             saving.saved(number);
         }
-        keep(dark, {}, true);
         std::vector<Shot> variants;
-        keep(variants, {}, false);
-        keep(variants, {96, 100, true}, true);
-        keep(variants, {144, 100}, true);
         std::vector<Shot> large;
-        keep(large, {96, 200}, true);
+        for (const bool isOpen : {false, true}) {
+            keep(dark, {.isOpen = isOpen}, true);
+            keep(low, {.isOpen = isOpen}, true);
+            keep(variants, {.isOpen = isOpen}, false);
+            keep(large, {96, 200, false, isOpen}, true);
+        }
+        keep(variants, {96, 100, true}, true);
+        keep(variants, {144, 100, false, true}, true);
         saving.choose({});
         keep(dark, {}, true);
         for (SnipNumber number = 10; number < 13; ++number) {
@@ -390,6 +398,7 @@ int wmain(int argc, wchar_t** argv) {
         save(dark, {1920, 1080}, folder / L"preview-states.png");
         save(variants, {1200, 760}, folder / L"preview-variants.png");
         save(large, {300, 500}, folder / L"preview-large-text.png");
+        save(low, {1920, 160}, folder / L"preview-low.png");
         saveToolbars(folder / L"toolbar-and-panel.png");
         saveCrosses(folder / L"pointer.png");
         saveBars(folder / L"recording-bar.png");

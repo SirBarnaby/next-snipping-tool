@@ -83,9 +83,14 @@ HWND windowForAFolder() {
     return nullptr;
 }
 
-void chooseThere(const fs::path& folder) {
-    const WithoutPaper withoutPaper;
+// The list of the person's folders comes first, if there are any.
+void chooseThere(const Journey& journey, const fs::path& folder) {
     HWND window = nullptr;
+    waitUntil([&] { return (window = windowForAFolder()) != nullptr || seenWindow(L"#32768"); }, 15000);
+    if (!window && seenWindow(L"#32768")) {
+        clickAt(middleOf(lineIn(journey, L"Choose a folder").place));
+    }
+    const WithoutPaper withoutPaper;
     if (!waitUntil([&] { return (window = windowForAFolder()) != nullptr; }, 15000)) {
         throw Missing("the window for choosing a folder doesn't open");
     }
@@ -137,15 +142,15 @@ void leavesWithAClick(const Journey& journey) {
     expect(journey.waitForFiles(8, journey.saved) == 8 && endsWith(journey, journey.saved, last), "Save puts that one there");
     expectCard(journey, L"Saved to Client work", "and the card says so");
     clickOnTheCard(journey, L"Move");
-    chooseThere(journey.elsewhere);
+    chooseThere(journey, journey.elsewhere);
     expect(journey.waitForFiles(1, journey.elsewhere) == 1 && endsWith(journey, journey.elsewhere, last), "Move takes it to another folder");
     expect(journey.filesIn(journey.saved).size() == 7, "and out of the one before");
     expectCard(journey, L"Saved to Elsewhere", "and the card says where it is now");
 
     const auto another = takeSome(journey, 1);
     clickOnTheCard(journey, L"Save to another folder");
-    chooseThere(journey.elsewhere);
-    expect(journey.waitForFiles(2, journey.elsewhere) == 2 && endsWith(journey, journey.elsewhere, another), "the folder beside Save puts one where it is told");
+    clickAt(middleOf(lineIn(journey, L"Elsewhere").place));  // in the list, since it was chosen before
+    expect(journey.waitForFiles(2, journey.elsewhere) == 2 && endsWith(journey, journey.elsewhere, another), "the folder beside Save opens the list, and puts one where it is told");
     expect(journey.filesIn(journey.saved).size() == 7, "and nowhere else");
 }
 
@@ -178,7 +183,7 @@ void goesElsewhere(const Journey& journey) {
     auto areas = takeSome(journey, 2);
     expectCard(journey, L"Couldn't save to Client work. / The folder was moved or deleted. / 2 not saved yet", "the folder is gone again");
     clickOnTheCard(journey, L"Choose a folder");
-    chooseThere(journey.elsewhere);
+    chooseThere(journey, journey.elsewhere);
     expect(journey.waitForFiles(there + 2, journey.elsewhere) == there + 2, "both go into the folder that is chosen on the card");
     areas.push_back(takeSome(journey, 1).front());
     expect(journey.waitForFiles(there + 3, journey.elsewhere) == there + 3, "and so does the next one");

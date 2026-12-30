@@ -8,6 +8,7 @@
 #include "files/Png.h"
 #include "recorder/gif/GifFrames.h"
 #include "text/Text.h"
+#include "win/EvenIfItFails.h"
 
 #include <algorithm>
 #include <chrono>
@@ -219,12 +220,12 @@ void App::playSound() const {
     }
 }
 
-SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden) {
+SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden, bool isByTouch) {
     const SnipNumber snip = next_++;
     begin(snip);
     const files::Moment taken = files::Moment::now();
     const std::wstring stem = names_.next(FileKind::Snip, taken.wall);
-    known_[snip] = {.taken = taken.fileTime, .stem = stem, .place = where, .picture = picture};
+    known_[snip] = {.taken = taken.fileTime, .stem = stem, .place = where, .isByTouch = isByTouch, .picture = picture};
     const auto job = saving_.snipTaken(snip, isForbidden ? std::wstring(text(Text::ForbiddenWindow)) : std::wstring{});
     // The person sees it first. Everything else happens elsewhere meanwhile, or right after.
     refreshCard();
@@ -1163,7 +1164,9 @@ std::optional<Card> App::card() const {
             card->lines = {std::wstring(text(said_->words))};
         }
         keepWantedButtons(*card, settings_);
-        if (const auto known = known_.find(shown_); known != known_.end() && known->second.recording != 0) {
+        const auto known = known_.find(shown_);
+        card->showsButtons = known != known_.end() && known->second.isByTouch;
+        if (known != known_.end() && known->second.recording != 0) {
             // A GIF is edited, not drawn on, and only once it is whole.
             if (!canEdit(shown_)) {
                 std::erase_if(card->offers, [](const Card::Offer& offer) { return offer.button == Button::Draw; });
@@ -1311,7 +1314,7 @@ void App::pressed(Button button) {
             break;
         case Button::SaveElsewhere: {
             const auto snip = onCard();  // another may be taken while the folder is chosen
-            const auto folder = snip ? pickFolder() : std::nullopt;
+            const auto folder = snip ? chooseForCard(button) : std::nullopt;
             if (folder && known_.contains(*snip)) {
                 if (const auto job = saving_.saveTo(*snip, *folder)) {
                     save({*job});
@@ -1357,7 +1360,8 @@ void App::pressed(Button button) {
             return;
         case Button::Move: {
             const SnipNumber snip = shown_;  // another may be taken while the folder is chosen
-            if (const auto folder = pickFolder()) {
+            const auto folder = chooseForCard(button, folderOf(known_[snip].saved.place));
+            if (folder && known_.contains(snip)) {
                 files_->move(snip, *folder);
                 saving_.moved(snip, *folder);
             }
@@ -1448,13 +1452,50 @@ void App::chooseFolder(std::optional<Folder> folder) {
     update();
 }
 
-void App::addFolder(const Folder& folder) {
+void App::number(const Folder& folder) {
     FolderSettings now = folders_;
     if (now.add(folder.path)) {
         store_.saveFolders(now, folders_);
         folders_ = std::move(now);
     }
+}
+
+void App::addFolder(const Folder& folder) {
+    number(folder);
     chooseFolder(folder);
+}
+
+std::optional<Folder> App::chooseForCard(Button button, const std::wstring& without) {
+    std::vector<MenuLine> lines;
+    std::vector<Folder> folders;
+    for (const std::wstring& path : folders_.numbered) {
+        if (!path.empty() && path != without) {
+            folders.push_back(folderAt(path));
+            lines.push_back({.words = folders.back().name});
+        }
+    }
+    // Or its buttons would go as soon as the pointer is on the menu.
+    struct Held {
+        explicit Held(ui::PreviewWindow& card) : card(card) { card.hold(true); }
+        ~Held() { evenIfItFails([this] { card.hold(false); }); }
+        Held(const Held&) = delete;
+        Held& operator=(const Held&) = delete;
+        ui::PreviewWindow& card;
+    };
+    const Held held(preview_);
+    if (!folders.empty()) {
+        lines.push_back({.words = std::wstring(text(Text::ChooseFolderMenu)), .startsGroup = true});
+        const Rect at = preview_.placeOf(button);
+        const auto line = doors_.showMenu({at.left, at.top}, lines);
+        if (!line || *line < folders.size()) {
+            return line ? std::optional(folders[*line]) : std::nullopt;
+        }
+    }
+    auto chosen = pickFolder();
+    if (chosen) {
+        number(*chosen);
+    }
+    return chosen;
 }
 
 bool App::chooseNumber(int number) {
@@ -1515,6 +1556,9 @@ void App::keepFolders() {
     FolderSettings now = folders_;
     now.chosen = saving_.chosen() ? saving_.chosen()->path : std::wstring{};
     now.lastUsed = saving_.lastUsed().path;
+    if (!now.chosen.empty() && !now.hasNumber(now.chosen)) {
+        now.other = now.chosen;
+    }
     store_.saveFolders(now, folders_);
     folders_ = std::move(now);
 }
@@ -1584,9 +1628,8 @@ TrayState App::trayState() const {
             state.chosenNumber = static_cast<int>(found - folders_.numbered.begin()) + 1;
         }
     }
-    if (const Folder& last = saving_.lastUsed();
-        saving_.chosen() != last && std::ranges::find(folders_.numbered, last.path) == folders_.numbered.end()) {
-        state.lastUsed = last.name;
+    if (const std::wstring& other = folders_.other; !other.empty() && !folders_.hasNumber(other) && (!saving_.chosen() || saving_.chosen()->path != other)) {
+        state.other = folderName(other);
     }
     state.waiting = saving_.waiting();
     state.recorder = doors_.recorder.trayLines();
@@ -1620,7 +1663,7 @@ void App::trayChosen(const TrayItem& item) {
             if (item.number > 0) {
                 (void)chooseNumber(item.number);
             } else if (!item.isChosen) {
-                chooseLastFolder();
+                chooseOtherFolder();
             }
             return;
         case Do::ChooseFolder:

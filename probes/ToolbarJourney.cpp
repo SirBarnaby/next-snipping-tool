@@ -60,12 +60,6 @@ void numberTheFolders(const Journey& journey) {
     sleepFor(1000);
 }
 
-// The button is called like this only while a folder is chosen, and "Clipboard only" otherwise.
-void openTheFolders(const Journey& journey) {
-    const snip::FolderSettings now = snip::SettingsStore(L"Software\\Snipping").loadFolders();
-    clickOnTheToolbar(journey, now.chosen.empty() ? L"Clipboard only" : L"Where snips go");
-}
-
 void usesTheMenus(const Journey& journey) {
     numberTheFolders(journey);
     const Rect area{300, 310, 560, 480};

@@ -230,7 +230,17 @@ public:
         (void)window(L"SnippingView", "the view doesn't come");
         drag({area.left, area.top}, {area.right, area.bottom}, ms);
     }
+    // Until the pointer is on the card it is only a picture with a label.
+    static void pointAtTheCard() {
+        if (HWND const card = seenWindow(L"SnippingPreview")) {
+            glideTo(middleOf(placeOf(card)));
+            sleepFor(200);
+        }
+    }
     void click(HWND where, const wchar_t* button) const {
+        if (where && where == seenWindow(L"SnippingPreview")) {
+            pointAtTheCard();
+        }
         const auto part = reader.find(where, UIA_ButtonControlTypeId, button);
         if (!part) {
             say("        there is no button \"%ls\"\n", button);
@@ -356,7 +366,7 @@ inline bool isOwnCross() {
 }
 
 // The view has a window on each screen, and the toolbar is in one of them.
-inline std::optional<Reader::Part> onTheToolbar(const Journey& journey, const wchar_t* button) {
+inline std::optional<Reader::Part> onTheToolbar(const Journey& journey, const wchar_t* button, int longestMs = 4000) {
     std::optional<Reader::Part> result;
     waitUntil([&] {
         for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnippingView", nullptr)) != nullptr;) {
@@ -366,7 +376,7 @@ inline std::optional<Reader::Part> onTheToolbar(const Journey& journey, const wc
             }
         }
         return false;
-    }, 4000);
+    }, longestMs);
     return result;
 }
 
@@ -377,6 +387,11 @@ inline void clickOnTheToolbar(const Journey& journey, const wchar_t* button) {
         throw Missing("a button of the toolbar is missing");
     }
     clickAt(middleOf(part->place));
+}
+
+// The button is called "Where snips go" only while a folder is chosen.
+inline void openTheFolders(const Journey& journey) {
+    clickOnTheToolbar(journey, onTheToolbar(journey, L"Where snips go", 1000) ? L"Where snips go" : L"Clipboard only");
 }
 
 inline void useAUsualScreen() {

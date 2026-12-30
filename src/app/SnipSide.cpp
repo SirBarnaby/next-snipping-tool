@@ -92,7 +92,7 @@ SnipView::Doors SnipSide::viewDoors() {
                     app_.later([this, snip = std::move(snip)] {
                         // Windows is only asked about its windows if there is something black at all.
                         const bool isForbidden = hasBlack(*snip.picture) && recorder::hasForbiddenWindow(snip.where);
-                        (void)app_.snipTaken(snip.picture, snip.where, isForbidden);
+                        (void)app_.snipTaken(snip.picture, snip.where, isForbidden, snip.isByTouch);
                     });
                 },
             .recordingComes = [this] { app_.later([this] { app_.recordingComes(); }); },
@@ -210,7 +210,7 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
             if (item.number != 0) {
                 app_.later([this, number = item.number] { app_.chooseNumber(number); });
             } else if (!item.isChosen) {
-                app_.later([this] { app_.chooseLastFolder(); });
+                app_.later([this] { app_.chooseOtherFolder(); });
             }
             return;
         case ViewItem::Do::ExplorerFolder: app_.later([this] { doWish({.what = Do::ExplorerFolder}); }); return;

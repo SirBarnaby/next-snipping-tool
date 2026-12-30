@@ -36,6 +36,7 @@ public:
     struct Snip {
         std::shared_ptr<const Image> picture;
         Rect where;  // on the desktop
+        bool isByTouch = false;  // with a finger or a pen
     };
 
     // All of these are called on the view's thread. But for `ask` they may only pass it on.
@@ -106,6 +107,7 @@ private:
         std::shared_ptr<Shot> shot;
         Rect area;
         std::vector<Point> line;
+        bool isByTouch;
         Time until;
     };
 
@@ -143,6 +145,7 @@ private:
     [[nodiscard]] std::shared_ptr<Shot> makeShot();
 
     void mouse(UINT message, Point at);
+    bool isByTouch_ = false;  // the last press
     void handleWish(const std::optional<SnipScene::Wish>& wish);
     void goOnAfter();  // whatever has just happened to the scene
 

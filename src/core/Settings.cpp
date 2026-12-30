@@ -207,9 +207,13 @@ void saveSettings(const Settings& settings, const Settings& before, const WriteV
     }
 }
 
+bool FolderSettings::hasNumber(const std::wstring& path) const {
+    return std::ranges::find(numbered, path) != numbered.end();
+}
+
 bool FolderSettings::add(const std::wstring& path) {
     const auto free = std::ranges::find_if(numbered, &std::wstring::empty);
-    if (free == numbered.end() || std::ranges::find(numbered, path) != numbered.end()) {
+    if (free == numbered.end() || hasNumber(path)) {
         return false;
     }
     *free = path;

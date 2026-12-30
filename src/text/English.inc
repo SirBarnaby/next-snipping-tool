@@ -69,6 +69,7 @@ SNIP_TEXT(ForbiddenWindow, L"This window doesn't allow snips.")
 SNIP_TEXT(SaveTo, L"Save to {0}")
 // The small button with a folder on it, beside the one above
 SNIP_TEXT(SaveElsewhere, L"Save to another folder")
+SNIP_TEXT(MoveElsewhere, L"Move to another folder")
 SNIP_TEXT(StopSaving, L"Stop saving")
 SNIP_TEXT(SaveThisToo, L"Save this too")
 SNIP_TEXT(SaveTheseToo, L"Save these {0} too")

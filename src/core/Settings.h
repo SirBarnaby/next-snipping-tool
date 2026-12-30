@@ -118,9 +118,11 @@ struct FolderSettings {
     std::array<std::wstring, Most> numbered;  // the paths behind 1 to 9; empty if there is none
     std::wstring chosen;                      // empty means the clipboard only
     std::wstring lastUsed;
+    std::wstring other;  // the last one in use that has no number, such as one from File Explorer
 
     // Gives it the lowest number that is free. False if it has one, or all are taken.
     bool add(const std::wstring& path);
+    [[nodiscard]] bool hasNumber(const std::wstring& path) const;
 
     friend bool operator==(const FolderSettings&, const FolderSettings&) = default;
 };

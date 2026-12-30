@@ -9,9 +9,21 @@ namespace snip::ui {
 
 namespace {
 
-// What a small button shows. The others have words.
-wchar_t glyphOf(Card::Button button) {
-    return button == Card::Button::SaveElsewhere ? look::icon::OpenFolder : L'\0';
+// What a small button shows. The others have words. In the layout of Windows' own notification only one is small.
+wchar_t glyphOf(Card::Button button, bool likeWindows) {
+    using Button = Card::Button;
+    if (likeWindows) {
+        return button == Button::SaveElsewhere ? look::icon::Folder : L'\0';
+    }
+    switch (button) {
+        case Button::SaveTo: return look::icon::Save;
+        case Button::SaveElsewhere: return look::icon::Folder;
+        case Button::Copy: return look::icon::Copy;
+        case Button::Pin: return look::icon::Pin;
+        case Button::Draw: return look::icon::Draw;
+        case Button::Move: return look::icon::Move;
+        default: return L'\0';
+    }
 }
 
 Rect middleOf(const Rect& place, int size) {
@@ -30,7 +42,7 @@ int placeButtons(PreviewLayout& layout, const std::vector<Card::Offer>& offers, 
     std::vector<Card::Offer> large;
     std::vector<Card::Offer> small;
     std::ranges::partition_copy(offers, std::back_inserter(large), std::back_inserter(small),
-                                [](const Card::Offer& offer) { return glyphOf(offer.button) == 0; });
+                                [](const Card::Offer& offer) { return glyphOf(offer.button, true) == 0; });
     const int count = static_cast<int>(large.size());
     const int room = width - static_cast<int>(small.size()) * (least + gap);
     const int shared = (room - gap * (count - 1)) / std::max(1, count);
@@ -53,7 +65,7 @@ int placeButtons(PreviewLayout& layout, const std::vector<Card::Offer>& offers, 
             {.place = {x, top, right, top + height}, .button = large[i].button, .words = large[i].words});
         for (int at = right + gap; const Card::Offer& offer : isLast ? small : std::vector<Card::Offer>{}) {
             const Rect place{at, top, at + least, top + height};
-            layout.buttons.push_back({.place = place, .button = offer.button, .words = offer.words, .glyph = glyphOf(offer.button),
+            layout.buttons.push_back({.place = place, .button = offer.button, .words = offer.words, .glyph = glyphOf(offer.button, true),
                                       .icon = middleOf(place, layout.buttonIconSize)});
             at += least + gap;
         }
@@ -64,6 +76,156 @@ int placeButtons(PreviewLayout& layout, const std::vector<Card::Offer>& offers, 
         }
     }
     return top;
+}
+
+// The words, one line below the other, with the mark before the first. Returns where they end.
+int placeLines(PreviewLayout& layout, const Card& card, const Rect& room, int fontSize, int firstHeight, int mark, unsigned dpi, const MeasureWords& measure) {
+    layout.fontSize = fontSize;
+    int x = room.left;
+    if (card.hasMark) {
+        const int top = room.top + (firstHeight - mark) / 2;
+        layout.mark = {x, top, x + mark, top + mark};
+        x += mark + look::scaled(2 * look::preview::Gap, dpi);
+    }
+    int y = room.top;
+    for (const std::wstring& words : card.lines) {
+        const bool isFirst = layout.lines.empty();
+        const Size size = measure(words, fontSize, (isFirst ? room.right : layout.size.width - room.left) - x);
+        // Close together, as in Windows' notifications, or they would read as two messages.
+        const int top = isFirst ? y + std::max(0, (firstHeight - size.height) / 2)
+                                : layout.lines.back().place.bottom + look::scaled(look::preview::BetweenLines, dpi);
+        layout.lines.push_back({.place = {x, top, x + size.width, top + size.height}, .words = words, .quiet = !isFirst});
+        y = std::max(y + (isFirst ? firstHeight : 0), top + size.height);
+        x = room.left;
+    }
+    return std::max(y, room.top + (card.lines.empty() ? 0 : firstHeight));
+}
+
+// Those with words are twice as wide as those with icons, or as wide as their words. If they have no room beside
+// each other, each of them gets a row of its own above the icons. Returns the height of the strip.
+int placeOnStrip(PreviewLayout& layout, const Card& card, unsigned dpi, const MeasureWords& measure) {
+    const auto px = [&](int size) { return look::scaled(size, dpi); };
+    const int padding = px(look::preview::StripPadding);
+    const int gap = px(look::preview::Gap);
+    const int width = layout.size.width - 2 * padding;
+    std::vector<Card::Offer> large;
+    std::vector<Card::Offer> small;
+    std::ranges::partition_copy(card.offers, std::back_inserter(large), std::back_inserter(small),
+                                [](const Card::Offer& offer) { return glyphOf(offer.button, false) == 0; });
+    if (card.offers.empty()) {
+        return 0;
+    }
+    const auto widthOf = [&](const Card::Offer& offer) { return measure(offer.words, layout.fontSize, 1 << 14).width + 2 * px(look::preview::BesideWords); };
+    const int count = static_cast<int>(card.offers.size());
+    const int unit = (width - gap * (count - 1)) / (2 * static_cast<int>(large.size()) + static_cast<int>(small.size()));
+    int words = 0;
+    for (const Card::Offer& offer : large) {
+        words += std::max(2 * unit, widthOf(offer));
+    }
+    const int icons = static_cast<int>(small.size());
+    const int forIcons = width - words - gap * (count - 1);
+    const bool isOneRow = forIcons >= icons * px(look::preview::LeastIconButton);
+    int height = px(look::preview::StripButton);
+    for (const Card::Offer& offer : large) {
+        height = std::max(height, measure(offer.words, layout.fontSize, 1 << 14).height + gap);  // larger text needs more
+    }
+    int x = padding;
+    int y = padding;
+    const auto put = [&](const Card::Offer& offer, int right, int high) {
+        PreviewLayout::ButtonPlace place{.place = {x, y, right, y + high}, .button = offer.button, .words = offer.words,
+                                         .glyph = glyphOf(offer.button, false), .icon = {}};
+        place.icon = place.glyph != 0 ? middleOf(place.place, layout.buttonIconSize) : Rect{};
+        layout.buttons.push_back(std::move(place));
+        x = right + gap;
+    };
+    for (std::size_t i = 0; i < large.size(); ++i) {
+        if (isOneRow) {
+            const bool endsRow = i + 1 == large.size() && small.empty();
+            put(large[i], endsRow ? padding + width : x + std::max(2 * unit, widthOf(large[i])), height);
+        } else {
+            const int high = std::max(height, measure(large[i].words, layout.fontSize, width - 2 * px(look::preview::BesideWords)).height + 2 * gap);
+            put(large[i], padding + width, high);
+            x = padding;
+            y += high + gap;
+        }
+    }
+    const int start = x;
+    for (int i = 0; i < icons; ++i) {
+        // What dividing leaves over is spread, so the right edges line up.
+        const int room = padding + width - start - gap * (icons - 1);
+        put(small[static_cast<std::size_t>(i)], start + room * (i + 1) / icons + gap * i, height);
+    }
+    return layout.buttons.back().place.bottom + padding;
+}
+
+void moveDown(std::vector<PreviewLayout::ButtonPlace>& buttons, int by) {
+    for (PreviewLayout::ButtonPlace& button : buttons) {
+        button.place = button.place.moved(0, by);
+        button.icon = button.icon.empty() ? button.icon : button.icon.moved(0, by);
+    }
+}
+
+PreviewLayout layOutOnPicture(const Card& card, Size snip, const PreviewSettings& settings, const MeasureWords& measure) {
+    const auto px = [&](int size) { return look::scaled(size, settings.dpi); };
+    const int width = px(look::preview::Width);
+    const int high = fit(snip, {0, 0, width, px(look::preview::MostPicture)}).height();
+
+    // At rest, with the words in a small label
+    PreviewLayout rest;
+    rest.isOnPicture = true;
+    rest.size.width = width;
+    rest.line = px(look::LineWidth);
+    const int beside = px(look::preview::LabelBeside);
+    const int above = px(look::preview::LabelAbove);
+    const int small = look::scaledText(look::font::Small, settings.dpi, settings.textPercent);
+    const int line = measure(L"0", small, width).height;
+    const bool hasLabel = !card.lines.empty();
+    if (hasLabel) {
+        const int bottom = placeLines(rest, card, {beside, above, width - beside, above}, small, line, small * 5 / 6, settings.dpi, measure);
+        int right = 0;
+        for (const PreviewLayout::Words& each : rest.lines) {
+            right = std::max(right, each.place.right);
+        }
+        rest.label = {0, 0, std::min(width, right + beside), bottom + above};
+    }
+    const int labelHeight = rest.label.height();
+    const bool isLow = high < 2 * labelHeight;  // then it stands below the picture
+    rest.size.height = high + (isLow ? labelHeight : 0);
+    rest.picture = fit(snip, {0, 0, width, high});
+    const int labelTop = rest.size.height - labelHeight;
+    if (hasLabel) {
+        rest.label = {0, labelTop, isLow ? width : rest.label.right, rest.size.height};
+        rest.mark = rest.mark.empty() ? rest.mark : rest.mark.moved(0, labelTop);
+        for (PreviewLayout::Words& each : rest.lines) {
+            each.place = each.place.moved(0, labelTop);
+        }
+    }
+    if (!settings.isOpen && high > 0) {
+        return rest;
+    }
+
+    PreviewLayout open;
+    open.isOnPicture = true;
+    open.size.width = width;
+    open.line = rest.line;
+    open.closeIconSize = px(look::preview::CloseIcon);
+    open.buttonIconSize = px(look::preview::ButtonIcon);
+    const int close = px(look::preview::Close);
+    const int padding = px(look::preview::Padding);
+    open.close = {width - close, 0, width, close};
+    const int stripAbove = std::max(close, placeLines(open, card, {padding, 0, width - close, 0}, look::scaledText(look::font::Body, settings.dpi, settings.textPercent),
+                                                      close, px(look::preview::Mark), settings.dpi, measure) +
+                                               (card.lines.size() > 1 ? px(look::preview::LabelAbove) : 0));
+    const int stripBelow = placeOnStrip(open, card, settings.dpi, measure);
+    // It grows upward, and a picture that is high enough stays where it was.
+    open.size.height = std::max(rest.size.height, stripAbove + stripBelow + std::min(high, px(look::preview::LeastSeen)));
+    const int between = open.size.height - stripAbove - stripBelow;
+    const int top = isLow && between >= high ? stripAbove + (between - high) / 2 : open.size.height - high;
+    open.picture = fit(snip, {0, top, width, top + high});
+    open.above = {0, 0, width, stripAbove};
+    open.below = {0, open.size.height - stripBelow, width, open.size.height};
+    moveDown(open.buttons, open.below.top);
+    return open;
 }
 
 }  // namespace
@@ -90,15 +252,27 @@ Rect placeOfPlay(const Rect& picture, unsigned dpi) noexcept {
     return {corner.x, corner.y, corner.x + side, corner.y + side};
 }
 
+Rect placeOfPlay(const PreviewLayout& layout, unsigned dpi) noexcept {
+    const Rect usual = placeOfPlay(layout.picture, dpi);
+    if (usual.intersected(layout.above).empty() && usual.intersected(layout.below).empty()) {
+        return usual;
+    }
+    const Rect seen{layout.picture.left, std::max(layout.picture.top, layout.above.bottom), layout.picture.right,
+                    std::min(layout.picture.bottom, layout.below.top)};
+    return placeOfPlay(seen, dpi);
+}
+
 PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& settings, const MeasureWords& measure) {
+    if (!settings.likeWindows) {
+        return layOutOnPicture(card, snip, settings, measure);
+    }
     const auto px = [&](int size) { return look::scaled(size, settings.dpi); };
-    const bool large = settings.sizeOfWindowsOwn;
     const int padding = px(look::preview::Padding);
     const int gap = px(look::preview::Gap);
     const int closeSize = px(look::preview::Close);
 
     PreviewLayout layout;
-    layout.size.width = px(large ? look::preview::WidthLikeWindows : look::preview::Width);
+    layout.size.width = px(look::preview::Width);
     layout.fontSize = look::scaledText(look::font::Body, settings.dpi, settings.textPercent);
     layout.closeIconSize = px(look::preview::CloseIcon);
     layout.buttonIconSize = px(look::preview::ButtonIcon);
@@ -132,7 +306,7 @@ PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& 
     // The room is the same for every snip, so the buttons don't move under the pointer during a
     // series. It goes from edge to edge.
     int below = padding;
-    const int roomHeight = px(large ? look::preview::PictureHeightLikeWindows : look::preview::PictureHeight);
+    const int roomHeight = px(look::preview::PictureHeightLikeWindows);
     layout.picture = fit(snip, {0, y, layout.size.width, y + roomHeight});
     if (!layout.picture.empty()) {
         y += roomHeight + padding;

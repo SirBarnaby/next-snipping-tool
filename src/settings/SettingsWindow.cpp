@@ -716,10 +716,14 @@ void SettingsWindow::addLive(const Panel& page, bool preview) {
         if (preview) {
             const Image page = ui::samplePage(1280, 720);
             const ui::PreviewSettings how{
-                .dpi = dpi, .textPercent = textPercent, .sizeOfWindowsOwn = lookOf(settings_) == Look::LikeWindows};
+                .dpi = dpi, .textPercent = textPercent, .likeWindows = lookOf(settings_) == Look::LikeWindows, .isOpen = true};
             Card card = sampleCard(folder);
-            for (const bool sizeOfWindowsOwn : {false, true}) {
-                most = std::max(most, ui::layOutPreview(card, {1280, 720}, {dpi, textPercent, sizeOfWindowsOwn}, measure).size.height);
+            for (const Look look : {Look::WithExtras, Look::LikeWindows}) {
+                Settings all = settings_;
+                applyLook(all, look);
+                Card each = card;
+                keepWantedButtons(each, all);
+                most = std::max(most, ui::layOutPreview(each, {1280, 720}, {dpi, textPercent, look == Look::LikeWindows, true}, measure).size.height);
             }
             keepWantedButtons(card, settings_);
             const auto layout = ui::layOutPreview(card, {1280, 720}, how, measure);

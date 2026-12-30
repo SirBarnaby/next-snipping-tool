@@ -36,6 +36,7 @@ struct Card {
     std::vector<Offer> offers;
     bool hasMark = false;    // the square in the accent color, which means that snips are saved
     bool staysOpen = false;  // until the person closes it
+    bool showsButtons = false;  // from the start, also while nothing points at it
 
     friend bool operator==(const Card&, const Card&) = default;
 };
@@ -43,5 +44,8 @@ struct Card {
 // Takes away the buttons that are switched off. Those that keep a snip from getting lost, or
 // that end saving, always stay.
 void keepWantedButtons(Card& card, const Settings& settings);
+
+// Whether the buttons are what the card is there for, such as Undo. Then they have to be in sight.
+[[nodiscard]] bool isForItsButtons(const Card& card) noexcept;
 
 }  // namespace snip
