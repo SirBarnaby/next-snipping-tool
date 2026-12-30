@@ -4,12 +4,14 @@
 #include "core/Image.h"
 #include "core/PreviewStay.h"
 #include "core/Rect.h"
+#include "theme/Motion.h"
 #include "ui/Canvas.h"
 #include "ui/Paint.h"
 #include "ui/PreviewLayout.h"
 #include "ui/SwayWindow.h"
 #include "ui/Tips.h"
 #include "ui/WindowAutomation.h"
+#include "win/Redraws.h"
 #include "win/WindowsLook.h"
 
 #include <windows.h>
@@ -87,7 +89,9 @@ private:
     [[nodiscard]] bool draw(HDC device);
     [[nodiscard]] SwayWindow::Card drawn();  // as it looks now, and where
     void see(bool isSeen);                   // or it is out of sight, but still there to be pressed
-    void moveTo(int offset);
+    void moveTo(int offset);                 // to the right of its place
+    void letReturn();                        // from there, to its place
+    void returning();                        // one step of it
     void close();
     void slideAway();   // one step of it
     void endSliding();  // whether it was over or not
@@ -124,6 +128,9 @@ private:
     PreviewStay stay_;
     std::optional<PreviewStay::Time> slidesSince_;
     int slidesFrom_ = 0;  // to the right of its place, after a swipe
+    int offset_ = 0;  // where it is now, to the right of its place
+    motion::Moving way_;  // back to its place
+    Redraws eachRedraw_;  // on that way
     SwayWindow sway_;
     Pointed pointed_;
     bool isOnClose_ = false;

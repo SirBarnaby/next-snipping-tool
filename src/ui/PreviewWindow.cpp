@@ -3,6 +3,7 @@
 #include "text/Text.h"
 #include "theme/Look.h"
 #include "win/Bitmap.h"
+#include "win/Clock.h"
 #include "win/Dpi.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
@@ -11,6 +12,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <system_error>
@@ -43,7 +45,11 @@ bool hasSameButtons(const Card& a, const Card& b) {
 }  // namespace
 
 PreviewWindow::PreviewWindow(Events events, const Options& options)
-    : events_(std::move(events)), options_(options), look_(readWindowsLook()), sway_([this](bool isSeen) { see(isSeen); }, options.unseen) {
+    : events_(std::move(events)),
+      options_(options),
+      look_(readWindowsLook()),
+      eachRedraw_([this] { returning(); }),
+      sway_([this](bool isSeen) { see(isSeen); }, options.unseen) {
     WNDCLASSW description{};
     description.style = CS_DBLCLKS;
     description.lpfnWndProc = windowProcOf<PreviewWindow, &PreviewWindow::handle>;
@@ -169,6 +175,7 @@ void PreviewWindow::hide() {
         return;
     }
     sway_.end();
+    eachRedraw_.stop();
     RECT there{};
     GetWindowRect(window_, &there);
     stay_.close();
@@ -328,6 +335,8 @@ void PreviewWindow::refresh() {
             ShowWindow(window_, SW_SHOWNOACTIVATE);
         }
         UpdateWindow(window_);
+        eachRedraw_.stop();
+        offset_ = 0;
         sway_.moveTo(place_);
     } else if (!slidesSince_ && !sway_.isLeaving()) {
         ShowWindow(window_, SW_HIDE);
@@ -416,8 +425,26 @@ bool PreviewWindow::draw(HDC device) {
 }
 
 void PreviewWindow::moveTo(int offset) {
+    offset_ = offset;
     SetWindowPos(window_, nullptr, place_.left + offset, place_.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     sway_.moveTo(place_.moved(offset, 0));
+}
+
+void PreviewWindow::letReturn() {
+    if (look_.animations) {
+        way_.go(motion::card::SwipeReturns.times(offset_), snip::now());
+        eachRedraw_.start();
+    } else {
+        moveTo(0);
+    }
+}
+
+void PreviewWindow::returning() {
+    const Time time = snip::now();
+    moveTo(static_cast<int>(std::lround(way_.at(time))));
+    if (!way_.isMoving(time)) {
+        eachRedraw_.stop();
+    }
 }
 
 void PreviewWindow::pointerMoved(Point at) {
@@ -431,7 +458,7 @@ void PreviewWindow::pointerMoved(Point at) {
 
     if (press_) {
         const auto before = press_->kind();
-        switch (press_->moveTo({at.x + place_.left, at.y + place_.top})) {
+        switch (press_->moveTo({at.x + place_.left + offset_, at.y + place_.top})) {
             case PreviewPress::Kind::Swipe:
                 sway_.letGo();
                 moveTo(press_->offset());
@@ -482,6 +509,11 @@ bool PreviewWindow::wasAlreadyThere(Point at) const {
 
 void PreviewWindow::pointerPressed(Point at) {
     SetCapture(window_);
+    if (offset_ != 0) {  // it was still on its way back
+        eachRedraw_.stop();
+        at.x += offset_;
+        moveTo(0);
+    }
     isMeant_ = !wasAlreadyThere(at);
     pressedButton_ = buttonAt(layout_.buttons, at);
     isOnClose_ = layout_.close.contains(at);
@@ -528,7 +560,7 @@ void PreviewWindow::pointerReleased(Point at) {
         if (press->isFarEnough(layout_.size.width)) {
             close();
         } else {
-            moveTo(0);
+            letReturn();
         }
     }
 }
@@ -563,7 +595,7 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             // Another window has taken the pointer, so nothing comes of the press.
             if (press_) {
                 press_.reset();
-                moveTo(0);
+                letReturn();
             }
             pressedButton_.reset();
             return 0;
