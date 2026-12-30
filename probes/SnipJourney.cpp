@@ -104,6 +104,36 @@ void takesAllOfIt(const Journey& journey) {
     expect(journey.filesIn(journey.saved).size() == before + 1, "and takes nothing");
 }
 
+// The view only fades then, and nothing may wait for it.
+void letsGoAtOnce(const Journey& journey) {
+    const Point at{900, 600};
+    const auto paper = [&] { return FindWindowW(L"ProbePaper", nullptr); };
+    glideTo(at);
+    const auto under = [&] { return WindowFromPoint({at.x, at.y}); };
+    HCURSOR const arrow = shownPointer();
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    HWND const view = journey.window(L"SnippingView", "the view doesn't come");
+    sleepFor(600);
+    expect(under() == view && shownPointer() != arrow, "the mouse is for the view");
+    key(VK_ESCAPE, true);
+    const Time began = snip::now();
+    const auto since = [&] { return std::chrono::duration<double, std::milli>(snip::now() - began).count(); };
+    const bool isThrough = waitUntil([&] { return under() == paper(); }, 1000);
+    const double through = since();
+    DWORD cloaked = 0;
+    DwmGetWindowAttribute(view, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+    const bool isArrow = waitUntil([&] { return shownPointer() == arrow; }, 1000);
+    say("        after Esc the mouse is for the paper within %.0f ms, with the view %s, and the pointer is an arrow within %.0f ms\n", through,
+        cloaked ? "gone" : "still fading", since());
+    key(VK_ESCAPE, false);
+    expect(isThrough && through < 100, "and for what lies there right after Esc");
+    expect(isArrow, "with its pointer");
+    expect(waitUntil([&] {
+        DwmGetWindowAttribute(view, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+        return cloaked != 0;
+    }, 1000), "the view is gone a moment later");
+}
+
 void pinsOne(const Journey& journey) {
     const Rect area{400, 350, 800, 600};
     journey.take(area);
@@ -730,6 +760,7 @@ int wmain(int argc, wchar_t** argv) {
                 {{"One snip", takesOne},
                  {"A quick series into a folder", savesASeries},
                  {"The whole screen, and nothing", takesAllOfIt},
+                 {"What is there after Esc", letsGoAtOnce},
                  {"A pin", pinsOne},
                  {"From the preview into File Explorer", dragsOutOfThePreview},
                  {"One of the recent snips", bringsOneBack},
