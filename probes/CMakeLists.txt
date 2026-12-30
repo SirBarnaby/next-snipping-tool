@@ -99,5 +99,5 @@ snip_add_probe(LiveJourney snip_files snip_link snip_settings advapi32 dwmapi gd
 snip_add_probe(WindowsPress snip_files d3d11 dwmapi dxgi gdi32 ole32 oleaut32 shell32 uiautomationcore windowsapp windowscodecs)
 
 # The same for our own card, whose windows are in every picture here.
-snip_add_probe(CardPress snip_files snip_ui d3d11 dwmapi dxgi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
-target_sources(CardPress PRIVATE InPictures.cpp)
+snip_add_probe(CardPress snip_files snip_ui advapi32 d3d11 dwmapi dxgi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
+target_sources(CardPress PRIVATE InPictures.cpp ../src/app/Shell.cpp)

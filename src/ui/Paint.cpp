@@ -58,6 +58,7 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
     canvas.picture(layout.picture, snip);
     for (std::size_t i = 0; i < layout.buttons.size(); ++i) {
         const auto& button = layout.buttons[i];
+        const Canvas::Held held(canvas, button.place, pointed.button == i && pointed.pressed);
         canvas.fill(button.place, palette.button);
         paintEdge(canvas, button.place, layout.fontSize, colors);
         paintPointed(canvas, button.place, i, 2 * layout.line, colors, pointed);
@@ -81,6 +82,7 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
     }
     for (std::size_t i = 0; i < layout.buttons.size(); ++i) {
         const auto& button = layout.buttons[i];
+        const Canvas::Held held(canvas, button.place, pointed.button == i && pointed.pressed);
         const bool filled = button.isChosen && layout.isLikeWindows;
         if (button.isChosen) {
             canvas.fill(button.place, filled ? colors.accent : palette.chosen);

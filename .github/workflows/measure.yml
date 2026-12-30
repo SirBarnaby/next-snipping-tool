@@ -21,13 +21,13 @@ jobs:
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target CardSwayTests MotionTests SwayWindowTests ScreenLayersTests PreviewWindowTests CardPress
+          cmake --build build --config Release --parallel --target CardSwayTests MotionTests SwayWindowTests ScreenLayersTests PreviewWindowTests RecorderBarTests CardPress
           exit $LASTEXITCODE
 
       - name: Test
         timeout-minutes: 5
         run: |
-          ctest --test-dir build -C Release --output-on-failure -V -R "CardSway|Motion|SwayWindow|ScreenLayers|PreviewWindow"
+          ctest --test-dir build -C Release --output-on-failure -V -R "CardSway|Motion|SwayWindow|ScreenLayers|PreviewWindow|RecorderBar"
           exit $LASTEXITCODE
 
       - name: Press

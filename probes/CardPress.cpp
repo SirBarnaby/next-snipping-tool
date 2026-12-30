@@ -7,13 +7,16 @@
 #include "Film.h"
 #include "Hands.h"
 
+#include "app/Shell.h"
 #include "core/Saving.h"
 #include "ui/PreviewWindow.h"
+#include "ui/Sample.h"
+#include "win/Com.h"
 #include "win/WindowsLook.h"
 
 #include <windows.h>
 
-#include <objbase.h>
+#include <ole2.h>
 
 #include <chrono>
 #include <cstdio>
@@ -35,7 +38,8 @@ using snip::ui::PreviewWindow;
 // after a while.
 class CardThread {
 public:
-    CardThread() : thread_([this] { run(); }) { id_ = ready_.get_future().get(); }
+    // Whatever it is dropped on gets `dragged`.
+    explicit CardThread(std::filesystem::path dragged) : dragged_(std::move(dragged)), thread_([this] { run(); }) { id_ = ready_.get_future().get(); }
     ~CardThread() {
         PostThreadMessageW(id_, WM_QUIT, 0, 0);
         thread_.join();
@@ -44,10 +48,10 @@ public:
     CardThread& operator=(const CardThread&) = delete;
 
     // Gives back where it is.
-    Rect show() {
+    Rect show(Image snip) {
+        const auto picture = std::make_shared<const Image>(std::move(snip));
         std::promise<Rect> place;
         tell([&](PreviewWindow& card) {
-            const auto picture = std::make_shared<const Image>(checkers(364, 220, 26));
             snip::Saving saving({L"C:\\Screenshots", L"Screenshots"});
             (void)saving.snipTaken(1);
             card.setAside(false);
@@ -71,7 +75,7 @@ private:
     void tell(Work work) { PostThreadMessageW(id_, WorkMessage, 0, reinterpret_cast<LPARAM>(new Work(std::move(work)))); }
 
     void run() {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        (void)OleInitialize(nullptr);
         std::optional<PreviewWindow> card;
         UINT_PTR timer = 0;
         card.emplace(PreviewWindow::Events{.pressed = [](snip::Card::Button) { say("  a button"); },
@@ -80,7 +84,11 @@ private:
                                                    say("  clicked");
                                                    timer = SetTimer(nullptr, 0, 400, nullptr);
                                                },
-                                           .draggedOut = [] { say("  dragged out"); },
+                                           .draggedOut =
+                                               [this] {
+                                                   say("  dragged out");
+                                                   snip::app::dragOut(dragged_);
+                                               },
                                            .menuWanted = [](POINT) {},
                                            .closed = [] { say("  closed"); },
                                            .playWanted = [] {}},
@@ -101,9 +109,10 @@ private:
             }
         }
         card.reset();
-        CoUninitialize();
+        OleUninitialize();
     }
 
+    std::filesystem::path dragged_;
     std::promise<DWORD> ready_;
     DWORD id_ = 0;
     std::thread thread_;
@@ -113,7 +122,8 @@ void filmCard(const std::filesystem::path& folder) {
     const Rect work = workArea();
     const Rect part{work.right - 460, work.bottom - 460, work.right, work.bottom};
     const PaperWindow paper(part);
-    CardThread card;
+    save(snip::ui::samplePage(960, 600), folder / "dragged.png");
+    CardThread card(folder / "dragged.png");
     const Point away{work.left + 200, work.top + 200};
     struct Place {
         const char* name;
@@ -123,7 +133,7 @@ void filmCard(const std::filesystem::path& folder) {
     for (const Place& place : {Place{"upper left", 0.06, 0.08}, Place{"upper right", 0.94, 0.08}, Place{"lower left", 0.06, 0.92},
                                Place{"lower right", 0.94, 0.92}, Place{"middle", 0.5, 0.5}, Place{"left", 0.06, 0.5}}) {
         glideTo(away);
-        const Rect seen = card.show();
+        const Rect seen = card.show(checkers(364, 220, 26));
         const Rect picture = card.picture();
         const Point at{seen.left + picture.left + static_cast<int>(picture.width() * place.right),
                        seen.top + picture.top + static_cast<int>(picture.height() * place.down)};
@@ -135,21 +145,36 @@ void filmCard(const std::filesystem::path& folder) {
               {"down", 700, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }},
               {"up", 1200, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
     }
-    const auto middle = [&] {
+    const auto upperLeft = [&](Image snip) {
         glideTo(away);
-        const Rect seen = card.show();
+        const Rect seen = card.show(std::move(snip));
         const Rect picture = card.picture();
         sleepFor(300);
         return Point{seen.left + picture.left + picture.width() / 4, seen.top + picture.top + picture.height() / 4};
     };
-    const Point tapped = middle();
+    const Point tapped = upperLeft(checkers(364, 220, 26));
     film(folder, "card tap", part,
          {{"pointer comes", 500, [&] { moveTo(tapped); }}, {"down", 20, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }}, {"up", 1200, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
-    const Point pushed = middle();
+    const Point pushed = upperLeft(checkers(364, 220, 26));
     film(folder, "card push", part,
          {{"pointer comes", 500, [&] { moveTo(pushed); }},
           {"down", 400, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }},
           {"to the right", 300, [&] { glideTo({pushed.x + 60, pushed.y}, 400); }},
+          {"up", 700, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
+    // As it looks with a real snip on it
+    const Point page = upperLeft(snip::ui::samplePage(960, 600));
+    film(folder, "page", part,
+         {{"pointer comes", 500, [&] { moveTo(page); }}, {"down", 250, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }}, {"up", 1200, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
+    // What hangs on the pointer while it is dragged out. It is let go where nothing takes it.
+    const Point dragged = upperLeft(snip::ui::samplePage(960, 600));
+    const PaperWindow under({work.left + 300, work.top + 100, work.left + 700, work.top + 400});
+    film(folder, "drag", {work.left + 300, work.top + 100, work.left + 700, work.top + 400},
+         {{"down", 300, [&] {
+               moveTo(dragged);
+               sendMouse(MOUSEEVENTF_LEFTDOWN);
+           }},
+          {"away", 700, [&] { glideTo({work.left + 500, work.top + 250}, 700); }},
+          {"on", 500, [&] { glideTo({work.left + 540, work.top + 270}, 200); }},
           {"up", 700, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
 }
 
@@ -162,6 +187,7 @@ int wmain(int count, wchar_t** words) {
     }
     try {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        const snip::ComHere com;
         const std::filesystem::path folder = std::filesystem::absolute(words[1]);
         std::filesystem::create_directories(folder);
         report.open(folder / "report.txt");
