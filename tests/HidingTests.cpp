@@ -75,7 +75,7 @@ std::vector<std::byte> gifOf(const Clip& clip) {
 FrameRange allOf(const Clip& clip) { return {.first = 0, .count = clip.frames.size()}; }
 void hideAll(Clip& clip, const Area& area = Secret, std::size_t shown = 0) {
     const FrameRange all = allOf(clip);
-    (void)clip.hide(std::span(&all, 1), shown, area, Chance);
+    (void)clip.hide(std::span(&all, 1), shown, area, {.chance = Chance});
 }
 Image shownIn(const Clip& clip, std::size_t frame) { return FrameRenderer(clip).render(clip.frames[frame]); }
 
@@ -119,7 +119,7 @@ void showsTheSamePlaceInAllFrames() {
     Clip clip = oneSecret();
     const Clip before = clip;
     const FrameRange all = allOf(clip);
-    const auto stayed = clip.hide(std::span(&all, 1), 5, Secret, Chance);
+    const auto stayed = clip.hide(std::span(&all, 1), 5, Secret, {.chance = Chance});
     CHECK((stayed == std::vector<std::size_t>{0, 2, 4, 5}));
     const snip::Rect place = asRect(Secret);
     const Image expected = snip::blurred(shownIn(Clip{.store = before.store, .frames = before.frames, .view = {.crop = before.view.crop, .showsPointer = false}}, 5),
@@ -144,7 +144,7 @@ void hidesInSomeFrames() {
     Clip clip = recorded({{0, 1, 1}, {10, 2, 2}, {20, 3, 3}, {30, 4, 4}, {40, 5, 5}}, 50);
     const Clip before = clip;
     const std::array some{FrameRange{.first = 1, .count = 2}, FrameRange{.first = 4}};
-    const auto stayed = clip.hide(some, 1, Secret, Chance);
+    const auto stayed = clip.hide(some, 1, Secret, {.chance = Chance});
     CHECK((stayed == std::vector<std::size_t>{0, 1, 2, 3, 4}));
     const std::size_t inside = std::size_t{50} * Width + 80;
     for (const std::size_t i : {0U, 3U}) {
@@ -175,7 +175,7 @@ void hidesAnyPlace() {
     hideAll(nothing, {500, 500, 600, 600});
     CHECK(nothing == before);
     const std::array wrong{FrameRange{.first = 5, .count = 9}};
-    CHECK(throws<std::invalid_argument>([&] { (void)nothing.hide(wrong, 0, Secret, Chance); }));
+    CHECK(throws<std::invalid_argument>([&] { (void)nothing.hide(wrong, 0, Secret, {.chance = Chance}); }));
 }
 
 // What was cropped away must not lend its colors either.

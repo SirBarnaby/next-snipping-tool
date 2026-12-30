@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <future>
 #include <memory>
+#include <numeric>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -128,12 +129,18 @@ void writesNothingUntilSomethingChanges() {
     CHECK(desk.files.made == 1 && desk.gif.size().bytes != RecordedBytes);
     const auto changed = desk.request().get();
     CHECK(read(changed).frames.at(0).delay == 9 && changed.bytes == desk.gif.size().bytes);
+    // What each frame takes, and what is left is only what every GIF begins and ends with.
+    const auto known = desk.gif.known();
+    CHECK(known->clip == desk.latest && known->written.palette && known->written.frameBytes.size() == 4);
+    const auto sum = std::accumulate(known->written.frameBytes.begin(), known->written.frameBytes.end(), std::uint64_t{0});
+    CHECK(sum < changed.bytes && sum + 13 + 768 + 30 >= changed.bytes);
     CHECK(desk.files.made == 1);  // that was the same file
     CHECK(read(desk.request().get()).frames.at(0).delay == 9);
     CHECK(desk.files.made == 2);  // the first one belongs to who asked for it
     CHECK(!desk.gif.size().isOld);
 
     desk.follow(desk.clip);  // everything undone
+    CHECK(desk.gif.known()->clip == desk.clip);
     CHECK(desk.gif.size().bytes == RecordedBytes && !desk.gif.size().isOld);
     CHECK(!desk.request().get().file);
     CHECK(desk.files.made == 2);

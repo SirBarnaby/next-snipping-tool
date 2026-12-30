@@ -33,11 +33,20 @@ SaveDesk::SaveDesk(Setup setup, FinishedGif& gif, App& app, std::function<void(c
     : setup_(std::move(setup)), gif_(gif), app_(app), tell_(std::move(tell)), appHas_(setup_.recorded) {}
 
 void SaveDesk::ask(Task task, const Clip& clip, std::optional<SaveFailure> why) {
+    add({.task = task, .clip = clip, .why = why, .target = task == Task::Save ? target_ : std::wstring{}});
+}
+
+void SaveDesk::saveAs(const Clip& clip, const std::wstring& target) {
+    target_ = target;
+    ask(Task::Save, clip);
+}
+
+void SaveDesk::add(Job job) {
     // The same once more, before it was done.
-    if (!jobs_.empty() && jobs_.back().task == task && jobs_.back().clip == clip) {
+    if (!jobs_.empty() && jobs_.back().task == job.task && jobs_.back().clip == job.clip && jobs_.back().target == job.target) {
         return;
     }
-    jobs_.push_back({.task = task, .clip = clip, .why = why});
+    jobs_.push_back(std::move(job));
     if (jobs_.size() == 1) {
         begin(jobs_.front());
     }
@@ -67,11 +76,11 @@ void SaveDesk::begin(Job& job) {
         return;
     }
     if (job.clip == appHas_) {
-        if (!setup_.saved.place.empty()) {
+        if (job.target.empty() && !setup_.saved.place.empty()) {
             end();
             return;
         }
-        gif_.recordedIsReplaced();  // it has no file yet, so the app needs one
+        gif_.recordedIsReplaced();  // the file that the app has isn't for this, so it needs another one
     }
     job.state = State::Writing;
     gif_.whenFinished(job.clip, [this, alive = std::weak_ptr(alive_), later = setup_.later](const FinishedGif::Result& result) {
@@ -95,6 +104,7 @@ void SaveDesk::take(const FinishedGif::Result& result) {
     job.file = result.file;
     job.path = job.file->close();
     job.bytes = result.bytes;
+    job.frameBytes = result.written.frameBytes;
     job.state = State::Reaching;
 }
 
@@ -134,13 +144,14 @@ void SaveDesk::reach(Job& job, Time now) {
     }
     // Together with the GIF, so the app never has one without the other. A copy is for the clipboard
     // only, and what was saved stays as it is.
-    const Offer offer = job.task == Task::Save && setup_.offer ? setup_.offer(job.clip, job.bytes) : Offer{};
+    const Offer offer = job.task == Task::Save && setup_.offer ? setup_.offer(job.clip, job.bytes, job.frameBytes) : Offer{};
     const link::Message message{.what = messageFor(job.task),
                                 .recording = setup_.recording,
                                 .why = job.why.value_or(SaveFailure{}),
                                 .hides = job.task == Task::Save && job.clip.hides,
                                 // Unchanged it is a copy of the whole file.
                                 .isPart = job.task == Task::Save && setup_.isPart && job.clip != setup_.recorded,
+                                .target = job.target,
                                 .file = job.path,
                                 .saved = setup_.saved,
                                 .edited = offer.edited};
@@ -224,6 +235,10 @@ void SaveDesk::appHasNow(const Clip& clip, const link::Message::Saved& where) {
 void SaveDesk::end(std::optional<Failure> failure, std::optional<SaveFailure> why) {
     const Job job = std::move(jobs_.front());
     jobs_.pop_front();
+    // It is there, or the person has to choose another one. If only the app was gone, it is still right.
+    if (job.task == Task::Save && job.target == target_ && failure != Failure::Reaching) {
+        target_.clear();
+    }
     // Before anybody hears of it, because they may ask for more.
     if (!jobs_.empty()) {
         begin(jobs_.front());

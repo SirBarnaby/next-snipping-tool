@@ -195,10 +195,10 @@ Recording openShared(HANDLE pictures, HANDLE list, const std::filesystem::path& 
     return unpackRecording(readList(listView.get()), bytes, std::make_unique<EditorBlocks>(std::move(file), folder));
 }
 
-SharedRecording shareEdited(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes) {
+SharedRecording shareEdited(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes, const std::vector<std::uint64_t>& frameBytes) {
     const auto& blocks = blocksOf<EditorBlocks>(recorded);
     const std::vector<std::byte> list =
-        packEdited(recorded, edited, gifBytes, [&blocks](const std::byte* tile) { return blocks.placeOf(tile); });
+        packEdited(recorded, edited, gifBytes, frameBytes, [&blocks](const std::byte* tile) { return blocks.placeOf(tile); });
     return {.pictures = blocks.own().shareForReading(), .list = makeList(list)};
 }
 

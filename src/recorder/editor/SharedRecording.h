@@ -33,7 +33,8 @@ struct SharedRecording {
 
 // In the editor. Both clips are those of a recording that openShared() has opened, and `gifBytes`
 // is the size of the GIF of `edited`. Throws as share() does.
-[[nodiscard]] SharedRecording shareEdited(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes);
+[[nodiscard]] SharedRecording shareEdited(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes,
+                                          const std::vector<std::uint64_t>& frameBytes);
 // In the app, which never looks inside: takes copies of the two handles out of the editor's process.
 // Nothing if there are none. Throws std::system_error.
 [[nodiscard]] std::optional<SharedRecording> takeFrom(HANDLE editor, const link::Message::Edited& edited);

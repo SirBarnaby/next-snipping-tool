@@ -83,6 +83,7 @@ struct Recordings::Entry {
     std::unique_ptr<RecordingSession> session;  // until the GIF is written, or can't be
     std::optional<Clip> clip;                   // once it is over
     std::uint64_t gifBytes = 0;
+    std::vector<std::uint64_t> frameBytes;  // see editor::Recording
     bool isStoppedTold = false;
     bool isWritten = false;
     std::exception_ptr failure;  // of the GIF
@@ -357,6 +358,7 @@ void Recordings::finishIfDone(std::uint64_t number, Entry& entry) {
     }
     const std::filesystem::path file = entry.session->file();
     entry.gifBytes = entry.session->bytes();
+    entry.frameBytes = entry.session->frameBytes();
     endSession(entry);  // which closes the file
     entry.clip->store->rest();
     if (entry.failure) {
@@ -448,7 +450,7 @@ Handle Recordings::openEditor(std::uint64_t number, const link::Message::Saved& 
     std::vector<std::wstring> words = setup_.editorWords;
     words.push_back(std::to_wstring(number));
     try {
-        const editor::Recording recording{.clip = *entry.clip, .gifBytes = entry.gifBytes, .number = number, .saved = saved};
+        const editor::Recording recording{.clip = *entry.clip, .gifBytes = entry.gifBytes, .frameBytes = entry.frameBytes, .number = number, .saved = saved};
         Handle editor = editor::openEditor(recording, entry.edited.get(), setup_.editor, words, setup_.apart);
         if (editor) {
             entry.editors.push_back(std::make_unique<EditorWatch>(editor.get(), [this, number] {

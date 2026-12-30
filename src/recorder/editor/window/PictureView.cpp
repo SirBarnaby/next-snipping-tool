@@ -2,6 +2,7 @@
 
 #include "recorder/DecimalPoint.h"
 #include "recorder/editor/EditorWords.h"
+#include "recorder/editor/Magnified.h"
 #include "text/Text.h"
 
 #include <algorithm>
@@ -16,6 +17,8 @@ namespace {
 using winrt::Windows::Foundation::Rect;
 
 constexpr std::size_t PicturesKept = 2;
+constexpr double Around = 16;  // the picture, see Markup.h
+constexpr double WheelStep = 48;  // for one click of the wheel
 // How far from an edge it can still be taken hold of. A finger isn't as exact as a mouse.
 constexpr int MouseReach = 10;
 constexpr int TouchReach = 22;
@@ -66,9 +69,9 @@ xaml::Controls::UserControl putIntoControl(const xaml::Controls::Border& place) 
 
 }  // namespace
 
-PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& model, Change change, const Later& later)
+PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& model, Doors doors)
     : model_(model),
-      change_(std::move(change)),
+      doors_(std::move(doors)),
       whole_(nullptr),
       ground_(part<xaml::Controls::Grid>(window, L"Ground")),
       room_(part<xaml::Controls::Canvas>(window, L"Room")),
@@ -77,13 +80,24 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
       hiding_(part<xaml::Controls::Canvas>(window, L"Hiding")),
       brush_{part<xaml::Shapes::Ellipse>(window, L"BrushEdge"), part<xaml::Shapes::Ellipse>(window, L"BrushOuterEdge")},
       cropFrame_(part<xaml::Controls::Canvas>(window, L"CropFrame")),
-      maker_(PicturesKept, [this, later] { later([this] { showLatest(); }); }) {
+      maker_(PicturesKept, [this, later = doors_.later] { later([this] { showLatest(); }); }) {
     whole_ = putIntoControl(part<xaml::Controls::Border>(window, L"PicturePlace"));
     // The keys are for the frames from the start. Before this moment nothing can take the focus.
     whole_.Loaded([this](const auto&, const auto&) { focus(); });
     room_.SizeChanged([this](const auto&, const auto&) { fit(accent_); });
+    // A picture that is larger than its room goes on up to the edge, and no further.
+    ground_.SizeChanged([this](const auto&, const xaml::SizeChangedEventArgs& change) {
+        xaml::Media::RectangleGeometry edge;
+        edge.Rect({0, 0, change.NewSize().Width, change.NewSize().Height});
+        ground_.Clip(edge);
+    });
+    bindPointer();
+}
+
+void PictureView::bindPointer() {
     ground_.PointerPressed([this](const auto&, const auto& pointer) { press(pointer); });
-    ground_.PointerMoved([this](const auto&, const auto& pointer) { move(pointer); });
+    ground_.PointerMoved([this](const auto&, const auto& pointer) { hear(pointer); });
+    ground_.PointerWheelChanged([this](const auto&, const auto& pointer) { turnWheel(pointer); });
     ground_.PointerReleased([this](const auto&, const auto& pointer) {
         release(true);
         ground_.ReleasePointerCapture(pointer.Pointer());
@@ -91,8 +105,17 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
     ground_.PointerCaptureLost([this](const auto&, const auto&) { release(false); });
     ground_.PointerExited([this](const auto&, const auto&) {
         showBrush(std::nullopt);
-        if (!cropDrag_ && !model_.isDragging()) {
+        showPointed(std::nullopt);
+        if (!cropDrag_ && !move_ && !model_.isDragging()) {
             controls::showCropCursor(std::nullopt);
+        }
+    });
+    whole_.ContextRequested([this](const auto&, const xaml::Input::ContextRequestedEventArgs& request) {
+        Point at{static_cast<float>(ground_.ActualWidth() / 2), static_cast<float>(ground_.ActualHeight() / 2)};  // with a key
+        (void)request.TryGetPosition(ground_, at);
+        request.Handled(true);
+        if (!model_.isDragging() && !cropDrag_) {
+            doors_.menu(ground_.TransformToVisual(nullptr).TransformPoint(at));
         }
     });
 }
@@ -111,6 +134,39 @@ void PictureView::fit(look::Color accent) {
     }
     place_.reset();
     refresh();
+    doors_.looked();
+}
+
+// ---- How large it shows ----
+
+void PictureView::show(const Zoom& zoom) {
+    if (zoom == zoom_) {
+        return;
+    }
+    zoom_ = zoom;
+    fit(accent_);
+}
+
+void PictureView::zoomTo(std::uint32_t percent) {
+    if (percent == Zoom::Fit) {
+        show({});
+    } else if (place_) {
+        show(place_->zoomedAt(room_.ActualWidth() / 2, room_.ActualHeight() / 2, percent));
+    }
+}
+
+void PictureView::zoomBy(bool isLarger) {
+    if (place_) {
+        zoomTo(place_->nextPercent(isLarger));
+    }
+}
+
+bool PictureView::move(double right, double down) {
+    if (!place_ || place_->hasRoom()) {
+        return false;
+    }
+    show(place_->moved(right, down));
+    return true;
 }
 
 // ---- What shows ----
@@ -119,32 +175,52 @@ void PictureView::refresh() {
     const View view = model_.shownView();
     if (!place_ || view != placedView_) {
         const double scale = room_.XamlRoot() ? room_.XamlRoot().RasterizationScale() : 1.0;
-        const bool isSameShape = view == placedView_;
-        place_.emplace(view, room_.ActualWidth(), room_.ActualHeight(), 1 / scale);
+        waits_ = waits_ || view.crop != placedView_.crop;
+        place_.emplace(view, room_.ActualWidth(), room_.ActualHeight(), 1 / scale, zoom_);
         placedView_ = view;
-        if (isSameShape) {
-            placePicture();  // the old picture will do until the new one is there
-        }
     }
     const auto& frames = model_.clip().frames;
     const std::optional<std::size_t> before = model_.comparedWith();
-    maker_.want({.store = model_.clip().store, .view = view, .size = place_->pixels()},
+    maker_.want({.store = model_.clip().store, .view = view, .size = place_->made(), .palette = before ? nullptr : palette()},
                 {{.frame = frames[model_.current()],
                   .before = before ? std::optional(frames[*before]) : std::nullopt}});
     showLatest();  // it may have been made before
     showCropFrame();
     showStroke();
     showHiding();
-    if (model_.mode() != Mode::Freezing) {
+    if (model_.tool() != Tool::Freeze) {
         showBrush(std::nullopt);
+    }
+    if (const Tool now = model_.tool(); std::exchange(tool_, now) != now) {
+        controls::showCropCursor(std::nullopt);  // the arrow, wherever the pointer is
     }
     if (const std::wstring now = name(); AutomationProperties::GetName(whole_) != now) {
         AutomationProperties::SetName(whole_, now);
     }
 }
 
+// The colors that the GIF can have, unless they are close enough to those that were recorded.
+std::shared_ptr<const gif::Palette> PictureView::palette() {
+    const ColorChoice& colors = model_.clip().view.colors;
+    if (colors.mode == ColorMode::EachFrame && colors.most == ColorChoice::MostColors) {
+        return nullptr;
+    }
+    // One table for all frames is only known once all of them have been looked at.
+    if (gif::needsAllColors(colors)) {
+        const auto written = doors_.written();
+        if (written && written->written.palette && written->clip.view.colors == colors) {
+            return written->written.palette;
+        }
+    }
+    if (!palette_ || paletteOf_ != colors) {
+        palette_ = std::make_shared<const gif::Palette>(gif::paletteFor(colors));
+        paletteOf_ = colors;
+    }
+    return palette_;
+}
+
 std::wstring PictureView::name() const {
-    if (model_.mode() == Mode::Cropping) {
+    if (model_.tool() == Tool::Crop) {
         const Area& frame = model_.cropFrame();
         return text(Text::CropAreaPlace, {std::to_wstring(frame.width()), std::to_wstring(frame.height()),
                                           std::to_wstring(frame.left), std::to_wstring(frame.top)});
@@ -153,29 +229,39 @@ std::wstring PictureView::name() const {
     return frameName(model_.current(), frames.size(), frames[model_.current()].delay, decimalPoint());
 }
 
-void PictureView::placePicture() { placeAt(image_, place_->box()); }
-
 void PictureView::showLatest() {
     const PictureMaker::Picture latest = maker_.latest();
-    if (!latest || latest == shown_ || !place_) {
+    if (!latest || !place_ || (latest == shown_ && waits_)) {
         return;
     }
+    waits_ = false;
     shown_ = latest;
-    controls::copyInto(bitmap_, *latest);
-    if (image_.Source() != bitmap_) {
-        image_.Source(bitmap_);
+    draw();
+}
+
+// The old picture will do until the one of the right size is there.
+void PictureView::draw() {
+    const bool isRight = shown_->width() == place_->made().width && shown_->height() == place_->made().height;
+    const std::uint32_t times = isRight ? place_->times() : 1;
+    const PicturePlace::Part inView = place_->inView(Around);
+    const Drawn now{.picture = shown_, .part = times > 1 ? inView.area : Area{}, .times = times};
+    if (now != drawn_) {
+        drawn_ = now;
+        controls::copyInto(bitmap_, times > 1 ? magnified(*shown_, now.part, times) : *shown_);
+        if (image_.Source() != bitmap_) {
+            image_.Source(bitmap_);
+        }
     }
-    placePicture();
+    placeAt(image_, times > 1 ? inView.box : place_->box());
 }
 
 void PictureView::showCropFrame() {
-    if (model_.mode() == Mode::Cropping) {
+    if (model_.tool() == Tool::Crop) {
         isCropping_ = true;
         cropFrame_.show(rectOf(place_->box()), rectOf(place_->ofRecorded(model_.cropFrame())));
     } else if (std::exchange(isCropping_, false)) {
         cropDrag_.reset();
         cropFrame_.hide();
-        controls::showCropCursor(std::nullopt);
     }
 }
 
@@ -184,10 +270,10 @@ void PictureView::showStroke() {
     if (!model_.stroke()) {
         stroke_.Points().Clear();
     }
-    stroke_.StrokeThickness(model_.brushSize() * place_->scale());
+    stroke_.StrokeThickness(model_.value(Setting::Brush).value_or(1) * place_->scale());
 }
 
-// What is about to be hidden. The arrow comes back with the end of the mode, wherever the pointer is.
+// What is about to be hidden.
 void PictureView::showHiding() {
     const std::optional<Area> area = model_.hiding();
     hiding_.Visibility(visibleIf(area.has_value()));
@@ -199,19 +285,59 @@ void PictureView::showHiding() {
             line.StrokeThickness(lines[i].thickness);
         }
     }
-    if (std::exchange(isBlurring_, model_.mode() == Mode::Blurring) && !isBlurring_) {
-        controls::showCropCursor(std::nullopt);
-    }
 }
 
 void PictureView::showBrush(std::optional<Point> at) {
-    double size = model_.brushSize() * (place_ ? place_->scale() : 1);
+    double size = model_.value(Setting::Brush).value_or(1) * (place_ ? place_->scale() : 1);
     for (const auto& edge : brush_) {
         edge.Visibility(visibleIf(at.has_value()));
         if (at) {
             placeAt(edge, {.left = at->X - size / 2, .top = at->Y - size / 2, .width = size, .height = size});
         }
         size += 2;  // one around the other, so that one of them shows on any picture
+    }
+}
+
+void PictureView::showCursor(Point at, bool isFinger) {
+    using winrt::Windows::UI::Core::CoreCursorType;
+    if (move_) {
+        controls::showCursor(CoreCursorType::SizeAll);
+        return;
+    }
+    switch (model_.tool()) {
+        case Tool::Hand: controls::showCursor(CoreCursorType::SizeAll); break;
+        case Tool::Zoom: controls::showCursor(CoreCursorType::Cross); break;
+        case Tool::PickColor:
+        case Tool::Blur:
+        case Tool::Fill: controls::showCross(accent_); break;
+        case Tool::Crop: controls::showCropCursor(gripUnder(at, isFinger)); break;
+        case Tool::Freeze: showBrush(at); break;
+        case Tool::Select: break;
+    }
+}
+
+std::optional<PictureView::Pointed> PictureView::under(Point at) const {
+    if (!place_ || !shown_ || waits_) {
+        return std::nullopt;
+    }
+    const Box& box = place_->box();
+    const double across = (at.X - box.left) / box.width;
+    const double along = (at.Y - box.top) / box.height;
+    if (across < 0 || across >= 1 || along < 0 || along >= 1) {
+        return std::nullopt;
+    }
+    const auto place = [](double share, std::uint32_t length) { return static_cast<std::uint32_t>(share * length); };
+    const std::uint32_t x = place(across, shown_->width());
+    const auto row = shown_->row(place(along, shown_->height()));
+    const auto channel = [&](std::size_t i) { return std::to_integer<int>(row[x * Image::BytesPerPixel + i]); };
+    return Pointed{.x = place(across, placedView_.width()), .y = place(along, placedView_.height()), .color = makeRgb(channel(2), channel(1), channel(0))};
+}
+
+void PictureView::showPointed(std::optional<Point> at) {
+    const std::optional<Pointed> now = at ? under(*at) : std::nullopt;
+    if (now != pointed_) {
+        pointed_ = now;
+        doors_.looked();
     }
 }
 
@@ -224,36 +350,86 @@ std::optional<CropGrip> PictureView::gripUnder(Point at, bool isFinger) const {
                   {whole(at.X), whole(at.Y)}, isFinger ? TouchReach : MouseReach);
 }
 
-void PictureView::press(const xaml::Input::PointerRoutedEventArgs& pointer) {
+void PictureView::press(const PointerEvent& pointer) {
     whole_.Focus(xaml::FocusState::Pointer);
     pointer.Handled(true);  // or whatever is around it would want the focus too
     const auto point = pointer.GetCurrentPoint(room_);
-    if (!place_ || point.Properties().IsRightButtonPressed() || point.Properties().IsMiddleButtonPressed()) {
+    if (!place_ || point.Properties().IsRightButtonPressed() || move_ || cropDrag_ || model_.isDragging()) {
         return;
     }
     const Point at = point.Position();
-    if (model_.mode() == Mode::Cropping) {
-        if (const auto grip = gripUnder(at, isFinger(pointer))) {
-            cropDrag_ = {.from = model_.cropFrame(), .grip = *grip, .start = place_->toRecorded(at.X, at.Y)};
+    if (point.Properties().IsMiddleButtonPressed() || model_.tool() == Tool::Hand) {
+        if (!place_->hasRoom()) {
+            move_.emplace(Move{.from = *place_, .start = at});
             ground_.CapturePointer(pointer.Pointer());
+            showCursor(at, false);
         }
-    } else if (model_.mode() == Mode::Freezing) {
-        model_.beginStroke(place_->toRecorded(at.X, at.Y));
-        stroke_.Points().Clear();
-        stroke_.Points().Append(at);
-        stroke_.Points().Append({at.X + 0.01F, at.Y});  // a line without length wouldn't show
-        ground_.CapturePointer(pointer.Pointer());
-    } else if (model_.mode() == Mode::Blurring) {
-        model_.beginStroke(place_->toRecorded(at.X, at.Y));
-        ground_.CapturePointer(pointer.Pointer());
+        return;
     }
+    useTool(at, pointer);
 }
 
-void PictureView::move(const xaml::Input::PointerRoutedEventArgs& pointer) {
+void PictureView::useTool(Point at, const PointerEvent& pointer) {
+    using winrt::Windows::System::VirtualKeyModifiers;
+    const Mask::Point recorded = place_->toRecorded(at.X, at.Y);
+    switch (model_.tool()) {
+        case Tool::Select:
+        case Tool::Hand: return;
+        case Tool::Zoom: {
+            const bool isLarger = (pointer.KeyModifiers() & VirtualKeyModifiers::Shift) == VirtualKeyModifiers::None;
+            show(place_->zoomedAt(at.X, at.Y, place_->nextPercent(isLarger)));
+            return;
+        }
+        case Tool::PickColor:
+            if (const std::optional<Pointed> there = under(at)) {
+                doors_.picked(there->color);
+            }
+            return;
+        case Tool::Crop: {
+            const auto grip = gripUnder(at, isFinger(pointer));
+            if (!grip) {
+                return;
+            }
+            cropDrag_ = {.from = model_.cropFrame(), .grip = *grip, .start = recorded};
+            break;
+        }
+        case Tool::Freeze:
+            model_.beginStroke(recorded);
+            stroke_.Points().Clear();
+            stroke_.Points().Append(at);
+            stroke_.Points().Append({at.X + 0.01F, at.Y});  // a line without length wouldn't show
+            break;
+        case Tool::Blur:
+        case Tool::Fill: model_.beginStroke(recorded); break;
+    }
+    ground_.CapturePointer(pointer.Pointer());
+}
+
+void PictureView::hear(const PointerEvent& pointer) {
     if (!place_) {
         return;
     }
     const Point at = pointer.GetCurrentPoint(room_).Position();
+    drag(at, pointer);
+    showPointed(at);
+    showCursor(at, isFinger(pointer));
+}
+
+void PictureView::drag(Point at, const PointerEvent& pointer) {
+    if (move_) {
+        show(move_->from.moved(at.X - move_->start.X, at.Y - move_->start.Y));
+        return;
+    }
+    if (cropDrag_) {
+        const Mask::Point now = place_->toRecorded(at.X, at.Y);
+        const Area before = model_.cropFrame();
+        model_.dragCrop(cropDrag_->from, cropDrag_->grip, static_cast<int>(std::lround(now.x - cropDrag_->start.x)),
+                        static_cast<int>(std::lround(now.y - cropDrag_->start.y)));
+        if (model_.cropFrame() != before) {
+            doors_.change([] {});
+        }
+        return;
+    }
     if (model_.stroke()) {
         // Everywhere the brush has been since, or a quick one would leave corners.
         const auto points = pointer.GetIntermediatePoints(room_);
@@ -262,33 +438,38 @@ void PictureView::move(const xaml::Input::PointerRoutedEventArgs& pointer) {
             model_.moveStroke(place_->toRecorded(each.X, each.Y));
             stroke_.Points().Append(each);
         }
+    } else if (model_.isDragging()) {
+        model_.moveStroke(place_->toRecorded(at.X, at.Y));
+        showHiding();
     }
-    if (cropDrag_) {
-        const Mask::Point now = place_->toRecorded(at.X, at.Y);
-        const Area before = model_.cropFrame();
-        model_.dragCrop(cropDrag_->from, cropDrag_->grip, static_cast<int>(std::lround(now.x - cropDrag_->start.x)),
-                        static_cast<int>(std::lround(now.y - cropDrag_->start.y)));
-        if (model_.cropFrame() != before) {
-            change_([] {});
-        }
-    } else if (model_.mode() == Mode::Cropping) {
-        controls::showCropCursor(gripUnder(at, isFinger(pointer)));
-    } else if (model_.mode() == Mode::Freezing) {
-        showBrush(at);
-    } else if (model_.mode() == Mode::Blurring) {
-        controls::showCross(accent_);
-        if (model_.isDragging()) {
-            model_.moveStroke(place_->toRecorded(at.X, at.Y));
-            showHiding();
-        }
+}
+
+void PictureView::turnWheel(const PointerEvent& pointer) {
+    using winrt::Windows::System::VirtualKeyModifiers;
+    const auto point = pointer.GetCurrentPoint(room_);
+    const int turned = point.Properties().MouseWheelDelta();
+    const auto isDown = [&](VirtualKeyModifiers key) { return (pointer.KeyModifiers() & key) == key; };
+    if (!place_ || turned == 0 || move_ || cropDrag_ || model_.isDragging()) {
+        return;
     }
+    pointer.Handled(true);
+    if (isDown(VirtualKeyModifiers::Control)) {
+        show(place_->zoomedAt(point.Position().X, point.Position().Y, place_->nextPercent(turned > 0)));
+    } else {
+        const double by = turned * WheelStep / WHEEL_DELTA;
+        const bool isAcross = point.Properties().IsHorizontalMouseWheel();
+        const bool isMeantAcross = isAcross || isDown(VirtualKeyModifiers::Shift);
+        (void)move(isMeantAcross ? (isAcross ? -by : by) : 0, isMeantAcross ? 0 : by);
+    }
+    showPointed(point.Position());
 }
 
 void PictureView::release(bool counts) {
     cropDrag_.reset();
+    move_.reset();
     if (model_.isDragging()) {
         std::random_device chance;
-        change_([&] { model_.endStroke(counts, std::uint64_t{chance()} << 32 | chance()); });
+        doors_.change([&] { model_.endStroke(counts, std::uint64_t{chance()} << 32 | chance()); });
     }
 }
 

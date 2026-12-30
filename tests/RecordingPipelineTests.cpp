@@ -5,6 +5,8 @@
 #include "recorder/FrameRenderer.h"
 #include "recorder/RecordingPipeline.h"
 
+#include <algorithm>
+#include <numeric>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -121,6 +123,9 @@ void writesWhatWasCaptured() {
     CHECK(result.clip.length() == Hundredths{start + 7});
     CHECK(result.clip.frames[1].picture == result.clip.frames[0].picture);
     checkFile(sink.file, result.clip);
+    const std::vector<std::uint64_t> bytes = recorder.pipeline.frameBytes();
+    CHECK(bytes.size() == 40 && std::ranges::all_of(bytes, [&](std::uint64_t each) { return each > 0 && each < sink.file.size(); }));
+    CHECK(std::accumulate(bytes.begin(), bytes.end(), std::uint64_t{0}) < sink.file.size());
 }
 
 void stopsRightAfterTheStart() {

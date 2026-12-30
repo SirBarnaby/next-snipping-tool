@@ -4,6 +4,8 @@
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/EditorWords.h"
 #include "recorder/editor/Places.h"
+#include "recorder/editor/window/FrameStrip.h"
+#include "recorder/editor/window/SettingBoxes.h"
 #include "text/Text.h"
 #include "win/Com.h"
 
@@ -22,21 +24,16 @@ constexpr auto BeforeWords = 1s;
 constexpr wchar_t OpeningMarkup[] = LR"(
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <Grid.RowDefinitions>
-    <RowDefinition Height="48"/>
-    <RowDefinition Height="*"/>
-    <RowDefinition Height="180"/>
-  </Grid.RowDefinitions>
-  <Grid Grid.Row="1" Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}">
+  <Grid x:Name="Picture" Background="{ThemeResource SystemControlBackgroundChromeMediumBrush}">
     <Canvas x:Name="Room" Margin="16">
       <Image x:Name="First" Stretch="Fill" AutomationProperties.AccessibilityView="Raw"/>
     </Canvas>
-    <Border x:Name="Progress" Margin="12" Padding="12,6" BorderThickness="1" VerticalAlignment="Bottom" HorizontalAlignment="Right"
-            Background="{ThemeResource SystemControlBackgroundChromeMediumBrush}"
+    <Border x:Name="Progress" Margin="8" Padding="10,4,10,5" BorderThickness="1" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+            Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
             BorderBrush="{ThemeResource SystemControlForegroundChromeHighBrush}" Visibility="Collapsed">
       <StackPanel Orientation="Horizontal">
         <ProgressRing x:Name="Ring" Width="16" Height="16" Margin="0,0,8,0"/>
-        <TextBlock x:Name="Words" AutomationProperties.LiveSetting="Polite"/>
+        <TextBlock x:Name="Words" FontSize="12" AutomationProperties.LiveSetting="Polite"/>
       </StackPanel>
     </Border>
   </Grid>
@@ -54,10 +51,11 @@ OpeningWindow::OpeningWindow(const controls::ControlsWindow::Options& options, s
     if (!changed_) {
         throwLastError("opening a GIF");
     }
-    // The strip below the picture is higher with larger text, see FrameStrip.
-    constexpr double WithoutTimes = 160;
-    constexpr double Times = 20;
-    content_.RowDefinitions().GetAt(2).Height(xaml::GridLengthHelper::FromPixels(WithoutTimes + Times * window_->look().textPercent / 100));
+    constexpr double Tools = 60;
+    constexpr double RowsAbove = 62;
+    constexpr double RowsBelow = 56;
+    const int textPercent = window_->look().textPercent;
+    part<xaml::Controls::Grid>(content_, L"Picture").Margin({Tools, RowsAbove, SettingBoxes::panelWidthFor(textPercent), RowsBelow + FrameStrip::heightFor(textPercent)});
     window_->setContent(content_);
     window_->onEvent(changed_.get(), [this] { showFirst(); });
     window_->onClosing([this] { return !wantedAgain_.isSinceThisMessage(); });

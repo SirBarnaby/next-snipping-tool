@@ -8,9 +8,13 @@
 #include "recorder/editor/EditorModel.h"
 #include "recorder/editor/EditorWords.h"
 #include "recorder/editor/FinishedGif.h"
+#include "recorder/editor/FrameSizes.h"
 #include "recorder/editor/HandOver.h"
+#include "recorder/editor/window/FrameMenu.h"
 #include "recorder/editor/window/FrameStrip.h"
 #include "recorder/editor/window/PictureView.h"
+#include "recorder/editor/window/SettingBoxes.h"
+#include "recorder/editor/window/ToolOptions.h"
 #include "recorder/editor/window/WantedAgain.h"
 #include "recorder/gif/EncodingThreads.h"
 
@@ -28,10 +32,20 @@ namespace snip::recorder::editor {
 // shows it, so no two parts can say different things.
 class EditorWindow final : private EditorLife::Window {
 public:
+    // What it can't do by itself. `place` is where the GIF is, or empty.
+    struct Doors {
+        // Lets the person choose a file, over this window. Nothing if they thought better of it.
+        std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place)> choosePlace;
+        // Saves one frame as a picture where they want it, and says where that is.
+        std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place, std::size_t frame, const Image& picture)> saveFrame;
+        std::function<void(const std::wstring& words)> copyWords;
+    };
+
     struct Setup {
         Recording recording;
         FinishedGif::NewFile newFile;
-        std::function<SaveDesk::Offer(const Clip& clip, std::uint64_t gifBytes)> offer = {};  // see SaveDesk
+        std::function<SaveDesk::Offer(const Clip& clip, std::uint64_t gifBytes, const std::vector<std::uint64_t>& frameBytes)> offer = {};  // see SaveDesk
+        Doors doors;
         std::filesystem::path file = {};  // that the recording was read from, see FinishedGif
         bool isPart = false;  // of that file, see SaveDesk
         bool unseen = false;  // for tests, see ControlsWindow
@@ -57,8 +71,6 @@ public:
 
     // A key, if the control that has the focus has no use for it. Says whether it was used.
     bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
-    // The same for the box with the time, before it gets the key itself.
-    bool pressInDelay(winrt::Windows::System::VirtualKey key);
     void run(Command command);
     void close();
 
@@ -66,20 +78,24 @@ public:
     [[nodiscard]] controls::ControlsWindow& window() noexcept { return window_; }
     [[nodiscard]] EditorModel& model() noexcept { return model_; }
     [[nodiscard]] const EditorLife& life() const noexcept { return life_; }
-    [[nodiscard]] const PictureView& picture() const noexcept { return picture_; }
+    [[nodiscard]] PictureView& picture() noexcept { return picture_; }
     [[nodiscard]] FrameStrip& strip() noexcept { return strip_; }
+    [[nodiscard]] SettingBoxes& boxes() noexcept { return boxes_; }
+    [[nodiscard]] ToolOptions& toolOptions() noexcept { return options_; }
+    [[nodiscard]] FrameMenu& menu() noexcept { return menu_; }
     // Also when the text has become larger or smaller.
     void fitText();
 
 private:
     struct Button {
         Command command;
-        xaml::Controls::Control control;
-        std::wstring key;  // as in the tooltip
+        xaml::Controls::Primitives::ButtonBase control;
+        xaml::Controls::TextBlock words;  // null if it has none
     };
 
     // ---- EditorLife::Window ----
     void askToSave() override;
+    [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place) override;
     void hide() override;
     void freeze() override;
     void show() override;
@@ -89,12 +105,10 @@ private:
 
     void bindCommands();
     void bindKeys();
-    void bindDelay();
-    void bindModes();
-    void bindSizes();
-    void bindSpeeds();
+    void bindStrip();
     void bindWords();
     void bindWindow();
+    [[nodiscard]] PictureView::Doors pictureDoors();
     [[nodiscard]] Later later();
 
     // Every change of the model goes through here: does it, and shows what is so now.
@@ -103,20 +117,21 @@ private:
     void settle();
     void takeWhatShows();
     void stopPlaying();
+    void leave();  // the keys are for the picture again
 
     void refresh();
     void showButtons();
-    void showSizes();
-    void showSpeeds();
-    void showMode();
+    void showNote();
     void showTimes();
     void showFinished();
+    void showPointed();
     void showProblem();
     void showProgress();
+    void showDone(std::wstring_view words);
     void sayWhereItIs();
+    void setWords(const wchar_t* name, const std::wstring& words);
     void fitLook();
-    void fitTimesRow();
-    void fitModeRow();
+    void fitRows();
     void leaveOut(const wchar_t* row, std::span<const wchar_t* const> leastFirst);
 
     void play();
@@ -124,23 +139,26 @@ private:
     void goOn();
     void goOnSoon();
     void hearKey(const xaml::Input::KeyRoutedEventArgs& key);
-    bool pressWithCtrl(winrt::Windows::System::VirtualKey key, bool shift);
-    bool pressInMode(winrt::Windows::System::VirtualKey key, bool shift);
-    void takeDelay();
-    void nudgeDelay(int hundredths);
-    [[nodiscard]] bool isTyping() const;
+    bool pressArrow(winrt::Windows::System::VirtualKey key, bool shift);
+    bool pressToZoom(winrt::Windows::System::VirtualKey key);
+    bool endWhatIsBegun(bool counts);
+    void moveOn(bool back);
+    void save(Command command);
+    void saveFrame();
+    void takeColor(Rgb color);
+    [[nodiscard]] xaml::DependencyObject focused() const;
 
     std::unique_ptr<controls::ControlsWindow> ownWindow_;
     controls::ControlsWindow& window_;
     xaml::Controls::Grid content_;
-    // The lists of two buttons. They have no name any more once their button is in the "..." list.
-    xaml::Controls::MenuFlyout sizes_;
-    xaml::Controls::MenuFlyout speeds_;
     app::Inbox inbox_;
+    Doors doors_;
+    std::uint64_t recordedBytes_;
     EditorModel model_;
     BackgroundThreads background_;
     gif::EncodingThreads threads_;
     FinishedGif gif_;
+    FrameSizes sizes_;
     EditorLife life_;
     std::optional<ProblemWords> ownProblem_;  // one that has nothing to do with saving
 
@@ -150,16 +168,15 @@ private:
     xaml::Media::CompositionTarget::Rendering_revoker frames_;  // while it plays
     controls::SaveQuestion question_;
     WantedAgain wantedAgain_;
-    winrt::hstring delayShown_;
     std::wstring said_;            // what Narrator heard last about where it is
-    std::size_t lettersInRow_ = 0;  // of what can get longer beside the times
-    winrt::hstring modeWords_;      // that the row of the mode was laid out for
+    std::size_t lettersInRows_ = 0;  // of what can get longer in the rows below the picture
     int textPercent_;               // see Setup
-    int barsFitFor_ = 100;          // the text size that the bars with buttons have room for
 
     PictureView picture_;
     FrameStrip strip_;
-    std::optional<Clip> speedsFor_;  // which clip the list of speeds is about
+    SettingBoxes boxes_;
+    ToolOptions options_;
+    FrameMenu menu_;
 };
 
 }  // namespace snip::recorder::editor

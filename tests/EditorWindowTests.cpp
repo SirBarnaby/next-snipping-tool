@@ -60,12 +60,17 @@ Clip recordedFrames(std::uint32_t count, std::uint32_t width = 320, std::uint32_
 }
 
 struct Editor {
-    explicit Editor(const Clip& clip, int textPercent = 0)
-        : window({.recording = {.clip = clip,
-                                .gifBytes = 1'468'006,
-                                .number = 42,
-                                .saved = {.place = L"D:\\Work\\Recording 1.gif", .stamp = 1}},
+    explicit Editor(const Clip& clip, int textPercent = 0, const std::wstring& place = L"D:\\Work\\Recording 1.gif")
+        : window({.recording = {.clip = clip, .gifBytes = 1'468'006, .number = 42, .saved = {.place = place, .stamp = 1}},
                   .newFile = [this] { return std::make_shared<Files::File>(files, ++files->made); },
+                  .doors = {.choosePlace = [this](HWND, const std::wstring&) { return chosen; },
+                            .saveFrame =
+                                [this](HWND, const std::wstring&, std::size_t frame, const Image& picture) {
+                                    savedFrame = frame;
+                                    savedColor = colorAt(picture, 0);
+                                    return chosen;
+                                },
+                            .copyWords = [this](const std::wstring& words) { copiedWords = words; }},
                   .unseen = true,
                   .textPercent = textPercent},
                  app) {
@@ -88,7 +93,20 @@ struct Editor {
         return window.hear({.what = what, .recording = 42, .why = why, .saved = {.place = L"D:\\Work\\Recording 1.gif", .stamp = 2}});
     }
     EditorModel& model() { return window.model(); }
+    xaml::FrameworkElement content() { return window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>(); }
+    // Types into a box, as if it had been typed.
+    void type(const wchar_t* box, Setting setting, const wchar_t* words) {
+        part<xaml::Controls::TextBox>(content(), box).Text(words);
+        CHECK(window.boxes().press(setting, VirtualKey::Enter));
+    }
+    std::wstring wordsIn(const wchar_t* name) { return std::wstring(part<xaml::Controls::TextBlock>(content(), name).Text()); }
+    void use(Tool tool) { window.toolOptions().choose(tool); }
 
+    // What the person chooses, and what became of it.
+    std::optional<std::wstring> chosen;
+    std::optional<std::size_t> savedFrame;
+    Rgb savedColor = 0;
+    std::wstring copiedWords;
     std::shared_ptr<Files::Kept> files = std::make_shared<Files::Kept>();
     FakeApp app;
     EditorWindow window;
@@ -104,20 +122,28 @@ void tellsNarratorWhatThereIs() {
     CHECK(editor.until([&] { return editor.window.strip().picturesShown() == 8; }));
     CHECK(editor.asNarrator([](const Reader& reader) {
         for (const wchar_t* const name :
-             {L"Undo", L"Redo", L"Delete frame", L"Crop", L"Resize", L"Freeze part of the picture", L"Blur part of the picture", L"Show pointer",
-              L"Show changes", L"Copy", L"Save", L"Previous frame", L"Play", L"Next frame", L"Longer", L"Shorter"}) {
+             {L"Undo", L"Redo", L"Cut", L"Copy", L"Paste after", L"Duplicate", L"Delete frame", L"Delete every other frame", L"Reverse all frames",
+              L"Play back and forth", L"Show changes", L"Show pointer", L"Copy GIF", L"Save as", L"Save", L"Choose", L"Move the picture", L"Zoom",
+              L"Pick a color", L"Crop", L"Freeze part of the picture", L"Blur part of the picture", L"Fill part of the picture with a color",
+              L"First frame", L"Previous frame", L"Play", L"Next frame", L"Last frame", L"Longer", L"Shorter", L"Choose all", L"Keep the proportions",
+              L"Time", L"Size", L"Colors", L"Picture", L"Reset the picture", L"Zoom, 100%"}) {
             if (!reader.has(name, UIA_ButtonControlTypeId)) {
                 std::fprintf(stderr, "no button %ls\n", name);
                 CHECK(false);
             }
         }
         CHECK(!reader.isOn(L"Undo") && !reader.isOn(L"Previous frame") && reader.isOn(L"Play"));
-        CHECK(reader.hasNo(L"Done", UIA_ButtonControlTypeId) && reader.hasNo(L"Close", UIA_ButtonControlTypeId));
+        CHECK(reader.hasNo(L"Cancel", UIA_ButtonControlTypeId) && reader.hasNo(L"Close", UIA_ButtonControlTypeId));
+        for (const wchar_t* const name : {L"Frame rate", L"Speed", L"Repeat", L"Width", L"Height", L"Scale", L"Number of colors", L"Brightness"}) {
+            CHECK(reader.has(name, UIA_EditControlTypeId));
+        }
+        CHECK(reader.has(L"Color mode", UIA_ComboBoxControlTypeId) && reader.has(L"Dithering", UIA_ComboBoxControlTypeId));
+        CHECK(reader.has(L"Number of colors", UIA_SliderControlTypeId) && reader.has(L"Sharp pixels", UIA_CheckBoxControlTypeId));
         CHECK(reader.has(L"Frames", UIA_ListControlTypeId) && reader.has(L"Shown for (seconds)", UIA_EditControlTypeId));
         CHECK(reader.has(L"Frame 1 of 8, 0.04 seconds", UIA_ListItemControlTypeId));
         CHECK(reader.has(L"Frame 1 of 8, 0.04 seconds", UIA_ImageControlTypeId));
         CHECK(reader.has(L"Start of GIF", UIA_ThumbControlTypeId) && reader.has(L"End of GIF", UIA_ThumbControlTypeId));
-        CHECK(reader.has(L"Finished GIF, 320 by 180 pixels, 0.32 seconds, 1.4 MB", UIA_GroupControlTypeId));
+        CHECK(reader.has(L"Finished GIF, 320 by 180 pixels, 8 frames, 0.32 seconds, 1.4 MB", UIA_GroupControlTypeId));
         return true;
     }));
 }
@@ -157,37 +183,102 @@ void editsWithNarrator() {
     CHECK(editor.model().clip().frames[3].delay == Hundredths{4});  // that was no time
 }
 
-// The list itself only opens in a window that is in use.
-void resizes() {
-    using namespace xaml::Automation;
+void changesTheSize() {
     Editor editor(recordedFrames(3));
-    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
-    const auto sizes = part<xaml::Controls::MenuFlyout>(content, L"Sizes").Items();
-    const auto itemAt = [&](std::uint32_t i) { return sizes.GetAt(i).as<xaml::Controls::ToggleMenuFlyoutItem>(); };
-    CHECK(sizes.Size() == 4 && itemAt(0).IsChecked() && itemAt(2).Text() == L"50% (160 x 90)");
-    CHECK(AutomationProperties::GetName(itemAt(2)) == L"50 percent, 160 by 90 pixels");
-    Peers::FrameworkElementAutomationPeer::CreatePeerForElement(itemAt(2)).as<Provider::IToggleProvider>().Toggle();
-    CHECK(editor.until([&] { return editor.model().clip().view.percent() == 50; }));
-    CHECK(itemAt(2).IsChecked() && !itemAt(0).IsChecked());
+    const auto width = part<xaml::Controls::TextBox>(editor.content(), L"Width");
+    CHECK(width.Text() == L"320" && editor.wordsIn(L"PixelsOfGif") == L"320 x 180");
+    editor.type(L"Scale", Setting::Scale, L"50");
+    CHECK(editor.model().clip().view.percent() == 50 && width.Text() == L"160");
+    CHECK(part<xaml::Controls::TextBox>(editor.content(), L"Scale").Text() == L"50%");
     CHECK(editor.until([&] { return editor.window.picture().shown()->width() == 160; }));
+    editor.type(L"Width", Setting::Width, L"80");
+    CHECK(editor.model().clip().view.height() == 45 && editor.wordsIn(L"PixelsOfGif") == L"80 x 45");
+    editor.window.run(Command::KeepShape);
+    editor.type(L"Height", Setting::Height, L"90 pixels");
+    CHECK(editor.model().clip().view.width() == 80 && editor.model().clip().view.height() == 90);
+    editor.type(L"Height", Setting::Height, L"none");
+    CHECK(part<xaml::Controls::TextBox>(editor.content(), L"Height").Text() == L"90");
 }
 
-// Each choice says what becomes of the GIF before anybody chooses it.
 void playsFasterAndSlower() {
-    using namespace xaml::Automation;
     Clip clip = recordedFrames(4);
     clip.frames[1].delay = clip.frames[2].delay = Hundredths{2};
     Editor editor(clip);
-    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
-    const auto speeds = part<xaml::Controls::MenuFlyout>(content, L"Speeds").Items();
-    const auto itemAt = [&](std::uint32_t i) { return speeds.GetAt(i).as<xaml::Controls::MenuFlyoutItem>(); };
-    CHECK(speeds.Size() == 4 && itemAt(0).Text() == L"50% (0.24 s)" && itemAt(3).Text() == L"200% (0.06 s, 1 frame fewer)");
-    CHECK(AutomationProperties::GetName(itemAt(3)) == L"200 percent, 0.06 seconds, 1 frame fewer");
-    Peers::FrameworkElementAutomationPeer::CreatePeerForElement(itemAt(3)).as<Provider::IInvokeProvider>().Invoke();
-    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }));
-    CHECK(editor.model().clip().length() == Hundredths{6} && itemAt(0).Text() == L"50% (0.12 s)");
+    CHECK(editor.wordsIn(L"TimeOfAll") == L"0.12 s in all" && editor.wordsIn(L"TimeOfEach").empty());
+    editor.type(L"Speed", Setting::Speed, L"200");
+    CHECK(editor.model().clip().frames.size() == 3 && editor.model().clip().length() == Hundredths{6});
+    CHECK(editor.wordsIn(L"TimeOfAll") == L"0.06 s in all" && editor.wordsIn(L"TimeOfEach") == L"0.02 s each");
     CHECK(editor.window.press(VirtualKey::Z, true, false) && editor.model().clip().frames.size() == 4);
-    CHECK(itemAt(3).Text() == L"200% (0.06 s, 1 frame fewer)");
+    CHECK(editor.window.boxes().press(Setting::Speed, VirtualKey::Up) && editor.model().clip().speed == 105);
+}
+
+// A slider that is dragged is one step, and a list is one too.
+void changesTheColors() {
+    Editor editor(recordedFrames(3));
+    const auto most = part<xaml::Controls::Slider>(editor.content(), L"MostColorsSlider");
+    for (const double colors : {200.0, 100.0, 16.0}) {
+        most.Value(colors);
+    }
+    CHECK(editor.model().value(Setting::MostColors) == 16 && editor.wordsIn(L"ColorsOfGif") == L"16 colors");
+    CHECK(part<xaml::Controls::TextBox>(editor.content(), L"MostColors").Text() == L"16");
+    editor.model().settle();
+    part<xaml::Controls::ComboBox>(editor.content(), L"Colors").SelectedIndex(static_cast<int>(ColorMode::Monochrome));
+    CHECK(editor.model().value(Setting::Colors) == static_cast<int>(ColorMode::Monochrome) && !most.IsEnabled());
+    CHECK(editor.wordsIn(L"ColorsOfGif") == L"2 colors" && editor.shows(0));  // the window shows it as the GIF will
+    CHECK(editor.window.press(VirtualKey::Z, true, false) && most.IsEnabled() && most.Value() == 16);
+    CHECK(editor.window.press(VirtualKey::Z, true, false) && most.Value() == 256 && !editor.model().look(Command::Undo).isOn);
+    CHECK(editor.shows(1));
+}
+
+void zooms() {
+    Editor editor(recordedFrames(3));
+    const auto picture = part<xaml::FrameworkElement>(editor.content(), L"Shown");
+    const auto percent = [&] { return AutomationProperties::GetName(part<xaml::Controls::Button>(editor.content(), L"ZoomPercent")); };
+    CHECK(editor.window.picture().percent() == 100 && !editor.window.picture().move(10, 10));  // all of it is in view
+    CHECK(editor.window.press(VirtualKey::Add, true, false) && editor.window.picture().percent() == 200 && percent() == L"Zoom, 200%");
+    CHECK(editor.window.press(VirtualKey::Add, true, false) && editor.window.press(VirtualKey::Add, true, false) && percent() == L"Zoom, 400%");
+    CHECK(editor.until([&] { return picture.Width() < 320 * 4; }));  // only what is in view gets that large
+    editor.use(Tool::Hand);
+    CHECK(editor.window.press(VirtualKey::Right, false, false) && editor.model().current() == 0);
+    CHECK(editor.window.press(VirtualKey::Number0, true, false) && percent() == L"Zoom, 100%" && editor.window.picture().zoom().percent == Zoom::Fit);
+}
+
+void knowsTheMenu() {
+    Editor editor(recordedFrames(6));
+    editor.model().choose({{.first = 1, .count = 2}}, 1);
+    editor.window.menu().open(editor.content(), {40, 40});
+    const auto items = editor.window.menu().menu().Items();
+    const auto find = [&](const wchar_t* words) {
+        for (const auto& each : items) {
+            if (const auto item = each.try_as<xaml::Controls::MenuFlyoutItem>(); item && item.Text() == words) {
+                return item;
+            }
+        }
+        std::fprintf(stderr, "the menu has no %ls\n", words);
+        return xaml::Controls::MenuFlyoutItem{nullptr};
+    };
+    const auto choose = [](const xaml::Controls::MenuFlyoutItem& item) {
+        using namespace xaml::Automation;
+        Peers::FrameworkElementAutomationPeer::CreatePeerForElement(item).as<Provider::IInvokeProvider>().Invoke();
+    };
+    CHECK(find(L"Cut").KeyboardAcceleratorTextOverride() == L"Ctrl+X" && !find(L"Paste after").IsEnabled());
+    CHECK(find(L"Reverse these frames") && find(L"Delete every other frame") && find(L"Choose all"));
+    choose(find(L"Delete all after"));
+    CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }));
+    editor.chosen = L"D:\\Work\\One.png";
+    choose(find(L"Save this frame as a picture"));
+    CHECK(editor.until([&] { return editor.savedFrame.has_value(); }) && editor.savedFrame == 1 && editor.savedColor == 2);
+    CHECK(editor.until([&] { return editor.wordsIn(L"ProgressWords") == L"Saved to Work"; }));
+}
+
+// Without a file Save asks for one, as Save as always does.
+void asksWhereToSave() {
+    Editor editor(recordedFrames(4), 0, {});
+    editor.window.run(Command::Save);
+    CHECK(editor.app.sent.empty() && !editor.window.life().isBusy());  // the person thought better of it
+    editor.chosen = L"D:\\Work\\Mine.gif";
+    editor.window.run(Command::Save);
+    CHECK(editor.until([&] { return editor.app.sent.size() == 1; }) && editor.app.sent[0].target == editor.chosen);
 }
 
 void knowsTheKeys() {
@@ -205,6 +296,10 @@ void knowsTheKeys() {
     CHECK(press(VirtualKey::A, true) && isSelected(editor, {{.first = 0, .count = 7}}));
     CHECK(press(VirtualKey::Space) && editor.model().isPlaying() && press(VirtualKey::Space) && !editor.model().isPlaying());
     CHECK(!press(VirtualKey::Escape) && !press(VirtualKey::Enter) && !press(VirtualKey::F1) && !press(VirtualKey::P, true));
+    CHECK(press(VirtualKey::F) && editor.model().tool() == Tool::Freeze && press(VirtualKey::Escape) && editor.model().tool() == Tool::Select);
+    CHECK(press(VirtualKey::Home) && press(VirtualKey::X, true) && press(VirtualKey::V, true) && editor.model().clip().frames.size() == 7);
+    CHECK(editor.model().current() == 1 && press(VirtualKey::D, true) && editor.model().clip().frames.size() == 8);
+    CHECK(press(VirtualKey::Back, true) && editor.model().clip().frames.size() == 6);
     CHECK(press(VirtualKey::S, true) && editor.until([&] { return editor.app.sent.size() == 1; }));
     CHECK(editor.app.sent[0].what == What::SaveGif);
     CHECK(press(VirtualKey::S, true) && press(VirtualKey::C, true));  // it is on its way already
@@ -233,7 +328,7 @@ void saysWhatHappens() {
                 editor.hear(What::GifCopied);
             }
         });
-        return reader.hearsAfter(L"Copied", [&] { return reader.press(L"Copy"); });
+        return reader.hearsAfter(L"Copied", [&] { return reader.press(L"Copy GIF"); });
     }));
 }
 
@@ -254,7 +349,8 @@ void savesWhatWasBegun() {
     editor.window.run(Command::Undo);  // takes back the trim that shows, and not the one before it
     CHECK(!editor.model().isTrimming() && editor.model().clip().frames.size() == 9 && !editor.model().hasUnsavedChanges());
 
-    editor.window.run(Command::Crop);
+    editor.use(Tool::Crop);
+    editor.window.picture().focus();
     CHECK(editor.window.press(VirtualKey::Left, false, true));
     editor.window.close();
     CHECK(editor.window.life().isAsking() && editor.model().clip().view.crop.width() == 319);
@@ -269,15 +365,15 @@ void fitsWhateverTheSize() {
     };
     CHECK(editor.until([&] { return list.ContainerFromIndex(3) != nullptr; }));
     const auto item = list.ContainerFromIndex(3).as<xaml::FrameworkElement>();
-    CHECK(leftIn(item, list) == editor.window.strip().place().leftOf(3) && item.ActualWidth() == 104);
-    CHECK(item.ActualHeight() == 100);
+    CHECK(leftIn(item, list) == editor.window.strip().place().leftOf(3) && item.ActualWidth() == 74);
+    CHECK(item.ActualHeight() == 117);
     editor.window.strip().fit(225);  // large text needs more room below the frames
-    CHECK(editor.until([&] { return item.ActualHeight() == 125; }));
+    CHECK(editor.until([&] { return item.ActualHeight() == 177 && item.ActualWidth() == 112; }));
 
     const auto shows = [&](const wchar_t* name) {
         return part<xaml::UIElement>(content, name).Visibility() == xaml::Visibility::Visible;
     };
-    CHECK(shows(L"DelayWords") && shows(L"FinishedWords") && shows(L"Pixels"));
+    CHECK(shows(L"ToolHelp") && shows(L"ReverseWords") && shows(L"PixelsOfGif"));
     editor.model().select(8);
     editor.window.press(VirtualKey::Right, false, false);  // the last frame that still fits
     const auto isInView = [&](std::size_t frame) {
@@ -288,38 +384,13 @@ void fitsWhateverTheSize() {
     const HWND window = editor.window.window().window();
     SetWindowPos(window, nullptr, 0, 0, MulDiv(640, static_cast<int>(GetDpiForWindow(window)), 96), 600,
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    const auto size = part<xaml::FrameworkElement>(content, L"Size");
-    CHECK(editor.until([&] { return content.ActualWidth() < 640 && !shows(L"DelayWords"); }));
+    const auto size = part<xaml::FrameworkElement>(content, L"SizeOfGif");
+    CHECK(editor.until([&] { return content.ActualWidth() < 640 && !shows(L"ReverseWords"); }));
     CHECK(editor.until([&] { return leftIn(size, content) + size.ActualWidth() <= content.ActualWidth(); }));
     CHECK(editor.until([&] { return isInView(9); }));
 }
 
-// Whether all icons, "..." and the lines between the buttons stand in the middle of a bar, as the words do.
-bool isInLine(const xaml::Controls::CommandBar& bar) {
-    using xaml::Media::VisualTreeHelper;
-    constexpr double Off = 2;  // so much a line is by itself
-    const std::function<bool(const xaml::DependencyObject&)> look = [&](const xaml::DependencyObject& part) {
-        const auto element = part.try_as<xaml::FrameworkElement>();
-        if (element && element.Visibility() == xaml::Visibility::Collapsed) {
-            return true;
-        }
-        const bool counts = element && element.ActualHeight() > 0 &&
-                            (element.try_as<xaml::Controls::Viewbox>() || element.Name() == L"SeparatorRectangle" || element.Name() == L"EllipsisIcon");
-        if (counts) {
-            const auto top = element.TransformToVisual(bar).TransformPoint({0, 0}).Y;
-            return std::abs(top + element.ActualHeight() / 2 - bar.ActualHeight() / 2) <= Off;
-        }
-        for (int i = 0; i < VisualTreeHelper::GetChildrenCount(part); ++i) {
-            if (!look(VisualTreeHelper::GetChild(part, i))) {
-                return false;
-            }
-        }
-        return true;
-    };
-    return look(bar);
-}
-
-// The words in the window that aren't there as a whole, and bars whose parts don't stand in line.
+// The words in the window that aren't there as a whole.
 std::vector<std::wstring> cutOffIn(const xaml::FrameworkElement& window) {
     using xaml::Media::VisualTreeHelper;
     constexpr double Rounding = 1;
@@ -331,9 +402,6 @@ std::vector<std::wstring> cutOffIn(const xaml::FrameworkElement& window) {
         }
         if (part.try_as<xaml::Controls::ListView>()) {
             return;  // it goes on beside the window
-        }
-        if (const auto bar = part.try_as<xaml::Controls::CommandBar>(); bar && !isInLine(bar)) {
-            found.push_back(L"a bar whose parts aren't in line");
         }
         const auto words = part.try_as<xaml::Controls::TextBlock>();
         const auto isIcon = [](wchar_t letter) { return letter >= 0xE000 && letter < 0xF900; };
@@ -350,8 +418,8 @@ std::vector<std::wstring> cutOffIn(const xaml::FrameworkElement& window) {
             bool isWhole = true;
             for (auto around = VisualTreeHelper::GetParent(part).try_as<xaml::FrameworkElement>(); around;
                  around = VisualTreeHelper::GetParent(around).try_as<xaml::FrameworkElement>()) {
-                if (around.try_as<xaml::Controls::Canvas>()) {
-                    break;
+                if (around.try_as<xaml::Controls::Canvas>() || around.try_as<xaml::Controls::ScrollViewer>()) {
+                    break;  // what is further off can be scrolled to
                 }
                 const auto at = words.TransformToVisual(around).TransformBounds({0, 0, size.Width, size.Height});
                 isWhole = isWhole && at.X >= -Rounding && at.Y >= -Rounding && at.X + at.Width <= around.ActualWidth() + Rounding &&
@@ -381,8 +449,8 @@ void showsAllWords() {
     const HWND window = editor.window.window().window();
     for (const int width : {1136, 1024, 640}) {
         SetWindowPos(window, nullptr, 0, 0, MulDiv(width, static_cast<int>(GetDpiForWindow(window)), 96), 700, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        for (const Command mode : {Command::Cancel, Command::Freeze, Command::Blur, Command::Crop}) {
-            editor.window.run(mode);
+        for (const Tool tool : {Tool::Select, Tool::Zoom, Tool::Freeze, Tool::Fill, Tool::Crop}) {
+            editor.use(tool);
             std::vector<std::wstring> cut;
             // What has only just come in still has to grow, as it would have by itself.
             const bool isRight = editor.until([&] {
@@ -393,53 +461,47 @@ void showsAllWords() {
                 return cut.empty() && content.ActualWidth() < width;
             }, 5s);
             for (const std::wstring& each : cut) {
-                std::fprintf(stderr, "at %d %% and %d pixels in mode %d this isn't whole: %ls\n", Percent, width, static_cast<int>(mode), each.c_str());
+                std::fprintf(stderr, "at %d %% and %d pixels with tool %d this isn't whole: %ls\n", Percent, width, static_cast<int>(tool), each.c_str());
             }
             CHECK(isRight);
-            editor.window.run(Command::Cancel);
         }
     }
 }
 
-// There not all commands fit beside each other, and the last ones go into "...".
+// There the commands stand without their words.
 void reachesEverythingOnASmallScreen() {
-    using namespace xaml::Automation;
     Editor editor(recordedFrames(4));
-    const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
-    const auto changes = part<xaml::Controls::AppBarToggleButton>(content, L"ShowChanges");
-    CHECK(!changes.IsInOverflow());
+    const auto content = editor.content();
     const HWND window = editor.window.window().window();
     const int dpi = static_cast<int>(GetDpiForWindow(window));
-    SetWindowPos(window, nullptr, 0, 0, MulDiv(1024, dpi, 96), MulDiv(728, dpi, 96), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    CHECK(editor.until([&] { return changes.IsInOverflow(); }));
-    CHECK(editor.asNarrator([](const Reader& reader) { return reader.isOn(L"Copy") && reader.has(L"Save", UIA_ButtonControlTypeId); }));
-
-    part<xaml::Controls::CommandBar>(content, L"EditBar").IsOpen(true);
-    for (const wchar_t* const name : {L"Undo", L"Redo", L"Delete", L"Crop", L"Resize", L"Freeze", L"Blur", L"ShowPointer", L"ShowChanges",
-                                      L"DeleteEveryOther", L"Speed", L"PlayBackAndForth"}) {
+    SetWindowPos(window, nullptr, 0, 0, MulDiv(640, dpi, 96), MulDiv(480, dpi, 96), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    CHECK(editor.until([&] { return content.ActualWidth() < 640; }));
+    for (const wchar_t* const name : {L"Undo", L"Redo", L"Cut", L"Copy", L"Paste", L"Duplicate", L"Delete", L"DeleteEveryOther", L"Reverse", L"PlayBackAndForth",
+                                      L"ShowChanges", L"ShowPointer", L"CopyGif", L"SaveAs", L"Save", L"Play", L"SelectAll", L"FillTool"}) {
         const auto command = part<xaml::FrameworkElement>(content, name);
-        if (!editor.until([&] { return command.ActualWidth() > 0 && command.ActualHeight() > 0; }, 5s)) {
+        const auto isInView = [&] {
+            const auto at = command.TransformToVisual(content).TransformPoint({0, 0});
+            return command.ActualWidth() >= 28 && command.ActualHeight() >= 28 && at.X >= 0 && at.X + command.ActualWidth() <= content.ActualWidth();
+        };
+        if (!editor.until(isInView, 5s)) {
             std::fprintf(stderr, "%ls can't be reached\n", name);
             CHECK(false);
         }
     }
-    Peers::FrameworkElementAutomationPeer::CreatePeerForElement(changes).as<Provider::IToggleProvider>().Toggle();
-    CHECK(editor.until([&] { return editor.model().look(Command::ShowChanges).isChecked; }));
 }
 
 void opensItsListInItsOwnTheme() {
     Editor editor(recordedFrames(4));
     const auto root = editor.window.window().root();
-    const auto bar = part<xaml::Controls::CommandBar>(root.Children().GetAt(0).as<xaml::FrameworkElement>(), L"EditBar");
     const auto themeOfList = [&] {
         const auto open = xaml::Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root.XamlRoot());
         return open.Size() == 0 ? xaml::ElementTheme::Default : open.GetAt(0).Child().as<xaml::FrameworkElement>().ActualTheme();
     };
     for (const auto theme : {xaml::ElementTheme::Dark, xaml::ElementTheme::Light}) {
         editor.window.window().setTheme(theme);
-        bar.IsOpen(true);
+        editor.window.menu().open(editor.content(), {40, 40});
         CHECK(editor.until([&] { return themeOfList() == theme; }));
-        bar.IsOpen(false);
+        editor.window.menu().menu().Hide();
         CHECK(editor.until([&] { return themeOfList() == xaml::ElementTheme::Default; }));
     }
 }
@@ -512,7 +574,7 @@ void takesKeysAfterAClickOnNothing() {
     CHECK(editor.until([&] { return !editor.model().look(Command::Undo).isOn; }));
     clickOnNothing(content);
     pressKey(window, VK_ESCAPE);
-    CHECK(editor.until([&] { return editor.model().mode() == Mode::Usual; }));
+    CHECK(editor.until([&] { return editor.model().tool() == Tool::Select; }));
 }
 
 // The end of a short GIF leaves room in the strip, and a click there must not get to the list.
@@ -545,17 +607,17 @@ void givesTheKeysBackAfterATime() {
     CHECK(goIn());
     CHECK(!editor.window.press(VirtualKey::Delete, false, false));  // it is for the words in the box
     delay.Text(L"0.7");
-    CHECK(editor.window.pressInDelay(VirtualKey::Enter) && !isIn() && delay.Text() == L"0.70");
+    CHECK(editor.window.boxes().press(Setting::Delay, VirtualKey::Enter) && !isIn() && delay.Text() == L"0.70 s");
     CHECK(editor.model().clip().frames[1].delay == Hundredths{70});
     CHECK(editor.window.press(VirtualKey::Delete, false, false) && editor.model().clip().frames.size() == 3);
 
     CHECK(goIn());
     delay.Text(L"5");
-    CHECK(editor.window.pressInDelay(VirtualKey::Escape) && !isIn() && delay.Text() == L"0.04");
+    CHECK(editor.window.boxes().press(Setting::Delay, VirtualKey::Escape) && !isIn() && delay.Text() == L"0.04 s");
     CHECK(editor.model().clip().frames[1].delay == Hundredths{4});
     CHECK(goIn());
-    CHECK(editor.window.pressInDelay(VirtualKey::Up) && isIn() && delay.Text() == L"0.05");
-    CHECK(!editor.window.pressInDelay(VirtualKey::Number1));
+    CHECK(editor.window.boxes().press(Setting::Delay, VirtualKey::Up) && isIn() && delay.Text() == L"0.05 s");
+    CHECK(!editor.window.boxes().press(Setting::Delay, VirtualKey::Number1));
 }
 
 void saysWhatIsMeant() {
@@ -571,26 +633,28 @@ void saysWhatIsMeant() {
     }));
     CHECK(editor.model().current() == 0 && editor.window.press(VirtualKey::Right, false, true));
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.has(L"Paint over what should stay still in the 2 chosen frames.", UIA_TextControlTypeId);
+        return reader.has(L"Only in the 2 chosen frames", UIA_CheckBoxControlTypeId);
     }));
 }
 
 void cropsAndFreezes() {
     Editor editor(recordedFrames(4));
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Crop"); }));
-    CHECK(editor.model().mode() == Mode::Cropping);
+    CHECK(editor.model().tool() == Tool::Crop);
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.has(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", UIA_ImageControlTypeId) && reader.isOn(L"Done") && reader.hasNo(L"Save", UIA_ButtonControlTypeId);
+        return reader.has(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", UIA_ImageControlTypeId) && reader.isOn(L"Cancel") &&
+               reader.has(L"Distance from the left", UIA_EditControlTypeId);
     }));
+    editor.window.picture().focus();
     for (int i = 0; i < 20; ++i) {
         CHECK(editor.window.press(VirtualKey::Left, false, true) && editor.window.press(VirtualKey::Up, false, true));
     }
     CHECK(editor.window.press(VirtualKey::Right, false, false) && editor.window.press(VirtualKey::Down, false, false));
     CHECK(editor.model().cropFrame() == Area(1, 1, 301, 161) && editor.model().current() == 0);
-    CHECK(editor.window.press(VirtualKey::Enter, false, false) && editor.model().mode() == Mode::Usual);
+    CHECK(editor.window.press(VirtualKey::Enter, false, false) && editor.model().tool() == Tool::Select);
     CHECK(editor.until([&] { return editor.window.picture().shown()->width() == 300; }));
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.has(L"Finished GIF, 300 by 160 pixels, 0.16 seconds, 1.4 MB", UIA_GroupControlTypeId);
+        return reader.has(L"Finished GIF, 300 by 160 pixels, 4 frames, 0.16 seconds, 1.4 MB", UIA_GroupControlTypeId);
     }));
 
     editor.window.press(VirtualKey::Right, false, false);
@@ -605,7 +669,8 @@ void cropsAndFreezes() {
         return colorAt(FrameRenderer(clip).render(clip.frames[frame]), 0);
     };
     CHECK(colorIn(0) == 2 && colorIn(1) == 2 && colorIn(3) == 2);  // what the second frame shows, in all
-    CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().mode() == Mode::Usual);
+    CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().tool() == Tool::Select);
+    CHECK(editor.window.press(VirtualKey::Z, true, false));
     CHECK(colorIn(0) == 1 && colorIn(3) == 4);
 }
 
@@ -616,7 +681,7 @@ void blurs() {
     CHECK(editor.shows(1) && place.Visibility() == xaml::Visibility::Collapsed);
     CHECK(editor.asNarrator([](const Reader& reader) {
         return reader.press(L"Blur part of the picture") && reader.has(L"Drag over what should be hidden.", UIA_TextControlTypeId) &&
-               reader.isOn(L"Done") && !reader.isOn(L"Undo") && reader.hasNo(L"Brush size", UIA_SliderControlTypeId);
+               !reader.isOn(L"Undo") && reader.hasNo(L"Brush size", UIA_SliderControlTypeId);
     }));
     editor.model().beginStroke({-1, -1});
     editor.model().moveStroke({400, 400});
@@ -632,31 +697,29 @@ void blurs() {
     }
     editor.model().endStroke(false);
     editor.window.press(VirtualKey::Left, false, false);
-    CHECK(place.Visibility() == xaml::Visibility::Collapsed && editor.model().mode() == Mode::Blurring);
+    CHECK(place.Visibility() == xaml::Visibility::Collapsed && editor.model().tool() == Tool::Blur);
     editor.model().beginStroke({-1, -1});
     editor.model().moveStroke({400, 400});
     editor.model().endStroke(true, 3);
     // All of it is hidden, so all frames look alike, and there is only one.
-    CHECK(editor.window.press(VirtualKey::Enter, false, false) && editor.model().mode() == Mode::Usual);
+    CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().tool() == Tool::Select);
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.has(L"Frame 1 of 1", UIA_TextControlTypeId); }));
     CHECK(editor.model().clip().hides);
     CHECK(editor.window.press(VirtualKey::Z, true, false) && editor.shows(1) && editor.model().clip().frames.size() == 5);
 
     CHECK(editor.window.press(VirtualKey::Right, false, true));
-    editor.window.run(Command::Blur);
-    CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.has(L"Drag over what should be hidden in the 2 chosen frames.", UIA_TextControlTypeId);
-    }));
+    editor.use(Tool::Blur);
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.has(L"Only in the 2 chosen frames", UIA_CheckBoxControlTypeId); }));
     editor.model().beginStroke({-1, -1});
     editor.model().moveStroke({400, 400});
     editor.model().endStroke(true, 4);
     editor.window.press(VirtualKey::Z, true, false);
     editor.window.press(VirtualKey::Y, true, false);
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.has(L"Drag over what should be hidden in this frame.", UIA_TextControlTypeId) &&
+        return reader.has(L"Only in this frame", UIA_CheckBoxControlTypeId) &&
                reader.has(L"Frame 1 of 4", UIA_TextControlTypeId);
     }));
-    CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().mode() == Mode::Usual);
+    CHECK(editor.window.press(VirtualKey::Escape, false, false) && editor.model().tool() == Tool::Select);
 }
 
 void trimsWithTheKeyboard() {
@@ -797,8 +860,12 @@ void savesAndSaysWhatWentWrong() {
 const std::map<std::string, void (*)()> Tests{
     {"tellsNarratorWhatThereIs", tellsNarratorWhatThereIs},
     {"editsWithNarrator", editsWithNarrator},
-    {"resizes", resizes},
+    {"changesTheSize", changesTheSize},
     {"playsFasterAndSlower", playsFasterAndSlower},
+    {"changesTheColors", changesTheColors},
+    {"zooms", zooms},
+    {"knowsTheMenu", knowsTheMenu},
+    {"asksWhereToSave", asksWhereToSave},
     {"knowsTheKeys", knowsTheKeys},
     {"saysWhatHappens", saysWhatHappens},
     {"savesWhatWasBegun", savesWhatWasBegun},

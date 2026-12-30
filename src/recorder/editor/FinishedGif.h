@@ -49,6 +49,12 @@ public:
         WrittenGif written = {};
     };
 
+    // A GIF that was written.
+    struct Known {
+        Clip clip;
+        WrittenGif written;
+    };
+
     // After the last change. Longer if writing the GIF takes long, or it would begin again and
     // again while somebody edits. Saving never waits.
     static constexpr std::chrono::milliseconds ShortestWait{333};
@@ -57,10 +63,10 @@ public:
     // `changed` is called on a thread of its own whenever size() may say something else. It must
     // not throw, or destroy this. `prepare` is called there first. Keeps using the threads until it
     // is destroyed. `file` is the GIF that the clip was read from, if it was. As long as nothing is
-    // changed it is copied and not made again.
+    // changed it is copied and not made again. `frameBytes` are those of the recorded GIF, if they are known.
     FinishedGif(Clip recorded, std::uint64_t recordedBytes, NewFile newFile, gif::EncodingThreads& threads,
                 std::function<void()> changed, std::chrono::milliseconds wait = ShortestWait,
-                std::function<void()> prepare = {}, std::filesystem::path file = {});
+                std::function<void()> prepare = {}, std::filesystem::path file = {}, std::vector<std::uint64_t> frameBytes = {});
     ~FinishedGif();
     FinishedGif(const FinishedGif&) = delete;
     FinishedGif& operator=(const FinishedGif&) = delete;
@@ -68,6 +74,8 @@ public:
     // The clip is this one now.
     void follow(const Clip& clip);
     [[nodiscard]] Size size();
+    // The one that was written last, or the recorded one. Its clip can be older than the one now.
+    [[nodiscard]] std::shared_ptr<const Known> known();
 
     // Calls back with the GIF of that clip, at once or when it is written. The file belongs to
     // whoever asked, so asking again writes another one. Changes don't matter to it. On whatever
@@ -104,6 +112,8 @@ private:
     std::optional<Result> finished_;  // the latest. Its file is null once somebody has it
     bool isReplaced_ = false;
     std::uint64_t lastBytes_;
+    std::shared_ptr<const Known> recordedGif_;
+    std::shared_ptr<const Known> known_;
     std::chrono::milliseconds wait_;
     std::vector<Request> requests_;
     std::optional<Clip> writing_;

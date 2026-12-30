@@ -1,12 +1,18 @@
 #include "recorder/editor/window/RunEditor.h"
 
 #include "app/Session.h"
-#include "core/OwnFiles.h"
 #include "app/Shell.h"
+#include "clipboard/Clipboard.h"
+#include "core/FileNames.h"
+#include "core/OwnFiles.h"
+#include "files/Disk.h"
+#include "files/Png.h"
 #include "recorder/editor/AppLink.h"
 #include "recorder/editor/SharedRecording.h"
 #include "recorder/editor/window/EditorWindow.h"
 #include "recorder/editor/window/OpeningWindow.h"
+#include "settings/SettingsStore.h"
+#include "text/Text.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +20,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <system_error>
 #include <vector>
 
 namespace snip::recorder::editor {
@@ -29,13 +37,58 @@ Recording openRecording(const std::vector<std::uint64_t>& handles, const std::fi
     return recording;
 }
 
-SaveDesk::Offer offer(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes) {
+SaveDesk::Offer offer(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes, const std::vector<std::uint64_t>& frameBytes) {
     try {
-        const auto shared = std::make_shared<const SharedRecording>(shareEdited(recorded, edited, gifBytes));
+        const auto shared = std::make_shared<const SharedRecording>(shareEdited(recorded, edited, gifBytes, frameBytes));
         return {.edited = {.pictures = numberOf(shared->pictures.get()), .list = numberOf(shared->list.get())}, .open = shared};
     } catch (const std::exception&) {
         return {};  // the GIF is worth saving all the same
     }
+}
+
+// Windows' own window for files, beginning where the GIF is, or where something was saved last.
+std::optional<std::wstring> choosePlace(const app::Setup& setup, HWND owner, FileKind kind, const std::wstring& place, const std::wstring& stem) {
+    const std::wstring last = SettingsStore(setup.places.registry).loadFolders().lastUsed;
+    const std::wstring folder = !place.empty() ? folderOf(place) : last.empty() ? setup.places.usualFolder.path : last;
+    if (setup.places.isTest) {  // nobody is there who could choose
+        return folder + L"\\" + stem + (kind == FileKind::Gif ? L".gif" : L".png");
+    }
+    return app::pickPlace(owner, kind, folder, stem);
+}
+
+// What a file is called if nobody says otherwise.
+std::wstring stemFor(const std::wstring& place) {
+    return place.empty() ? FileNames{}.next(FileKind::Gif, files::Moment::now().wall) : std::filesystem::path(place).stem().wstring();
+}
+
+void savePicture(const std::wstring& file, const Image& picture) {
+    const std::vector<std::byte> bytes = files::toPng(picture);
+    const files::Moment now = files::Moment::now();
+    const DWORD error = files::stampOf(file) != 0 ? files::writeOver(file, bytes, now.fileTime, files::writeNew).error : files::writeNew(file, bytes);
+    if (error != ERROR_SUCCESS) {
+        throw std::system_error(static_cast<int>(error), std::system_category(), "saving a frame");
+    }
+}
+
+EditorWindow::Doors doorsOf(const app::Setup& setup) {
+    return {.choosePlace = [&setup](HWND owner, const std::wstring& place) { return choosePlace(setup, owner, FileKind::Gif, place, stemFor(place)); },
+            .saveFrame = [&setup](HWND owner, const std::wstring& place, std::size_t frame, const Image& picture) {
+                const std::wstring stem = text(Text::FrameFile, {stemFor(place), std::to_wstring(frame + 1)});
+                std::optional<std::wstring> file = choosePlace(setup, owner, FileKind::Snip, place, stem);
+                if (file) {
+                    savePicture(*file, picture);
+                }
+                return file;
+            },
+            .copyWords = [&setup, clipboard = std::shared_ptr<clipboard::Clipboard>()](const std::wstring& words) mutable {
+                if (setup.places.isTest) {
+                    return;  // the clipboard belongs to whoever sits there
+                }
+                if (!clipboard) {
+                    clipboard = std::make_shared<clipboard::Clipboard>([](SnipNumber, bool) {});
+                }
+                clipboard->copyText(words);
+            }};
 }
 
 }  // namespace
@@ -65,6 +118,7 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
         [&setup] { (void)setup.startSelf(QuietWord); }, apart);
     EditorWindow::Setup editor{.recording = {},
                                .newFile = [folder] { return std::make_shared<EditedGif>(folder); },
+                               .doors = doorsOf(setup),
                                .file = order.gif.file,
                                .unseen = setup.places.isTest};
     std::unique_ptr<controls::ControlsWindow> shown;

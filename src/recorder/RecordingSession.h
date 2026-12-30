@@ -85,6 +85,8 @@ public:
     // How long the GIF is so far, and how large.
     [[nodiscard]] Hundredths length() { return recorder_->length(); }
     [[nodiscard]] std::uint64_t bytes() const noexcept { return gif_.file->size(); }
+    // See RecordingPipeline.
+    [[nodiscard]] std::vector<std::uint64_t> frameBytes() { return recorder_->frameBytes(); }
     // The first picture, without the pointer. Null until there is one.
     [[nodiscard]] std::shared_ptr<const Image> still();
     // Why it is over. Nothing while it goes on.

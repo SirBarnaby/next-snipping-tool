@@ -1,6 +1,7 @@
 #pragma once
 
 #include "recorder/Area.h"
+#include "recorder/Color.h"
 #include "recorder/ColorChoice.h"
 #include "recorder/Hundredths.h"
 #include "recorder/Mask.h"
@@ -44,6 +45,8 @@ struct View {
     // The closest that is possible.
     void resize(Extent wanted) noexcept;
     void scaleTo(std::uint32_t wantedPercent) noexcept;
+    // This width or this height, and the other one in proportion. One of the two is 0.
+    void fitTo(Extent wanted) noexcept;
     // Another part, as much larger or smaller than recorded as this one.
     void cropTo(const Area& part) noexcept;
 
@@ -58,14 +61,26 @@ struct FrameRange {
     friend bool operator==(const FrameRange&, const FrameRange&) = default;
 };
 
+// What takes the place of something that is to be hidden: a color, or the colors around it, blurred.
+// `chance` is for the pattern of those, see Blur.
+struct Cover {
+    std::uint64_t chance = 0;
+    std::optional<Rgb> color;
+};
+
 // A recording as the person has edited it so far. The pictures never change, so a copy is small
 // and an edit can always be taken back. They are gone with the last clip that needs them.
 struct Clip {
+    static constexpr std::uint32_t SlowestSpeed = 10;
+    static constexpr std::uint32_t FastestSpeed = 1000;
+    static constexpr std::uint32_t MostPerSecond = 100 / static_cast<std::uint32_t>(ShortestDelay.count());
+
     std::shared_ptr<PictureStore> store;
     std::vector<ClipFrame> frames;
     View view;
     bool playsBackAndForth = false;
     std::uint32_t repeats = 0;  // how often it plays, and 0 is forever
+    std::uint32_t speed = 100;  // in percent. As it was recorded is 100
     bool hides = false;  // something that nobody may find any more, see hide()
 
     // How long the GIF is.
@@ -82,28 +97,43 @@ struct Clip {
     // Leaves out the second, fourth and so on. The frame before each shows for longer, so the
     // clip plays at the same speed.
     void removeEveryOther();
+    // Leaves out frames that look like the one before, which shows for longer. What isn't in view doesn't
+    // count, and neither do changes that the GIF ignores. Returns which frames have stayed, as they were
+    // counted before.
+    std::vector<std::size_t> removeUnchanged();
+    // Puts frames of this clip there, so that the first of them has that place.
+    void insert(std::size_t place, std::span<const ClipFrame> added);
+    // Those frames change places among each other, the last with the first and so on.
+    void reverse(std::span<const FrameRange> ranges);
     void setDelay(FrameRange range, Hundredths delay);
-    // Plays all of it faster or slower. A frame that would come too soon after the one before goes, and
-    // the GIF is as long as it should be. Returns which frames have stayed, as they were counted before.
+    // Plays all of it at this speed. Where frames come too quickly for a GIF, some go, and it is as
+    // long as it should be. Returns which frames have stayed, as they were counted before.
     std::vector<std::size_t> changeSpeed(std::uint32_t percent);
+    // Leaves no more frames than this in a second, evenly spread, at the same speed. Returns the same.
+    std::vector<std::size_t> limitRate(std::uint32_t perSecond);
+    // How many frames there are in a second while something moves. Pauses don't count.
+    [[nodiscard]] std::uint32_t rate() const;
 
     // The painted part of those frames stays as it was in the frame before them. If the range
     // starts at the first frame, that one stays in the others.
     void freeze(FrameRange range, const Mask& mask);
-    // The painted part of every frame becomes what it is in that one.
-    void freezeAll(std::size_t stays, const Mask& mask);
+    // The painted part of those frames becomes what it is in that one.
+    void freezeTo(std::size_t stays, FrameRange range, const Mask& mask);
+    void freezeAll(std::size_t stays, const Mask& mask) { freezeTo(stays, {.first = 0, .count = frames.size()}, mask); }
 
-    // Nobody can read any more what is there in these frames. All of them show the same blurred place
-    // instead, made from what is around it in the frame `shown`. `chance` is for its pattern, see Blur.
+    // Nobody can read any more what is there in these frames. All of them show the same cover instead. If
+    // it is blurred, it is made from what is around the place in the frame `shown`.
     // A pointer that touches the place goes, because its way can say as much as what lies under it, and
     // frames that only differed there become one, or their times would. Returns which frames have
     // stayed, as they were counted before.
-    std::vector<std::size_t> hide(std::span<const FrameRange> ranges, std::size_t shown, const Area& area, std::uint64_t chance);
+    std::vector<std::size_t> hide(std::span<const FrameRange> ranges, std::size_t shown, const Area& area, const Cover& cover);
 
     friend bool operator==(const Clip&, const Clip&) = default;
 
 private:
     void checkRange(FrameRange range) const;
+    std::vector<std::size_t> retime(std::uint32_t from, std::uint32_t to, std::uint32_t perSecond);
+    [[nodiscard]] Image blurredIn(const ClipFrame& frame, const Area& place, std::uint64_t chance) const;
     void takeFrom(const StoredPicture& source, FrameRange range, const Mask& mask);
 };
 

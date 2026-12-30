@@ -27,8 +27,29 @@ bool EditorLife::isSafe() const { return desk_.isSaving() ? desk_.isSaving(model
 bool EditorLife::canSave() const { return !isSafe() || (place().empty() && !desk_.isSaving()); }
 
 void EditorLife::save() {
-    desk_.ask(Task::Save, model_.clip());
+    if (desk_.hasPlace()) {
+        desk_.ask(Task::Save, model_.clip());
+        window_.tellAboutSaving();
+    } else {
+        saveAs();
+    }
+}
+
+void EditorLife::saveAs() { (void)saveSomewhere(); }
+
+bool EditorLife::saveSomewhere() {
+    // Everything goes on while Windows' own window for it is open.
+    if (std::exchange(isChoosing_, true)) {
+        return false;
+    }
+    const std::optional<std::wstring> place = window_.choosePlace(this->place());
+    isChoosing_ = false;
+    if (!place || state_ == State::Ended) {
+        return false;
+    }
+    desk_.saveAs(model_.clip(), *place);
     window_.tellAboutSaving();
+    return true;
 }
 
 void EditorLife::copy() {
@@ -53,12 +74,12 @@ void EditorLife::answered(Answer answer) {
         return;
     }
     state_ = State::Shown;
-    if (answer == Answer::Cancel) {
+    if (answer == Answer::Cancel || (answer == Answer::Save && !desk_.hasPlace() && !saveSomewhere())) {
         windowsWaits_ = false;
         return;
     }
     if (answer == Answer::Save) {
-        save();
+        save();  // which does nothing more if it is on its way already
     }
     leave();
 }

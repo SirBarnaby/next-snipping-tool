@@ -552,7 +552,7 @@ std::optional<Reader::Part> inAnyList(const Editor& editor, const std::wstring& 
             windows.push_back(list);
         }
         for (const HWND window : windows) {
-            for (const CONTROLTYPEID kind : {UIA_MenuItemControlTypeId, UIA_ButtonControlTypeId}) {
+            for (const CONTROLTYPEID kind : {UIA_MenuItemControlTypeId, UIA_ListItemControlTypeId}) {
                 if (const auto parts = editor.journey.reader.all(window, kind, begins); !found && !parts.empty()) {
                     found = parts.front();
                 }
@@ -563,17 +563,16 @@ std::optional<Reader::Part> inAnyList(const Editor& editor, const std::wstring& 
     return found;
 }
 
-// In the bar, or in the "..." menu if there is no room for it, as with larger text.
-void clickCommand(const Editor& editor, const wchar_t* name) {
-    if (!editor.journey.reader.find(editor.window, UIA_ButtonControlTypeId, name, true, 500)) {
-        clickAt(middleOf(needed(inAnyList(editor, L"More"), "there is no button for more commands").place));
-    }
-    clickAt(middleOf(needed(inAnyList(editor, name), "a command is missing").place));
+// A click into the box, and then what is typed there.
+void typeInto(const Editor& editor, const wchar_t* box, const wchar_t* words) {
+    clickAt(middleOf(needed(editor.journey.reader.find(editor.window, UIA_EditControlTypeId, box), "a box to type in isn't there").place));
+    tapWith({VK_LCONTROL}, 'A');
+    write(words);
+    tap(VK_RETURN);
 }
 
-// "Speed" in the "..." menu, which opens a list of its own.
 void playsSlower(const Editor& editor) {
-    // "Finished GIF, 540 by 350 pixels, 2.35 seconds, 4.1 MB", without the size, which comes later
+    // "Finished GIF, 540 by 350 pixels, 41 frames, 2.35 seconds, 4.1 MB", without the size, which comes later
     const auto finished = [&] {
         const auto part = editor.journey.reader.find(editor.window, UIA_GroupControlTypeId, L"Finished GIF, ", false);
         const std::wstring words = part ? part->name : L"";
@@ -581,30 +580,73 @@ void playsSlower(const Editor& editor) {
     };
     const std::wstring before = finished();
     const int frames = editor.count();
-    const auto more = inAnyList(editor, L"More");
-    if (!expect(more.has_value(), "there is a button for more commands")) {
-        return;
-    }
-    clickAt(middleOf(more->place));
-    const auto speed = inAnyList(editor, L"Speed");
-    editor.journey.picture(L"more commands");
-    if (!expect(speed.has_value(), "Speed is among them")) {
-        tap(VK_ESCAPE);
-        return;
-    }
-    clickAt(middleOf(speed->place));
-    const auto half = inAnyList(editor, L"50 percent");
-    editor.journey.picture(L"the list of speeds");
-    if (!expect(half.has_value(), "it opens the list of speeds")) {
-        tap(VK_ESCAPE, 2);
-        return;
-    }
-    say("        %ls, then %ls\n", before.c_str(), half->name.c_str());
-    clickAt(middleOf(half->place));
-    expect(waitUntil([&] { return finished() != before; }, 3000) && editor.count() == frames, "at 50 percent it is longer, with as many frames");
-    say("        %ls\n", finished().c_str());
+    typeInto(editor, L"Speed", L"50");
+    expect(waitUntil([&] { return finished() != before; }, 3000) && editor.count() == frames, "at half the speed it is longer, with as many frames");
+    say("        %ls, then %ls\n", before.c_str(), finished().c_str());
     tapWith({VK_LCONTROL}, 'Z');
     expect(waitUntil([&] { return finished() == before; }, 3000), "Ctrl+Z makes it as quick as before");
+}
+
+// The menu of a frame, and one of the lists on the right.
+void usesTheMenuAndAList(const Editor& editor) {
+    const int frames = editor.count();
+    glideTo(middleOf(editor.frame(2)));
+    sendMouse(MOUSEEVENTF_RIGHTDOWN);
+    sendMouse(MOUSEEVENTF_RIGHTUP);
+    const auto duplicate = inAnyList(editor, L"Duplicate");
+    editor.journey.picture(L"the menu of a frame");
+    if (expect(duplicate.has_value(), "a right click on a frame opens its menu")) {
+        clickAt(middleOf(duplicate->place));
+        expect(editor.counts(frames + 1), "Duplicate in it adds a frame");
+        tapWith({VK_LCONTROL}, 'Z');
+        expect(editor.counts(frames), "and Ctrl+Z takes it away");
+    }
+    clickAt(middleOf(needed(editor.journey.reader.find(editor.window, UIA_ComboBoxControlTypeId, L"Color mode"), "the color modes aren't there").place));
+    const auto gray = inAnyList(editor, L"Grayscale");
+    editor.journey.picture(L"the color modes");
+    if (expect(gray.has_value(), "a click opens the list of color modes")) {
+        clickAt(middleOf(gray->place));
+        sleepFor(500);
+        editor.journey.picture(L"in gray");
+        clickAt(middleOf(editor.picturePlace()));
+        tapWith({VK_LCONTROL}, 'Z');
+    }
+}
+
+// With the wheel, and back.
+void looksCloser(const Editor& editor) {
+    const auto zoom = [&] {
+        const auto part = editor.journey.reader.find(editor.window, UIA_ButtonControlTypeId, L"Zoom, ", false);
+        return part ? numberIn(part->name, 0) : 0;
+    };
+    const int before = zoom();
+    glideTo(middleOf(editor.picturePlace()));
+    key(VK_LCONTROL, true);
+    for (int i = 0; i < 3; ++i) {
+        sendMouse(MOUSEEVENTF_WHEEL, {}, WHEEL_DELTA);
+        sleepFor(100);
+    }
+    key(VK_LCONTROL, false);
+    expect(waitUntil([&] { return zoom() > before; }, 3000), "Ctrl and the wheel zoom in");
+    editor.journey.picture(L"zoomed in");
+    tapWith({VK_LCONTROL}, '0');
+    expect(waitUntil([&] { return zoom() == before; }, 3000), "Ctrl+0 shows all of it again");
+}
+
+// Beside the first file, which stays as it is.
+void savesElsewhere(const Editor& editor, const fs::path& file) {
+    const fs::path named = editor.journey.saved.parent_path() / L"By name.gif";
+    std::error_code error;
+    fs::remove(named, error);
+    const auto before = fs::file_size(file);
+    tapWith({VK_LCONTROL, VK_LSHIFT}, 'S');
+    (void)editor.journey.window(L"#32770", "Windows' own window for saving doesn't come");
+    sleepFor(1000);
+    write(named.wstring());  // over the name that it offers, which is marked
+    tap(VK_RETURN);
+    expect(waitUntil([&] { return fs::exists(named, error); }, 15000), "Ctrl+Shift+S saves it under a name that is chosen in Windows' own window");
+    sleepFor(500);
+    expect(fs::file_size(file) == before, "and the file from before stays as it is");
 }
 
 void editsWithTheMouse(Journey& journey) {
@@ -662,8 +704,8 @@ void editsWithTheMouse(Journey& journey) {
     expect(cropped && !cropped->name.starts_with(L"Crop area, 640 by 430"), "a corner of the frame can be dragged");
     const int width = cropped ? numberIn(cropped->name, 0) : 0;
     const int height = cropped ? numberIn(cropped->name, 1) : 0;
-    editor.click(L"Done");
-    expect(editor.has(UIA_GroupControlTypeId, L"Finished GIF, " + std::to_wstring(width) + L" by " + std::to_wstring(height), false), "Done crops the GIF");
+    editor.click(L"Crop to this area");
+    expect(editor.has(UIA_GroupControlTypeId, L"Finished GIF, " + std::to_wstring(width) + L" by " + std::to_wstring(height), false), "the button crops the GIF");
 
     editor.click(L"Freeze part of the picture");
     expect(editor.has(UIA_TextControlTypeId, L"Paint over what should stay still."), "Freeze is for the whole GIF");
@@ -685,7 +727,7 @@ void editsWithTheMouse(Journey& journey) {
     expect(turnsTo(L"Undo", false), "Ctrl+Z takes it back");
     tapWith({VK_LCONTROL}, 'Y');
     expect(turnsTo(L"Undo", true), "Ctrl+Y paints it again");
-    editor.click(L"Done");
+    editor.click(L"Choose");
 
     // Wherever somebody clicks, the keys stay with the frames.
     tap(VK_HOME);
@@ -698,9 +740,9 @@ void editsWithTheMouse(Journey& journey) {
     };
     clickAt(middleOf(editor.picturePlace()));
     deletesAndTakesBack("Delete and Ctrl+Z work after a click on the picture");
-    const Rect shorter = needed(journey.reader.find(editor.window, UIA_ButtonControlTypeId, L"Shorter"), "the button for a shorter time isn't there").place;
+    const Rect zoom = needed(journey.reader.find(editor.window, UIA_ButtonControlTypeId, L"Zoom, ", false), "the zoom isn't there").place;
     const Rect finished = needed(journey.reader.find(editor.window, UIA_GroupControlTypeId, L"Finished GIF, ", false), "the size of the GIF isn't there").place;
-    clickAt({(shorter.right + finished.left) / 2, middleOf(shorter).y});
+    clickAt({(finished.right + zoom.left) / 2, middleOf(zoom).y});
     deletesAndTakesBack("and after a click where there is nothing");
     tap(VK_HOME);
     tap(VK_RIGHT, 2);
@@ -716,7 +758,7 @@ void editsWithTheMouse(Journey& journey) {
     expect(editor.counts(some), "Ctrl+Z brings the rest back");
 
     tap(VK_HOME);
-    clickCommand(editor, L"Show changes");
+    editor.click(L"Show changes");
     expect(waitUntil([&] { return editor.current() == 2; }, 3000), "Show changes goes on to the second frame too");
     expect(editor.has(UIA_TextControlTypeId, L"Green marks what stays the same. The green isn't in the GIF."), "Show changes says what the green is");
     journey.picture(L"show changes");
@@ -725,10 +767,12 @@ void editsWithTheMouse(Journey& journey) {
     tap(VK_HOME);
     expect(editor.has(UIA_TextControlTypeId, L"Everything in the first frame is new, so nothing is green."), "and says why the first has no green");
     journey.picture(L"show changes in the first frame");
-    clickCommand(editor, L"Show changes");
+    editor.click(L"Show changes");
 
     tap(VK_HOME);
     playsSlower(editor);
+    usesTheMenuAndAList(editor);
+    looksCloser(editor);
 
     const std::wstring before = editor.position();
     editor.click(L"Play");
@@ -738,11 +782,7 @@ void editsWithTheMouse(Journey& journey) {
     editor.click(L"Pause");
 
     clickAt(middleOf(editor.frame(std::max(editor.current(), 1))));
-    const Rect box = needed(journey.reader.find(editor.window, UIA_EditControlTypeId, L"Shown for (seconds)"), "the box for the time isn't there").place;
-    clickAt(middleOf(box));
-    tapWith({VK_LCONTROL}, 'A');
-    write(L"0.70");
-    tap(VK_RETURN);
+    typeInto(editor, L"Shown for (seconds)", L"0.70");
     expect(waitUntil([&] {
                return std::ranges::any_of(journey.reader.all(editor.window, UIA_ListItemControlTypeId, L"Frame "),
                                           [](const Reader::Part& part) { return part.name.ends_with(L"0.70 seconds"); });
@@ -890,7 +930,7 @@ void hidesAPart(Journey& journey) {
         expect(canUndo(editor, false), "Ctrl+Z takes it back");
         tapWith({VK_LCONTROL}, 'Y');
         expect(canUndo(editor, true), "Ctrl+Y hides it again");
-        editor.click(L"Done");
+        editor.click(L"Choose");
         expect(editor.count() == frames, "there are as many frames, since the rest moves");
         journey.picture(L"after Blur");
         tapWith({VK_LCONTROL}, 'S');
@@ -1011,7 +1051,7 @@ void hidesThePointer(Journey& journey) {
     const Point middle = middleOf(editor.picturePlace());
     const Point corner{middle.x - ClipWidth / 2, middle.y - Height / 2};
     drag({corner.x - 8, corner.y + hidden.top}, {corner.x + ClipWidth + 8, corner.y + Height + 8});
-    editor.click(L"Done");
+    editor.click(L"Choose");
     journey.picture(L"the pointer hidden");
     const std::uintmax_t before = fs::file_size(file);
     tapWith({VK_LCONTROL}, 'S');
@@ -1050,7 +1090,7 @@ void worksWithTheKeyboard(Journey& journey) {
     Editor editor(journey);
     const int all = editor.count();
     std::set<std::wstring> places;
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 90; ++i) {
         tap(VK_TAB);
         places.insert(journey.reader.focused());
     }
@@ -1060,13 +1100,15 @@ void worksWithTheKeyboard(Journey& journey) {
     }
     say("\n");
     // Save is off as long as nothing has changed.
-    expect(places.contains(L"Crop") && places.contains(L"Copy") && places.contains(L"Shown for (seconds)") && places.contains(L"Play"),
-           "Tab gets to the commands, to Copy and to the time");
+    expect(places.contains(L"Crop") && places.contains(L"Copy GIF") && places.contains(L"Frame rate") && places.contains(L"Shown for (seconds)") && places.contains(L"Play"),
+           "Tab gets to the commands, to the tools and to the settings");
     journey.picture(L"where the keyboard is");
     // Back to where the arrow keys go through the frames.
-    for (int i = 0; i < 40 && !journey.reader.focused().starts_with(L"Frame "); ++i) {
-        tap(VK_TAB);
+    for (int i = 0; i < 10 && !journey.reader.focused().starts_with(L"Frame "); ++i) {
+        tap(VK_F6);
+        say("        F6 goes to %ls\n", journey.reader.focused().c_str());
     }
+    expect(journey.reader.focused().starts_with(L"Frame "), "F6 goes from one part of the window to the next");
     tap(VK_HOME);
     tap(VK_RIGHT);
     expect(waitUntil([&] { return editor.current() == 2; }, 3000), "the arrow keys go through the frames");
@@ -1083,6 +1125,7 @@ void worksWithTheKeyboard(Journey& journey) {
                }
            }, 15000),
            "Ctrl+S saves it");
+    savesElsewhere(editor, file);
     tapWith({VK_LMENU}, VK_F4);
     expect(waitUntil([&] { return !IsWindow(editor.window) || !IsWindowVisible(editor.window); }), "Alt+F4 closes it without a question");
 }

@@ -21,6 +21,7 @@ struct Recording {
     Clip clip;                   // as it was recorded
     std::optional<Clip> edited;  // as an editor before this one has left it
     std::uint64_t gifBytes = 0;  // of the GIF that the app has, which shows latest()
+    std::vector<std::uint64_t> frameBytes = {};  // what each frame of latest() takes in it. Empty if nobody knows
     std::uint64_t number = 0;    // see newRecordingNumber()
     link::Message::Saved saved;
 
@@ -52,7 +53,7 @@ using PlaceOf = std::function<std::uint64_t(const std::byte* tile)>;
 // their new tiles are in a file of the editor's own. PlaceOf adds this to a place in that file.
 inline constexpr std::uint64_t InEditedFile = std::uint64_t{1} << 63;
 [[nodiscard]] std::vector<std::byte> packEdited(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes,
-                                                const PlaceOf& placeOf);
+                                                const std::vector<std::uint64_t>& frameBytes, const PlaceOf& placeOf);
 
 // Adds that to the recording it was made from. `recorded` is the file from unpackRecording(), and
 // `edited` that of the editor before. Tiles are copied out of it, so it can go afterwards, and

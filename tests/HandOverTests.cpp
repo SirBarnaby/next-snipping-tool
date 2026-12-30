@@ -86,8 +86,10 @@ Handed handOver() {
     clip.view.resize({.width = 70, .height = 80});
     clip.playsBackAndForth = true;
     clip.repeats = 3;
+    clip.speed = 150;
     clip.hides = true;
     handed.recording.gifBytes = 123'456'789'012;
+    handed.recording.frameBytes = {1000, 0, 50'000'000'000, 3, 4, 5};
     handed.recording.number = 42;
     handed.recording.saved = {.place = L"C:\\Client work\\Recording 2026-12-22 211529.gif", .stamp = 1234567890123};
     handed.list = packRecording(handed.recording, [&](const std::byte* tile) {
@@ -109,7 +111,7 @@ bool sameFrames(const Clip& one, const Clip& other) {
 }
 
 Bytes packBack(const Recording& recording, const Bytes& recorded, const Bytes& own) {
-    return packEdited(recording.clip, *recording.edited, recording.gifBytes, [&](const std::byte* tile) {
+    return packEdited(recording.clip, *recording.edited, recording.gifBytes, recording.frameBytes, [&](const std::byte* tile) {
         const bool isOwn = tile >= own.data() && tile < own.data() + own.size();
         return static_cast<std::uint64_t>(tile - (isOwn ? own : recorded).data()) | (isOwn ? InEditedFile : 0);
     });
@@ -145,6 +147,7 @@ HandedBack handBack(const Handed& handed) {
     editor.recording.edited->playsBackAndForth = false;
     editor.recording.edited->hides = false;
     editor.recording.gifBytes = 4321;
+    editor.recording.frameBytes = {4000, 100, 200, 0};
     editor.list = packBack(editor.recording, handed.file, editor.file);
     return editor;
 }
@@ -154,6 +157,7 @@ void arrivesAsItWas() {
     const Clip& sent = handed.recording.clip;
     Recording got = unpack(handed.list, handed.file);
     CHECK(got.gifBytes == handed.recording.gifBytes && got.number == 42 && got.saved == handed.recording.saved);
+    CHECK(got.frameBytes == handed.recording.frameBytes && got.clip.speed == 150);
     CHECK(got.clip.view == sent.view && got.clip.playsBackAndForth && got.clip.repeats == 3 && got.clip.hides && got.clip.frames.size() == sent.frames.size());
     FrameRenderer before(sent);
     FrameRenderer after(got.clip);
@@ -181,6 +185,7 @@ void editingGoesOnWhereItWasLeft() {
     const HandedBack second = openAgain(handed, &first);
     const Recording& got = second.recording;
     CHECK(got.edited && got.gifBytes == 4321 && got.number == 42 && got.saved == handed.recording.saved);
+    CHECK((got.frameBytes == std::vector<std::uint64_t>{4000, 100, 200, 0}));
     CHECK(sameFrames(got.clip, handed.recording.clip) && sameFrames(*got.edited, left) && left.frames.size() == 4);
     CHECK(got.edited->view == left.view && !got.edited->playsBackAndForth && !got.edited->hides && &got.latest() == &*got.edited);
     // What wasn't changed is the very same, so it takes no room, and undoing shows only what differs.
@@ -218,7 +223,7 @@ void undoneIsAsRecorded() {
     editor.list = packBack(editor.recording, handed.file, editor.file);
     const HandedBack next = openAgain(handed, &editor);
     CHECK(next.recording.edited && *next.recording.edited == next.recording.clip);
-    CHECK(editor.list.size() < 30 * 6 + 60 && next.recording.clip.store->bytesUsed() == 0);
+    CHECK(editor.list.size() < 30 * 6 + 100 && next.recording.clip.store->bytesUsed() == 0);
 }
 
 void draw(const Clip& clip) {
@@ -270,6 +275,9 @@ void refusesACutOffList() {
     longer = back.list;
     longer.push_back(std::byte{0});
     CHECK(canGoOn(handed, back.list, back.file) && !canGoOn(handed, longer, back.file));
+    Recording wrong = back.recording;
+    wrong.frameBytes.pop_back();  // or somebody would look for one that isn't there
+    CHECK(!canGoOn(handed, packBack(wrong, handed.file, back.file), back.file));
     CHECK(!canGoOn(handed, handed.list, back.file) && !canBeUsed(back.list, handed.file));  // one for the other
 }
 
@@ -323,7 +331,7 @@ void standsWrongPlacesInTheFile() {
     const HandedBack back = handBack(handed);
     CHECK(canGoOn(handed, back.list, noise));
     for (int round = 0; round < 200; ++round) {
-        const Bytes list = packEdited(back.recording.clip, *back.recording.edited, 1, [&](const std::byte*) {
+        const Bytes list = packEdited(back.recording.clip, *back.recording.edited, 1, {}, [&](const std::byte*) {
             return std::uint64_t{numbers()} % handed.file.size() | (numbers() % 2 == 0 ? InEditedFile : 0);
         });
         (void)canGoOn(handed, list, back.file);

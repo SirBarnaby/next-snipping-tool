@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -146,13 +147,107 @@ void changesItsSpeed() {
         };
         int start = 0;
         for (std::size_t i = 0; i < stayed.size(); ++i) {
-            CHECK(std::abs(start - exact(stayed[i])) <= 0.5 && after.frames[i].delay >= Hundredths{2});
+            // One that comes too soon after the one before waits until its turn, so for less than that takes.
+            CHECK(start - exact(stayed[i]) >= -0.5 && start - exact(stayed[i]) < 2.5 && after.frames[i].delay >= Hundredths{2});
             CHECK(after.frames[i].picture == before.frames[stayed[i]].picture);
             start += after.frames[i].delay.count();
         }
         CHECK(std::abs(after.length().count() - exact(delays.size())) <= 0.5 || after.length() == Hundredths{2});
         CHECK(percent > 100 || after.frames.size() == before.frames.size());
     }
+}
+
+// Such as 20 frames a second instead of 50. A pause stays, however soon it comes after something else.
+void limitsItsRate() {
+    const auto clipOf = [](std::size_t frames, int delay) {
+        Clip clip = Recording(static_cast<std::uint32_t>(frames)).clip;
+        for (auto& frame : clip.frames) {
+            frame.delay = Hundredths{delay};
+        }
+        return clip;
+    };
+    Clip clip = clipOf(100, 2);
+    CHECK(clip.rate() == 50);
+    const auto stayed = clip.limitRate(20);
+    CHECK(stayed.size() == 40 && clip.rate() == 20 && clip.length() == Hundredths{200} && clip.speed == 100);
+    CHECK(std::ranges::all_of(clip.frames, [](const auto& frame) { return frame.delay == Hundredths{5}; }));
+    CHECK(clip.limitRate(30).size() == 40);  // more than there are changes nothing
+    (void)clip.limitRate(1);
+    CHECK(clip.frames.size() == 2 && clip.rate() == 1);
+    CHECK(throws<std::invalid_argument>([&] { clip.limitRate(0); }));
+
+    clip = clipOf(6, 5);
+    clip.frames[3].delay = Hundredths{300};
+    CHECK(clip.rate() == 20);
+    CHECK((clip.limitRate(8) == std::vector<std::size_t>{0, 2, 3, 5} || clip.length() == Hundredths{325}));
+    CHECK(std::ranges::any_of(clip.frames, [](const auto& frame) { return frame.delay > Hundredths{280}; }));
+}
+
+void remembersItsSpeed() {
+    Clip clip = Recording(4).clip;
+    for (auto& frame : clip.frames) {
+        frame.delay = Hundredths{10};
+    }
+    const Clip before = clip;
+    clip.changeSpeed(50);
+    CHECK(clip.speed == 50 && clip.length() == Hundredths{80});
+    clip.changeSpeed(200);  // of how it was recorded, not of now
+    CHECK(clip.length() == Hundredths{20} && clip.frames.size() == 4);
+    clip.changeSpeed(100);
+    CHECK(clip == before);
+}
+
+void addsAndTurnsFrames() {
+    const Recording recording(5);
+    Clip clip = recording.clip;
+    clip.insert(5, std::span(clip.frames).first(2));
+    clip.insert(0, std::span(clip.frames).subspan(4, 1));
+    CHECK(recording.colors(clip) == std::vector<Rgb>({5, 1, 2, 3, 4, 5, 1, 2}));
+    CHECK(throws<std::invalid_argument>([&] { clip.insert(9, clip.frames); }));
+    const std::vector<FrameRange> some{{.first = 0}, {.first = 2, .count = 2}, {.first = 7}};
+    clip.reverse(some);
+    CHECK(recording.colors(clip) == std::vector<Rgb>({2, 1, 3, 2, 4, 5, 1, 5}));
+    clip.reverse(some);
+    clip.trimTo({.first = 1, .count = 5});
+    CHECK(clip == recording.clip);
+}
+
+// Whether two frames differ is what somebody who watches it would say.
+void leavesOutWhatDoesNotMove() {
+    const auto store = std::make_shared<PictureStore>(Width, Height);
+    const auto pictureOf = [&](Rgb left, Rgb right) {
+        return std::make_shared<const StoredPicture>(store->add(paint(Width, Height, [&](std::uint32_t x, auto) { return x < 50 ? left : right; })));
+    };
+    Clip clip;
+    clip.store = store;
+    clip.view.crop = store->area();
+    const auto pointer = whiteSquare(3);
+    const auto add = [&](Rgb left, Rgb right, int pointerAt) {
+        clip.frames.push_back({.picture = pictureOf(left, right), .pointer = {.shape = pointer, .left = pointerAt, .top = 5}, .delay = Hundredths{4}});
+    };
+    add(0x101010, 0x505050, 5);
+    add(0x101010, 0x505050, 5);
+    add(0x101010, 0x505050, 9);   // the pointer
+    add(0x101010, 0x525252, 9);   // hardly any difference
+    add(0x101010, 0x545454, 9);   // and again
+    add(0x101010, 0x909090, 9);
+    add(0x101010, 0x909090, 9);
+    using Places = std::vector<std::size_t>;
+    const auto stay = [](Clip edited) {
+        const Hundredths length = edited.length();
+        const auto stayed = edited.removeUnchanged();
+        CHECK(edited.length() == length && edited.frames.size() == stayed.size());
+        return stayed;
+    };
+    CHECK((stay(clip) == Places{0, 2, 3, 4, 5}));
+    Clip other = clip;
+    other.view.showsPointer = false;
+    CHECK((stay(other) == Places{0, 3, 4, 5}));
+    other.view.crop.right = 40;  // only the left half is in it
+    CHECK((stay(other) == Places{0}));
+    other = clip;
+    other.view.colors.ignored = 3;  // compared with the one that stayed, so that nothing creeps
+    CHECK((stay(other) == Places{0, 2, 4, 5}));
 }
 
 void playsBack() {
@@ -404,6 +499,10 @@ int main() {
     keepsTheSpeedWithoutEveryOther();
     changesDelays();
     changesItsSpeed();
+    limitsItsRate();
+    remembersItsSpeed();
+    addsAndTurnsFrames();
+    leavesOutWhatDoesNotMove();
     playsBack();
     freezesAPart();
     showsCropPointerAndSize();

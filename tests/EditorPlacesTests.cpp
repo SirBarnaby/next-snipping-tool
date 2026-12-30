@@ -1,5 +1,10 @@
 #include "Check.h"
+#include "GifSamples.h"
+#include "recorder/editor/EditorModel.h"
+#include "recorder/editor/EditorKeys.h"
 #include "recorder/editor/EditorWords.h"
+#include "recorder/editor/FrameSizes.h"
+#include "recorder/editor/Magnified.h"
 #include "recorder/editor/Places.h"
 
 #include <cmath>
@@ -45,6 +50,52 @@ void fitsAPictureThatIsTooLarge() {
     CHECK(none.pixels().width >= 1 && none.pixels().height >= 1);
 }
 
+void zoomsAndMoves() {
+    const View view = viewOf(200, 100, 200);  // recorded 200 x 100 from 100, 50, and the GIF is twice as large
+    const PicturePlace fit(view, 300, 300, 1);
+    CHECK(fit.percent() == 75 && fit.hasRoom() && fit.times() == 1 && fit.nextPercent(true) == 100 && fit.nextPercent(false) == 50);
+
+    // The place under the pointer stays under it.
+    const Mask::Point under = fit.toRecorded(60, 100);
+    const Zoom zoom = fit.zoomedAt(60, 100, 400);
+    const PicturePlace large(view, 300, 300, 1, zoom);
+    CHECK(large.percent() == 400 && large.times() == 4 && large.made() == Extent(400, 200) && large.pixels() == Extent(1600, 800) && !large.hasRoom());
+    const Mask::Point now = large.toRecorded(60, 100);
+    CHECK(std::abs(now.x - under.x) < 0.2 && std::abs(now.y - under.y) < 0.2);
+    CHECK(large.nextPercent(true) == 600 && large.nextPercent(false) == 300);
+
+    // Only what is in view gets enlarged, and it lies where all of it would.
+    const auto part = large.inView(16);
+    CHECK(part.area.width() >= 332 / 4 && part.area.width() <= 332 / 4 + 2 && part.area.height() <= 332 / 4 + 2);
+    CHECK(isClose(part.box.left, large.box().left + part.area.left * 4) && isClose(part.box.width, part.area.width() * 4));
+    CHECK(part.box.left <= -16 + 1e-6 || part.area.left == 0);
+
+    // It goes with the hand, but no further than its edges.
+    const PicturePlace moved(view, 300, 300, 1, large.moved(-40, -8));
+    CHECK(isClose(moved.box().left, large.box().left - 40) && isClose(moved.box().top, large.box().top - 8));
+    const PicturePlace corner(view, 300, 300, 1, large.moved(-1e6, 1e6));
+    CHECK(isClose(corner.box().left, 300 - 1600) && isClose(corner.box().top, 0));
+    CHECK(corner.inView(0).area == Area(325, 0, 400, 75));
+
+    // In one direction there can be room enough.
+    const PicturePlace low(viewOf(2000, 10), 500, 400, 0.5, {.percent = 100, .middle = {.x = 600, .y = 0}});
+    CHECK(isBox(low.box(), 0, 197.5, 1000, 5) && low.inView(0).area == Area(0, 0, 1000, 10));
+    const PicturePlace largest(view, 300, 300, 1, {.percent = 800});
+    CHECK(largest.nextPercent(true) == 800 && PicturePlace(view, 300, 300, 1, {.percent = 10}).nextPercent(false) == 10);
+}
+
+void magnifiesAPart() {
+    snip::test::Random random(5);
+    const snip::Image picture = paint(20, 10, [&](auto, auto) { return random.color(); });
+    const snip::Image large = magnified(picture, {.left = 3, .top = 2, .right = 9, .bottom = 7}, 4);
+    CHECK(large.width() == 24 && large.height() == 20);
+    for (std::uint32_t y = 0; y < 20; ++y) {
+        for (std::uint32_t x = 0; x < 24; ++x) {
+            CHECK(colorAt(large, x, y) == colorAt(picture, 3 + x / 4, 2 + y / 4));
+        }
+    }
+}
+
 void findsRecordedPlaces() {
     const PicturePlace place(viewOf(200, 100, 50), 500, 300, 1);  // from 200, 125
     const auto point = place.toRecorded(210, 130);
@@ -80,9 +131,17 @@ void readsAndWritesTimes() {
 
 void findsTheRightWords() {
     CHECK(framePosition(5, 8) == L"Frame 6 of 8" && frameName(5, 8, Hundredths{90}, L'.') == L"Frame 6 of 8, 0.90 seconds");
-    const GifWords gif = gifWords({640, 360}, Hundredths{420}, 1'468'006, L'.');
-    CHECK(gif.pixels == L"640 x 360" && gif.length == L"4.20 s" && gif.size == L"1.4 MB");
-    CHECK(gif.name == L"Finished GIF, 640 by 360 pixels, 4.20 seconds, 1.4 MB");
+    Clip clip;
+    clip.view.crop = {.left = 0, .top = 0, .right = 640, .bottom = 360};
+    clip.frames.resize(84, {.picture = {}, .pointer = {}, .delay = Hundredths{5}});
+    const GifWords gif = gifWords(clip, 1'468'006, L'.');
+    CHECK(gif.pixels == L"640 x 360" && gif.length == L"4.20 s" && gif.size == L"1.4 MB" && gif.rate == L"20 fps");
+    CHECK(gif.frames == L"84 frames" && gif.colors == L"256 colors");
+    CHECK(gif.name == L"Finished GIF, 640 by 360 pixels, 84 frames, 4.20 seconds, 1.4 MB");
+    clip.view.colors = {.mode = ColorMode::Monochrome, .most = 64};
+    CHECK(gifWords(clip, 1, L'.').colors == L"2 colors");
+    CHECK(recordedSizeWords(1'468'006, 2'516'582, L'.') == L"(2.4 MB as recorded)" && recordedSizeWords(1'468'006, 1'468'010, L'.').empty());
+    CHECK(chosenWords(1, std::nullopt, L'.') == L"1 chosen" && chosenWords(3, 264'192, L'.') == L"3 chosen, 258 KB");
     CHECK(titleWords(L"") == L"Edit GIF" && titleWords(L"D:\\Work\\Recording 1.gif") == L"Recording 1.gif");
 
     const auto save = [](std::optional<SaveFailure> why, const std::wstring& place) {
@@ -96,7 +155,76 @@ void findsTheRightWords() {
     CHECK(problemWords({.task = Task::Copy, .why = {}}, L"").what == L"Couldn't copy the GIF.");
 }
 
+void readsAndWritesSettings() {
+    CHECK(valueWords(Setting::Rate, 20, L'.') == L"20 fps" && valueWords(Setting::Speed, 150, L'.') == L"150%");
+    CHECK(valueWords(Setting::Delay, 5, L',') == L"0,05 s" && valueWords(Setting::Width, 540, L'.') == L"540");
+    CHECK(valueWords(Setting::Repeats, 0, L'.') == L"Forever" && valueWords(Setting::Repeats, 1, L'.') == L"Once" && valueWords(Setting::Repeats, 3, L'.') == L"3 times");
+    CHECK(valueWords(Setting::Colors, static_cast<int>(ColorMode::Grayscale), L'.') == L"Grayscale");
+    CHECK(valueWords(Setting::Dithering, static_cast<int>(Dithering::Pattern), L'.') == L"Pattern");
+    CHECK(readValue(Setting::Rate, L"25") == 25 && readValue(Setting::Rate, L" 25 fps") == 25 && readValue(Setting::Speed, L"99.6%") == 100);
+    CHECK(readValue(Setting::Brightness, L"-12") == -12 && readValue(Setting::Width, L"99999999999") == 100'000'000);
+    CHECK(readValue(Setting::Delay, L"0,1") == 10 && readValue(Setting::Delay, L"0.25 s") == 25 && !readValue(Setting::Delay, L"long"));
+    for (const wchar_t* const wrong : {L"", L"  ", L"-", L"fps", L"Forever"}) {
+        CHECK(!readValue(Setting::Rate, wrong));
+    }
+    // What stands in a box can be read again, and every list holds only what is possible.
+    Clip clip;
+    clip.store = std::make_shared<PictureStore>(640, 360);
+    clip.view.crop = clip.store->area();
+    clip.frames.resize(2);
+    const EditorModel model(clip);
+    for (int i = 0; i <= static_cast<int>(Setting::KeptPicture); ++i) {
+        const auto setting = static_cast<Setting>(i);
+        const auto [least, most] = model.limits(setting);
+        CHECK(!text(wordsOf(setting).label).empty() && !text(wordsOf(setting).name).empty());
+        for (const std::int32_t value : usualValues(setting)) {
+            CHECK(value >= least && value <= most && !valueWords(setting, value, L'.').empty());
+            const auto read = readValue(setting, valueWords(setting, value, L'.'));
+            CHECK(!read || read == value || setting == Setting::Colors);  // "256 fixed colors" isn't typed
+        }
+    }
+    CHECK(colorWords(0x0078D7) == L"#0078D7" && readColor(L"#0078d7") == 0x0078D7U && readColor(L" 07D") == 0x0077DDU);
+    for (const wchar_t* const wrong : {L"", L"#", L"#12345", L"#1234567", L"red"}) {
+        CHECK(!readColor(wrong));
+    }
+}
+
 // Around a place that is to be hidden. Only the accent color gets thicker with the scaling.
+void stepsThroughValues() {
+    CHECK(stepFrom(Setting::Rate, 20, true) == 5 && stepFrom(Setting::Rate, 20, false) == -5);
+    CHECK(stepFrom(Setting::Rate, 23, true) == 2 && stepFrom(Setting::Rate, 23, false) == -3);
+    CHECK(stepFrom(Setting::Rate, 50, true) == 0 && stepFrom(Setting::Rate, 5, false) == 0 && stepFrom(Setting::Rate, 3, true) == 2);
+    CHECK(stepFrom(Setting::Scale, 100, true) == 5 && stepFrom(Setting::Delay, 4, false) == -1);
+}
+
+// The sizes are those of the GIF that was written last, until there is another one.
+void knowsTheSizeOfEachFrame() {
+    Clip clip;
+    for (int i = 0; i < 4; ++i) {
+        clip.frames.push_back({.picture = std::make_shared<const StoredPicture>()});
+    }
+    FrameSizes sizes;
+    CHECK(sizes.follow(clip, nullptr) && !sizes.of(0) && sizes.share(0) == 0 && !sizes.of({{.first = 0, .count = 2}}));
+    const auto known = std::make_shared<const FinishedGif::Known>(FinishedGif::Known{.clip = clip, .written = {.frameBytes = {9000, 100, 0, 400}, .palette = nullptr}});
+    CHECK(sizes.follow(clip, known) && !sizes.follow(clip, known) && !sizes.areOld());
+    CHECK(sizes.of(2) == 0 && sizes.share(2) == 0 && sizes.share(0) == 1 && sizes.share(1) == 0.25 && sizes.share(3) == 1);
+    CHECK(sizes.of({{.first = 0, .count = 2}, {.first = 3}}) == 9500 && !sizes.of(4));
+
+    Clip next = clip;
+    next.frames.erase(next.frames.begin());
+    next.frames.push_back({.picture = std::make_shared<const StoredPicture>()});
+    CHECK(sizes.follow(next, known) && sizes.areOld() && sizes.of(0) == 100 && sizes.of(2) == 400 && !sizes.of(3));
+    CHECK(sizes.of({{.first = 0, .count = 3}}) == 500 && !sizes.of({{.first = 2, .count = 2}}));
+}
+
+void saysTheKeysThatWork() {
+    CHECK(keyWords(Command::Undo) == L"Ctrl+Z" && keyWords(Command::CopyGif) == L"Ctrl+Shift+C" && keyWords(Command::Delete) == L"Delete");
+    CHECK(keyWords(Command::DeleteBefore) == L"Ctrl+Backspace" && keyWords(Command::Reverse).empty() && keyWords(Tool::Crop) == L"C");
+    CHECK(commandOf({.key = 'Z', .ctrl = true, .shift = true}) == Command::Redo && commandOf({.key = 'Y', .ctrl = true}) == Command::Redo);
+    CHECK(!commandOf({.key = 'Z'}) && toolOf({.key = 'Z'}) == Tool::Zoom && !toolOf({.key = 'Z', .shift = true}) && !toolOf({.key = 'Q'}));
+    CHECK(tipWords(L"Undo", L"Ctrl+Z") == L"Undo (Ctrl+Z)" && tipWords(L"Reverse", {}) == L"Reverse");
+}
+
 void drawsLinesThatShowOnAnything() {
     struct Scaling {
         int percent;
@@ -130,10 +258,16 @@ void drawsLinesThatShowOnAnything() {
 int main() {
     showsThePictureAtItsRealSize();
     fitsAPictureThatIsTooLarge();
+    zoomsAndMoves();
+    magnifiesAPart();
     findsRecordedPlaces();
     findsFramesInTheStrip();
     readsAndWritesTimes();
     findsTheRightWords();
+    readsAndWritesSettings();
+    stepsThroughValues();
+    knowsTheSizeOfEachFrame();
+    saysTheKeysThatWork();
     drawsLinesThatShowOnAnything();
     return checkResult();
 }

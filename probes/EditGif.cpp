@@ -114,7 +114,7 @@ struct SilentApp final : SaveDesk::App {
 
 struct Editor {
     explicit Editor(const Clip& clip, int textPercent = 100)
-        : window({.recording = {.clip = clip, .gifBytes = 1'468'006, .number = 1, .saved = {}},
+        : window({.recording = {.clip = clip, .gifBytes = 1'468'006, .number = 1, .saved = {.place = L"D:\\Client work\\Recording 1.gif", .stamp = 1}},
                   .newFile = [this] { return std::make_shared<EditedGif>(folder.path); },
                   .unseen = true,
                   .textPercent = textPercent},
@@ -223,35 +223,35 @@ void timeSteps(Editor& editor, const char* what, int steps, const std::function<
 
 // Paints a line across the picture and lets go of the brush.
 void freeze(EditorModel& model, double left, double top, double right, int brush, const char* what) {
-    model.run(Command::Freeze, snip::now());
-    model.setBrushSize(brush);
+    model.choose(Tool::Freeze);
+    model.set(Setting::Brush, brush);
     const auto start = ticks();
     model.beginStroke({left, top});
     model.moveStroke({right, top});
     const auto painted = ticks();
     model.endStroke(true);
     std::printf("%-44s painting %.0f ms, letting go %.0f ms\n", what, toMs(painted - start), toMs(ticks() - painted));
-    model.run(Command::Cancel, snip::now());
+    model.run(Command::Undo, snip::now());
 }
 
 // The same place as with a wide line that is frozen, and then taken back.
 void blur(EditorModel& model, const char* what) {
-    model.run(Command::Blur, snip::now());
+    model.choose(Tool::Blur);
     model.beginStroke({300, 400});
     model.moveStroke({1500, 600});
     const auto start = ticks();
     model.endStroke(true, 1);
     const double hidden = toMs(ticks() - start);
     const std::size_t frames = model.clip().frames.size();
-    model.run(Command::Cancel, snip::now());
+    model.run(Command::Undo, snip::now());
     std::printf("%s: %.1f ms, and %zu frames are left\n", what, hidden, frames);
 }
 
 // Someone who freezes a lot, each time in all frames.
 void freezeOften(EditorModel& model, int strokes) {
     const double before = probe::privateMb();
-    model.run(Command::Freeze, snip::now());
-    model.setBrushSize(60);
+    model.choose(Tool::Freeze);
+    model.set(Setting::Brush, 60);
     const auto start = ticks();
     for (int i = 0; i < strokes; ++i) {
         const double top = 150 + i * 16;
@@ -260,7 +260,7 @@ void freezeOften(EditorModel& model, int strokes) {
         model.endStroke(true);
     }
     const double took = toMs(ticks() - start);
-    model.run(Command::Done, snip::now());
+    model.choose(Tool::Select);
     std::printf("%d strokes in all %zu frames: %.0f ms each, %.1f MB together\n", strokes, model.clip().frames.size(),
                 took / strokes, probe::privateMb() - before);
 }
@@ -341,7 +341,7 @@ void measureLarge() {
     const Clip clip = recordVideo(3840, 2160, 60, std::make_unique<FileBlocks>(pictures.path));
     for (const auto& [name, width, height] : {std::tuple("large picture of a 4K frame, fitted", 1016U, 571U),
                                               std::tuple("small picture of a 4K frame", 96U, 54U)}) {
-        FrameRenderer renderer(clip, width, height);
+        FrameRenderer renderer(clip, {.width = width, .height = height});
         probe::Samples times(name);
         for (const ClipFrame& frame : clip.frames) {
             const auto start = ticks();
@@ -397,44 +397,47 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
     editor.wait(700);
     save(L"03 playing");
     editor.window.run(Command::Play);
-    editor.window.run(Command::Crop);
-    editor.window.model().setCropFrame({120, 60, 480, 300});
-    editor.window.press(VirtualKey::Right, false, false);
+    editor.window.toolOptions().choose(Tool::Crop);
+    for (const auto& [setting, value] : {std::pair(Setting::CropLeft, 120), std::pair(Setting::CropTop, 60), std::pair(Setting::CropWidth, 360), std::pair(Setting::CropHeight, 240)}) {
+        editor.window.model().set(setting, value);
+    }
     save(L"04 cropping");
-    editor.window.run(Command::Cancel);
-    editor.window.run(Command::Freeze);
+    editor.window.run(Command::CancelCrop);
+    editor.window.toolOptions().choose(Tool::Freeze);
     save(L"05 freezing");
-    editor.window.run(Command::Cancel);
-    editor.window.run(Command::Blur);
+    editor.window.toolOptions().choose(Tool::Blur);
     editor.window.model().beginStroke({150, 80});
     editor.window.model().moveStroke({420, 200});
     editor.window.model().endStroke(true, 1);
-    editor.window.run(Command::Done);
-    editor.window.run(Command::Blur);
     editor.window.model().beginStroke({200, 230});
     editor.window.model().moveStroke({330, 290});
     editor.window.press(VirtualKey::Right, false, false);
     save(L"05 blurring");  // one place is hidden, and another one is being dragged over
     editor.window.model().endStroke(false);
-    editor.window.run(Command::Cancel);
     editor.window.run(Command::Undo);
+    editor.window.toolOptions().choose(Tool::Fill);
+    save(L"05 filling");
+    editor.window.toolOptions().choose(Tool::Zoom);
+    editor.window.picture().zoomTo(400);
+    save(L"05 zoomed in");
+    editor.window.picture().zoomTo(snip::recorder::editor::Zoom::Fit);
+    editor.window.toolOptions().choose(Tool::Select);
     editor.window.run(Command::ShowChanges);
     save(L"06 changes");
     editor.window.run(Command::ShowChanges);
 
-    part<xaml::Controls::MenuFlyout>(content, L"Sizes").ShowAt(part<xaml::FrameworkElement>(content, L"Resize"));
-    saveLayer(L"07 sizes");
-    part<xaml::Controls::MenuFlyout>(content, L"Sizes").Hide();
+    editor.window.menu().open(part<xaml::FrameworkElement>(content, L"Strip"), {200, 40});
+    saveLayer(L"07 menu of a frame");
+    editor.window.menu().menu().Hide();
     editor.wait(400);
-    part<xaml::Controls::MenuFlyout>(content, L"Speeds").ShowAt(part<xaml::FrameworkElement>(content, L"Resize"));
-    saveLayer(L"07 speeds");
-    part<xaml::Controls::MenuFlyout>(content, L"Speeds").Hide();
+    const auto colors = part<xaml::Controls::ComboBox>(content, L"Colors");
+    colors.IsDropDownOpen(true);
+    saveLayer(L"08 color modes");
+    colors.IsDropDownOpen(false);
     editor.wait(400);
-    const auto bar = part<xaml::Controls::CommandBar>(content, L"EditBar");
-    bar.IsOpen(true);
-    saveLayer(L"08 more commands");
-    bar.IsOpen(false);
-    editor.wait(400);
+    editor.window.model().set(Setting::Colors, static_cast<int>(snip::recorder::ColorMode::Monochrome));
+    save(L"08 black and white");
+    editor.window.run(Command::Undo);
 
     xaml::Controls::ToolTip tip;
     tip.Content(winrt::box_value(L"Save (Ctrl+S)"));
@@ -458,7 +461,7 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
     save(L"09 saving");
     answer(What::GifSaved);
     save(L"10 saved");
-    editor.window.run(Command::Copy);
+    editor.window.run(Command::CopyGif);
     editor.wait(1200);
     answer(What::GifCopied);
     save(L"11 copied");

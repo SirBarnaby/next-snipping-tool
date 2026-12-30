@@ -182,7 +182,7 @@ DWORD editAgain(const std::vector<std::wstring>& arguments) {
         clip.freeze({.first = 1, .count = clip.frames.size() - 1}, mask);
         clip.remove({.first = 0});
     }
-    const SharedRecording offer = shareEdited(recording.clip, clip, static_cast<std::uint64_t>(round) + 1);
+    const SharedRecording offer = shareEdited(recording.clip, clip, static_cast<std::uint64_t>(round) + 1, {});
     std::ofstream(folder / "offering") << numberOf(offer.pictures.get()) << ' ' << numberOf(offer.list.get());
     std::filesystem::rename(folder / "offering", folder / "offer");
     waitForFile(folder / "never");

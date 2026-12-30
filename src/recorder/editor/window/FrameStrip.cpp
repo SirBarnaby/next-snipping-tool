@@ -1,12 +1,14 @@
 #include "recorder/editor/window/FrameStrip.h"
 
 #include "recorder/Background.h"
+#include "recorder/BarLayout.h"
 #include "recorder/DecimalPoint.h"
 #include "recorder/editor/EditorWords.h"
 #include "text/Text.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <utility>
 
 namespace snip::recorder::editor {
@@ -18,15 +20,20 @@ using winrt::Windows::UI::Core::CoreCursorType;
 using xaml::Controls::ListViewItem;
 
 // As in Markup.h, which a test compares.
-constexpr double PictureWidth = 96;
-constexpr double PictureHeight = 72;
-constexpr double ItemPadding = 4;
-constexpr double ItemWidth = PictureWidth + 2 * ItemPadding;
-constexpr double EndWidth = 32;
-constexpr double EndMark = 8;
+constexpr double PictureWidth = 68;
+constexpr double PictureHeight = 44;
+constexpr double ItemSide = 3;  // around the picture
+constexpr double ItemTop = 2;
+constexpr double BarPlace = 24;  // of the bar for the size, with a little room above it
+constexpr double Bar = 22;
+constexpr double EndWidth = 20;
+constexpr double EndMark = 5;
 constexpr double EndGap = 4;  // between the mark and the frames
-constexpr double ScrollBar = 24;
-constexpr double TimeHeight = 20;  // of the time below a frame, at the usual text size
+// The words above and below a picture, at the usual text size
+constexpr double WordSize = 11;
+constexpr double WordHeight = 15;
+constexpr double WordsWidth = 46;
+constexpr int WordLines = 3;
 
 constexpr std::size_t PicturesKept = 400;  // about 10 MB at 100% scaling
 constexpr std::size_t MostSingleSteps = 200;
@@ -36,8 +43,9 @@ IInspectable numbered(std::size_t frame) { return winrt::box_value(static_cast<s
 
 }  // namespace
 
-FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model, Change change, const Later& later)
+FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model, const FrameSizes& sizes, Change change, const Later& later)
     : model_(model),
+      sizes_(sizes),
       change_(std::move(change)),
       later_(later),
       row_(part<xaml::Controls::Grid>(window, L"StripRow")),
@@ -48,7 +56,7 @@ FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model,
       cutBefore_(part<xaml::Shapes::Rectangle>(window, L"CutBefore")),
       cutAfter_(part<xaml::Shapes::Rectangle>(window, L"CutAfter")),
       heldEnd_(part<xaml::Shapes::Rectangle>(window, L"HeldEnd")),
-      playing_(part<xaml::Shapes::Rectangle>(window, L"PlayingFrame")),
+      current_(part<xaml::Shapes::Rectangle>(window, L"CurrentFrame")),
       maker_(
           PicturesKept,
           [this, later] {
@@ -62,6 +70,7 @@ FrameStrip::FrameStrip(const xaml::FrameworkElement& window, EditorModel& model,
           workInTheBackground) {
     setCount(model_.clip().frames.size());
     bindList();
+    bindMenu();
     bindEnd(TrimEnd::Start);
     bindEnd(TrimEnd::End);
     scrollTimer_.Interval(ScrollStep);
@@ -102,11 +111,37 @@ void FrameStrip::bindList() {
         StripPlace before = place();
         before.width = change.PreviousSize().Width;
         const double left = before.leftOf(model_.current());
-        if (left >= 0 && left + ItemWidth <= before.width) {
+        if (left >= 0 && left + measures_.width <= before.width) {
             bringIntoView(model_.current());
         }
         showEnds();
         wantPicturesSoon();
+    });
+}
+
+// What the menu does is for the frame that it was opened on, or for all that are chosen if that is one of them.
+void FrameStrip::bindMenu() {
+    list_.ContextRequested([this](const auto&, const xaml::Input::ContextRequestedEventArgs& request) {
+        xaml::DependencyObject at = request.OriginalSource().try_as<xaml::DependencyObject>();
+        while (at && !at.try_as<ListViewItem>()) {
+            at = xaml::Media::VisualTreeHelper::GetParent(at);
+        }
+        const auto item = at.try_as<ListViewItem>();
+        const int index = item ? list_.IndexFromContainer(item) : -1;
+        request.Handled(true);
+        if (index < 0 || !menuWanted_ || drag_) {
+            return;
+        }
+        winrt::Windows::Foundation::Point place{static_cast<float>(measures_.width / 2), static_cast<float>(measures_.height / 2)};  // with a key
+        (void)request.TryGetPosition(item, place);
+        const auto frame = static_cast<std::size_t>(index);
+        const bool isChosen = std::ranges::any_of(model_.selection(), [frame](const FrameRange& range) {
+            return frame >= range.first && frame < range.first + range.count;
+        });
+        if (!isChosen || model_.isPlaying()) {
+            change_([&] { model_.select(frame); });
+        }
+        menuWanted_(item, place);
     });
 }
 
@@ -136,10 +171,8 @@ void FrameStrip::bindEnd(TrimEnd end) {
     };
     hear(xaml::UIElement::PointerReleasedEvent(), letGo);
     hear(xaml::UIElement::PointerCaptureLostEvent(), letGo);
-    hear(xaml::UIElement::PointerEnteredEvent(), [this](const auto&) {
-        if (model_.mode() == Mode::Usual) {
-            controls::showCursor(CoreCursorType::SizeWestEast);
-        }
+    hear(xaml::UIElement::PointerEnteredEvent(), [](const auto&) {
+        controls::showCursor(CoreCursorType::SizeWestEast);
     });
     hear(xaml::UIElement::PointerExitedEvent(), [this](const auto&) {
         if (!drag_) {
@@ -170,9 +203,29 @@ void FrameStrip::follow() {
 }
 
 void FrameStrip::fit(int textPercent) {
-    row_.Height(PictureHeight + 2 * ItemPadding + TimeHeight * textPercent / 100 + ScrollBar);
+    textPercent_ = textPercent;
+    measures_ = measuresFor(size_, textPercent);
+    row_.Height(measures_.height + ScrollBar);
+    start_.Height(measures_.height);
+    end_.Height(measures_.height);
     shown_.clear();
     refresh();
+}
+
+void FrameStrip::setSize(int percent) {
+    const int next = std::clamp(percent, SmallestSize, LargestSize);
+    if (std::exchange(size_, next) != next) {
+        fit(textPercent_);
+    }
+}
+
+// Large words can need more room than a small picture.
+FrameStrip::Measures FrameStrip::measuresFor(int size, int textPercent) noexcept {
+    const double times = controls::enlarged(WordSize, textPercent) / WordSize;
+    const double picture = std::round(PictureHeight * size / 100);
+    return {.picture = picture,
+            .width = std::round(std::max(PictureWidth * size / 100, WordsWidth * times)) + 2 * ItemSide,
+            .height = picture + BarPlace + WordLines * std::ceil(WordHeight * times) + 2 * ItemTop};
 }
 
 // All items are alike, and what they show depends only on their place. So it is enough that there
@@ -229,16 +282,38 @@ void FrameStrip::fill(const Item& item, std::size_t frame) {
     if (!parts || frame >= frames.size()) {
         return;
     }
-    const winrt::hstring time(text(Text::FrameSeconds, {secondsWords(frames[frame].delay, decimalPoint())}));
-    const auto words = parts.Children().GetAt(1).as<xaml::Controls::TextBlock>();
-    if (words.Text() != time) {
-        words.Text(time);
+    if (item.Width() != measures_.width || item.Height() != measures_.height) {
+        item.Width(measures_.width);
+        item.Height(measures_.height);
     }
+    parts.RowDefinitions().GetAt(1).Height(xaml::GridLengthHelper::FromPixels(measures_.picture));
+    const auto write = [&](std::uint32_t place, const std::wstring& what) {
+        const auto words = parts.Children().GetAt(place).as<xaml::Controls::TextBlock>();
+        if (words.Text() != what) {
+            words.Text(what);
+        }
+    };
+    write(0, std::to_wstring(frame + 1));
+    write(4, text(Text::FrameSeconds, {secondsWords(frames[frame].delay, decimalPoint())}));
+    fillSize(parts, frame);
     if (const std::wstring name = frameName(frame, frames.size(), frames[frame].delay, decimalPoint());
         AutomationProperties::GetName(item) != name) {
         AutomationProperties::SetName(item, name);
     }
     showPicture(item, frame);
+}
+
+// What the frame takes in the GIF, as a bar and in words. Paler until the GIF has been written again.
+void FrameStrip::fillSize(const xaml::Controls::Grid& parts, std::size_t frame) const {
+    constexpr double Least = 1;
+    constexpr double Pale = 0.4;
+    const std::optional<std::uint64_t> bytes = sizes_.of(frame);
+    const auto bar = parts.Children().GetAt(2).as<xaml::Shapes::Rectangle>();
+    bar.Height(bytes && *bytes > 0 ? std::max(Least, std::round(Bar * sizes_.share(frame))) : 0);
+    bar.Opacity(sizes_.areOld() ? Pale / 2 : 0.5);
+    const auto words = parts.Children().GetAt(3).as<xaml::Controls::TextBlock>();
+    words.Text(bytes ? sizeWords(*bytes, decimalPoint()) : std::wstring{});
+    words.Opacity(sizes_.areOld() ? Pale : 1);
 }
 
 void FrameStrip::showPicture(const Item& item, std::size_t frame) {
@@ -247,7 +322,7 @@ void FrameStrip::showPicture(const Item& item, std::size_t frame) {
     if (picture && picture == shown) {
         return;
     }
-    const auto image = item.ContentTemplateRoot().as<xaml::Controls::Grid>().Children().GetAt(0).as<xaml::Controls::Image>();
+    const auto image = item.ContentTemplateRoot().as<xaml::Controls::Grid>().Children().GetAt(1).as<xaml::Controls::Image>();
     if (picture) {
         xaml::Media::Imaging::WriteableBitmap bitmap{nullptr};
         controls::copyInto(bitmap, *picture);
@@ -295,7 +370,7 @@ void FrameStrip::wantPictures() {
     }
     maker_.want({.store = model_.clip().store,
                  .view = view,
-                 .size = PicturePlace(view, PictureWidth, PictureHeight, pixel).pixels()},
+                 .size = PicturePlace(view, PictureWidth * size_ / 100, measures_.picture, pixel).pixels()},
                 std::move(wanted));
     fillAll();
 }
@@ -370,19 +445,23 @@ bool FrameStrip::moveFocus(bool back) {
     }
     if (end && back == (*end == TrimEnd::End)) {
         dropEnd(true);
-        bringIntoView(model_.current());
-        list_.UpdateLayout();
-        const auto item = list_.ContainerFromIndex(static_cast<int>(model_.current())).try_as<ListViewItem>();
-        return item && item.Focus(xaml::FocusState::Keyboard);
+        return focusFrame();
     }
     return false;
+}
+
+bool FrameStrip::focusFrame() {
+    bringIntoView(model_.current());
+    list_.UpdateLayout();
+    const auto item = list_.ContainerFromIndex(static_cast<int>(model_.current())).try_as<ListViewItem>();
+    return item && item.Focus(xaml::FocusState::Keyboard);
 }
 
 // ---- Scrolling ----
 
 StripPlace FrameStrip::place() const {
     return {.frames = model_.clip().frames.size(),
-            .frameWidth = ItemWidth,
+            .frameWidth = measures_.width,
             .before = EndWidth,
             .scrolled = scroller_ ? scroller_.HorizontalOffset() : 0,
             .width = list_.ActualWidth()};
@@ -395,7 +474,7 @@ void FrameStrip::bringIntoView(std::size_t frame) {
     }
     const StripPlace strip = place();
     const double left = strip.leftOf(frame);
-    const double right = left + ItemWidth;
+    const double right = left + measures_.width;
     if (left >= 0 && right <= strip.width) {
         return;
     }
@@ -430,14 +509,15 @@ void FrameStrip::showEnds() {
         held = drag_ ? std::optional(drag_->end) : focusedEnd();
     }
     heldEnd_.Visibility(visibleIf(held.has_value()));
+    heldEnd_.Height(over_.ActualHeight());
     if (held) {
         xaml::Controls::Canvas::SetLeft(heldEnd_, *held == TrimEnd::Start ? from - EndGap - EndMark : to + EndGap);
     }
     start_.Opacity(held == TrimEnd::Start ? 0 : 1);
     end_.Opacity(held == TrimEnd::End ? 0 : 1);
 
-    playing_.Visibility(visibleIf(model_.isPlaying()));
-    xaml::Controls::Canvas::SetLeft(playing_, strip.leftOf(model_.current()) + ItemPadding);
+    xaml::Controls::Canvas::SetLeft(current_, strip.leftOf(model_.current()));
+    current_.Width(measures_.width);
 }
 
 std::size_t FrameStrip::frameAt(TrimEnd end) const noexcept {
@@ -446,9 +526,6 @@ std::size_t FrameStrip::frameAt(TrimEnd end) const noexcept {
 }
 
 void FrameStrip::beginDrag(TrimEnd end, const xaml::Input::PointerRoutedEventArgs& pointer) {
-    if (model_.mode() != Mode::Usual) {
-        return;
-    }
     const Thumb& thumb = thumbOf(end);
     thumb.Focus(xaml::FocusState::Pointer);
     const double x = pointer.GetCurrentPoint(list_).Position().X;

@@ -23,6 +23,8 @@ public:
         virtual ~Window() = default;
 
         virtual void askToSave() = 0;  // the answer goes to answered()
+        // Lets the person choose the file, and waits for that. `place` is the one that the GIF has, if any.
+        [[nodiscard]] virtual std::optional<std::wstring> choosePlace(const std::wstring& place) = 0;
         virtual void hide() = 0;
         virtual void freeze() = 0;  // stays in view, but nothing can be done in it any more
         virtual void show() = 0;    // and to the front, also when it shows already
@@ -42,7 +44,8 @@ public:
 
     // ---- The person ----
 
-    void save();
+    void save();    // asks for a place if it has none
+    void saveAs();  // always asks
     void copy();
     void close();
     void answered(Answer answer);
@@ -86,6 +89,8 @@ private:
     void hear(const SaveDesk::Outcome& outcome);
     // Whether the GIF will be what the window shows, if nothing more is done.
     [[nodiscard]] bool isSafe() const;
+    // False if the person thought better of it.
+    [[nodiscard]] bool saveSomewhere();
     void leave();
     void endIfDone();
 
@@ -95,6 +100,7 @@ private:
     SaveDesk desk_;
     State state_ = State::Shown;
     bool windowsWaits_ = false;
+    bool isChoosing_ = false;
     std::optional<Problem> problem_;
 };
 

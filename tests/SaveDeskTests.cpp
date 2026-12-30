@@ -34,7 +34,7 @@ struct Desk {
                 .isPart = isPart,
                 .later = clock.later(),
                 .offer =
-                    [this](const Clip& offered, std::uint64_t bytes) {
+                    [this](const Clip& offered, std::uint64_t bytes, const std::vector<std::uint64_t>&) {
                         CHECK(bytes > 0);
                         offers.push_back(offered);
                         return SaveDesk::Offer{.edited = {.pictures = 1, .list = offers.size()}, .open = isOffered};
@@ -243,6 +243,40 @@ void savesAnUnchangedGifThatHasNoFile() {
     CHECK(desk.told.size() == 2 && desk.app.sent.size() == 1);
 }
 
+void savesWhereThePersonWants() {
+    Desk desk{L""};
+    CHECK(!desk.desk.hasPlace());
+    desk.desk.saveAs(desk.clip, L"D:\\one.gif");
+    CHECK(desk.desk.hasPlace() && desk.untilSent(1) && desk.app.sent[0].target == L"D:\\one.gif" && desk.app.sent[0].file == L"gif 1");
+    // Saved once more before the app has answered, so it still has to go there.
+    const Clip edited = withDelay(desk.clip, 9);
+    desk.desk.ask(Task::Save, edited);
+    desk.answer(What::GifSaved, L"D:\\one.gif");
+    CHECK(desk.untilSent(2) && desk.app.sent[1].target == L"D:\\one.gif");
+    desk.answer(What::GifSaved, L"D:\\one.gif");
+    desk.desk.ask(Task::Save, withDelay(desk.clip, 10));
+    CHECK(desk.untilSent(3) && desk.app.sent[2].target.empty() && desk.app.sent[2].saved.place == L"D:\\one.gif");
+    desk.answer(What::GifSaved, L"D:\\one.gif");
+    // Another file of the same GIF, although nothing has changed.
+    desk.desk.saveAs(withDelay(desk.clip, 10), L"D:\\two.gif");
+    CHECK(desk.untilSent(4) && desk.app.sent[3].target == L"D:\\two.gif" && !desk.app.sent[3].file.empty());
+    desk.answer(What::GifNotSaved, {}, SaveFailure::DriveGone);
+    CHECK(desk.told.back().failure == Failure::Saving);
+    desk.desk.ask(Task::Save, edited);  // and not to a drive that isn't there
+    CHECK(desk.untilSent(5) && desk.app.sent[4].target.empty());
+    desk.answer(What::GifSaved, L"D:\\one.gif");
+    // While the app is gone the place is still right.
+    desk.app.takes = false;
+    desk.desk.saveAs(edited, L"D:\\three.gif");
+    CHECK(desk.until([&] { return desk.told.back().failure == Failure::Reaching; }));
+    desk.app.takes = true;
+    desk.desk.ask(Task::Copy, withDelay(desk.clip, 12));
+    desk.desk.ask(Task::Save, edited);
+    CHECK(desk.untilSent(6) && desk.app.sent[5].target.empty());
+    desk.answer(What::GifCopied);
+    CHECK(desk.untilSent(7) && desk.app.sent[6].target == L"D:\\three.gif");
+}
+
 // The app has to know it until it has a new GIF, whatever anybody knows about where the old one is.
 void saysThatItHadOnlyAPart() {
     for (const wchar_t* const place : {L"", L"first.gif"}) {
@@ -364,6 +398,7 @@ int main() {
     takesBackWhatTheAppHasNoRoomFor();
     saysThatTheClipboardIsBusy();
     savesAnUnchangedGifThatHasNoFile();
+    savesWhereThePersonWants();
     saysThatItHadOnlyAPart();
     knowsWhenItIsNotNeededAnyMore();
     givesUpOnAnAppThatRefuses();

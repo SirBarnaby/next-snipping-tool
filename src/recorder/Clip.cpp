@@ -1,6 +1,7 @@
 #include "recorder/Clip.h"
 
 #include "core/Blur.h"
+#include "recorder/FrameRenderer.h"
 #include "recorder/gif/GifFormat.h"
 
 #include <algorithm>
@@ -21,6 +22,35 @@ std::uint32_t scaled(std::uint32_t size, std::uint32_t share, std::uint32_t whol
 
 std::uint32_t longestFor(std::uint32_t side) { return std::min(scaled(side, View::LargestPercent, 100), gif::LongestSide); }
 
+Image filled(const Area& area, Rgb color) {
+    Image image(area.width(), area.height());
+    const auto pixels = image.pixels();
+    for (std::size_t i = 0; i < pixels.size(); i += Image::BytesPerPixel) {
+        storeColor(&pixels[i], color);
+    }
+    return image;
+}
+
+bool looksLike(const Image& picture, const Image& other, const Area& within, int ignored) {
+    for (std::uint32_t y = within.top; y < within.bottom; ++y) {
+        const auto row = picture.row(y);
+        const auto otherRow = other.row(y);
+        for (std::size_t i = std::size_t{within.left} * Image::BytesPerPixel; i < std::size_t{within.right} * Image::BytesPerPixel; i += Image::BytesPerPixel) {
+            if (difference(loadColor(&row[i]), loadColor(&otherRow[i])) > ignored) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void copyArea(const Image& from, Image& to, const Area& area) {
+    const std::size_t start = std::size_t{area.left} * Image::BytesPerPixel;
+    for (std::uint32_t y = area.top; y < area.bottom; ++y) {
+        std::ranges::copy(from.row(y).subspan(start, std::size_t{area.width()} * Image::BytesPerPixel), to.row(y).begin() + static_cast<std::ptrdiff_t>(start));
+    }
+}
+
 }  // namespace
 
 std::uint32_t View::percent() const noexcept { return scaled(100, width(), crop.width()); }
@@ -38,6 +68,11 @@ void View::resize(Extent wanted) noexcept {
 
 void View::scaleTo(std::uint32_t wantedPercent) noexcept {
     resize({.width = scaled(crop.width(), wantedPercent, 100), .height = scaled(crop.height(), wantedPercent, 100)});
+}
+
+void View::fitTo(Extent wanted) noexcept {
+    const std::uint32_t width = wanted.width > 0 ? wanted.width : scaled(crop.width(), wanted.height, crop.height());
+    resize({.width = width, .height = wanted.height > 0 ? wanted.height : scaled(crop.height(), wanted.width, crop.width())});
 }
 
 void View::cropTo(const Area& part) noexcept {
@@ -106,34 +141,122 @@ void Clip::setDelay(FrameRange range, Hundredths delay) {
 }
 
 std::vector<std::size_t> Clip::changeSpeed(std::uint32_t percent) {
-    if (percent == 0) {
+    if (percent < SlowestSpeed || percent > FastestSpeed) {
+        throw std::invalid_argument("Nobody could watch a clip at that speed");
+    }
+    return retime(std::exchange(speed, percent), percent, MostPerSecond);
+}
+
+std::vector<std::size_t> Clip::limitRate(std::uint32_t perSecond) {
+    if (perSecond == 0) {
         throw std::invalid_argument("A clip has to go on");
     }
-    // Rounded from the start each time, so that nothing adds up over thousands of frames.
-    std::int64_t time = 0;
-    const auto now = [&] { return Hundredths{static_cast<Hundredths::rep>((time * 100 + percent / 2) / percent)}; };
+    return retime(speed, speed, std::min(perSecond, MostPerSecond));
+}
+
+// Whatever shows when the time for another frame has come is that frame. So a pause is never left out,
+// however soon it begins after something else.
+std::vector<std::size_t> Clip::retime(std::uint32_t from, std::uint32_t to, std::uint32_t perSecond) {
+    // In parts of a hundredth that the speeds and the rate can all be written in. Rounded from the start
+    // each time, so that nothing adds up over thousands of frames.
+    const std::int64_t part = std::int64_t{to} * perSecond;
+    const auto rounded = [part](std::int64_t time) { return Hundredths{static_cast<Hundredths::rep>((time + part / 2) / part)}; };
+    const std::int64_t each = std::int64_t{100} * to;
+    std::int64_t start = 0;
+    std::int64_t due = 0;
     std::vector<std::size_t> stays;
     std::vector<Hundredths> starts;
     for (std::size_t i = 0; i < frames.size(); ++i) {
-        if (stays.empty() || now() - starts.back() >= ShortestDelay) {
+        const std::int64_t end = start + std::int64_t{frames[i].delay.count()} * from * perSecond;
+        if (stays.empty() || due < end) {
+            const std::int64_t begins = std::max(start, due);
             stays.push_back(i);
-            starts.push_back(now());
+            starts.push_back(rounded(begins));
+            due = begins + each;
         }
-        time += frames[i].delay.count();
+        start = end;
     }
-    if (stays.size() > 1 && now() - starts.back() < ShortestDelay) {
+    const Hundredths length = rounded(start);
+    if (stays.size() > 1 && length - starts.back() < ShortestDelay) {
         stays.pop_back();
         starts.pop_back();
     }
-    starts.push_back(std::max(now(), starts.back() + ShortestDelay));
+    starts.push_back(std::max(length, starts.back() + ShortestDelay));
     std::vector<ClipFrame> next;
     next.reserve(stays.size());
     for (std::size_t i = 0; i < stays.size(); ++i) {
         next.push_back(std::move(frames[stays[i]]));
-        next.back().delay = starts[i + 1] - starts[i];
+        next.back().delay = std::min(starts[i + 1] - starts[i], gif::LongestDelay);
     }
     frames = std::move(next);
     return stays;
+}
+
+std::uint32_t Clip::rate() const {
+    if (frames.empty()) {
+        return 0;
+    }
+    std::vector<std::int64_t> delays;
+    std::ranges::transform(frames, std::back_inserter(delays), [](const ClipFrame& frame) { return std::int64_t{frame.delay.count()}; });
+    const auto middle = delays.begin() + static_cast<std::ptrdiff_t>(delays.size() / 2);
+    std::ranges::nth_element(delays, middle);
+    const std::int64_t longest = *middle * 2;  // more is a pause
+    std::int64_t sum = 0;
+    std::int64_t count = 0;
+    for (const std::int64_t delay : delays) {
+        sum += delay <= longest ? delay : 0;
+        count += delay <= longest ? 1 : 0;
+    }
+    return static_cast<std::uint32_t>(std::max<std::int64_t>((count * 100 + sum / 2) / sum, 1));
+}
+
+std::vector<std::size_t> Clip::removeUnchanged() {
+    Clip asRecorded = *this;  // smaller, a change could be lost between the pixels
+    asRecorded.view.size.reset();
+    FrameRenderer renderer(asRecorded);
+    const int ignored = stepsApart(view.colors.ignored);
+    Image last;
+    Area differs;  // where the picture can differ from `last`
+    std::vector<std::size_t> stays;
+    std::vector<ClipFrame> next;
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        const Image& picture = renderer.render(frames[i]);
+        differs = around(differs, renderer.changed());
+        if (i == 0) {
+            last = picture;
+        } else if (looksLike(picture, last, differs, ignored)) {
+            next.back().delay += frames[i].delay;
+            continue;
+        } else {
+            copyArea(picture, last, differs);
+        }
+        differs = {};
+        stays.push_back(i);
+        next.push_back(std::move(frames[i]));
+    }
+    frames = std::move(next);
+    return stays;
+}
+
+void Clip::insert(std::size_t place, std::span<const ClipFrame> added) {
+    if (place > frames.size()) {
+        throw std::invalid_argument("There is no such place");
+    }
+    const std::vector<ClipFrame> copies(added.begin(), added.end());  // they may be from these frames
+    frames.insert(frames.begin() + static_cast<std::ptrdiff_t>(place), copies.begin(), copies.end());
+}
+
+void Clip::reverse(std::span<const FrameRange> ranges) {
+    std::vector<std::size_t> places;
+    for (const FrameRange& range : ranges) {
+        checkRange(range);
+        for (std::size_t i = 0; i < range.count; ++i) {
+            places.push_back(range.first + i);
+        }
+    }
+    for (std::size_t i = 0; i < places.size() / 2; ++i) {
+        std::swap(frames[places[i]], frames[places[places.size() - 1 - i]]);
+    }
 }
 
 void Clip::freeze(FrameRange range, const Mask& mask) {
@@ -143,13 +266,14 @@ void Clip::freeze(FrameRange range, const Mask& mask) {
     takeFrom(*stays, {.first = source + 1, .count = range.first + range.count - source - 1}, mask);
 }
 
-void Clip::freezeAll(std::size_t stays, const Mask& mask) {
+void Clip::freezeTo(std::size_t stays, FrameRange range, const Mask& mask) {
     checkRange({.first = stays});
+    checkRange(range);
     const auto picture = frames[stays].picture;
-    takeFrom(*picture, {.first = 0, .count = frames.size()}, mask);
+    takeFrom(*picture, range, mask);
 }
 
-std::vector<std::size_t> Clip::hide(std::span<const FrameRange> ranges, std::size_t shown, const Area& area, std::uint64_t chance) {
+std::vector<std::size_t> Clip::hide(std::span<const FrameRange> ranges, std::size_t shown, const Area& area, const Cover& cover) {
     checkRange({.first = shown});
     std::vector<bool> isMeant(frames.size());
     for (const FrameRange& range : ranges) {
@@ -160,16 +284,11 @@ std::vector<std::size_t> Clip::hide(std::span<const FrameRange> ranges, std::siz
     const Area place = overlap(area, view.crop);
     if (!place.empty()) {
         hides = true;
-        // Only what can be seen may lend its colors, so nothing of what was cropped away.
-        Image seen(view.crop.width(), view.crop.height());
-        store->read(*frames[shown].picture, view.crop, seen);
-        const Rect inside = asRect(place).moved(-static_cast<int>(view.crop.left), -static_cast<int>(view.crop.top));
-        const StoredPicture blurry = store->paint(*frames[shown].picture, place,
-                                                  blurred(seen, {.area = inside, .chance = chance}, std::span(&inside, 1)));
+        const StoredPicture covered = store->paint(*frames[shown].picture, place, cover.color ? filled(place, *cover.color) : blurredIn(frames[shown], place, cover.chance));
         Mask mask(store->width(), store->height());
         mask.fill(place);
         for (const FrameRange& range : ranges) {
-            takeFrom(blurry, range, mask);
+            takeFrom(covered, range, mask);
         }
     }
     std::vector<ClipFrame> next;
@@ -189,6 +308,14 @@ std::vector<std::size_t> Clip::hide(std::span<const FrameRange> ranges, std::siz
     }
     frames = std::move(next);
     return stayed;
+}
+
+// Only what can be seen may lend its colors, so nothing of what was cropped away.
+Image Clip::blurredIn(const ClipFrame& frame, const Area& place, std::uint64_t chance) const {
+    Image seen(view.crop.width(), view.crop.height());
+    store->read(*frame.picture, view.crop, seen);
+    const Rect inside = asRect(place).moved(-static_cast<int>(view.crop.left), -static_cast<int>(view.crop.top));
+    return blurred(seen, {.area = inside, .chance = chance}, std::span(&inside, 1));
 }
 
 void Clip::takeFrom(const StoredPicture& source, FrameRange range, const Mask& mask) {

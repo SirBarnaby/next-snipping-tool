@@ -16,6 +16,8 @@ public:
     struct Point {
         double x = 0;
         double y = 0;
+
+        friend bool operator==(const Point&, const Point&) = default;
     };
     // One movement of a brush that is `size` pixels across.
     void paint(Point from, Point to, double size);

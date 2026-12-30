@@ -191,15 +191,24 @@ void RecordingPipeline::writeFile(const std::stop_token& stop) {
     FrameRenderer renderer(clip_);
     gif::GifEncoder encoder(clip_.view.width(), clip_.view.height(), sink_, threads_,
                             gif::paletteFor(clip_.view.colors), clip_.repeats);
-    std::size_t written = 0;
-    while (const auto next = frameToWrite(written, encoder, stop)) {
+    std::vector<bool> isOwn;  // or it only made the one before it longer
+    while (const auto next = frameToWrite(isOwn.size(), encoder, stop)) {
         const Image& picture = renderer.render(next->frame);
-        encoder.add(picture, next->start, renderer.changed());
-        ++written;
+        isOwn.push_back(encoder.add(picture, next->start, renderer.changed()));
     }
-    if (written > 0 && !stop.stop_requested()) {
+    if (!isOwn.empty() && !stop.stop_requested()) {
         encoder.finish(clip_.length());
+        std::vector<std::uint64_t> bytes(isOwn.size());
+        auto size = encoder.frameSizes().begin();
+        std::ranges::transform(isOwn, bytes.begin(), [&](bool own) { return own ? *size++ : 0; });
+        const std::lock_guard lock(mutex_);
+        frameBytes_ = std::move(bytes);
     }
+}
+
+std::vector<std::uint64_t> RecordingPipeline::frameBytes() {
+    const std::lock_guard lock(mutex_);
+    return frameBytes_;
 }
 
 // While the screen stands still, the file gets the frames that the encoder still holds.

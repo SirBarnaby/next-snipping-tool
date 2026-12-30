@@ -21,6 +21,7 @@ using namespace snip::recorder::editor;
 using snip::CropGrip;
 using snip::Image;
 using Time = EditorModel::Time;
+using Delay = std::optional<std::int32_t>;
 
 namespace {
 
@@ -57,6 +58,7 @@ std::vector<Rgb> colorsOf(const EditorModel& model) {
 }
 
 bool isOn(const EditorModel& model, Command command) { return model.look(command).isOn; }
+Delay delayOf(const EditorModel& model) { return model.value(Setting::Delay); }
 bool isSelected(const EditorModel& model, std::size_t first, std::size_t count) {
     return model.selection() == std::vector{FrameRange{.first = first, .count = count}};
 }
@@ -76,7 +78,7 @@ void selectsFrames() {
     CHECK(model.current() == 5);
     model.run(Command::PreviousFrame, Now);
     CHECK(isSelected(model, 4, 1));
-    model.selectAll();
+    model.run(Command::SelectAll, Now);
     CHECK(isSelected(model, 0, 6) && !isOn(model, Command::Delete));
 }
 
@@ -85,15 +87,15 @@ void editsFramesThatAreApart() {
     model.choose({{.first = 6, .count = 5}, {.first = 1}, {.first = 2}, {.first = 20}, {.first = 4}}, 4);
     CHECK((model.selection() == std::vector<FrameRange>{{.first = 1, .count = 2}, {.first = 4}, {.first = 6, .count = 2}}));
     CHECK(model.current() == 4 && model.selectedCount() == 5);
-    CHECK(model.look(Command::Delete).words == L"Delete 5 frames" && !model.delay());
+    CHECK(model.look(Command::Delete).name == L"Delete 5 frames" && !delayOf(model));
 
-    model.setDelay(Hundredths{30});
-    CHECK(model.delay() == Hundredths{30} && model.clip().frames[3].delay == Hundredths{5} &&
+    model.set(Setting::Delay, 30);
+    CHECK(delayOf(model) == 30 && model.clip().frames[3].delay == Hundredths{5} &&
           model.clip().frames[7].delay == Hundredths{30});
-    model.run(Command::Freeze, Now);
+    model.choose(Tool::Freeze);
     model.beginStroke({5, 5});
     model.endStroke(true);
-    model.run(Command::Done, Now);
+    model.choose(Tool::Select);
     CHECK(colorsOf(model) == std::vector<Rgb>({1, 1, 1, 4, 4, 6, 6, 6}));  // each as the one before its own
     model.run(Command::Undo, Now);
     CHECK(model.selection().size() == 3);
@@ -101,9 +103,10 @@ void editsFramesThatAreApart() {
     CHECK(colorsOf(model) == std::vector<Rgb>({1, 4, 6}) && isSelected(model, 1, 1));
 
     model.run(Command::Undo, Now);
+    CHECK(model.selection().size() == 3 && model.current() == 4);  // what came back is chosen
     model.choose({{.first = 2}, {.first = 5, .count = 3}}, 5);
-    model.run(Command::Redo, Now);  // only three are left, and the third is one of them
-    CHECK(isSelected(model, 2, 1) && model.current() == 2);
+    model.run(Command::Redo, Now);
+    CHECK(isSelected(model, 1, 1) && model.current() == 1);  // where it was after it the first time
     model.choose({}, 1);
     CHECK(isSelected(model, 1, 1));
     model.choose({{.first = 0, .count = 3}}, 1);
@@ -112,10 +115,10 @@ void editsFramesThatAreApart() {
 
 void deletesFrames() {
     EditorModel model(recorded(6));
-    CHECK(model.look(Command::Delete).words == L"Delete frame");
+    CHECK(model.look(Command::Delete).name == L"Delete frame");
     model.select(1);
     model.select(3, true);
-    CHECK(model.look(Command::Delete).words == L"Delete 3 frames");
+    CHECK(model.look(Command::Delete).name == L"Delete 3 frames");
     model.run(Command::Delete, Now);
     CHECK(colorsOf(model) == std::vector<Rgb>({1, 5, 6}) && isSelected(model, 1, 1));
     model.select(2);
@@ -126,23 +129,23 @@ void deletesFrames() {
     CHECK(model.clip().frames.size() == 6 && !isOn(model, Command::Undo));
     model.select(5);
     model.run(Command::Redo, Now);
-    CHECK(model.clip().frames.size() == 3 && isSelected(model, 2, 1));  // the sixth is gone
-
+    CHECK(model.clip().frames.size() == 3 && isSelected(model, 1, 1));
+    model.select(2);
     model.run(Command::DeleteEveryOther, Now);
     CHECK(colorsOf(model) == std::vector<Rgb>({1, 6}) && isSelected(model, 1, 1));
 }
 
 void changesHowLongFramesShow() {
     EditorModel model(recorded(4));
-    CHECK(model.delay() == Hundredths{2});
+    CHECK(delayOf(model) == 2);
     model.select(2, true);
-    CHECK(!model.delay());
-    model.setDelay(Hundredths{50});
-    CHECK(model.delay() == Hundredths{50});
-    model.setDelay(Hundredths{0});
-    CHECK(model.delay() == Hundredths{2});
-    model.setDelay(Hundredths{1'000'000});
-    CHECK(model.delay() == Hundredths{65535});
+    CHECK(!delayOf(model));
+    model.set(Setting::Delay, 50);
+    CHECK(delayOf(model) == 50);
+    model.set(Setting::Delay, 0);
+    CHECK(delayOf(model) == 2);
+    model.set(Setting::Delay, 1'000'000);
+    CHECK(delayOf(model) == 65535);
     CHECK(model.clip().frames[3].delay == Hundredths{5});
 }
 
@@ -150,53 +153,74 @@ void nudgesInOneStep() {
     EditorModel model(recorded(4));
     model.select(1, true);
     for (int i = 0; i < 20; ++i) {
-        model.nudgeDelay(Hundredths{1});
+        model.nudge(Setting::Delay, 1);
     }
-    CHECK(model.delay() == Hundredths{23});  // from the current one, which had 3
+    CHECK(delayOf(model) == 23);  // from the current one, which had 3
     model.run(Command::Undo, Now);
     CHECK(model.clip().frames[0].delay == Hundredths{2} && !isOn(model, Command::Undo));
     model.run(Command::Redo, Now);
-    model.nudgeDelay(Hundredths{1});  // a new step after that
+    model.nudge(Setting::Delay, 1);  // a new step after that
     model.run(Command::Undo, Now);
-    CHECK(model.delay() == Hundredths{23});
+    CHECK(delayOf(model) == 23);
 
     model.select(2);
-    model.nudgeDelay(Hundredths{1});
-    model.nudgeDelay(Hundredths{-1});  // back again, so nothing was changed
-    model.nudgeDelay(Hundredths{-1});
-    CHECK(model.delay() == Hundredths{3});
+    model.nudge(Setting::Delay, 1);
+    model.nudge(Setting::Delay, -1);  // back again, so nothing was changed
+    model.nudge(Setting::Delay, -1);
+    CHECK(delayOf(model) == 3);
     model.run(Command::Undo, Now);
-    CHECK(model.delay() == Hundredths{4});
+    CHECK(delayOf(model) == 4);
     model.run(Command::Undo, Now);
     CHECK(!isOn(model, Command::Undo) && !model.hasUnsavedChanges());
     model.select(0);
-    model.nudgeDelay(Hundredths{-1});  // it can't be shorter
+    model.nudge(Setting::Delay, -1);  // it can't be shorter
     CHECK(!isOn(model, Command::Undo));
 }
 
 void changesTheSpeedOfAllOfIt() {
     EditorModel model(recorded(6));  // 2, 3, 4, 5, 6 and 7 hundredths
-    model.changeSpeed(50);
-    CHECK(model.clip().length() == Hundredths{54} && model.clip().frames.size() == 6);
-    model.changeSpeed(100);  // not one of the choices
-    model.changeSpeed(75);   // from what it is now
-    CHECK(model.clip().length() == Hundredths{72});
+    model.set(Setting::Speed, 50);
+    CHECK(model.clip().length() == Hundredths{54} && model.clip().frames.size() == 6 && model.value(Setting::Speed) == 50);
+    model.set(Setting::Speed, 400);
+    CHECK(model.clip().length() == Hundredths{7} && model.clip().frames.size() == 3);
+    model.set(Setting::Speed, 75);  // the frames that were too quick a moment ago are back
+    CHECK(model.clip().length() == Hundredths{36} && model.clip().frames.size() == 6);
+    model.settle();
+    model.set(Setting::Speed, 50);
     model.run(Command::Undo, Now);
+    CHECK(model.value(Setting::Speed) == 75);
     model.run(Command::Undo, Now);
     CHECK(model.clip().length() == Hundredths{27} && !isOn(model, Command::Undo));
+    model.set(Setting::Speed, 1);
+    CHECK(model.value(Setting::Speed) == model.limits(Setting::Speed).least);
+    model.set(Setting::Speed, 100);  // as it was, so there is nothing to undo
+    CHECK(!isOn(model, Command::Undo) && !model.hasUnsavedChanges());
 
     // The second and the fourth frame go, and the third stays the one that shows.
-    model.selectAll();
     model.select(2);
-    model.changeSpeed(200);
-    CHECK(model.clip().length() == Hundredths{14} && colorsOf(model).front() == 1);
-    const auto left = colorsOf(model);
-    CHECK(left.size() < 6 && left[model.current()] <= 3 && model.selectedCount() == 1);
-    model.run(Command::Crop, Now);
-    CHECK(!isOn(model, Command::Speed));
-    const Clip before = model.clip();
-    model.changeSpeed(50);
-    CHECK(model.clip() == before);
+    model.set(Setting::Speed, 400);
+    CHECK((colorsOf(model) == std::vector<Rgb>{1, 3, 5}) && isSelected(model, 1, 1));
+    model.set(Setting::Speed, 100);
+    CHECK(model.current() == 2);
+}
+
+// Fewer frames at the same speed.
+void limitsTheFrameRate() {
+    Clip start = recorded(12);
+    for (ClipFrame& frame : start.frames) {
+        frame.delay = Hundredths{5};
+    }
+    EditorModel model(start);
+    CHECK(model.value(Setting::Rate) == 20);
+    model.select(9);
+    model.set(Setting::Rate, 10);
+    CHECK((colorsOf(model) == std::vector<Rgb>{1, 3, 5, 7, 9, 11}) && model.clip().length() == Hundredths{60});
+    CHECK(model.value(Setting::Rate) == 10 && isSelected(model, 4, 1));
+    model.set(Setting::Rate, 5);
+    model.set(Setting::Rate, 15);  // not from what 5 had left
+    CHECK(model.clip().frames.size() == 9 && model.value(Setting::Rate) == 15 && model.clip().length() == Hundredths{60});
+    model.set(Setting::Rate, 50);  // there are no more than were recorded
+    CHECK(model.clip() == start && !isOn(model, Command::Undo) && model.current() == 9);
 }
 
 void playsAtTheRightTimes() {
@@ -206,7 +230,7 @@ void playsAtTheRightTimes() {
     model.select(0);
     model.select(1, true);
     model.run(Command::Play, Now);
-    CHECK(isSelected(model, 1, 1) && model.look(Command::Delete).words == L"Delete frame");
+    CHECK(isSelected(model, 1, 1) && model.look(Command::Delete).name == L"Delete frame");
     model.select(0);
     model.run(Command::Play, Now);
     CHECK(model.look(Command::Play).words == L"Pause");
@@ -230,7 +254,11 @@ void playsAtTheRightTimes() {
         time = next.value();
     }
     CHECK(seen == std::vector<std::size_t>({2, 1, 0, 1, 2, 1}));
-    model.run(Command::Delete, Now);  // an edit ends it
+    model.set(Setting::Brightness, 20);  // it goes on, so that this can be seen
+    CHECK(model.isPlaying() && model.play(time) > time);
+    model.run(Command::ShowPointer, Now);
+    CHECK(model.isPlaying());
+    model.run(Command::Delete, Now);  // the frames are others after this
     CHECK(!model.isPlaying());
     CHECK(!isOn(model, Command::PlayBackAndForth));
 }
@@ -268,35 +296,195 @@ void trimsBothEnds() {
 
 void crops() {
     EditorModel model(recorded(3));
-    model.resize(50);
-    model.resize(33);  // not one of the choices
-    CHECK(model.clip().view.percent() == 50);
-    model.run(Command::Crop, Now);
-    CHECK(model.mode() == Mode::Cropping && model.look(Command::Crop).isChecked);
+    model.set(Setting::Scale, 50);
+    CHECK(model.clip().view.percent() == 50 && !model.hasCropToApply());
+    CHECK(!isOn(model, Command::CancelCrop));
+    model.choose(Tool::Crop);
+    CHECK(model.tool() == Tool::Crop && model.look(Tool::Crop).isChecked && !model.look(Tool::Select).isChecked);
     CHECK(model.shownView().percent() == 100 && model.shownView().crop.width() == Width);
-    for (const Command off : {Command::Undo, Command::Delete, Command::Freeze, Command::Resize, Command::Save, Command::Copy}) {
-        CHECK(!isOn(model, off));
-    }
-    CHECK(isOn(model, Command::Done) && isOn(model, Command::Cancel) && isOn(model, Command::NextFrame));
+    CHECK(!isOn(model, Command::ApplyCrop) && isOn(model, Command::CancelCrop) && isOn(model, Command::NextFrame));
     model.dragCrop(model.cropFrame(), CropGrip::TopLeft, 10, 20);
     model.dragCrop(model.cropFrame(), CropGrip::BottomRight, -30, -5);
     const Area frame{10, 20, 90, 75};
-    CHECK(model.cropFrame() == frame);
+    CHECK(model.cropFrame() == frame && model.hasCropToApply() && model.hasUnsavedChanges());
     model.dragCrop(frame, CropGrip::Whole, 500, -500);
     CHECK(model.cropFrame() == Area(40, 0, 120, 55));
-    model.run(Command::Cancel, Now);
-    CHECK(model.clip().view.crop.width() == Width && !isOn(model, Command::Done));
+    model.run(Command::CancelCrop, Now);
+    CHECK(model.clip().view.crop.width() == Width && model.tool() == Tool::Select);
 
-    model.run(Command::Crop, Now);
+    model.choose(Tool::Crop);
     CHECK(model.cropFrame().width() == Width);  // it begins with what is
-    model.setCropFrame(frame);
-    model.run(Command::Done, Now);
-    CHECK(model.clip().view.crop == frame && model.clip().view.width() == 40);
+    model.dragCrop(Area{0, 0, 80, 55}, CropGrip::Whole, 10, 20);
+    model.run(Command::ApplyCrop, Now);
+    CHECK(model.clip().view.crop == frame && model.clip().view.width() == 40 && model.tool() == Tool::Select);
     model.run(Command::Undo, Now);
     CHECK(model.clip().view.crop.width() == Width && model.clip().view.percent() == 50);
-    model.run(Command::Crop, Now);
-    model.run(Command::Done, Now);
+    model.choose(Tool::Crop);
+    model.choose(Tool::Select);
     CHECK(isOn(model, Command::Redo));  // nothing was cropped, so that was no step
+}
+
+// Nobody has to say that they are done with it first.
+void cropsWithWhateverComesNext() {
+    EditorModel model(recorded(4));
+    const auto drag = [&] {
+        model.choose(Tool::Crop);
+        model.dragCrop(model.cropFrame(), CropGrip::TopLeft, 10, 10);
+    };
+    drag();
+    model.select(2);  // only looking around
+    CHECK(model.hasCropToApply() && model.tool() == Tool::Crop);
+    model.run(Command::Delete, Now);
+    CHECK(model.clip().view.crop == Area(10, 10, Width, Height) && model.clip().frames.size() == 3 && model.tool() == Tool::Select);
+    model.run(Command::Undo, Now);
+    CHECK(model.clip().view.crop.left == 10);
+    model.run(Command::Undo, Now);
+    CHECK(model.clip().view.crop.left == 0 && !isOn(model, Command::Undo));
+    drag();
+    CHECK(isOn(model, Command::Undo) && !isOn(model, Command::Redo));
+    model.run(Command::Undo, Now);  // only what was dragged
+    CHECK(model.tool() == Tool::Crop && !model.hasCropToApply() && isOn(model, Command::Redo));
+    drag();
+    model.choose(Tool::Blur);
+    CHECK(model.clip().view.crop.left == 10 && model.tool() == Tool::Blur);
+
+    // By numbers: a corner that moves takes the whole frame along.
+    model.choose(Tool::Crop);
+    model.set(Setting::CropWidth, 50);
+    model.set(Setting::CropHeight, 40);
+    model.set(Setting::CropLeft, 500);
+    model.set(Setting::CropTop, 3);
+    CHECK((model.cropFrame() == Area{Width - 50, 3, Width, 43}) && model.value(Setting::CropWidth) == 50);
+    model.set(Setting::CropWidth, 500);
+    CHECK(model.cropFrame().right == Width);
+    model.set(Setting::Brightness, 10);
+    CHECK(model.clip().view.crop.top == 3 && model.clip().view.colors.brightness == 10 && !model.isOn(Setting::CropLeft));
+}
+
+void changesTheSize() {
+    EditorModel model(recorded(2));  // 120 x 80
+    model.set(Setting::Width, 60);
+    CHECK(model.clip().view.height() == 40 && model.value(Setting::Scale) == 50);
+    model.set(Setting::Height, 160);
+    CHECK(model.clip().view.width() == 240);
+    model.run(Command::KeepShape, Now);
+    CHECK(!model.look(Command::KeepShape).isChecked);
+    model.set(Setting::Width, 30);
+    CHECK(model.clip().view.width() == 30 && model.clip().view.height() == 160);
+    model.set(Setting::Width, 1'000'000);
+    CHECK(model.value(Setting::Width) == model.limits(Setting::Width).most);
+    model.set(Setting::Scale, 100);
+    CHECK(!model.clip().view.size);
+    model.run(Command::Sharp, Now);
+    CHECK(model.clip().view.isSharp && model.look(Command::Sharp).isChecked);
+}
+
+void changesTheColors() {
+    const Clip start = recorded(3);
+    EditorModel model(start);
+    for (int i = 1; i <= 30; ++i) {  // a slider
+        model.set(Setting::Contrast, i);
+    }
+    model.settle();
+    model.set(Setting::Contrast, 40);
+    model.set(Setting::Brightness, -5);
+    model.run(Command::Undo, Now);
+    CHECK(model.clip().view.colors.contrast == 40 && model.clip().view.colors.brightness == 0);
+    model.run(Command::Undo, Now);
+    CHECK(model.clip().view.colors.contrast == 30);
+    CHECK(isOn(model, Command::ResetPicture));
+    model.run(Command::ResetPicture, Now);
+    CHECK(model.clip() == start && !isOn(model, Command::ResetPicture));
+
+    CHECK(model.isOn(Setting::MostColors) && model.isOn(Setting::Saturation) && model.isOn(Setting::DitheringAmount));
+    model.set(Setting::Colors, static_cast<int>(ColorMode::Monochrome));
+    CHECK(!model.isOn(Setting::MostColors) && !model.isOn(Setting::Saturation));
+    model.set(Setting::MostColors, 8);
+    CHECK(model.clip().view.colors.most == 256);
+    model.set(Setting::Dithering, static_cast<int>(Dithering::None));
+    CHECK(!model.isOn(Setting::DitheringAmount));
+    model.set(Setting::Colors, 99);
+    CHECK(model.clip().view.colors.isPossible());
+    model.set(Setting::Repeats, 3);
+    CHECK(model.clip().repeats == 3);
+}
+
+void cutsCopiesAndPastes() {
+    EditorModel model(recorded(5));
+    CHECK(!isOn(model, Command::Paste));
+    model.choose({{.first = 1}, {.first = 3}}, 1);
+    model.run(Command::Cut, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{1, 3, 5}) && isSelected(model, 1, 1));
+    model.select(2);
+    model.run(Command::Paste, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{1, 3, 5, 2, 4}) && isSelected(model, 3, 2) && model.current() == 3);
+    CHECK(model.clip().frames[4].delay == Hundredths{5});
+    model.run(Command::Duplicate, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{1, 3, 5, 2, 4, 2, 4}) && isSelected(model, 5, 2));
+    model.run(Command::Undo, Now);
+    CHECK(isSelected(model, 3, 2));
+    model.run(Command::Undo, Now);
+    model.run(Command::Undo, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{1, 2, 3, 4, 5}) && model.selection().size() == 2 && !model.hasUnsavedChanges());
+    model.select(0);
+    model.run(Command::Copy, Now);
+    CHECK(!isOn(model, Command::Undo) && isOn(model, Command::Paste));
+    model.run(Command::SelectAll, Now);
+    CHECK(!isOn(model, Command::Cut) && isOn(model, Command::Copy));
+
+    // What was hidden must not come back with a frame that was copied before.
+    model.choose(Tool::Fill);
+    model.beginStroke({0, 0});
+    model.moveStroke({30, 30});
+    model.endStroke(true);
+    CHECK(!isOn(model, Command::Paste));
+}
+
+void deletesOnOneSide() {
+    EditorModel model(recorded(6));
+    CHECK(!isOn(model, Command::DeleteBefore) && isOn(model, Command::DeleteAfter));
+    model.select(2);
+    model.select(3, true);
+    model.run(Command::DeleteBefore, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{3, 4, 5, 6}) && isSelected(model, 0, 2) && model.current() == 1);
+    model.run(Command::DeleteAfter, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{3, 4}) && isSelected(model, 0, 2) && !isOn(model, Command::DeleteAfter));
+    model.run(Command::Undo, Now);
+    model.run(Command::Undo, Now);
+    CHECK(isSelected(model, 2, 2) && model.clip().frames.size() == 6);
+}
+
+void reverses() {
+    EditorModel model(recorded(5));
+    CHECK(model.look(Command::Reverse).name == L"Reverse all frames");
+    model.run(Command::Reverse, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{5, 4, 3, 2, 1}));
+    model.run(Command::Undo, Now);
+    model.choose({{.first = 0}, {.first = 2, .count = 2}}, 0);
+    CHECK(model.look(Command::Reverse).name == L"Reverse these frames");
+    model.run(Command::Reverse, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{4, 2, 3, 1, 5}));
+    model.run(Command::Undo, Now);
+    model.select(1);
+    model.select(3, true);
+    model.run(Command::AddReversed, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{1, 2, 3, 4, 3, 2, 5}) && isSelected(model, 4, 2));
+    model.run(Command::Undo, Now);
+    model.select(1);
+    model.run(Command::AddReversed, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{1, 2, 3, 4, 5, 4, 3, 2, 1}));
+}
+
+void deletesWhatDoesNotMove() {
+    Clip start = recorded(3);
+    start.frames.insert(start.frames.begin() + 1, 2, start.frames[0]);  // 1, 1, 1, 2, 3
+    EditorModel model(start);
+    model.select(2);
+    model.run(Command::DeleteUnchanged, Now);
+    CHECK((colorsOf(model) == std::vector<Rgb>{1, 2, 3}) && model.clip().length() == start.length() && isSelected(model, 0, 1));
+    model.run(Command::DeleteUnchanged, Now);  // nothing to do, so no step
+    model.run(Command::Undo, Now);
+    CHECK(model.clip() == start && model.current() == 2);
 }
 
 void neverLosesTheCropFrame() {
@@ -317,9 +505,9 @@ void freezesStrokeByStroke() {
     model.select(2, true);
     model.beginStroke({5, 5});  // not freezing yet
     CHECK(model.stroke() == nullptr);
-    model.run(Command::Freeze, Now);
-    CHECK(model.look(Command::Freeze).name == L"Freeze part of the picture" && !isOn(model, Command::Play));
-    model.setBrushSize(10);
+    model.choose(Tool::Freeze);
+    CHECK(model.look(Tool::Freeze).name == L"Freeze part of the picture" && !model.isForAll());
+    model.set(Setting::Brush, 10);
 
     model.beginStroke({20, 20});
     CHECK(model.stroke()->contains(20, 20) && !model.stroke()->contains(40, 20));
@@ -344,17 +532,26 @@ void freezesStrokeByStroke() {
     model.endStroke(true);
     model.run(Command::Undo, Now);
     CHECK(colorOf(model, 1, 60, 60) == 2);  // that was no step
-    model.run(Command::Cancel, Now);
-    CHECK(colorOf(model, 1, 30, 20) == 2 && !isOn(model, Command::Undo));
+    model.run(Command::Undo, Now);
+    CHECK(colorOf(model, 1, 30, 20) == 2 && !isOn(model, Command::Undo) && model.tool() == Tool::Freeze);
 
-    // Cancel takes back only what was painted since.
-    model.run(Command::ShowPointer, Now);
-    model.run(Command::Freeze, Now);
-    CHECK(!isOn(model, Command::Undo) && !model.isForAll());
+    // The one that shows, in the frames that are chosen.
+    CHECK(model.value(Setting::KeptPicture) == static_cast<int>(KeptPicture::Before) && model.current() == 2);
+    model.set(Setting::KeptPicture, static_cast<int>(KeptPicture::Shown));
     model.beginStroke({30, 20});
     model.endStroke(true);
-    model.run(Command::Done, Now);
-    CHECK(colorOf(model, 1, 30, 20) == 1 && isOn(model, Command::Undo));
+    CHECK(colorOf(model, 0, 30, 20) == 1 && colorOf(model, 1, 30, 20) == 3 && colorOf(model, 2, 30, 20) == 3 && colorOf(model, 3, 30, 20) == 4);
+}
+
+void playsWithAnyTool() {
+    EditorModel model(recorded(4));
+    model.choose(Tool::Freeze);
+    model.run(Command::Play, Now);
+    CHECK(model.isPlaying());
+    model.beginStroke({5, 5});  // nobody can paint on something that moves
+    CHECK(!model.isPlaying() && model.isDragging());
+    model.run(Command::Delete, Now);
+    CHECK(!model.isDragging());
 }
 
 // Six frames of a color each. Under the blur they are the same, so they can become one.
@@ -363,9 +560,8 @@ void blursAPlaceInAllFrames() {
     EditorModel model(start);
     const Area whole = start.store->area();
     model.select(4);
-    model.run(Command::Blur, Now);
-    CHECK(model.mode() == Mode::Blurring && model.isForAll() && model.look(Command::Blur).isChecked);
-    CHECK(!isOn(model, Command::Undo) && !isOn(model, Command::Play) && !isOn(model, Command::Freeze));
+    model.choose(Tool::Blur);
+    CHECK(model.isPainting() && model.isForAll() && model.look(Tool::Blur).isChecked);
     model.beginStroke({20, 20});
     CHECK(model.isDragging() && !model.hiding());
     model.moveStroke({21, 22});
@@ -391,8 +587,53 @@ void blursAPlaceInAllFrames() {
     CHECK(model.clip().frames.size() == 6 && model.current() == 4 && isSelected(model, 4, 1));  // as before it
     model.run(Command::Redo, Now);
     CHECK(model.clip().frames.size() == 1 && isSelected(model, 0, 1));
-    model.run(Command::Cancel, Now);
-    CHECK(model.clip() == start && model.mode() == Mode::Usual && model.current() == 4 && !model.hasUnsavedChanges());
+    model.run(Command::Undo, Now);
+    model.run(Command::Undo, Now);
+    CHECK(model.clip() == start && model.current() == 4 && !model.hasUnsavedChanges());
+}
+
+void fillsAPlaceWithAColor() {
+    EditorModel model(recorded(4));
+    model.choose(Tool::Fill);
+    model.setColor(0x123456);
+    model.beginStroke({20, 10});
+    model.moveStroke({40, 30});
+    model.endStroke(true);
+    for (std::size_t i = 0; i < 4; ++i) {
+        CHECK(colorOf(model, i, 30, 20) == 0x123456 && colorOf(model, i, 60, 20) == i + 1);
+    }
+    CHECK(model.clip().hides);
+}
+
+// One frame is all of them until somebody says otherwise, and several are only those.
+void paintsWhereItIsMeant() {
+    EditorModel model(recorded(5));
+    const auto fill = [&](Rgb color) {
+        model.setColor(color);
+        model.beginStroke({0, 0});
+        model.moveStroke({5000, 5000});
+        model.endStroke(true);
+        const auto colors = colorsOf(model);
+        return static_cast<std::size_t>(std::ranges::count(colors, color));
+    };
+    CHECK(!isOn(model, Command::OnlyChosen));
+    model.choose(Tool::Fill);
+    model.select(2);
+    CHECK(isOn(model, Command::OnlyChosen) && !model.look(Command::OnlyChosen).isChecked);
+    CHECK(model.look(Command::OnlyChosen).name == L"Only in this frame");
+    model.run(Command::OnlyChosen, Now);
+    CHECK(model.look(Command::OnlyChosen).isChecked && fill(100) == 1);
+    model.run(Command::NextFrame, Now);  // that stays so for the next ones
+    CHECK(!model.isForAll() && fill(101) == 1);
+    model.select(1, true);
+    CHECK(!model.isForAll() && model.look(Command::OnlyChosen).name == L"Only in the 3 chosen frames");
+    model.run(Command::OnlyChosen, Now);
+    CHECK(model.isForAll() && fill(102) == 1 && model.clip().frames.size() == 1);
+    EditorModel other(recorded(5));
+    other.choose(Tool::Blur);
+    other.run(Command::OnlyChosen, Now);
+    other.choose(Tool::Freeze);  // and begins anew with another tool
+    CHECK(other.isForAll());
 }
 
 // Three chosen frames become one. They are still what was meant, and not the whole GIF.
@@ -401,7 +642,7 @@ void blursOnlyTheChosenFrames() {
     EditorModel model(start);
     model.select(1);
     model.select(3, true);
-    model.run(Command::Blur, Now);
+    model.choose(Tool::Blur);
     CHECK(!model.isForAll());
     model.beginStroke({0, 0});
     model.moveStroke({5000, 5000});
@@ -413,19 +654,18 @@ void blursOnlyTheChosenFrames() {
     model.moveStroke({30, 30});
     model.endStroke(true, 2);
     CHECK(colorsOf(model)[0] == 1 && colorsOf(model)[2] == 5 && model.clip().frames.size() == 4);
-    model.run(Command::Done, Now);
-    CHECK(model.mode() == Mode::Usual && model.clip().hides && model.clip().length() == start.length());
-    model.run(Command::Blur, Now);  // which begins with one chosen frame, as anywhere else
+    CHECK(model.clip().hides && model.clip().length() == start.length());
+    model.choose(Tool::Select);
+    model.choose(Tool::Blur);  // which begins with one chosen frame, as anywhere else
     CHECK(model.isForAll());
-    model.run(Command::Cancel, Now);
     model.run(Command::Undo, Now);
     model.run(Command::Undo, Now);
-    CHECK(model.clip() == start && !model.clip().hides);
+    CHECK(model.clip() == start && !model.clip().hides && isSelected(model, 1, 3));
 
     model.select(2);  // from now on somebody means one frame, and so all of them
     CHECK(model.isForAll());
     EditorModel single(recorded(1));
-    CHECK(isOn(single, Command::Blur) && !isOn(single, Command::Freeze));
+    CHECK(single.look(Tool::Blur).isOn && !single.look(Tool::Freeze).isOn);
 }
 
 // Room for what was recorded, and for nothing more.
@@ -451,15 +691,14 @@ void hidesNothingOnAFullDisk() {
         start.frames[i].picture = std::make_shared<const StoredPicture>(start.store->add(plain(Width, Height, i + 1)));
     }
     EditorModel model(start);
-    model.run(Command::Blur, Now);
+    model.choose(Tool::Blur);
     for (int i = 0; i < 2; ++i) {
         model.beginStroke({0, 0});
         model.moveStroke({5000, 5000});
         CHECK(throws<std::system_error>([&] { model.endStroke(true, 1); }));
         CHECK(model.clip() == start && !model.clip().hides && !model.isDragging() && !isOn(model, Command::Undo));
     }
-    model.run(Command::Done, Now);
-    CHECK(model.mode() == Mode::Usual && !model.hasUnsavedChanges());
+    CHECK(!model.hasUnsavedChanges());
 }
 
 void showsWhatChanged() {
@@ -496,8 +735,8 @@ void freezesTheWholeGifFromOneFrame() {
         model.endStroke(true);
     };
     EditorModel model(recorded(4));
-    model.setBrushSize(10);
-    model.run(Command::Freeze, Now);
+    model.set(Setting::Brush, 10);
+    model.choose(Tool::Freeze);
     CHECK(model.current() == 0 && model.isForAll());
     paintAt(model, 5);
     CHECK(colorsAt(model, 5) == std::vector<Rgb>({1, 1, 1, 1}) && colorsAt(model, 50) == std::vector<Rgb>({1, 2, 3, 4}));
@@ -513,11 +752,13 @@ void freezesTheWholeGifFromOneFrame() {
     CHECK(!model.isForAll());
     paintAt(model, 80);  // several keep what was there before them
     CHECK(colorsAt(model, 80) == std::vector<Rgb>({1, 1, 1, 4}));
-    model.selectAll();
+    model.run(Command::SelectAll, Now);
     paintAt(model, 100);
     CHECK(colorsAt(model, 100) == std::vector<Rgb>({1, 1, 1, 1}));
-    model.run(Command::Cancel, Now);
-    CHECK(!model.hasUnsavedChanges() && !isOn(model, Command::Undo));
+    while (isOn(model, Command::Undo)) {
+        model.run(Command::Undo, Now);
+    }
+    CHECK(!model.hasUnsavedChanges() && model.tool() == Tool::Freeze);
 }
 
 // A button that can't be used and still looks chosen would say that it does something.
@@ -582,12 +823,17 @@ void goesOnFromWhatWasSaved() {
 
 void staysCalmWithOneFrame() {
     EditorModel model(recorded(1));
-    for (const Command off : {Command::Delete, Command::DeleteEveryOther, Command::Speed, Command::PlayBackAndForth, Command::Play,
-                              Command::NextFrame, Command::PreviousFrame, Command::ShowChanges, Command::Undo, Command::Freeze}) {
+    for (const Command off : {Command::Cut, Command::Delete, Command::DeleteEveryOther, Command::DeleteUnchanged, Command::DeleteBefore,
+                              Command::DeleteAfter, Command::Reverse, Command::AddReversed, Command::PlayBackAndForth, Command::Play,
+                              Command::NextFrame, Command::PreviousFrame, Command::FirstFrame, Command::LastFrame, Command::ShowChanges,
+                              Command::Undo, Command::Redo, Command::Paste}) {
         CHECK(!isOn(model, off));
         model.run(off, Now);
     }
-    CHECK(model.mode() == Mode::Usual);
+    model.choose(Tool::Freeze);
+    CHECK(model.tool() == Tool::Select);
+    model.set(Setting::Speed, 50);
+    model.set(Setting::Rate, 5);
     CHECK(!isOn(model, Command::Undo) && !model.hasUnsavedChanges());
 }
 
@@ -601,9 +847,9 @@ void standsAnyOrder() {
         Time time = Now;
         for (int i = 0; i < 200; ++i) {
             time += std::chrono::milliseconds(below(60));
-            switch (below(11)) {
+            switch (below(14)) {
                 case 0: model.select(static_cast<std::size_t>(below(14)), below(2) == 0); break;
-                case 1: model.setDelay(Hundredths{below(100)}); break;
+                case 1: model.set(Setting::Delay, below(100)); break;
                 case 2: model.dragTrim(below(2) == 0 ? TrimEnd::Start : TrimEnd::End, static_cast<std::size_t>(below(14))); break;
                 case 3: model.endTrim(below(4) != 0); break;
                 case 4: model.dragCrop(model.cropFrame(), static_cast<CropGrip>(below(9)), below(60) - 30, below(60) - 30); break;
@@ -613,13 +859,15 @@ void standsAnyOrder() {
                     break;
                 case 6: model.endStroke(below(4) != 0, static_cast<std::uint64_t>(i)); break;
                 case 7: (void)model.play(time); break;
-                case 9: model.nudgeDelay(Hundredths{below(5) - 2}); break;
+                case 9: model.nudge(Setting::Delay, below(5) - 2); break;
                 case 8:
                     model.choose({{.first = static_cast<std::size_t>(below(14)), .count = static_cast<std::size_t>(below(3))},
                                   {.first = static_cast<std::size_t>(below(14))}},
                                  static_cast<std::size_t>(below(14)));
                     break;
-                default: model.run(static_cast<Command>(below(19)), time); break;
+                case 10: model.choose(static_cast<Tool>(below(static_cast<int>(Tool::Fill) + 1))); break;
+                case 11: model.set(static_cast<Setting>(below(static_cast<int>(Setting::KeptPicture) + 1)), below(250) - 20); break;
+                default: model.run(static_cast<Command>(below(static_cast<int>(Command::Save) + 1)), time); break;
             }
             const Clip& clip = model.clip();
             CHECK(!clip.frames.empty() && model.current() < clip.frames.size());
@@ -630,9 +878,10 @@ void standsAnyOrder() {
             }
             CHECK(end > 0 && end <= clip.frames.size());
             CHECK(model.kept().first + model.kept().count <= clip.frames.size());
+            CHECK(clip.frames.size() < 4000 && clip.view.colors.isPossible() && clip.view.isPossible({clip.view.width(), clip.view.height()}));
+            CHECK(!model.cropFrame().empty() || model.tool() != Tool::Crop);
             CHECK(!clip.view.crop.empty() && clip.view.crop.right <= Width && clip.view.crop.bottom <= Height);
         }
-        model.run(Command::Done, time);
         while (isOn(model, Command::Undo)) {
             model.run(Command::Undo, time);
         }
@@ -649,12 +898,23 @@ int main() {
     changesHowLongFramesShow();
     nudgesInOneStep();
     changesTheSpeedOfAllOfIt();
+    limitsTheFrameRate();
     playsAtTheRightTimes();
+    playsWithAnyTool();
     trimsBothEnds();
+    cutsCopiesAndPastes();
+    deletesOnOneSide();
+    reverses();
+    deletesWhatDoesNotMove();
     crops();
+    cropsWithWhateverComesNext();
+    changesTheSize();
+    changesTheColors();
     neverLosesTheCropFrame();
     freezesStrokeByStroke();
     blursAPlaceInAllFrames();
+    fillsAPlaceWithAColor();
+    paintsWhereItIsMeant();
     blursOnlyTheChosenFrames();
     hidesNothingOnAFullDisk();
     showsWhatChanged();

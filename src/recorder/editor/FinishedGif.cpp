@@ -42,7 +42,7 @@ bool copy(const std::filesystem::path& from, gif::GifSink& to, const std::stop_t
 
 FinishedGif::FinishedGif(Clip recorded, std::uint64_t recordedBytes, NewFile newFile, gif::EncodingThreads& threads,
                          std::function<void()> changed, std::chrono::milliseconds wait, std::function<void()> prepare,
-                         std::filesystem::path file)
+                         std::filesystem::path file, std::vector<std::uint64_t> frameBytes)
     : recorded_(std::move(recorded)),
       recordedBytes_(recordedBytes),
       newFile_(std::move(newFile)),
@@ -52,6 +52,8 @@ FinishedGif::FinishedGif(Clip recorded, std::uint64_t recordedBytes, NewFile new
       file_(std::move(file)),
       latest_(recorded_),
       lastBytes_(recordedBytes),
+      recordedGif_(std::make_shared<const Known>(Known{.clip = recorded_, .written = {.frameBytes = std::move(frameBytes), .palette = {}}})),
+      known_(recordedGif_),
       wait_(wait) {
     worker_ = std::jthread([this, prepare = std::move(prepare)](const std::stop_token& stop) {
         if (prepare) {
@@ -75,6 +77,9 @@ void FinishedGif::follow(const Clip& clip) {
         }
         latest_ = clip;
         ++changes_;
+        if (clip == recorded_) {
+            known_ = recordedGif_;
+        }
         stopUnlessWanted(clip);
     }
     wake_.notify_all();
@@ -88,6 +93,11 @@ FinishedGif::Size FinishedGif::size() {
     }
     const bool isRight = isKnown(latest_) && !finished_->failure;
     return {.bytes = isRight ? finished_->bytes : lastBytes_, .isOld = !isRight};
+}
+
+std::shared_ptr<const FinishedGif::Known> FinishedGif::known() {
+    const std::scoped_lock lock(mutex_);
+    return known_;
 }
 
 void FinishedGif::recordedIsReplaced() {
@@ -120,7 +130,7 @@ bool FinishedGif::isKnown(const Clip& clip) const {
 // by now.
 std::optional<FinishedGif::Result> FinishedGif::takeFinished(const Clip& clip) {
     if (clip == recorded_ && !isReplaced_) {
-        return Result{.clip = clip, .file = nullptr, .bytes = recordedBytes_, .failure = nullptr};
+        return Result{.clip = clip, .file = nullptr, .bytes = recordedBytes_, .failure = nullptr, .written = recordedGif_->written};
     }
     if (!finished_ || finished_->clip != clip || !finished_->file) {
         return std::nullopt;
@@ -155,6 +165,7 @@ void FinishedGif::work(const std::stop_token& stop) {
         }
         if (!result->failure) {
             lastBytes_ = result->bytes;
+            known_ = std::make_shared<const Known>(Known{.clip = result->clip, .written = result->written});
         }
         finished_ = std::move(result);
         // The first one who asked gets the file.
@@ -201,14 +212,17 @@ std::optional<FinishedGif::Result> FinishedGif::write(const Clip& clip, const st
             if (Counted counted(*same); copy(file_, counted, stop)) {
                 result.file = std::move(same);
                 result.bytes = counted.bytes();
+                result.written = recordedGif_->written;
                 return result;
             }
         }
         std::shared_ptr<NewGif> file = newFile_();
         Counted counted(*file);
-        if (!writeGif(clip, counted, threads_, stop)) {
+        std::optional<WrittenGif> written = writeGif(clip, counted, threads_, stop);
+        if (!written) {
             return std::nullopt;
         }
+        result.written = std::move(*written);
         result.file = std::move(file);
         result.bytes = counted.bytes();
     } catch (...) {  // the window says that it couldn't be saved

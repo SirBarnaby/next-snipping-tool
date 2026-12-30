@@ -1,6 +1,7 @@
 #pragma once
 
 #include "recorder/editor/EditorModel.h"
+#include "recorder/editor/FrameSizes.h"
 #include "recorder/editor/PictureMaker.h"
 #include "recorder/editor/Places.h"
 #include "recorder/editor/window/Xaml.h"
@@ -19,13 +20,22 @@ namespace snip::recorder::editor {
 // sides. Only what is in view, and a little around it, has a picture.
 class FrameStrip {
 public:
-    // Works on the parts of the window named in Markup.h.
-    FrameStrip(const xaml::FrameworkElement& window, EditorModel& model, Change change, const Later& later);
+    // Of the small pictures, in percent.
+    static constexpr int SmallestSize = 60;
+    static constexpr int LargestSize = 300;
+
+    // How high all of it is to begin with, for a text size in percent.
+    [[nodiscard]] static double heightFor(int textPercent) noexcept { return measuresFor(100, textPercent).height + ScrollBar; }
+
+    // Works on the parts of the window named in Markup.h. `sizes` are of the clip that the model has.
+    FrameStrip(const xaml::FrameworkElement& window, EditorModel& model, const FrameSizes& sizes, Change change, const Later& later);
     FrameStrip(const FrameStrip&) = delete;
     FrameStrip& operator=(const FrameStrip&) = delete;
 
     // Told of a click beside the frames, where few of them leave room.
     void onClickBeside(std::function<void()> clicked) { clickedBeside_ = std::move(clicked); }
+    // Told where the menu for the chosen frames is wanted, on this element.
+    void onMenu(std::function<void(const xaml::UIElement& on, winrt::Windows::Foundation::Point at)> wanted) { menuWanted_ = std::move(wanted); }
 
     // Shows what the model says now.
     void refresh();
@@ -33,6 +43,11 @@ public:
     void follow();
     // How large a pixel is has changed, or the text that Windows shows, in percent.
     void fit(int textPercent);
+    // The size of the small pictures, in percent.
+    [[nodiscard]] int size() const noexcept { return size_; }
+    void setSize(int percent);
+    // Something else is known about the sizes of the frames.
+    void showSizes() { fillAll(); }
 
     // One step with the arrow keys on an end that has the focus. False if none has.
     bool moveEnd(int by);
@@ -43,6 +58,8 @@ public:
     // Goes from the frames to their ends and back, which a list doesn't do by itself. False if
     // there is nothing further in that direction.
     bool moveFocus(bool back);
+    // Goes to the frame that shows. False if there is none yet.
+    bool focusFrame();
     // Whether the focus is on a frame, whose name Narrator reads by itself.
     [[nodiscard]] bool isAtFrame() const { return focusedFrame().has_value(); }
     [[nodiscard]] bool hasFocus() const { return isAtFrame() || focusedEnd(); }
@@ -55,11 +72,22 @@ private:
     using Item = xaml::Controls::Primitives::SelectorItem;
     using Thumb = xaml::Controls::Primitives::Thumb;
 
+    // Of one frame in the strip.
+    struct Measures {
+        double picture = 0;  // its height
+        double width = 0;    // of all of it
+        double height = 0;
+    };
+    static constexpr double ScrollBar = 14;
+    [[nodiscard]] static Measures measuresFor(int size, int textPercent) noexcept;
+
     void bindList();
+    void bindMenu();
     void bindEnd(TrimEnd end);
 
     void setCount(std::size_t count);
     void fill(const Item& item, std::size_t frame);
+    void fillSize(const xaml::Controls::Grid& parts, std::size_t frame) const;
     void showPicture(const Item& item, std::size_t frame);
     void fillAll();
     void wantPictures();
@@ -83,9 +111,14 @@ private:
     [[nodiscard]] std::optional<TrimEnd> focusedEnd() const;
 
     EditorModel& model_;
+    const FrameSizes& sizes_;
     Change change_;
     Later later_;
     std::function<void()> clickedBeside_;
+    std::function<void(const xaml::UIElement&, winrt::Windows::Foundation::Point)> menuWanted_;
+    int size_ = 100;
+    int textPercent_ = 100;
+    Measures measures_ = measuresFor(100, 100);
 
     xaml::Controls::Grid row_;
     xaml::Controls::ListView list_;
@@ -96,7 +129,7 @@ private:
     xaml::Shapes::Rectangle cutBefore_;
     xaml::Shapes::Rectangle cutAfter_;
     xaml::Shapes::Rectangle heldEnd_;
-    xaml::Shapes::Rectangle playing_;
+    xaml::Shapes::Rectangle current_;
 
     winrt::Windows::Foundation::Collections::IObservableVector<winrt::Windows::Foundation::IInspectable> items_{nullptr};
     std::unordered_map<void*, PictureMaker::Picture> shown_;  // by the list's item

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace std::chrono_literals;
 using namespace snip::test;
@@ -23,6 +24,10 @@ namespace {
 class FakeWindow final : public EditorLife::Window {
 public:
     void askToSave() override { ++asked; }
+    std::optional<std::wstring> choosePlace(const std::wstring& place) override {
+        placesBefore.push_back(place);
+        return chosen;
+    }
     void hide() override { isShown = false; }
     void freeze() override { isFrozen = true; }
     void show() override {
@@ -38,18 +43,20 @@ public:
     bool isFrozen = false;
     bool hasEnded = false;
     int asked = 0;
+    std::optional<std::wstring> chosen = L"chosen.gif";  // nothing if that window is canceled
+    std::vector<std::wstring> placesBefore;
     int shown = 0;  // again
     int told = 0;
     int copied = 0;
 };
 
 struct Editor {
-    Editor()
+    explicit Editor(const std::wstring& place = L"first.gif")
         : gif(clip, 777, [this] { return std::make_shared<Files::File>(files, ++files->made); }, threads, [] {}, 1ms),
           life(model,
                {.recording = 42,
                 .recorded = clip,
-                .saved = {.place = L"first.gif", .stamp = 1},
+                .saved = {.place = place, .stamp = 1},
                 .later = clock.later()},
                gif, app, window) {}
 
@@ -67,7 +74,7 @@ struct Editor {
     void lose(Task task, SaveFailure why) {
         life.hear({.what = What::GifNotSaved, .recording = 42, .why = why, .isCopy = task == Task::Copy, .isLost = true});
     }
-    void edit() { model.setDelay(*model.delay() + Hundredths{1}); }
+    void edit() { model.nudge(Setting::Delay, 1); }
     void closeAndSave() {
         life.close();
         life.answered(Answer::Save);
@@ -104,6 +111,34 @@ void asksAboutChanges() {
     editor.life.close();
     editor.life.answered(Answer::DontSave);
     CHECK(editor.window.asked == 2 && editor.window.hasEnded && editor.app.sent.empty());
+}
+
+// Only Windows' own window knows where, if the GIF was never saved.
+void asksForAPlace() {
+    Editor editor(L"");
+    CHECK(editor.life.canSave());
+    editor.window.chosen.reset();
+    editor.life.save();
+    CHECK(editor.window.placesBefore == std::vector<std::wstring>{L""} && !editor.life.isBusy());
+    editor.edit();
+    editor.closeAndSave();  // and it is closed without a place either
+    CHECK(editor.window.placesBefore.size() == 2 && editor.window.isShown && !editor.window.hasEnded);
+    editor.window.chosen = L"D:\\one.gif";
+    editor.life.save();
+    CHECK(editor.untilSent(1) && editor.app.sent[0].target == L"D:\\one.gif");
+    editor.life.save();  // it is on its way
+    editor.hear(What::GifSaved);
+    CHECK(editor.window.placesBefore.size() == 3 && !editor.model.hasUnsavedChanges() && !editor.life.canSave());
+    editor.life.saveAs();  // always asks, and begins beside the file that is there
+    CHECK(editor.window.placesBefore.back() == L"saved.gif" && editor.untilSent(2) && editor.app.sent[1].target == L"D:\\one.gif");
+
+    Editor closed(L"");
+    closed.edit();
+    closed.closeAndSave();
+    CHECK(closed.window.placesBefore.size() == 1 && !closed.window.isShown);
+    CHECK(closed.untilSent(1) && closed.app.sent[0].target == L"chosen.gif");
+    closed.hear(What::GifSaved);
+    CHECK(closed.window.hasEnded && closed.app.sent.size() == 1);
 }
 
 void savesHiddenAndEnds() {
@@ -443,6 +478,7 @@ int main() {
     closesAtOnceWithoutChanges();
     asksAboutChanges();
     savesHiddenAndEnds();
+    asksForAPlace();
     staysWhenTheAppHasNoRoom();
     holdsUpWindowsWhileChangesWouldBeLost();
     asksNothingWhileTheClipIsBeingSaved();

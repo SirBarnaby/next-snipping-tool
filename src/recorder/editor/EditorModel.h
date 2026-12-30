@@ -2,52 +2,21 @@
 
 #include "core/CropFrame.h"
 #include "recorder/Clip.h"
+#include "recorder/Color.h"
 #include "recorder/EditHistory.h"
 #include "recorder/Hundredths.h"
 #include "recorder/Mask.h"
+#include "recorder/editor/EditorTools.h"
 #include "recorder/editor/Player.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <utility>
 #include <vector>
 
 namespace snip::recorder::editor {
 
-enum class Command {
-    Undo,
-    Redo,
-    Delete,
-    Crop,
-    Resize,
-    Freeze,
-    Blur,
-    ShowPointer,
-    ShowChanges,
-    DeleteEveryOther,
-    Speed,
-    PlayBackAndForth,
-    Copy,
-    Save,
-    PreviousFrame,
-    Play,
-    NextFrame,
-    Done,    // ends cropping, freezing or blurring
-    Cancel,  // the same, but takes back what was done. Redo brings it again
-};
-
-// How a command looks at the moment.
-struct CommandLook {
-    std::wstring words;  // on the button, or its tooltip
-    std::wstring name;   // what Narrator says
-    bool isOn = false;   // if not, it can't be used now
-    bool isChecked = false;
-};
-
-enum class Mode { Usual, Cropping, Freezing, Blurring };
 enum class TrimEnd { Start, End };
 
 // Everything the frame editor knows and does, apart from its window. For one thread at a time.
@@ -55,44 +24,50 @@ class EditorModel {
 public:
     using Time = Player::Time;
 
-    static constexpr std::array<std::uint32_t, 4> Percents = {100, 75, 50, 25};
-    static constexpr std::array<std::uint32_t, 4> Speeds = {50, 75, 150, 200};  // in percent of now
-    static constexpr int SmallestBrush = 4;
-    static constexpr int LargestBrush = 200;
-
     // The clip needs at least one frame. If it was edited and saved before, that is where this goes
     // on, and one step back is all that was recorded.
     explicit EditorModel(const Clip& recorded, const std::optional<Clip>& edited = std::nullopt);
 
     [[nodiscard]] const Clip& clip() const noexcept { return history_.now(); }
-    [[nodiscard]] Mode mode() const noexcept { return mode_; }
 
     // ---- Commands ----
 
     [[nodiscard]] CommandLook look(Command command) const;
-    // Does nothing if the command is off. Copy and Save are up to the window.
+    // Does nothing if the command is off, or up to the window.
     void run(Command command, Time now);
-    void resize(std::uint32_t percent);
-    void changeSpeed(std::uint32_t percent);
+
+    // ---- Settings ----
+
+    // Nothing if the chosen frames differ in it.
+    [[nodiscard]] std::optional<std::int32_t> value(Setting setting) const;
+    [[nodiscard]] Limits limits(Setting setting) const;
+    [[nodiscard]] bool isOn(Setting setting) const;
+    // Anything outside the limits becomes the closest that is possible. The same setting several times
+    // in a row is one step, as when a slider is dragged.
+    void set(Setting setting, std::int32_t value);
+    void nudge(Setting setting, std::int32_t by);
+    // The slider was let go, so what comes next is another step.
+    void settle() noexcept { adjusting_.reset(); }
+
+    // ---- Tools ----
+
+    [[nodiscard]] Tool tool() const noexcept { return tool_; }
+    [[nodiscard]] CommandLook look(Tool tool) const;
+    void choose(Tool tool);
+    // For Fill.
+    [[nodiscard]] Rgb color() const noexcept { return color_; }
+    void setColor(Rgb color) noexcept { color_ = color; }
 
     // ---- Frames ----
 
     [[nodiscard]] std::size_t current() const noexcept { return choice_.current; }  // the one that shows
     // In order, with a gap between any two. Never empty.
     [[nodiscard]] const std::vector<FrameRange>& selection() const noexcept { return choice_.selection; }
-    [[nodiscard]] std::size_t selectedCount() const noexcept;
+    [[nodiscard]] std::size_t selectedCount() const noexcept { return choice_.count(); }
     // With `extends` everything from where the selection began, as with Shift.
     void select(std::size_t frame, bool extends = false);
     // Any frames, as with Ctrl. `current` counts if there are none.
     void choose(std::vector<FrameRange> frames, std::size_t current);
-    void selectAll();
-
-    // How long each chosen frame shows, or nothing if they differ.
-    [[nodiscard]] std::optional<Hundredths> delay() const;
-    // Anything shorter or longer than a GIF can hold becomes the closest that it can.
-    void setDelay(Hundredths delay);
-    // A little longer or shorter than the current frame. Several of these in a row are one step.
-    void nudgeDelay(Hundredths by);
 
     // ---- Playing ----
 
@@ -109,19 +84,19 @@ public:
     [[nodiscard]] FrameRange kept() const noexcept;
     [[nodiscard]] bool isTrimming() const noexcept { return kept().count != clip().frames.size(); }
 
-    // ---- Crop: in pixels of the recorded picture, which shows as a whole meanwhile ----
+    // ---- Crop: in pixels of the recorded picture, which shows as a whole meanwhile. It counts with
+    //      ApplyCrop, and with everything else that changes the clip or chooses another tool ----
 
     [[nodiscard]] const Area& cropFrame() const noexcept { return cropFrame_; }
-    void setCropFrame(const Area& frame);
+    [[nodiscard]] bool hasCropToApply() const noexcept { return tool_ == Tool::Crop && cropFrame_ != clip().view.crop; }
     void dragCrop(const Area& from, CropGrip grip, int right, int down);
+    void applyCrop();
 
-    // ---- Freeze and Blur: a stroke, or a place that was dragged, counts when it is let go ----
+    // ---- Freeze, Blur and Fill: a stroke, or a place that was dragged, counts when it is let go ----
 
-    // With one frame chosen, as when nobody has chosen any, it is for the whole GIF. Freeze keeps the
-    // picture that shows then, and with several what was there before them.
+    // With one frame chosen, as when nobody has chosen any, it is for the whole GIF, unless they say
+    // otherwise.
     [[nodiscard]] bool isForAll() const noexcept { return choice_.isForAll; }
-    [[nodiscard]] int brushSize() const noexcept { return brushSize_; }
-    void setBrushSize(int size) noexcept;
     void beginStroke(Mask::Point at);
     void moveStroke(Mask::Point to);
     void endStroke(bool counts, std::uint64_t chance = 0);  // see Blur
@@ -130,7 +105,7 @@ public:
     // What would be hidden if it were let go now. Nothing if nobody drags, or not far enough to mean it.
     [[nodiscard]] std::optional<Area> hiding() const noexcept;
     [[nodiscard]] bool isDragging() const noexcept { return stroke_ || hidesFrom_; }
-    [[nodiscard]] bool isPainting() const noexcept { return mode_ == Mode::Freezing || mode_ == Mode::Blurring; }
+    [[nodiscard]] bool isPainting() const noexcept { return tool_ == Tool::Freeze || tool_ == Tool::Blur || tool_ == Tool::Fill; }
 
     // ---- What shows ----
 
@@ -141,50 +116,76 @@ public:
     // ---- Saving ----
 
     // Whether the clip is another one than what was saved last, or recorded.
-    [[nodiscard]] bool hasUnsavedChanges() const { return clip() != saved_; }
+    [[nodiscard]] bool hasUnsavedChanges() const { return hasCropToApply() || clip() != saved_; }
     void markSaved(const Clip& saved) { saved_ = saved; }
 
 private:
-    [[nodiscard]] bool isOn(Command command) const;
-    [[nodiscard]] bool isChecked(Command command) const;
-
-    // `edit` changes a copy of the clip, which becomes the next step.
-    template <typename Edit>
-    void change(const Edit& edit);
-    void freeze(const Mask& painted);
-    void hide(const Area& area, std::uint64_t chance);
-    void setDelayIn(Clip& clip, Hundredths delay) const;
-    void leaveOff() noexcept;
-    void step(std::ptrdiff_t by);
-    void keepSelectionInside() noexcept;
-    void beginMode(Mode mode);
-    void endMode(bool counts);
-
-    EditHistory history_;
-    Clip saved_;
-    Mode mode_ = Mode::Usual;
-    Player player_;
     struct Choice {
         std::size_t current = 0;
         std::size_t anchor = 0;  // where the selection began
         std::vector<FrameRange> selection{FrameRange{}};
-        bool isForAll = true;  // as it was meant when the mode began, also if several have become one since
+        bool isForAll = true;  // stays as it was meant, also if several have become one
+
+        [[nodiscard]] std::size_t count() const noexcept;
+        void choose(FrameRange range) noexcept;
+        // Only those that have stayed, as they are counted now. For one that hasn't, the one that took its time.
+        void follow(const std::vector<std::size_t>& stayed) noexcept;
+        void keepInside(std::size_t frames) noexcept;
     };
+    enum class Playing { Ends, GoesOn };
+
+    [[nodiscard]] bool isOn(Command command) const;
+    [[nodiscard]] bool isOn(Tool tool) const noexcept;
+    [[nodiscard]] bool isChecked(Command command) const;
+    [[nodiscard]] FrameRange all() const noexcept { return {.first = 0, .count = clip().frames.size()}; }
+    // The chosen frames if there are several, and otherwise all.
+    [[nodiscard]] std::vector<FrameRange> severalOrAll() const;
+    [[nodiscard]] std::vector<ClipFrame> framesIn(const std::vector<FrameRange>& ranges) const;
+
+    // `edit` changes a copy of the clip and of the choice, which become the next step.
+    template <typename Edit>
+    void change(const Edit& edit, Playing playing = Playing::Ends);
+    // The same, but takes the place of the last step if that was one of this setting.
+    template <typename Edit>
+    void adjust(Setting setting, const Edit& edit);
+    void take(Clip next, Choice choice, bool amends, Playing playing);
+    void editFrames(Command command);
+    void removeChosen();
+    void insert(std::size_t place, const std::vector<ClipFrame>& frames);
+    void toggle(Command command);
+    void move(Command command, Time now);
+    void setInView(Setting setting, std::int32_t value);
+    void setColors(Setting setting, std::int32_t value);
+    void setCrop(Setting setting, std::int32_t value);
+    void undo();
+    void redo();
+    void freeze(const Mask& painted);
+    void hide(const Area& area, const Cover& cover);
+    void leaveOff() noexcept;
+    void isMeantFor(Choice& choice) const noexcept;
+
+    EditHistory history_;
+    // What was chosen before and after each step.
+    std::vector<std::pair<Choice, Choice>> choices_;
+    Clip saved_;
+    Tool tool_ = Tool::Select;
+    Player player_;
     Choice choice_;
+    std::vector<ClipFrame> copied_;
     bool showsChanges_ = false;
+    bool keepsShape_ = true;
     std::optional<FrameRange> trim_;
-    bool isNudging_ = false;  // the last step was one of nudgeDelay()
+    std::optional<Setting> adjusting_;  // the last step was of this one
 
     Area cropFrame_;
-    int brushSize_ = 40;
+    int brush_ = 40;
+    KeptPicture keptPicture_ = KeptPicture::Before;
+    bool isOneForAll_ = true;  // see isForAll()
+    bool areSeveralForAll_ = false;
+    Rgb color_ = 0;
     std::optional<Mask> stroke_;
     Mask::Point strokeAt_;
     std::optional<Mask::Point> hidesFrom_;  // to strokeAt_
-    // Steps since freezing or blurring began: those that count now, and those that can be done again.
-    std::size_t strokes_ = 0;
-    std::size_t strokesUndone_ = 0;
-    // Blurring can make fewer frames, so for each of these steps what was chosen before and after it.
-    std::vector<std::pair<Choice, Choice>> choices_;
 };
 
 }  // namespace snip::recorder::editor

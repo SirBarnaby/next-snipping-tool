@@ -65,7 +65,7 @@ public:
         // Has something done on the thread of the desk, a little later. Comes from any thread.
         std::function<void(std::function<void()>)> later;
         // What the app gets with a GIF, so that Edit goes on from this clip the next time.
-        std::function<Offer(const Clip& clip, std::uint64_t gifBytes)> offer = {};
+        std::function<Offer(const Clip& clip, std::uint64_t gifBytes, const std::vector<std::uint64_t>& frameBytes)> offer = {};
     };
 
     // `tell` hears how it went. A save that failed can still succeed afterwards, when the app has
@@ -76,6 +76,8 @@ public:
 
     // For Task::Complain there is `why`.
     void ask(Task task, const Clip& clip, std::optional<SaveFailure> why = std::nullopt);
+    // Saves it as this file, which is the one of this GIF from then on. The person has chosen it.
+    void saveAs(const Clip& clip, const std::wstring& target);
     // An answer of the app.
     void hear(const link::Message& message);
     // Goes on with what is waiting. Call it again at the time it returns, if any.
@@ -83,6 +85,8 @@ public:
 
     // Where the app has the GIF.
     [[nodiscard]] const link::Message::Saved& saved() const noexcept { return setup_.saved; }
+    // It has a file, or will have the one that was chosen.
+    [[nodiscard]] bool hasPlace() const noexcept { return !target_.empty() || !setup_.saved.place.empty(); }
     [[nodiscard]] bool isBusy() const noexcept { return !jobs_.empty(); }
     // Whether that clip is on its way, and nothing newer that would be saved over it.
     [[nodiscard]] bool isSaving(const Clip& clip) const;
@@ -101,10 +105,12 @@ private:
         Task task;
         Clip clip;
         std::optional<SaveFailure> why;
+        std::wstring target = {};  // empty if it goes where it is
         State state = State::New;
         std::shared_ptr<NewGif> file;  // null if the app has the GIF already
         std::wstring path;
         std::uint64_t bytes = 0;
+        std::vector<std::uint64_t> frameBytes = {};
         int refusals = 0;
         std::optional<Time> started;  // when the app was started for this
         Time next{0};                 // when to do something again. At once, to begin with
@@ -112,6 +118,7 @@ private:
         bool isKept = false;  // the app would have said by now if it weren't
     };
 
+    void add(Job job);
     void begin(Job& job);
     void take(const FinishedGif::Result& result);
     void reach(Job& job, Time now);
@@ -125,6 +132,7 @@ private:
     std::function<void(const Outcome&)> tell_;
     std::optional<Clip> appHas_;  // the clip whose GIF the app has at setup_.saved
     std::optional<Clip> refused_;  // what the app has but couldn't save yet
+    std::wstring target_;          // where it is to go, until the app says that it is there
     std::deque<Job> jobs_;         // the first one is being done
     std::shared_ptr<int> alive_ = std::make_shared<int>();
 };

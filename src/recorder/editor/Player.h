@@ -16,6 +16,9 @@ public:
 
     // Begins with that frame, which is a place in the clip's frames.
     void start(const Clip& clip, std::size_t frame, Time now);
+    // The clip is another one now, and so are its times. The frame that shows has been there as long as
+    // before. Needs to be playing.
+    void goOn(const Clip& clip, std::size_t frame) { start(clip, frame, since_); }
     void stop() noexcept { steps_.clear(); }
     [[nodiscard]] bool isPlaying() const noexcept { return !steps_.empty(); }
 

@@ -111,6 +111,7 @@ public:
     [[nodiscard]] std::optional<RecordingEnd> ending();
     [[nodiscard]] bool isCanceled();
     [[nodiscard]] Hundredths length();  // of the GIF so far
+    [[nodiscard]] std::vector<std::uint64_t> frameBytes() { return pipeline_.frameBytes(); }  // see RecordingPipeline
     [[nodiscard]] Effort effort();
 
 private:

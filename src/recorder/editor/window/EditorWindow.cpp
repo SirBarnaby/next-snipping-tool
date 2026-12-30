@@ -1,15 +1,18 @@
 #include "recorder/editor/window/EditorWindow.h"
 
+#include "core/FileNames.h"
 #include "recorder/Background.h"
 #include "recorder/DecimalPoint.h"
+#include "recorder/FrameRenderer.h"
 #include "recorder/KnownFailure.h"
+#include "recorder/editor/EditorKeys.h"
+#include "recorder/editor/window/Dense.h"
 #include "recorder/editor/window/Markup.h"
 #include "text/Text.h"
 #include "win/Clock.h"
 #include "win/EvenIfItFails.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <limits>
 #include <system_error>
@@ -21,58 +24,23 @@ namespace {
 
 using controls::isDown;
 using winrt::Windows::System::VirtualKey;
+using xaml::Controls::TextBlock;
 using namespace std::chrono_literals;
 
 // More of them would each hold pictures of the whole screen, and hardly be quicker.
 constexpr std::size_t MostThreads = 8;
 constexpr auto BeforeProgress = 500ms;  // nobody has to read about what is over at once
 constexpr auto CopiedShows = 2s;
+constexpr double KeyMoves = 48;  // the picture, with an arrow key
 
-// What is behind a button in the markup.
-struct NamedCommand {
-    const wchar_t* name;
-    Command command;
-    std::optional<Text> key;  // for the tooltip
-    const wchar_t* letter = nullptr;  // the same, with Ctrl
-};
-constexpr NamedCommand Commands[] = {
-    {L"Undo", Command::Undo, std::nullopt, L"Z"},
-    {L"Redo", Command::Redo, std::nullopt, L"Y"},
-    {L"ModeUndo", Command::Undo, std::nullopt, L"Z"},
-    {L"ModeRedo", Command::Redo, std::nullopt, L"Y"},
-    {L"Delete", Command::Delete, Text::Delete},
-    {L"Crop", Command::Crop},
-    {L"Resize", Command::Resize},
-    {L"Freeze", Command::Freeze},
-    {L"Blur", Command::Blur},
-    {L"ShowPointer", Command::ShowPointer},
-    {L"ShowChanges", Command::ShowChanges},
-    {L"DeleteEveryOther", Command::DeleteEveryOther},
-    {L"Speed", Command::Speed},
-    {L"PlayBackAndForth", Command::PlayBackAndForth},
-    {L"Copy", Command::Copy, std::nullopt, L"C"},
-    {L"Save", Command::Save, std::nullopt, L"S"},
-    {L"Done", Command::Done, Text::EnterKey},
-    {L"Cancel", Command::Cancel, Text::EscKey},
-    {L"PreviousFrame", Command::PreviousFrame, Text::LeftKey},
-    {L"Play", Command::Play, Text::SpaceKey},
-    {L"NextFrame", Command::NextFrame, Text::RightKey},
-};
-
-std::wstring keyOf(const NamedCommand& command) {
-    if (command.letter) {
-        return text(Text::CtrlKey, {command.letter});
-    }
-    return command.key ? std::wstring(text(*command.key)) : std::wstring{};
-}
-
-xaml::Controls::Grid load(const wchar_t* markup) {
-    return xaml::Markup::XamlReader::Load(markup).as<xaml::Controls::Grid>();
-}
+// The parts of the window that F6 goes through.
+constexpr const wchar_t* Regions[] = {L"CommandRow", L"OptionsRow", L"ToolsPlace", L"PicturePlace", L"Panel", L"PlayingRow", L"StripRow", L"StatusRow"};
 
 winrt::Windows::Foundation::TimeSpan asTimeSpan(std::chrono::nanoseconds time) {
     return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(time);
 }
+
+bool isArrow(VirtualKey key) { return key >= VirtualKey::Left && key <= VirtualKey::Down; }
 
 }  // namespace
 
@@ -84,15 +52,15 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
     : ownWindow_(window ? std::move(window)
                         : std::make_unique<controls::ControlsWindow>(options(setup.recording.saved.place, setup.unseen))),
       window_(*ownWindow_),
-      content_(load(WindowMarkup)),
-      sizes_(part<xaml::Controls::MenuFlyout>(content_, L"Sizes")),
-      speeds_(part<xaml::Controls::MenuFlyout>(content_, L"Speeds")),
+      content_(xaml::Markup::XamlReader::Load(windowMarkup()).as<xaml::Controls::Grid>()),
+      doors_(setup.doors),
+      recordedBytes_(setup.recording.gifBytes),
       model_(setup.recording.clip, setup.recording.edited),
       threads_(std::min(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), MostThreads),
                [this] { background_.join(); }),
       gif_(setup.recording.latest(), setup.recording.gifBytes, setup.newFile, threads_,
            [this] { inbox_.add([this] { showFinished(); }); }, FinishedGif::ShortestWait, [this] { background_.join(); },
-           setup.file),
+           setup.file, setup.recording.frameBytes),
       life_(model_,
             {.recording = setup.recording.number,
              .recorded = setup.recording.latest(),
@@ -107,25 +75,38 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
                  },
              .offer = setup.offer},
             gif_, app, *this),
+      // Not from inside the question, since Windows' own window for files can open now.
       question_(window_, std::wstring(text(Text::SaveChangesQuestion)),
                 [this](EditorLife::Answer answer) {
-                    life_.answered(answer);
-                    goOnSoon();
+                    inbox_.add([this, answer] {
+                        life_.answered(answer);
+                        goOn();
+                    });
                 }),
-      picture_(content_, model_, [this](const auto& how) { change(how); }, later()),
-      strip_(content_, model_,
+      textPercent_(setup.textPercent),
+      picture_(content_, model_, pictureDoors()),
+      strip_(content_, model_, sizes_,
              [this](const auto& how) {
-                 takeDelay();  // it was typed for the frames that were chosen until now
+                 boxes_.settle();  // it was typed for the frames that were chosen until now
                  change(how);
              },
              later()),
-      textPercent_(setup.textPercent) {
+      boxes_(content_, window_, model_, [this](const auto& how) { change(how); }, [this] { leave(); }),
+      options_(content_, window_, model_, picture_,
+               [this](const auto& how) {
+                   settle();
+                   change(how);
+               },
+               [this] { leave(); }),
+      menu_(model_, window_.isUnseen(),
+            [this](const auto& how) {
+                settle();
+                change(how);
+            },
+            [this](Command command) { run(command); }) {
     bindCommands();
     bindKeys();
-    bindDelay();
-    bindModes();
-    bindSizes();
-    bindSpeeds();
+    bindStrip();
     bindWords();
     bindWindow();
     window_.setContent(content_);
@@ -149,12 +130,26 @@ Later EditorWindow::later() {
     return [this](std::function<void()> what) { inbox_.add(std::move(what)); };
 }
 
+PictureView::Doors EditorWindow::pictureDoors() {
+    return {.change = [this](const auto& how) { change(how); },
+            .later = later(),
+            .looked =
+                [this] {
+                    showPointed();
+                    options_.showZoom();
+                },
+            .picked = [this](Rgb color) { takeColor(color); },
+            .menu = [this](winrt::Windows::Foundation::Point at) { menu_.open(content_, content_.TransformToVisual(nullptr).Inverse().TransformPoint(at)); },
+            .written = [this] { return gif_.known(); }};
+}
+
 void EditorWindow::change(const std::function<void()>& how) {
     ownProblem_.reset();
     try {
         how();
-    } catch (const std::exception&) {  // only these two need new room on the disk
-        const Text what = model_.mode() == Mode::Blurring ? Text::CouldNotBlur : Text::CouldNotFreeze;
+    } catch (const std::exception&) {  // only these need new room on the disk
+        const Tool tool = model_.tool();
+        const Text what = tool == Tool::Blur ? Text::CouldNotBlur : tool == Tool::Fill ? Text::CouldNotFill : Text::CouldNotFreeze;
         ownProblem_ = problemWords(what, knownFailure(std::current_exception()));
     }
     refresh();
@@ -163,20 +158,21 @@ void EditorWindow::change(const std::function<void()>& how) {
 // ---- What the person does ----
 
 void EditorWindow::bindCommands() {
-    for (const NamedCommand& each : Commands) {
-        const auto control = part<xaml::Controls::Control>(content_, each.name);
-        buttons_.push_back({.command = each.command, .control = control, .key = keyOf(each)});
-        if (each.command != Command::Resize && each.command != Command::Speed) {  // those open a list
-            control.as<xaml::Controls::Primitives::ButtonBase>().Click(
-                [this, command = each.command](const auto&, const auto&) { run(command); });
-        }
+    for (const auto& [command, name] : commandParts()) {
+        const auto control = part<xaml::Controls::Primitives::ButtonBase>(content_, name);
+        const auto words = content_.FindName(std::wstring(name) + L"Words").try_as<TextBlock>();
+        AutomationProperties::SetAcceleratorKey(control, keyWords(command));
+        control.Click([this, which = command](const auto&, const auto&) { run(which); });
+        buttons_.push_back({.command = command, .control = control, .words = words});
+    }
+    for (const wchar_t* const name : {L"Sharp", L"OnlyChosen"}) {
+        makeDense(part<xaml::Controls::CheckBox>(content_, name));
     }
 }
 
 void EditorWindow::bindKeys() {
     content_.KeyDown([this](const auto&, const auto& key) { hearKey(key); });
     window_.onKey([this](const auto& key) { hearKey(key); });
-    strip_.onClickBeside([this] { picture_.focus(); });
     // The list has uses of its own for these, but here they mean something else.
     part<xaml::UIElement>(content_, L"Strip").PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
         const VirtualKey pressed = key.Key();
@@ -188,73 +184,33 @@ void EditorWindow::bindKeys() {
     });
 }
 
-void EditorWindow::bindDelay() {
-    const auto delay = part<xaml::Controls::TextBox>(content_, L"Delay");
-    part<xaml::Controls::TextBlock>(content_, L"DelayWords").Text(text(Text::ShownFor));
-    AutomationProperties::SetName(delay, text(Text::ShownFor));
-    window_.setTip(delay, std::wstring(text(Text::ShownFor)));
-    delay.LostFocus([this](const auto&, const auto&) { takeDelay(); });
-    delay.GotFocus([this, delay](const auto&, const auto&) {
-        if (model_.isPlaying()) {
-            run(Command::Play);  // or the time would be for whichever frame shows at that moment
-        }
-        delay.SelectAll();
-    });
-    // Before the box gets them, because it keeps some for itself.
-    delay.PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
-        if (pressInDelay(key.Key())) {
-            key.Handled(true);
-        }
-    });
-    for (const auto& [name, label, by] :
-         {std::tuple(L"Longer", Text::Longer, 1), std::tuple(L"Shorter", Text::Shorter, -1)}) {
-        const auto button = part<xaml::Controls::Primitives::RepeatButton>(content_, name);
-        AutomationProperties::SetName(button, text(label));
-        window_.setTip(button, std::wstring(text(label)));
-        button.Click([this, by](const auto&, const auto&) { nudgeDelay(by); });
-    }
-}
-
-void EditorWindow::bindModes() {
-    const auto size = part<xaml::Controls::Slider>(content_, L"BrushSize");
-    part<xaml::Controls::TextBlock>(content_, L"BrushWords").Text(text(Text::BrushSize));
-    AutomationProperties::SetName(size, text(Text::BrushSize));
-    size.Minimum(EditorModel::SmallestBrush);
-    size.Maximum(EditorModel::LargestBrush);
-    size.Value(model_.brushSize());
-    size.ValueChanged([this](const auto&, const auto& change) {
-        model_.setBrushSize(static_cast<int>(change.NewValue()));
-        picture_.refresh();
-    });
-}
-
-void EditorWindow::bindSizes() {
-    sizes_.ShouldConstrainToRootBounds(window_.isUnseen());  // otherwise it has a window of its own
-    for (const std::uint32_t percent : EditorModel::Percents) {
-        xaml::Controls::ToggleMenuFlyoutItem item;
-        item.Click([this, percent](const auto&, const auto&) {
-            settle();
-            change([&] { model_.resize(percent); });
-        });
-        sizes_.Items().Append(item);
-    }
-}
-
-void EditorWindow::bindSpeeds() {
-    speeds_.ShouldConstrainToRootBounds(window_.isUnseen());
-    for (const std::uint32_t percent : EditorModel::Speeds) {
-        xaml::Controls::MenuFlyoutItem item;
-        item.Click([this, percent](const auto&, const auto&) {
-            settle();
-            change([&] { model_.changeSpeed(percent); });
-        });
-        speeds_.Items().Append(item);
+void EditorWindow::bindStrip() {
+    constexpr int Step = 20;
+    strip_.onClickBeside([this] { leave(); });
+    strip_.onMenu([this](const xaml::UIElement& on, winrt::Windows::Foundation::Point at) { menu_.open(on, at); });
+    const auto name = [this](const xaml::FrameworkElement& control, Text words) {
+        AutomationProperties::SetName(control, text(words));
+        window_.setTip(control, std::wstring(text(words)));
+    };
+    const auto slider = part<xaml::Controls::Slider>(content_, L"StripSize");
+    name(slider, Text::StripSize);
+    slider.Minimum(FrameStrip::SmallestSize);
+    slider.Maximum(FrameStrip::LargestSize);
+    slider.StepFrequency(Step);
+    slider.LargeChange(Step);
+    slider.SmallChange(Step);
+    slider.Value(strip_.size());
+    slider.ValueChanged([this](const auto&, const auto& change) { strip_.setSize(static_cast<int>(change.NewValue())); });
+    makeDense(slider);
+    for (const auto& [part, words, by] : {std::tuple(L"SmallerFrames", Text::SmallerFrames, -Step), std::tuple(L"LargerFrames", Text::LargerFrames, Step)}) {
+        const auto button = editor::part<xaml::Controls::Button>(content_, part);
+        name(button, words);
+        button.Click([this, slider, by](const auto&, const auto&) { slider.Value(strip_.size() + by); });
     }
 }
 
 // What never changes.
 void EditorWindow::bindWords() {
-    part<xaml::Controls::TextBlock>(content_, L"FinishedWords").Text(text(Text::FinishedGif));
     const auto close = part<xaml::Controls::Button>(content_, L"CloseProblem");
     AutomationProperties::SetName(close, text(Text::Close));
     window_.setTip(close, std::wstring(text(Text::Close)));
@@ -287,39 +243,81 @@ void EditorWindow::bindWindow() {
         return life_.holdsUpWindows() ? std::wstring(text(Text::GifNotSavedYet)) : std::wstring{};
     });
     window_.onLookChanged([this](const WindowsLook&) { fitLook(); });
-    content_.SizeChanged([this](const auto&, const auto&) {
-        fitTimesRow();
-        fitModeRow();
-    });
+    content_.SizeChanged([this](const auto&, const auto&) { fitRows(); });
 }
 
 void EditorWindow::run(Command command) {
     settle();
-    if (command == Command::Save || command == Command::Copy) {
-        if (model_.look(command).isOn && (command == Command::Copy || life_.canSave())) {
-            command == Command::Save ? life_.save() : life_.copy();
-            showButtons();
-            goOn();
-        }
-        return;
+    switch (command) {
+        case Command::Save:
+        case Command::SaveAs:
+        case Command::CopyGif: save(command); return;
+        case Command::SaveFrame: saveFrame(); return;
+        default: break;
     }
-    const Mode before = model_.mode();
+    const Tool before = model_.tool();
     change([&] { model_.run(command, now()); });
-    if (model_.mode() != before) {
-        picture_.focus();  // the button is gone, and the keys are for the picture now
+    if (model_.tool() != before) {
+        leave();  // the button is gone, and the keys are for the picture now
     }
 }
 
+void EditorWindow::save(Command command) {
+    if (command == Command::Save && !life_.canSave()) {
+        return;
+    }
+    const auto act = [this, command] {
+        switch (command) {
+            case Command::Save: life_.save(); break;
+            case Command::SaveAs: life_.saveAs(); break;
+            default: life_.copy(); break;
+        }
+        showButtons();
+        goOn();
+    };
+    // Not from inside the click or the key, if Windows' own window for files can open now.
+    const bool asks = command == Command::SaveAs || (command == Command::Save && life_.place().empty());
+    if (asks && !window_.isUnseen()) {
+        inbox_.add(act);
+    } else {
+        act();
+    }
+}
+
+void EditorWindow::saveFrame() {
+    stopPlaying();
+    inbox_.add([this, clip = model_.clip(), frame = model_.current()] {
+        ownProblem_.reset();
+        try {
+            if (const auto file = doors_.saveFrame(window_.window(), life_.place(), frame, FrameRenderer(clip).render(clip.frames[frame]))) {
+                showDone(text(Text::SavedOne, {folderName(folderOf(*file))}));
+            }
+        } catch (const std::exception&) {
+            ownProblem_ = problemWords(Text::CouldNotSavePicture, knownFailure(std::current_exception()));
+        }
+        showProblem();
+    });
+}
+
+void EditorWindow::takeColor(Rgb color) {
+    change([&] { model_.setColor(color); });
+    doors_.copyWords(colorWords(color));
+    showDone(text(Text::Copied));
+}
+
 void EditorWindow::settle() {
-    takeDelay();
+    boxes_.settle();
+    options_.settle();
     strip_.settle();
 }
+
+void EditorWindow::leave() { picture_.focus(); }
 
 // What is only begun, but looks done to the person.
 void EditorWindow::takeWhatShows() {
     settle();
-    if (model_.mode() == Mode::Cropping) {
-        run(Command::Done);
+    if (model_.hasCropToApply()) {
+        run(Command::ApplyCrop);
     }
 }
 
@@ -330,114 +328,145 @@ void EditorWindow::close() {
     goOnSoon();
 }
 
+// ---- Keys ----
+
 void EditorWindow::hearKey(const xaml::Input::KeyRoutedEventArgs& key) {
     if (!key.Handled() && !isDown(VirtualKey::Menu) && press(key.Key(), isDown(VirtualKey::Control), isDown(VirtualKey::Shift))) {
         key.Handled(true);
     }
 }
 
+xaml::DependencyObject EditorWindow::focused() const {
+    const auto root = content_.XamlRoot();
+    return root ? xaml::Input::FocusManager::GetFocusedElement(root).try_as<xaml::DependencyObject>() : nullptr;
+}
+
 bool EditorWindow::press(VirtualKey key, bool ctrl, bool shift) {
-    if (isTyping() && !(ctrl && key == VirtualKey::S)) {
+    const xaml::DependencyObject at = focused();
+    if (key == VirtualKey::F6) {
+        moveOn(shift);
+        return true;
+    }
+    if (at.try_as<xaml::Controls::TextBox>() && !(ctrl && key == VirtualKey::S)) {
         return false;  // it is for the words in the box
     }
     if (ctrl) {
-        return pressWithCtrl(key, shift);
+        if (pressToZoom(key)) {
+            return true;
+        }
+        if (key == VirtualKey::C && !shift && !strip_.hasFocus()) {
+            run(Command::CopyGif);  // nobody has turned to the frames
+            return true;
+        }
+    } else {
+        if (at.try_as<xaml::Controls::ComboBox>()) {
+            return false;  // it looks for words that begin like this
+        }
+        if (key == VirtualKey::Enter || key == VirtualKey::Escape) {
+            return endWhatIsBegun(key == VirtualKey::Enter);
+        }
+        if (isArrow(key)) {
+            return !at.try_as<xaml::Controls::Primitives::ButtonBase>() && pressArrow(key, shift);  // else to the next button
+        }
+        if (shift && (key == VirtualKey::Home || key == VirtualKey::End)) {
+            change([&] { model_.select(key == VirtualKey::Home ? 0 : model_.clip().frames.size() - 1, true); });
+            return true;
+        }
+        if (key == VirtualKey::D && !shift) {
+            boxes_.focus(Setting::Delay);
+            return true;
+        }
     }
-    if (pressInMode(key, shift)) {
+    const KeyPress press{.key = static_cast<int>(key), .ctrl = ctrl, .shift = shift};
+    if (const std::optional<Tool> tool = toolOf(press)) {
+        options_.choose(*tool);
         return true;
     }
-    const std::size_t last = model_.clip().frames.size() - 1;
-    switch (key) {
-        case VirtualKey::Delete: run(Command::Delete); return true;
-        case VirtualKey::Space: run(Command::Play); return true;
-        case VirtualKey::Left:
-            if (!strip_.moveEnd(-1) && model_.current() > 0) {
-                change([&] { model_.select(model_.current() - 1, shift); });
-            }
-            return true;
-        case VirtualKey::Right:
-            if (!strip_.moveEnd(1)) {
-                change([&] { model_.select(model_.current() + 1, shift); });
-            }
-            return true;
-        case VirtualKey::Home: change([&] { model_.select(0, shift); }); return true;
-        case VirtualKey::End: change([&] { model_.select(last, shift); }); return true;
-        case VirtualKey::Enter: return strip_.dropEnd(true);
-        case VirtualKey::Escape: return strip_.dropEnd(false);
+    const std::optional<Command> command = commandOf(press);
+    if (command) {
+        run(*command);
+    }
+    return command.has_value();
+}
+
+bool EditorWindow::pressToZoom(VirtualKey key) {
+    switch (static_cast<int>(key)) {
+        case '0':
+        case VK_NUMPAD0: picture_.zoomTo(Zoom::Fit); return true;
+        case '1':
+        case VK_NUMPAD1: picture_.zoomTo(100); return true;
+        case VK_OEM_PLUS:
+        case VK_ADD: picture_.zoomBy(true); return true;
+        case VK_OEM_MINUS:
+        case VK_SUBTRACT: picture_.zoomBy(false); return true;
         default: return false;
     }
 }
 
-bool EditorWindow::pressInDelay(VirtualKey key) {
-    switch (key) {
-        case VirtualKey::Enter:
-            takeDelay();
-            picture_.focus();  // or Delete would be for the box, and not for the frame
-            return true;
-        case VirtualKey::Escape:
-            part<xaml::Controls::TextBox>(content_, L"Delay").Text(delayShown_);
-            picture_.focus();
-            return true;
-        case VirtualKey::Up:
-        case VirtualKey::Down: nudgeDelay(key == VirtualKey::Up ? 1 : -1); return true;
-        default: return false;
-    }
-}
-
-bool EditorWindow::pressWithCtrl(VirtualKey key, bool shift) {
-    switch (key) {
-        case VirtualKey::Z: run(shift ? Command::Redo : Command::Undo); return true;
-        case VirtualKey::Y: run(Command::Redo); return true;
-        case VirtualKey::C: run(Command::Copy); return true;
-        case VirtualKey::S: run(Command::Save); return true;
-        case VirtualKey::A: change([&] { model_.selectAll(); }); return true;
-        default: return false;
-    }
-}
-
-// The arrow keys move the frame, and with Shift its lower right corner, as when an area is chosen.
-bool EditorWindow::pressInMode(VirtualKey key, bool shift) {
-    if (model_.mode() == Mode::Usual) {
-        return false;
-    }
-    if (key == VirtualKey::Enter || key == VirtualKey::Escape) {
-        run(key == VirtualKey::Enter ? Command::Done : Command::Cancel);
+// With Enter or Esc. False if there is nothing of the kind.
+bool EditorWindow::endWhatIsBegun(bool counts) {
+    if (strip_.dropEnd(counts)) {
         return true;
     }
-    if (model_.mode() != Mode::Cropping || strip_.hasFocus()) {
+    if (model_.hasCropToApply()) {
+        run(counts ? Command::ApplyCrop : Command::CancelCrop);
+        return true;
+    }
+    if (model_.isDragging() && !counts) {
+        change([this] { model_.endStroke(false); });
+        return true;
+    }
+    if (model_.tool() == Tool::Select || (counts && model_.tool() != Tool::Crop)) {
         return false;
     }
-    const int right = (key == VirtualKey::Right ? 1 : 0) - (key == VirtualKey::Left ? 1 : 0);
-    const int down = (key == VirtualKey::Down ? 1 : 0) - (key == VirtualKey::Up ? 1 : 0);
-    if (right == 0 && down == 0) {
-        return false;
-    }
-    change([&] { model_.dragCrop(model_.cropFrame(), shift ? CropGrip::BottomRight : CropGrip::Whole, right, down); });
+    options_.choose(Tool::Select);
     return true;
 }
 
-bool EditorWindow::isTyping() const {
-    return content_.XamlRoot() &&
-           xaml::Input::FocusManager::GetFocusedElement(content_.XamlRoot()).try_as<xaml::Controls::TextBox>() != nullptr;
-}
-
-void EditorWindow::takeDelay() {
-    const auto delay = part<xaml::Controls::TextBox>(content_, L"Delay");
-    if (delay.Text() == delayShown_) {
-        return;
+// The end of the strip that has the focus, the frame for cropping, the picture, or on to the next frame.
+bool EditorWindow::pressArrow(VirtualKey key, bool shift) {
+    const int right = (key == VirtualKey::Right ? 1 : 0) - (key == VirtualKey::Left ? 1 : 0);
+    const int down = (key == VirtualKey::Down ? 1 : 0) - (key == VirtualKey::Up ? 1 : 0);
+    if (right != 0 && strip_.moveEnd(right)) {
+        return true;
     }
-    const std::optional<Hundredths> typed = readSeconds(delay.Text());
-    delayShown_ = L"-";  // so that a time out of range is shown as what became of it
-    change([&] {
-        if (typed) {
-            model_.setDelay(*typed);
+    if (!strip_.hasFocus()) {
+        if (model_.tool() == Tool::Crop) {  // with Shift its lower right corner, as when an area is chosen
+            change([&] { model_.dragCrop(model_.cropFrame(), shift ? CropGrip::BottomRight : CropGrip::Whole, right, down); });
+            return true;
         }
-    });
+        if (model_.tool() == Tool::Hand && picture_.move(-right * KeyMoves, -down * KeyMoves)) {
+            return true;
+        }
+    }
+    if (right == 0) {
+        return false;
+    }
+    if (right > 0 || model_.current() > 0) {
+        change([&] { model_.select(model_.current() + static_cast<std::size_t>(right), shift); });
+    }
+    return true;
 }
 
-void EditorWindow::nudgeDelay(int hundredths) {
-    settle();
-    change([&] { model_.nudgeDelay(Hundredths{hundredths}); });
+void EditorWindow::moveOn(bool back) {
+    constexpr int Count = static_cast<int>(std::size(Regions));
+    int now = -1;
+    for (xaml::DependencyObject at = focused(); at && now < 0; at = xaml::Media::VisualTreeHelper::GetParent(at)) {
+        const auto element = at.try_as<xaml::FrameworkElement>();
+        const auto found = std::ranges::find_if(Regions, [&](const wchar_t* name) { return element && element.Name() == name; });
+        now = found == std::end(Regions) ? -1 : static_cast<int>(found - std::begin(Regions));
+    }
+    now = now < 0 && back ? 0 : now;
+    for (int i = 1; i <= Count; ++i) {
+        const wchar_t* const name = Regions[(now + (back ? Count - i : i)) % Count];
+        if (std::wstring_view(name) == L"StripRow" && strip_.focusFrame()) {
+            return;  // or the first one there would be the start of the GIF, and an arrow key would cut off a frame
+        }
+        const auto next = xaml::Input::FocusManager::FindFirstFocusableElement(part<xaml::DependencyObject>(content_, name)).try_as<xaml::Controls::Control>();
+        if (next && next.Focus(xaml::FocusState::Keyboard)) {
+            return;
+        }
+    }
 }
 
 // ---- What the window shows ----
@@ -445,14 +474,14 @@ void EditorWindow::nudgeDelay(int hundredths) {
 void EditorWindow::refresh() {
     gif_.follow(model_.clip());
     showButtons();
-    showSizes();
-    showSpeeds();
-    showMode();
-    showTimes();
-    showFinished();
-    showProblem();
+    boxes_.refresh();
+    options_.refresh();
+    showNote();
     picture_.refresh();
+    options_.showZoom();
+    showFinished();
     strip_.refresh();
+    showProblem();
     setPlaying();
     sayWhereItIs();
 }
@@ -462,109 +491,81 @@ void EditorWindow::showButtons() {
         const CommandLook look = model_.look(button.command);
         const auto& control = button.control;
         control.IsEnabled(look.isOn && (button.command != Command::Save || life_.canSave()));
-        if (const auto toggle = control.try_as<xaml::Controls::AppBarToggleButton>()) {
+        if (const auto toggle = control.try_as<xaml::Controls::Primitives::ToggleButton>()) {
             toggle.IsChecked(look.isChecked);
-            toggle.Label(look.words);
-        } else if (const auto plain = control.try_as<xaml::Controls::AppBarButton>()) {
-            plain.Label(look.words);
+        }
+        if (button.words) {
+            button.words.Text(look.words);
         }
         if (AutomationProperties::GetName(control) != look.name) {
             AutomationProperties::SetName(control, look.name);
-            AutomationProperties::SetAcceleratorKey(control, button.key);
-            window_.setTip(control, button.key.empty() ? look.name : text(Text::TooltipWithShortcut, {look.name, button.key}));
+            window_.setTip(control, tipWords(look.name, keyWords(button.command)));
         }
     }
-    part<xaml::Controls::Button>(content_, L"Play").Content(winrt::box_value(model_.isPlaying() ? L"\uE769" : L"\uE768"));
+    part<xaml::Controls::Button>(content_, L"Play").Content().as<xaml::Controls::FontIcon>().Glyph(model_.isPlaying() ? L"\uE769" : L"\uE768");
 }
 
-void EditorWindow::showSizes() {
-    const auto items = sizes_.Items();
-    for (std::uint32_t i = 0; i < items.Size(); ++i) {
-        View view = model_.clip().view;
-        const bool isNow = view.percent() == EditorModel::Percents[i];
-        view.scaleTo(EditorModel::Percents[i]);
-        const std::wstring percent = std::to_wstring(EditorModel::Percents[i]);
-        const std::wstring width = std::to_wstring(view.width());
-        const std::wstring height = std::to_wstring(view.height());
-        const auto item = items.GetAt(i).as<xaml::Controls::ToggleMenuFlyoutItem>();
-        item.Text(text(Text::ResizeOption, {percent, width, height}));
-        AutomationProperties::SetName(item, text(Text::ResizeOptionName, {percent, width, height}));
-        item.IsChecked(isNow);
-    }
-}
-
-void EditorWindow::showSpeeds() {
-    const Clip& now = model_.clip();
-    if (speedsFor_ == now) {
-        return;  // a step to another frame, for example
-    }
-    speedsFor_ = now;
-    const auto items = speeds_.Items();
-    for (std::uint32_t i = 0; i < items.Size(); ++i) {
-        Clip then = now;
-        const std::size_t stays = then.changeSpeed(EditorModel::Speeds[i]).size();
-        const SpeedWords words = speedWords(EditorModel::Speeds[i], then.length(), now.frames.size() - stays, decimalPoint());
-        const auto item = items.GetAt(i).as<xaml::Controls::MenuFlyoutItem>();
-        item.Text(words.shown);
-        AutomationProperties::SetName(item, words.name);
-    }
-}
-
-void EditorWindow::showMode() {
-    const Mode mode = model_.mode();
-    part<xaml::UIElement>(content_, L"UsualRow").Visibility(visibleIf(mode == Mode::Usual));
-    part<xaml::UIElement>(content_, L"ModeRow").Visibility(visibleIf(mode != Mode::Usual));
-    part<xaml::UIElement>(content_, L"StrokeBar").Visibility(visibleIf(model_.isPainting()));
-    part<xaml::UIElement>(content_, L"Brush").Visibility(visibleIf(mode == Mode::Freezing));
-    const auto forFrames = [this](Text all, Text some) {
-        return model_.isForAll() ? std::wstring(text(all)) : text(some, {std::to_wstring(model_.selectedCount())});
-    };
-    // Those that were chosen can have become one, since nothing tells them apart any more.
-    const Text blurSome = model_.selectedCount() == 1 ? Text::BlurOne : Text::BlurSome;
-    const Area& crop = model_.cropFrame();
-    const winrt::hstring words(mode == Mode::Usual      ? std::wstring{}
-                               : mode == Mode::Freezing ? forFrames(Text::FreezeHelp, Text::FreezeSome)
-                               : mode == Mode::Blurring ? forFrames(Text::BlurHelp, blurSome)
-                                                        : text(Text::AreaSize, {std::to_wstring(crop.width()), std::to_wstring(crop.height())}));
-    part<xaml::Controls::TextBlock>(content_, L"ModeWords").Text(words);
-    if (std::exchange(modeWords_, words) != words) {
-        fitModeRow();
-    }
+void EditorWindow::showNote() {
     part<xaml::UIElement>(content_, L"Note").Visibility(visibleIf(model_.look(Command::ShowChanges).isChecked));
-    part<xaml::Controls::TextBlock>(content_, L"NoteWords")
-        .Text(text(model_.comparedWith() || model_.isPlaying() ? Text::ShowChangesNote : Text::ShowChangesFirst));
+    setWords(L"NoteWords", std::wstring(text(model_.comparedWith() || model_.isPlaying() ? Text::ShowChangesNote : Text::ShowChangesFirst)));
 }
 
+void EditorWindow::setWords(const wchar_t* name, const std::wstring& words) { part<TextBlock>(content_, name).Text(words); }
+
+// Where it is in the GIF, and what is chosen.
 void EditorWindow::showTimes() {
-    const std::size_t count = model_.clip().frames.size();
-    part<xaml::Controls::TextBlock>(content_, L"Position").Text(framePosition(model_.current(), count));
-    part<xaml::Controls::TextBlock>(content_, L"WidestPosition").Text(framePosition(count - 1, count));
-    const std::optional<Hundredths> delay = model_.delay();
-    const winrt::hstring words(delay ? secondsWords(*delay, decimalPoint()) : L"");
-    if (words != delayShown_ || !isTyping()) {
-        delayShown_ = words;
-        part<xaml::Controls::TextBox>(content_, L"Delay").Text(words);
+    const std::vector<ClipFrame>& frames = model_.clip().frames;
+    const std::size_t current = model_.current();
+    setWords(L"Position", framePosition(current, frames.size()));
+    setWords(L"WidestPosition", framePosition(frames.size() - 1, frames.size()));
+    Hundredths before{0};
+    for (std::size_t i = 0; i < current; ++i) {
+        before += frames[i].delay;
     }
-    for (const wchar_t* const name : {L"Delay", L"Longer", L"Shorter"}) {
-        part<xaml::Controls::Control>(content_, name).IsEnabled(model_.mode() == Mode::Usual);
+    const std::wstring all = secondsWords(model_.clip().length(), decimalPoint());
+    setWords(L"Moment", text(Text::TimePosition, {secondsWords(before, decimalPoint()), all}));
+    setWords(L"WidestMoment", text(Text::TimePosition, {all, all}));
+    setWords(L"Chosen", model_.isPlaying() ? std::wstring{} : chosenWords(model_.selectedCount(), sizes_.of(model_.selection()), decimalPoint()));
+}
+
+// Also when the GIF was written, and more is known about it.
+void EditorWindow::showFinished() {
+    constexpr double Pale = 0.4;  // until the new one is known
+    if (sizes_.follow(model_.clip(), gif_.known())) {
+        strip_.showSizes();
+        picture_.refresh();  // its colors are known now too
+    }
+    const FinishedGif::Size size = gif_.size();
+    const GifWords words = gifWords(model_.clip(), size.bytes, decimalPoint());
+    setWords(L"PixelsOfGif", words.pixels);
+    setWords(L"RateOfGif", words.rate);
+    setWords(L"FramesOfGif", words.frames);
+    setWords(L"LengthOfGif", words.length);
+    setWords(L"ColorsOfGif", words.colors);
+    setWords(L"SizeOfGif", words.size);
+    setWords(L"SizeAsRecorded", recordedSizeWords(size.bytes, recordedBytes_, decimalPoint()));
+    part<xaml::UIElement>(content_, L"SizeOfGif").Opacity(size.isOld ? Pale : 1);
+    AutomationProperties::SetName(part<xaml::UIElement>(content_, L"Finished"), words.name);
+    showTimes();
+
+    std::size_t letters = 0;
+    for (const wchar_t* const name : {L"PixelsOfGif", L"RateOfGif", L"FramesOfGif", L"LengthOfGif", L"ColorsOfGif", L"SizeOfGif", L"SizeAsRecorded",
+                                      L"WidestPosition", L"WidestMoment", L"Chosen", L"ToolHelp", L"ToolWords", L"OnlyChosenWords"}) {
+        letters = letters * 31 + part<TextBlock>(content_, name).Text().size();
+    }
+    if (std::exchange(lettersInRows_, letters) != letters) {
+        fitRows();
     }
 }
 
-void EditorWindow::showFinished() {
-    const View& view = model_.clip().view;
-    const FinishedGif::Size size = gif_.size();
-    const GifWords words = gifWords({view.width(), view.height()}, model_.clip().length(), size.bytes, decimalPoint());
-    part<xaml::Controls::TextBlock>(content_, L"Pixels").Text(words.pixels);
-    part<xaml::Controls::TextBlock>(content_, L"Length").Text(words.length);
-    const auto sizeWords = part<xaml::Controls::TextBlock>(content_, L"Size");
-    sizeWords.Text(words.size);
-    sizeWords.Opacity(size.isOld ? 0.4 : 1);  // until the new one is known
-    AutomationProperties::SetName(part<xaml::UIElement>(content_, L"Finished"), words.name);
-
-    const std::size_t letters =
-        words.name.size() + part<xaml::Controls::TextBlock>(content_, L"WidestPosition").Text().size();
-    if (std::exchange(lettersInRow_, letters) != letters) {
-        fitTimesRow();
+void EditorWindow::showPointed() {
+    const std::optional<PictureView::Pointed>& at = picture_.pointed();
+    part<xaml::UIElement>(content_, L"PointPlace").Opacity(at ? 1 : 0);
+    part<xaml::UIElement>(content_, L"PointColor").Opacity(at ? 1 : 0);  // and not gone, or the row would jump
+    if (at) {
+        setWords(L"PointPlace", text(Text::PlaceUnderPointer, {std::to_wstring(at->x), std::to_wstring(at->y)}));
+        setWords(L"PointColorWords", colorWords(at->color));
+        part<xaml::Controls::Border>(content_, L"PointColorShown").Background(xaml::Media::SolidColorBrush(controls::toColor(at->color)));
     }
 }
 
@@ -574,7 +575,7 @@ void EditorWindow::showProblem() {
         words = problemWords(*life_.problem(), life_.place());
     }
     part<xaml::UIElement>(content_, L"Problem").Visibility(visibleIf(words.has_value()));
-    const auto problem = part<xaml::Controls::TextBlock>(content_, L"ProblemWords");
+    const auto problem = part<TextBlock>(content_, L"ProblemWords");
     const winrt::hstring all(words ? words->what + L"\n" + words->why : L"");
     if (problem.Text() != all) {
         problem.Text(all);
@@ -587,13 +588,21 @@ void EditorWindow::showProgress() {
     const bool isBusy = life_.isBusy();
     if (isBusy) {
         const std::wstring_view words = text(Text::FinishingGif);
-        part<xaml::Controls::TextBlock>(content_, L"ProgressWords").Text(words);
+        part<TextBlock>(content_, L"ProgressWords").Text(words);
         picture_.say(words);
     }
     const auto ring = part<xaml::Controls::ProgressRing>(content_, L"ProgressRing");
     ring.IsActive(isBusy);
     ring.Visibility(visibleIf(isBusy));
     part<xaml::UIElement>(content_, L"Progress").Visibility(visibleIf(isBusy));
+}
+
+void EditorWindow::showDone(std::wstring_view words) {
+    part<TextBlock>(content_, L"ProgressWords").Text(words);
+    part<xaml::UIElement>(content_, L"Progress").Visibility(xaml::Visibility::Visible);
+    picture_.say(words);
+    progressTimer_.Interval(CopiedShows);  // then showProgress() takes it away
+    progressTimer_.Start();
 }
 
 // For whoever steps through the frames, trims or moves the crop frame. A frame in the strip that
@@ -615,36 +624,23 @@ void EditorWindow::fitLook() {
 }
 
 void EditorWindow::fitText() {
-    constexpr double DelayEdges = 24;
-    constexpr double DelayWords = 56;  // as wide as the longest time
-    constexpr double DelaySize = 14;
     const int textPercent = textPercent_ != 0 ? textPercent_ : window_.look().textPercent;
-    if (std::exchange(barsFitFor_, textPercent) != textPercent) {
-        for (const wchar_t* const name : {L"EditBar", L"SaveBar", L"EndBar"}) {
-            controls::fitToWords(part<xaml::Controls::CommandBar>(content_, name), textPercent);
-        }
-    }
-    part<xaml::FrameworkElement>(content_, L"Delay").Width(DelayEdges + DelayWords * controls::enlarged(DelaySize, textPercent) / DelaySize);
     strip_.fit(textPercent);
-    fitTimesRow();
-    fitModeRow();
+    boxes_.fit(textPercent);
+    options_.fit(textPercent);
+    fitRows();
 }
 
-void EditorWindow::fitTimesRow() {
-    constexpr std::array LeastFirst = {L"DelayWords", L"FinishedWords", L"Length", L"Pixels", L"Longer", L"Shorter"};
-    leaveOut(L"TimesRow", LeastFirst);
-}
-
-// The words of a mode go on in another line if they have to.
-void EditorWindow::fitModeRow() {
-    constexpr double LeastForWords = 160;
-    constexpr std::array LeastFirst = {L"BrushWords"};
-    const auto words = part<xaml::UIElement>(content_, L"ModeWords");
-    words.Visibility(xaml::Visibility::Visible);
-    leaveOut(L"ModeRow", LeastFirst);
-    const auto row = part<xaml::UIElement>(content_, L"ModeRow");
-    const double beside = row.DesiredSize().Width - words.DesiredSize().Width;
-    words.Visibility(visibleIf(content_.ActualWidth() - beside >= LeastForWords));
+void EditorWindow::fitRows() {
+    static constexpr const wchar_t* Commands[] = {L"PlayBackAndForthWords", L"ReverseWords", L"DeleteEveryOtherWords", L"ShowChangesWords",
+                                                  L"ShowPointerWords",      L"SaveAsWords",  L"CopyGifWords",          L"SaveWords"};
+    static constexpr const wchar_t* Options[] = {L"ToolHelp"};
+    static constexpr const wchar_t* Playing[] = {L"Chosen", L"StripSize", L"MomentPlace", L"PositionPlace"};
+    static constexpr const wchar_t* Status[] = {L"SizeAsRecorded", L"PointPlace", L"PointColor", L"ColorsOfGif", L"RateOfGif", L"LengthOfGif", L"FramesOfGif", L"PixelsOfGif"};
+    leaveOut(L"CommandRow", Commands);
+    leaveOut(L"OptionsRow", Options);
+    leaveOut(L"PlayingRow", Playing);
+    leaveOut(L"StatusRow", Status);
 }
 
 // What matters least goes until the rest has room, whatever the size of the text.
@@ -728,6 +724,16 @@ void EditorWindow::askToSave() {
     question_.ask();
 }
 
+std::optional<std::wstring> EditorWindow::choosePlace(const std::wstring& place) {
+    stopPlaying();
+    try {
+        return doors_.choosePlace(window_.window(), place);
+    } catch (const std::exception&) {
+        MessageBeep(MB_ICONWARNING);  // Windows couldn't open it. The changes are still here
+        return std::nullopt;
+    }
+}
+
 void EditorWindow::hide() {
     stopPlaying();
     ShowWindow(window_.window(), SW_HIDE);
@@ -776,13 +782,6 @@ void EditorWindow::tellAboutSaving() {
     }
 }
 
-void EditorWindow::tellCopied() {
-    const std::wstring_view words = text(Text::Copied);
-    part<xaml::Controls::TextBlock>(content_, L"ProgressWords").Text(words);
-    part<xaml::UIElement>(content_, L"Progress").Visibility(xaml::Visibility::Visible);
-    picture_.say(words);
-    progressTimer_.Interval(CopiedShows);  // then showProgress() takes it away
-    progressTimer_.Start();
-}
+void EditorWindow::tellCopied() { showDone(text(Text::Copied)); }
 
 }  // namespace snip::recorder::editor

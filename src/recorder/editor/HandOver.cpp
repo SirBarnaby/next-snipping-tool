@@ -285,6 +285,7 @@ void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& p
     putView(out, clip.view);
     out.put(static_cast<std::uint8_t>(clip.playsBackAndForth));
     out.put(clip.repeats);
+    out.put(clip.speed);
     out.put(static_cast<std::uint8_t>(clip.hides));
 }
 
@@ -354,9 +355,24 @@ Clip getClip(Reader& in, const std::shared_ptr<PictureStore>& store, const Share
     clip.view = getView(in, *store);
     clip.playsBackAndForth = in.get<std::uint8_t>() != 0;
     clip.repeats = in.get<std::uint32_t>();
-    require(clip.repeats <= gif::MostRepeats, "More often than a GIF can play");
+    clip.speed = in.get<std::uint32_t>();
+    require(clip.repeats <= gif::MostRepeats && clip.speed >= Clip::SlowestSpeed && clip.speed <= Clip::FastestSpeed, "A GIF that can't play like this");
     clip.hides = in.get<std::uint8_t>() != 0;
     return clip;
+}
+
+void putFrameBytes(Writer& out, const std::vector<std::uint64_t>& frameBytes) {
+    out.putCount(frameBytes.size());
+    for (const std::uint64_t bytes : frameBytes) {
+        out.put(bytes);
+    }
+}
+
+std::vector<std::uint64_t> getFrameBytes(Reader& in, const Clip& clip) {
+    std::vector<std::uint64_t> frameBytes(in.getCount(sizeof(std::uint64_t)));
+    require(frameBytes.empty() || frameBytes.size() == clip.frames.size(), "Sizes of other frames");
+    std::ranges::generate(frameBytes, [&in] { return in.get<std::uint64_t>(); });
+    return frameBytes;
 }
 
 void requireStart(Reader& in, std::uint32_t mark) {
@@ -379,6 +395,7 @@ std::vector<std::byte> packRecording(const Recording& recording, const PlaceOf& 
     SharedParts nothing;
     putClip(out, recording.clip, nothing, placeOf);
     out.put(recording.gifBytes);
+    putFrameBytes(out, recording.frameBytes);
     out.put(recording.number);
     out.put(recording.saved.place);
     out.put(recording.saved.stamp);
@@ -399,6 +416,7 @@ Recording unpackRecording(std::span<const std::byte> list, std::span<const std::
     const auto store = std::make_shared<PictureStore>(width, height, std::move(blocks));
     recording.clip = getClip(in, store, {}, TileFiles(*store, pictures, {}));
     recording.gifBytes = in.get<std::uint64_t>();
+    recording.frameBytes = getFrameBytes(in, recording.clip);
     recording.number = in.get<std::uint64_t>();
     recording.saved.place = in.getWords();
     recording.saved.stamp = in.get<std::uint64_t>();
@@ -406,13 +424,15 @@ Recording unpackRecording(std::span<const std::byte> list, std::span<const std::
     return recording;
 }
 
-std::vector<std::byte> packEdited(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes, const PlaceOf& placeOf) {
+std::vector<std::byte> packEdited(const Clip& recorded, const Clip& edited, std::uint64_t gifBytes,
+                                  const std::vector<std::uint64_t>& frameBytes, const PlaceOf& placeOf) {
     Writer out;
     out.put(EditedMark);
     out.put(Version);
     SharedParts known(recorded);
     putClip(out, edited, known, placeOf);
     out.put(gifBytes);
+    putFrameBytes(out, frameBytes);
     out.put(EditedMark);
     return out.done();
 }
@@ -424,9 +444,11 @@ void unpackEdited(Recording& recording, std::span<const std::byte> list, std::sp
     const std::shared_ptr<PictureStore>& store = recording.clip.store;
     Clip clip = getClip(in, store, SharedParts(recording.clip), TileFiles(*store, recorded, edited));
     const auto gifBytes = in.get<std::uint64_t>();
+    std::vector<std::uint64_t> frameBytes = getFrameBytes(in, clip);
     requireEnd(in, EditedMark);
     recording.edited = std::move(clip);
     recording.gifBytes = gifBytes;
+    recording.frameBytes = std::move(frameBytes);
 }
 
 }  // namespace snip::recorder::editor

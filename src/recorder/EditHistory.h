@@ -13,6 +13,10 @@ public:
     explicit EditHistory(Clip recorded);
 
     [[nodiscard]] const Clip& now() const noexcept { return steps_[current_]; }
+    // As it was before the last step, or now if there is none.
+    [[nodiscard]] const Clip& before() const noexcept { return steps_[current_ - (canUndo() ? 1 : 0)]; }
+    // How many steps have led to it.
+    [[nodiscard]] std::size_t count() const noexcept { return current_; }
 
     // Steps that were undone are gone after a new one. A change that changes nothing is no step.
     void change(Clip clip);

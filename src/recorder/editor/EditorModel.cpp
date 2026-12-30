@@ -5,8 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <initializer_list>
-#include <string_view>
+#include <iterator>
+#include <numeric>
 #include <utility>
 
 namespace snip::recorder::editor {
@@ -17,83 +17,249 @@ struct Names {
     Text name;
 };
 
-Names namesOf(Command command, bool isPlaying) {
+Names namesOf(Command command) {
     switch (command) {
         case Command::Undo: return {Text::Undo, Text::Undo};
         case Command::Redo: return {Text::Redo, Text::Redo};
-        case Command::Delete: return {Text::DeleteFrameOne, Text::DeleteFrameOne};
-        case Command::Crop: return {Text::Crop, Text::Crop};
-        case Command::Resize: return {Text::Resize, Text::Resize};
-        case Command::Freeze: return {Text::Freeze, Text::FreezePart};
-        case Command::Blur: return {Text::BlurTool, Text::BlurPart};
-        case Command::ShowPointer: return {Text::ShowPointer, Text::ShowPointer};
-        case Command::ShowChanges: return {Text::ShowChanges, Text::ShowChanges};
-        case Command::DeleteEveryOther: return {Text::DeleteEveryOther, Text::DeleteEveryOther};
-        case Command::Speed: return {Text::Speed, Text::Speed};
-        case Command::PlayBackAndForth: return {Text::BackAndForth, Text::BackAndForth};
+        case Command::Cut: return {Text::Cut, Text::Cut};
         case Command::Copy: return {Text::Copy, Text::Copy};
-        case Command::Save: return {Text::Save, Text::Save};
+        case Command::Paste: return {Text::PasteAfter, Text::PasteAfter};
+        case Command::Duplicate: return {Text::Duplicate, Text::Duplicate};
+        case Command::Delete: return {Text::Delete, Text::Delete};
+        case Command::DeleteBefore: return {Text::DeleteBefore, Text::DeleteBefore};
+        case Command::DeleteAfter: return {Text::DeleteAfter, Text::DeleteAfter};
+        case Command::Reverse: return {Text::Reverse, Text::ReverseAll};
+        case Command::AddReversed: return {Text::AddAllReversed, Text::AddAllReversed};
+        case Command::DeleteEveryOther: return {Text::EveryOther, Text::DeleteEveryOther};
+        case Command::DeleteUnchanged: return {Text::DeleteUnchanged, Text::DeleteUnchanged};
+        case Command::SelectAll: return {Text::SelectAll, Text::SelectAll};
+        case Command::PlayBackAndForth: return {Text::BackAndForth, Text::PlayBackAndForth};
+        case Command::ShowPointer: return {Text::Pointer, Text::ShowPointer};
+        case Command::ShowChanges: return {Text::Changes, Text::ShowChanges};
+        case Command::KeepShape: return {Text::KeepShape, Text::KeepShape};
+        case Command::Sharp: return {Text::SharpPixels, Text::SharpPixels};
+        case Command::OnlyChosen: return {Text::OnlyThisFrame, Text::OnlyThisFrame};
+        case Command::ResetPicture: return {Text::Reset, Text::ResetPicture};
+        case Command::ApplyCrop: return {Text::Crop, Text::CropToThis};
+        case Command::CancelCrop: return {Text::Cancel, Text::Cancel};
+        case Command::FirstFrame: return {Text::FirstFrame, Text::FirstFrame};
         case Command::PreviousFrame: return {Text::PreviousFrame, Text::PreviousFrame};
-        case Command::Play: return isPlaying ? Names{Text::Pause, Text::Pause} : Names{Text::Play, Text::Play};
+        case Command::Play: return {Text::Play, Text::Play};
         case Command::NextFrame: return {Text::NextFrame, Text::NextFrame};
-        case Command::Done: return {Text::Done, Text::Done};
-        case Command::Cancel: break;
+        case Command::LastFrame: return {Text::LastFrame, Text::LastFrame};
+        case Command::CopyGif: return {Text::CopyGif, Text::CopyGif};
+        case Command::SaveFrame: return {Text::SaveFrame, Text::SaveFrame};
+        case Command::SaveAs: return {Text::SaveAs, Text::SaveAs};
+        case Command::Save: break;
     }
-    return {Text::Cancel, Text::Cancel};
+    return {Text::Save, Text::Save};
 }
+
+Names namesOf(Tool tool) {
+    switch (tool) {
+        case Tool::Select: return {Text::SelectTool, Text::SelectTool};
+        case Tool::Hand: return {Text::HandTool, Text::HandTool};
+        case Tool::Zoom: return {Text::ZoomTool, Text::ZoomTool};
+        case Tool::PickColor: return {Text::PickColorTool, Text::PickColorTool};
+        case Tool::Crop: return {Text::Crop, Text::Crop};
+        case Tool::Freeze: return {Text::Freeze, Text::FreezePart};
+        case Tool::Blur: return {Text::BlurTool, Text::BlurPart};
+        case Tool::Fill: break;
+    }
+    return {Text::FillTool, Text::FillPart};
+}
+
+std::wstring words(Text what) { return std::wstring(text(what)); }
 
 // Where a frame is now among those that have stayed. If it hasn't, the one that took its time.
 std::size_t placeAmong(const std::vector<std::size_t>& stayed, std::size_t frame) {
     return static_cast<std::size_t>(std::ranges::upper_bound(stayed, frame) - stayed.begin()) - 1;
 }
 
+std::size_t endOf(const FrameRange& range) noexcept { return range.first + range.count; }
+
+constexpr Limits BrushLimits{.least = 4, .most = 200};
+constexpr std::int32_t SmallestScale = 5;
+
+std::int32_t number(std::uint32_t value) noexcept { return static_cast<std::int32_t>(value); }
+
 }  // namespace
+
+// ---- The choice ----
+
+std::size_t EditorModel::Choice::count() const noexcept {
+    return std::accumulate(selection.begin(), selection.end(), std::size_t{0},
+                           [](std::size_t sum, const FrameRange& range) { return sum + range.count; });
+}
+
+void EditorModel::Choice::choose(FrameRange range) noexcept {
+    current = anchor = range.first;
+    selection.assign(1, range);
+}
+
+void EditorModel::Choice::follow(const std::vector<std::size_t>& stayed) noexcept {
+    current = placeAmong(stayed, current);
+    anchor = placeAmong(stayed, anchor);
+    std::vector<FrameRange> next;
+    for (const FrameRange& range : selection) {
+        const std::size_t first = placeAmong(stayed, range.first);
+        const std::size_t last = placeAmong(stayed, endOf(range) - 1);
+        if (!next.empty() && first <= endOf(next.back())) {
+            next.back().count = last - next.back().first + 1;
+        } else {
+            next.push_back({.first = first, .count = last - first + 1});
+        }
+    }
+    selection = std::move(next);
+}
+
+void EditorModel::Choice::keepInside(std::size_t frames) noexcept {
+    current = std::min(current, frames - 1);
+    anchor = std::min(anchor, frames - 1);
+    std::erase_if(selection, [frames](const FrameRange& range) { return range.first >= frames; });
+    if (selection.empty()) {
+        selection.assign(1, {.first = current});
+    }
+    FrameRange& last = selection.back();
+    last.count = std::min(last.count, frames - last.first);
+}
 
 EditorModel::EditorModel(const Clip& recorded, const std::optional<Clip>& edited)
     : history_(recorded), saved_(edited.value_or(recorded)) {
     history_.change(saved_);
+    choices_.resize(history_.count());
 }
 
+// ---- Steps ----
+
+// A drag that isn't finished ends with every edit, because the frames may be others after it.
+void EditorModel::leaveOff() noexcept {
+    adjusting_.reset();
+    trim_.reset();
+    stroke_.reset();
+    hidesFrom_.reset();
+}
+
+template <typename Edit>
+void EditorModel::change(const Edit& edit, Playing playing) {
+    leaveOff();
+    applyCrop();
+    Clip next = clip();
+    Choice choice = choice_;
+    edit(next, choice);
+    take(std::move(next), std::move(choice), false, playing);
+}
+
+template <typename Edit>
+void EditorModel::adjust(Setting setting, const Edit& edit) {
+    const bool isAgain = adjusting_ == setting;
+    leaveOff();
+    applyCrop();
+    // From how it was before, so that what one value takes away the next one can bring back.
+    Clip next = isAgain ? history_.before() : clip();
+    Choice choice = isAgain && next.frames.size() != clip().frames.size() ? choices_.back().first : choice_;
+    edit(next, choice);
+    const std::size_t steps = history_.count();
+    take(std::move(next), std::move(choice), isAgain, Playing::GoesOn);
+    if (isAgain ? history_.count() == steps : history_.count() > steps) {
+        adjusting_ = setting;
+    }
+}
+
+void EditorModel::take(Clip next, Choice choice, bool amends, Playing playing) {
+    choice.keepInside(next.frames.size());
+    const std::size_t steps = history_.count();
+    if (amends) {
+        (void)history_.amend(std::move(next));
+        choices_.resize(history_.count());
+        if (history_.count() == steps) {
+            choices_.back().second = choice;
+        }
+    } else {
+        history_.change(std::move(next));
+        if (history_.count() > steps) {
+            choices_.resize(steps);
+            choices_.emplace_back(choice_, choice);
+        }
+    }
+    choice_ = std::move(choice);
+    if (playing == Playing::Ends) {
+        player_.stop();
+    } else if (isPlaying()) {
+        player_.goOn(clip(), choice_.current);
+    }
+}
+
+void EditorModel::undo() {
+    leaveOff();
+    player_.stop();
+    if (hasCropToApply()) {
+        cropFrame_ = clip().view.crop;
+        return;
+    }
+    choice_ = choices_[history_.count() - 1].first;
+    history_.undo();
+    cropFrame_ = clip().view.crop;
+}
+
+void EditorModel::redo() {
+    leaveOff();
+    player_.stop();
+    choice_ = choices_[history_.count()].second;
+    history_.redo();
+    cropFrame_ = clip().view.crop;
+}
+
+// ---- Commands ----
+
 CommandLook EditorModel::look(Command command) const {
-    const Names names = namesOf(command, isPlaying());
-    CommandLook look{.words = std::wstring(text(names.words)),
-                     .name = std::wstring(text(names.name)),
-                     .isOn = isOn(command),
-                     .isChecked = isChecked(command)};
-    if (command == Command::Delete) {
-        look.words = look.name = countedText(selectedCount(), Text::DeleteFrameOne, Text::DeleteFrameOther);
+    const Names names = namesOf(command);
+    CommandLook look{.words = words(names.words), .name = words(names.name), .isOn = isOn(command), .isChecked = isChecked(command)};
+    const std::size_t chosen = selectedCount();
+    switch (command) {
+        case Command::Delete: look.name = countedText(chosen, Text::DeleteFrameOne, Text::DeleteFrameOther); break;
+        case Command::OnlyChosen: look.words = look.name = countedText(chosen, Text::OnlyThisFrame, Text::OnlyChosenFrames); break;
+        case Command::Reverse: look.name = chosen > 1 ? words(Text::ReverseChosen) : look.name; break;
+        case Command::AddReversed: look.words = look.name = chosen > 1 ? words(Text::AddChosenReversed) : look.name; break;
+        case Command::Play: look.words = look.name = isPlaying() ? words(Text::Pause) : look.name; break;
+        default: break;
     }
     return look;
 }
 
 bool EditorModel::isOn(Command command) const {
-    const bool usual = mode_ == Mode::Usual;
     const std::size_t frames = clip().frames.size();
     switch (command) {
-        case Command::Undo: return usual ? history_.canUndo() : strokes_ > 0;
-        case Command::Redo: return usual ? history_.canRedo() : strokesUndone_ > 0;
-        case Command::Delete: return usual && selectedCount() < frames;
-        case Command::Crop:
-        case Command::Blur:
-        case Command::Resize: return usual;
-        case Command::Freeze: return usual && frames > 1;
-        case Command::ShowPointer:
-            return usual && std::ranges::any_of(clip().frames, [](const ClipFrame& frame) {
-                       return frame.pointer.shape != nullptr;
-                   });
-        case Command::ShowChanges: return mode_ != Mode::Cropping && frames > 1;
+        case Command::Undo: return history_.canUndo() || hasCropToApply();
+        case Command::Redo: return history_.canRedo() && !hasCropToApply();
+        case Command::Cut:
+        case Command::Delete: return selectedCount() < frames;
+        case Command::Paste: return !copied_.empty();
+        case Command::DeleteBefore: return choice_.selection.front().first > 0;
+        case Command::DeleteAfter: return endOf(choice_.selection.back()) < frames;
+        case Command::Reverse:
+        case Command::AddReversed:
         case Command::DeleteEveryOther:
-        case Command::Speed: return usual && frames > 1;
-        case Command::PlayBackAndForth: return usual && frames > 2;  // two are the same both ways
-        case Command::Copy:
-        case Command::Save: return mode_ != Mode::Cropping;
+        case Command::DeleteUnchanged:
+        case Command::SelectAll:
+        case Command::ShowChanges:
+        case Command::Play: return frames > 1;
+        case Command::PlayBackAndForth: return frames > 2;  // two are the same both ways
+        case Command::ShowPointer:
+            return std::ranges::any_of(clip().frames, [](const ClipFrame& frame) { return frame.pointer.shape != nullptr; });
+        case Command::OnlyChosen: return isPainting() && frames > 1;
+        case Command::ResetPicture: {
+            const ColorChoice& colors = clip().view.colors;
+            return colors.brightness != 0 || colors.contrast != 0 || colors.saturation != 0;
+        }
+        case Command::ApplyCrop: return hasCropToApply();
+        case Command::CancelCrop: return tool_ == Tool::Crop;
+        case Command::FirstFrame:
         case Command::PreviousFrame: return choice_.current > 0;
-        case Command::Play: return !isPainting() && frames > 1;
-        case Command::NextFrame: return choice_.current + 1 < frames;
-        case Command::Done:
-        case Command::Cancel: break;
+        case Command::NextFrame:
+        case Command::LastFrame: return choice_.current + 1 < frames;
+        default: return true;
     }
-    return !usual;
 }
 
 bool EditorModel::isChecked(Command command) const {
@@ -102,9 +268,9 @@ bool EditorModel::isChecked(Command command) const {
         case Command::ShowPointer: return clip().view.showsPointer && isOn(command);
         case Command::ShowChanges: return showsChanges_ && isOn(command);
         case Command::PlayBackAndForth: return clip().playsBackAndForth && isOn(command);
-        case Command::Crop: return mode_ == Mode::Cropping;
-        case Command::Freeze: return mode_ == Mode::Freezing;
-        case Command::Blur: return mode_ == Mode::Blurring;
+        case Command::OnlyChosen: return !isForAll() && isOn(command);
+        case Command::KeepShape: return keepsShape_;
+        case Command::Sharp: return clip().view.isSharp;
         default: return false;
     }
 }
@@ -114,48 +280,138 @@ void EditorModel::run(Command command, Time now) {
         return;
     }
     switch (command) {
-        case Command::Undo:
-            leaveOff();
-            history_.undo();
-            if (isPainting()) {
-                --strokes_;
-                ++strokesUndone_;
-                choice_ = choices_[strokes_].first;
-            }
-            keepSelectionInside();
+        case Command::Undo: undo(); break;
+        case Command::Redo: redo(); break;
+        case Command::Cut:
+        case Command::Copy:
+        case Command::Paste:
+        case Command::Duplicate:
+        case Command::Delete:
+        case Command::DeleteBefore:
+        case Command::DeleteAfter:
+        case Command::Reverse:
+        case Command::AddReversed:
+        case Command::DeleteEveryOther:
+        case Command::DeleteUnchanged: editFrames(command); break;
+        case Command::SelectAll: choose({all()}, choice_.current); break;
+        case Command::PlayBackAndForth:
+        case Command::ShowPointer:
+        case Command::ShowChanges:
+        case Command::KeepShape:
+        case Command::Sharp:
+        case Command::OnlyChosen: toggle(command); break;
+        case Command::ResetPicture:
+            change([](Clip& clip, Choice&) { clip.view.colors.brightness = clip.view.colors.contrast = clip.view.colors.saturation = 0; },
+                   Playing::GoesOn);
             break;
-        case Command::Redo:
-            leaveOff();
-            history_.redo();
-            if (isPainting()) {
-                choice_ = choices_[strokes_].second;
-                ++strokes_;
-                --strokesUndone_;
-            }
-            keepSelectionInside();
+        case Command::ApplyCrop: applyCrop(); break;
+        case Command::CancelCrop:
+            cropFrame_ = clip().view.crop;
+            choose(Tool::Select);
             break;
-        case Command::Delete: {
-            const std::size_t first = choice_.selection.front().first;
-            change([this](Clip& clip) {
-                for (std::size_t i = choice_.selection.size(); i-- > 0;) {  // the last ones first, so the places stay right
-                    clip.remove(choice_.selection[i]);
+        case Command::FirstFrame:
+        case Command::PreviousFrame:
+        case Command::Play:
+        case Command::NextFrame:
+        case Command::LastFrame: move(command, now); break;
+        case Command::CopyGif:
+        case Command::SaveFrame:
+        case Command::SaveAs:
+        case Command::Save: break;
+    }
+}
+
+std::vector<FrameRange> EditorModel::severalOrAll() const { return selectedCount() > 1 ? selection() : std::vector{all()}; }
+
+std::vector<ClipFrame> EditorModel::framesIn(const std::vector<FrameRange>& ranges) const {
+    std::vector<ClipFrame> frames;
+    for (const FrameRange& range : ranges) {
+        const auto first = clip().frames.begin() + static_cast<std::ptrdiff_t>(range.first);
+        std::copy_n(first, range.count, std::back_inserter(frames));
+    }
+    return frames;
+}
+
+void EditorModel::editFrames(Command command) {
+    switch (command) {
+        case Command::Cut:
+            copied_ = framesIn(selection());
+            removeChosen();
+            break;
+        case Command::Copy: copied_ = framesIn(selection()); break;
+        case Command::Paste: insert(endOf(selection().back()), copied_); break;
+        case Command::Duplicate: insert(endOf(selection().back()), framesIn(selection())); break;
+        case Command::Delete: removeChosen(); break;
+        case Command::DeleteBefore:
+            change([this](Clip& clip, Choice& choice) {
+                const std::size_t gone = selection().front().first;
+                clip.remove({.first = 0, .count = gone});
+                choice.current -= std::min(choice.current, gone);
+                choice.anchor -= std::min(choice.anchor, gone);
+                for (FrameRange& range : choice.selection) {
+                    range.first -= gone;
                 }
             });
-            select(first);
+            break;
+        case Command::DeleteAfter:
+            change([this](Clip& clip, Choice&) { clip.trimTo({.first = 0, .count = endOf(selection().back())}); });
+            break;
+        case Command::Reverse:
+            change([this](Clip& clip, Choice&) { clip.reverse(severalOrAll()); });
+            break;
+        case Command::AddReversed: {
+            const std::vector<FrameRange> meant = severalOrAll();
+            std::vector<ClipFrame> back = framesIn(meant);
+            back.pop_back();  // it would show twice
+            std::ranges::reverse(back);
+            insert(endOf(meant.back()), back);
             break;
         }
-        case Command::Crop:
-            cropFrame_ = clip().view.crop;
-            beginMode(Mode::Cropping);
+        case Command::DeleteEveryOther:
+            change([](Clip& clip, Choice& choice) {
+                std::vector<std::size_t> stayed((clip.frames.size() + 1) / 2);
+                std::ranges::generate(stayed, [next = std::size_t{0}]() mutable { return std::exchange(next, next + 2); });
+                clip.removeEveryOther();
+                choice.follow(stayed);
+            });
             break;
-        case Command::Freeze:
-            beginMode(Mode::Freezing);
+        case Command::DeleteUnchanged:
+            change([](Clip& clip, Choice& choice) { choice.follow(clip.removeUnchanged()); });
             break;
-        case Command::Blur:
-            beginMode(Mode::Blurring);
-            break;
-        case Command::ShowPointer:
-            change([](Clip& clip) { clip.view.showsPointer = !clip.view.showsPointer; });
+        default: break;
+    }
+}
+
+void EditorModel::removeChosen() {
+    change([this](Clip& clip, Choice& choice) {
+        for (std::size_t i = selection().size(); i-- > 0;) {  // the last ones first, so the places stay right
+            clip.remove(selection()[i]);
+        }
+        choice.choose({.first = std::min(selection().front().first, clip.frames.size() - 1)});
+        isMeantFor(choice);
+    });
+}
+
+// They are what is chosen then.
+void EditorModel::insert(std::size_t place, const std::vector<ClipFrame>& frames) {
+    change([&](Clip& clip, Choice& choice) {
+        clip.insert(place, frames);
+        choice.choose({.first = place, .count = frames.size()});
+        isMeantFor(choice);
+    });
+}
+
+void EditorModel::toggle(Command command) {
+    const auto flip = [this](bool Clip::*part) { change([part](Clip& clip, Choice&) { clip.*part = !(clip.*part); }, Playing::GoesOn); };
+    const auto flipView = [this](bool View::*part) { change([part](Clip& clip, Choice&) { clip.view.*part = !(clip.view.*part); }, Playing::GoesOn); };
+    switch (command) {
+        case Command::PlayBackAndForth: flip(&Clip::playsBackAndForth); break;
+        case Command::ShowPointer: flipView(&View::showsPointer); break;
+        case Command::Sharp: flipView(&View::isSharp); break;
+        case Command::KeepShape: keepsShape_ = !keepsShape_; break;
+        case Command::OnlyChosen:
+            choice_.isForAll = !choice_.isForAll;
+            (selectedCount() == 1 ? isOneForAll_ : areSeveralForAll_) = choice_.isForAll;
             break;
         case Command::ShowChanges:
             showsChanges_ = !showsChanges_;
@@ -164,88 +420,229 @@ void EditorModel::run(Command command, Time now) {
                 select(1);
             }
             break;
-        case Command::DeleteEveryOther: {
-            const std::size_t stays = choice_.current / 2;
-            change([](Clip& clip) { clip.removeEveryOther(); });
-            select(stays);
-            break;
-        }
-        case Command::PlayBackAndForth:
-            change([](Clip& clip) { clip.playsBackAndForth = !clip.playsBackAndForth; });
-            break;
-        case Command::PreviousFrame:
-            step(-1);
-            break;
-        case Command::NextFrame:
-            step(1);
-            break;
-        case Command::Play:
-            isNudging_ = false;
-            if (isPlaying()) {
-                player_.stop();
-            } else {
-                select(choice_.current);  // while it plays only the one that shows is chosen
+        default: break;
+    }
+}
+
+void EditorModel::move(Command command, Time now) {
+    switch (command) {
+        case Command::FirstFrame: select(0); break;
+        case Command::PreviousFrame: select(choice_.current - 1); break;
+        case Command::NextFrame: select(choice_.current + 1); break;
+        case Command::LastFrame: select(clip().frames.size() - 1); break;
+        case Command::Play: {
+            const bool begins = !isPlaying();
+            select(choice_.current);  // while it plays only the one that shows is chosen
+            if (begins) {
                 player_.start(clip(), choice_.current, now);
             }
             break;
-        case Command::Done:
-            endMode(true);
-            break;
-        case Command::Cancel:
-            endMode(false);
-            break;
-        case Command::Resize:  // these two need to know how much
-        case Command::Speed:
-        case Command::Copy:
-        case Command::Save:
-            break;
+        }
+        default: break;
     }
 }
 
-void EditorModel::resize(std::uint32_t percent) {
-    if (isOn(Command::Resize) && std::ranges::find(Percents, percent) != Percents.end()) {
-        change([percent](Clip& clip) { clip.view.scaleTo(percent); });
+// ---- Settings ----
+
+std::optional<std::int32_t> EditorModel::value(Setting setting) const {
+    const View& view = clip().view;
+    const ColorChoice& colors = view.colors;
+    const auto& frames = clip().frames;
+    switch (setting) {
+        case Setting::Delay: {
+            const Hundredths first = frames[choice_.selection.front().first].delay;
+            const auto chosen = framesIn(choice_.selection);
+            const bool isSame = std::ranges::all_of(chosen, [first](const ClipFrame& frame) { return frame.delay == first; });
+            return isSame ? std::optional(first.count()) : std::nullopt;
+        }
+        case Setting::Rate: return number(clip().rate());
+        case Setting::Speed: return number(clip().speed);
+        case Setting::Repeats: return number(clip().repeats);
+        case Setting::Width: return number(view.width());
+        case Setting::Height: return number(view.height());
+        case Setting::Scale: return number(view.percent());
+        case Setting::Colors: return static_cast<std::int32_t>(colors.mode);
+        case Setting::MostColors: return number(colors.most);
+        case Setting::Dithering: return static_cast<std::int32_t>(colors.dithering);
+        case Setting::DitheringAmount: return number(colors.amount);
+        case Setting::IgnoredChanges: return number(colors.ignored);
+        case Setting::Brightness: return colors.brightness;
+        case Setting::Contrast: return colors.contrast;
+        case Setting::Saturation: return colors.saturation;
+        case Setting::CropLeft: return number(cropFrame_.left);
+        case Setting::CropTop: return number(cropFrame_.top);
+        case Setting::CropWidth: return number(cropFrame_.width());
+        case Setting::CropHeight: return number(cropFrame_.height());
+        case Setting::Brush: return brush_;
+        case Setting::KeptPicture: break;
+    }
+    return static_cast<std::int32_t>(isForAll() ? KeptPicture::Shown : keptPicture_);
+}
+
+Limits EditorModel::limits(Setting setting) const {
+    const Area& crop = clip().view.crop;
+    const Area whole = clip().store->area();
+    const auto longest = [](std::uint32_t side) { return number(std::min(side * View::LargestPercent / 100, gif::LongestSide)); };
+    switch (setting) {
+        case Setting::Delay: return {ShortestDelay.count(), gif::LongestDelay.count()};
+        case Setting::Rate: return {1, number(Clip::MostPerSecond)};
+        case Setting::Speed: return {number(Clip::SlowestSpeed), number(Clip::FastestSpeed)};
+        case Setting::Repeats: return {0, number(gif::MostRepeats)};
+        case Setting::Width: return {1, longest(crop.width())};
+        case Setting::Height: return {1, longest(crop.height())};
+        case Setting::Scale: return {SmallestScale, number(View::LargestPercent)};
+        case Setting::Colors: return {0, ColorModes - 1};
+        case Setting::MostColors: return {number(ColorChoice::FewestColors), number(ColorChoice::MostColors)};
+        case Setting::Dithering: return {0, Ditherings - 1};
+        case Setting::DitheringAmount: return {0, 100};
+        case Setting::IgnoredChanges: return {0, number(ColorChoice::MostIgnored)};
+        case Setting::Brightness:
+        case Setting::Contrast:
+        case Setting::Saturation: return {-ColorChoice::MostTone, ColorChoice::MostTone};
+        case Setting::CropLeft: return {0, number(whole.right - cropFrame_.width())};
+        case Setting::CropTop: return {0, number(whole.bottom - cropFrame_.height())};
+        case Setting::CropWidth: return {1, number(whole.right - cropFrame_.left)};
+        case Setting::CropHeight: return {1, number(whole.bottom - cropFrame_.top)};
+        case Setting::Brush: return BrushLimits;
+        case Setting::KeptPicture: break;
+    }
+    return {static_cast<std::int32_t>(KeptPicture::Before), static_cast<std::int32_t>(KeptPicture::Shown)};
+}
+
+bool EditorModel::isOn(Setting setting) const {
+    const ColorChoice& colors = clip().view.colors;
+    const bool isGray = colors.mode == ColorMode::Grayscale || colors.mode == ColorMode::Monochrome;
+    switch (setting) {
+        case Setting::Rate:
+        case Setting::Speed:
+        case Setting::Repeats: return clip().frames.size() > 1;
+        case Setting::MostColors: return colors.mode != ColorMode::Fixed && colors.mode != ColorMode::Monochrome;
+        case Setting::DitheringAmount: return colors.dithering != Dithering::None;
+        case Setting::Saturation: return !isGray;
+        case Setting::CropLeft:
+        case Setting::CropTop:
+        case Setting::CropWidth:
+        case Setting::CropHeight: return tool_ == Tool::Crop;
+        case Setting::KeptPicture: return !isForAll();
+        default: return true;
     }
 }
 
-void EditorModel::changeSpeed(std::uint32_t percent) {
-    if (!isOn(Command::Speed) || std::ranges::find(Speeds, percent) == Speeds.end()) {
+void EditorModel::set(Setting setting, std::int32_t wanted) {
+    if (!isOn(setting)) {
         return;
     }
-    std::vector<std::size_t> stayed;
-    change([&](Clip& clip) { stayed = clip.changeSpeed(percent); });
-    select(placeAmong(stayed, choice_.current));
-}
-
-// Playing and a drag that isn't finished end with every edit, because the frames may be others
-// after it.
-void EditorModel::leaveOff() noexcept {
-    isNudging_ = false;
-    player_.stop();
-    trim_.reset();
-    stroke_.reset();
-    hidesFrom_.reset();
-}
-
-template <typename Edit>
-void EditorModel::change(const Edit& edit) {
-    leaveOff();
-    Clip next = clip();
-    edit(next);
-    history_.change(std::move(next));
-    keepSelectionInside();
-}
-
-std::size_t EditorModel::selectedCount() const noexcept {
-    std::size_t count = 0;
-    for (const FrameRange& range : choice_.selection) {
-        count += range.count;
+    const auto [least, most] = limits(setting);
+    const std::int32_t next = std::clamp(wanted, least, most);
+    const auto positive = static_cast<std::uint32_t>(std::max(next, 0));
+    switch (setting) {
+        case Setting::Delay:
+            player_.stop();  // or it would be for whatever shows right now
+            adjust(setting, [&](Clip& clip, Choice& choice) {
+                for (const FrameRange& range : choice.selection) {
+                    clip.setDelay(range, Hundredths{next});
+                }
+            });
+            break;
+        case Setting::Rate:
+            adjust(setting, [&](Clip& clip, Choice& choice) { choice.follow(clip.limitRate(positive)); });
+            break;
+        case Setting::Speed:
+            adjust(setting, [&](Clip& clip, Choice& choice) { choice.follow(clip.changeSpeed(positive)); });
+            break;
+        case Setting::Repeats:
+            adjust(setting, [&](Clip& clip, Choice&) { clip.repeats = positive; });
+            break;
+        case Setting::Width:
+        case Setting::Height:
+        case Setting::Scale: setInView(setting, next); break;
+        case Setting::CropLeft:
+        case Setting::CropTop:
+        case Setting::CropWidth:
+        case Setting::CropHeight: setCrop(setting, next); break;
+        case Setting::Brush: brush_ = next; break;
+        case Setting::KeptPicture: keptPicture_ = static_cast<KeptPicture>(next); break;
+        default: setColors(setting, next); break;
     }
-    return count;
 }
+
+void EditorModel::nudge(Setting setting, std::int32_t by) {
+    // Frames that differ all become what the one that shows is, and then a little more or less.
+    set(setting, value(setting).value_or(clip().frames[choice_.current].delay.count()) + by);
+}
+
+void EditorModel::setInView(Setting setting, std::int32_t next) {
+    const auto size = static_cast<std::uint32_t>(next);
+    adjust(setting, [&](Clip& clip, Choice&) {
+        View& view = clip.view;
+        if (setting == Setting::Scale) {
+            view.scaleTo(size);
+        } else if (keepsShape_) {
+            view.fitTo(setting == Setting::Width ? Extent{.width = size, .height = 0} : Extent{.width = 0, .height = size});
+        } else {
+            view.resize({.width = setting == Setting::Width ? size : view.width(), .height = setting == Setting::Height ? size : view.height()});
+        }
+    });
+}
+
+void EditorModel::setColors(Setting setting, std::int32_t next) {
+    const auto positive = static_cast<std::uint32_t>(std::max(next, 0));
+    adjust(setting, [&](Clip& clip, Choice&) {
+        ColorChoice& colors = clip.view.colors;
+        switch (setting) {
+            case Setting::Colors: colors.mode = static_cast<ColorMode>(next); break;
+            case Setting::MostColors: colors.most = positive; break;
+            case Setting::Dithering: colors.dithering = static_cast<Dithering>(next); break;
+            case Setting::DitheringAmount: colors.amount = positive; break;
+            case Setting::IgnoredChanges: colors.ignored = positive; break;
+            case Setting::Brightness: colors.brightness = next; break;
+            case Setting::Contrast: colors.contrast = next; break;
+            case Setting::Saturation: colors.saturation = next; break;
+            default: break;
+        }
+    });
+}
+
+void EditorModel::setCrop(Setting setting, std::int32_t next) {
+    const auto place = static_cast<std::uint32_t>(next);
+    Area& frame = cropFrame_;
+    switch (setting) {
+        case Setting::CropLeft: frame = {.left = place, .top = frame.top, .right = place + frame.width(), .bottom = frame.bottom}; break;
+        case Setting::CropTop: frame = {.left = frame.left, .top = place, .right = frame.right, .bottom = place + frame.height()}; break;
+        case Setting::CropWidth: frame.right = frame.left + place; break;
+        case Setting::CropHeight: frame.bottom = frame.top + place; break;
+        default: break;
+    }
+}
+
+// ---- Tools ----
+
+CommandLook EditorModel::look(Tool tool) const {
+    const Names names = namesOf(tool);
+    return {.words = words(names.words), .name = words(names.name), .isOn = isOn(tool), .isChecked = tool == tool_};
+}
+
+bool EditorModel::isOn(Tool tool) const noexcept { return tool != Tool::Freeze || clip().frames.size() > 1; }
+
+void EditorModel::choose(Tool tool) {
+    if (!isOn(tool) || tool == tool_) {
+        return;
+    }
+    leaveOff();
+    applyCrop();
+    tool_ = tool;
+    cropFrame_ = clip().view.crop;
+    isOneForAll_ = true;
+    areSeveralForAll_ = false;
+    isMeantFor(choice_);
+}
+
+void EditorModel::isMeantFor(Choice& choice) const noexcept { choice.isForAll = choice.count() == 1 ? isOneForAll_ : areSeveralForAll_; }
+
+// ---- Frames ----
 
 void EditorModel::select(std::size_t frame, bool extends) {
-    isNudging_ = false;
+    settle();
     player_.stop();
     choice_.current = std::min(frame, clip().frames.size() - 1);
     if (!extends) {
@@ -253,7 +650,7 @@ void EditorModel::select(std::size_t frame, bool extends) {
     }
     const auto [first, last] = std::minmax(choice_.current, choice_.anchor);
     choice_.selection = {{.first = first, .count = last - first + 1}};
-    choice_.isForAll = first == last;
+    isMeantFor(choice_);
 }
 
 void EditorModel::choose(std::vector<FrameRange> frames, std::size_t current) {
@@ -261,11 +658,11 @@ void EditorModel::choose(std::vector<FrameRange> frames, std::size_t current) {
     std::ranges::sort(frames, {}, &FrameRange::first);
     std::vector<FrameRange> chosen;
     for (const FrameRange& range : frames) {
-        const std::size_t end = std::min(range.first + range.count, clip().frames.size());
+        const std::size_t end = std::min(endOf(range), clip().frames.size());
         if (range.first >= end) {
             continue;
         }
-        if (chosen.empty() || range.first > chosen.back().first + chosen.back().count) {
+        if (chosen.empty() || range.first > endOf(chosen.back())) {
             chosen.push_back({.first = range.first, .count = end - range.first});
         } else {
             chosen.back().count = std::max(chosen.back().count, end - chosen.back().first);
@@ -273,67 +670,7 @@ void EditorModel::choose(std::vector<FrameRange> frames, std::size_t current) {
     }
     if (!chosen.empty()) {
         choice_.selection = std::move(chosen);
-        choice_.isForAll = selectedCount() == 1;
-    }
-}
-
-void EditorModel::selectAll() {
-    select(0);
-    select(clip().frames.size() - 1, true);
-}
-
-void EditorModel::step(std::ptrdiff_t by) { select(choice_.current + static_cast<std::size_t>(by)); }
-
-void EditorModel::keepSelectionInside() noexcept {
-    const std::size_t count = clip().frames.size();
-    choice_.current = std::min(choice_.current, count - 1);
-    choice_.anchor = std::min(choice_.anchor, count - 1);
-    std::erase_if(choice_.selection, [count](const FrameRange& range) { return range.first >= count; });
-    if (choice_.selection.empty()) {
-        choice_.selection = {{.first = choice_.current}};
-    }
-    FrameRange& last = choice_.selection.back();
-    last.count = std::min(last.count, count - last.first);
-}
-
-std::optional<Hundredths> EditorModel::delay() const {
-    const auto& frames = clip().frames;
-    const Hundredths first = frames[choice_.selection.front().first].delay;
-    const bool isSame = std::ranges::all_of(choice_.selection, [&](const FrameRange& range) {
-        const auto begin = frames.begin() + static_cast<std::ptrdiff_t>(range.first);
-        return std::all_of(begin, begin + static_cast<std::ptrdiff_t>(range.count),
-                           [first](const ClipFrame& frame) { return frame.delay == first; });
-    });
-    return isSame ? std::optional(first) : std::nullopt;
-}
-
-void EditorModel::setDelay(Hundredths delay) {
-    if (mode_ == Mode::Usual) {
-        change([&](Clip& clip) { setDelayIn(clip, delay); });
-    }
-}
-
-void EditorModel::nudgeDelay(Hundredths by) {
-    if (mode_ != Mode::Usual) {
-        return;
-    }
-    const Hundredths wanted = delay().value_or(clip().frames[choice_.current].delay) + by;
-    if (isNudging_) {
-        leaveOff();
-        Clip next = clip();
-        setDelayIn(next, wanted);
-        isNudging_ = history_.amend(std::move(next));
-    } else {
-        const Clip before = clip();
-        setDelay(wanted);
-        isNudging_ = clip() != before;
-    }
-}
-
-void EditorModel::setDelayIn(Clip& clip, Hundredths delay) const {
-    const Hundredths possible = std::clamp(delay, ShortestDelay, gif::LongestDelay);
-    for (const FrameRange& range : choice_.selection) {
-        clip.setDelay(range, possible);
+        isMeantFor(choice_);
     }
 }
 
@@ -341,68 +678,70 @@ std::optional<EditorModel::Time> EditorModel::play(Time now) {
     if (!isPlaying()) {
         return std::nullopt;
     }
-    choice_.current = choice_.anchor = player_.frameAt(now);
-    choice_.selection = {{.first = choice_.current}};
+    choice_.choose({.first = player_.frameAt(now)});
     return player_.nextFrame();
 }
 
 void EditorModel::dragTrim(TrimEnd end, std::size_t frame) {
-    if (mode_ != Mode::Usual) {
-        return;
-    }
-    player_.stop();
     const FrameRange now = kept();
     std::size_t first = now.first;
-    std::size_t last = now.first + now.count - 1;
+    std::size_t last = endOf(now) - 1;
     if (end == TrimEnd::Start) {
         first = std::min(frame, last);
     } else {
         last = std::clamp(frame, first, clip().frames.size() - 1);
     }
-    trim_ = {.first = first, .count = last - first + 1};
     select(end == TrimEnd::Start ? first : last);  // what the end will look like
+    trim_ = {.first = first, .count = last - first + 1};
 }
 
 void EditorModel::endTrim(bool counts) {
     const std::optional<FrameRange> stays = std::exchange(trim_, std::nullopt);
     if (stays && counts) {
-        const std::size_t shown = choice_.current - stays->first;
-        change([&](Clip& clip) { clip.trimTo(*stays); });
-        select(shown);
+        change([&](Clip& clip, Choice& choice) {
+            clip.trimTo(*stays);
+            choice.choose({.first = choice.current - stays->first});
+        });
     }
 }
 
-FrameRange EditorModel::kept() const noexcept {
-    return trim_.value_or(FrameRange{.first = 0, .count = clip().frames.size()});
-}
+FrameRange EditorModel::kept() const noexcept { return trim_.value_or(all()); }
 
-void EditorModel::setCropFrame(const Area& frame) {
-    const Area inside = overlap(frame, clip().store->area());
-    if (mode_ == Mode::Cropping && !inside.empty()) {
-        cropFrame_ = inside;
-    }
-}
+// ---- Crop ----
 
 void EditorModel::dragCrop(const Area& from, CropGrip grip, int right, int down) {
-    setCropFrame(asArea(draggedCrop(asRect(from), grip, right, down, asRect(clip().store->area()))));
+    if (tool_ == Tool::Crop) {
+        cropFrame_ = asArea(draggedCrop(asRect(from), grip, right, down, asRect(clip().store->area())));
+    }
 }
 
-void EditorModel::setBrushSize(int size) noexcept { brushSize_ = std::clamp(size, SmallestBrush, LargestBrush); }
+void EditorModel::applyCrop() {
+    if (hasCropToApply()) {
+        tool_ = Tool::Select;  // which also keeps change() from coming back here
+        change([this](Clip& clip, Choice&) { clip.view.cropTo(cropFrame_); }, Playing::GoesOn);
+    }
+}
+
+// ---- Freeze, Blur and Fill ----
 
 void EditorModel::beginStroke(Mask::Point at) {
-    if (mode_ == Mode::Blurring) {
-        hidesFrom_ = strokeAt_ = at;
+    if (!isPainting() || !isOn(tool_)) {
+        return;
     }
-    if (mode_ == Mode::Freezing) {
+    settle();
+    player_.stop();
+    strokeAt_ = at;
+    if (tool_ == Tool::Freeze) {
         stroke_.emplace(clip().store->width(), clip().store->height());
-        strokeAt_ = at;
         moveStroke(at);
+    } else {
+        hidesFrom_ = at;
     }
 }
 
 void EditorModel::moveStroke(Mask::Point to) {
     if (stroke_) {
-        stroke_->paint(strokeAt_, to, brushSize_);
+        stroke_->paint(strokeAt_, to, brush_);
     }
     strokeAt_ = to;
 }
@@ -427,73 +766,38 @@ void EditorModel::endStroke(bool counts, std::uint64_t chance) {
     const std::optional<Area> place = hiding();
     hidesFrom_.reset();
     const std::optional<Mask> painted = std::exchange(stroke_, std::nullopt);
-    if (!counts || (!painted && !place)) {
-        return;
+    if (counts && painted) {
+        freeze(*painted);
     }
-    const Clip before = clip();
-    const Choice chosen = choice_;
-    painted ? freeze(*painted) : hide(*place, chance);
-    if (clip() != before) {
-        choices_.resize(strokes_);
-        choices_.emplace_back(chosen, choice_);
-        ++strokes_;
-        strokesUndone_ = 0;
+    if (counts && place) {
+        hide(*place, {.chance = chance, .color = tool_ == Tool::Fill ? std::optional(color_) : std::nullopt});
     }
 }
 
 void EditorModel::freeze(const Mask& painted) {
-    change([&](Clip& clip) {
-        if (isForAll()) {
-            clip.freezeAll(choice_.current, painted);
+    change([&](Clip& clip, Choice& choice) {
+        if (choice.isForAll) {
+            clip.freezeAll(choice.current, painted);
             return;
         }
-        for (const FrameRange& range : choice_.selection) {
-            clip.freeze(range, painted);
+        for (const FrameRange& range : choice.selection) {
+            keptPicture_ == KeptPicture::Shown ? clip.freezeTo(choice.current, range, painted) : clip.freeze(range, painted);
         }
     });
 }
 
-void EditorModel::hide(const Area& area, std::uint64_t chance) {
-    const std::vector<FrameRange> all{{.first = 0, .count = clip().frames.size()}};
-    Choice next = choice_;
-    change([&](Clip& clip) {
-        const auto stayed = clip.hide(isForAll() ? all : choice_.selection, choice_.current, area, chance);
-        next.current = placeAmong(stayed, choice_.current);
-        next.anchor = placeAmong(stayed, choice_.anchor);
-        for (FrameRange& range : next.selection) {
-            const std::size_t first = placeAmong(stayed, range.first);
-            range = {.first = first, .count = placeAmong(stayed, range.first + range.count - 1) - first + 1};
-        }
+void EditorModel::hide(const Area& area, const Cover& cover) {
+    change([&](Clip& clip, Choice& choice) {
+        choice.follow(clip.hide(choice.isForAll ? std::vector{all()} : choice.selection, choice.current, area, cover));
+        copied_.clear();  // or it could come back with them
     });
-    choice_ = std::move(next);
 }
 
-void EditorModel::beginMode(Mode mode) {
-    leaveOff();
-    mode_ = mode;
-    choice_.isForAll = selectedCount() == 1;
-    strokes_ = strokesUndone_ = 0;
-    choices_.clear();
-}
-
-void EditorModel::endMode(bool counts) {
-    const Mode ended = std::exchange(mode_, Mode::Usual);
-    leaveOff();
-    if (ended == Mode::Cropping && counts) {
-        change([this](Clip& clip) { clip.view.cropTo(cropFrame_); });
-    }
-    if (ended != Mode::Cropping && !counts && strokes_ > 0) {
-        for (; strokes_ > 0; --strokes_) {
-            history_.undo();
-        }
-        choice_ = choices_.front().first;
-    }
-    strokes_ = strokesUndone_ = 0;
-}
+// ---- What shows ----
 
 View EditorModel::shownView() const {
     View view = clip().view;
-    if (mode_ == Mode::Cropping) {
+    if (tool_ == Tool::Crop) {
         view.crop = clip().store->area();
         view.size.reset();
     }
@@ -501,7 +805,7 @@ View EditorModel::shownView() const {
 }
 
 std::optional<std::size_t> EditorModel::comparedWith() const noexcept {
-    const bool compares = showsChanges_ && mode_ != Mode::Cropping && choice_.current > 0;
+    const bool compares = showsChanges_ && tool_ != Tool::Crop && choice_.current > 0;
     return compares ? std::optional(choice_.current - 1) : std::nullopt;
 }
 

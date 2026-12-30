@@ -79,10 +79,11 @@ inline void write(const std::wstring& words) {
 
 // ---- the mouse
 
-inline void sendMouse(DWORD what, Point at = {}) {
+inline void sendMouse(DWORD what, Point at = {}, int wheel = 0) {
     INPUT input{};
     input.type = INPUT_MOUSE;
     input.mi.dwFlags = what;
+    input.mi.mouseData = static_cast<DWORD>(wheel);
     if ((what & MOUSEEVENTF_ABSOLUTE) != 0) {
         // Of all screens together
         const auto part = [](int place, int size) { return static_cast<LONG>((static_cast<long long>(place) * 65536 + 32768) / size); };

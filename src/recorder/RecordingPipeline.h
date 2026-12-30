@@ -74,6 +74,9 @@ public:
     // Whether no frame has been kept.
     [[nodiscard]] bool isEmpty();
 
+    // What each frame of the clip takes in the file. Only once `written` has come without a failure.
+    [[nodiscard]] std::vector<std::uint64_t> frameBytes();
+
     // Something went wrong, so it makes no sense to go on recording.
     [[nodiscard]] bool hasFailed() const noexcept { return failed_; }
 
@@ -106,6 +109,7 @@ private:
     bool allKept_ = false;
     Clip clip_;
     std::vector<Hundredths> starts_;  // of the frames in the clip
+    std::vector<std::uint64_t> frameBytes_;
 
     std::jthread keeper_;
     std::jthread writer_;
