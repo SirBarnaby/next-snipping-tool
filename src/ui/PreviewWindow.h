@@ -4,12 +4,14 @@
 #include "core/Image.h"
 #include "core/PreviewStay.h"
 #include "core/Rect.h"
+#include "theme/Motion.h"
 #include "ui/Canvas.h"
 #include "ui/Paint.h"
 #include "ui/PreviewLayout.h"
 #include "ui/SwayWindow.h"
 #include "ui/Tips.h"
 #include "ui/WindowAutomation.h"
+#include "win/Redraws.h"
 #include "win/WindowsLook.h"
 
 #include <windows.h>
@@ -59,7 +61,7 @@ public:
     void setGif(std::wstring name, bool standsStill);
     // It goes on. That is no news, so it changes nothing about how long the card stays.
     void setPicture(std::shared_ptr<const Image> picture);
-    // Without telling anyone. It slides away, unless Windows is set to move nothing.
+    // Without telling anyone. It slides away as Windows' own notifications do, unless Windows is set to move nothing.
     void hide();
 
     void setSnipping(bool snipping);
@@ -88,10 +90,13 @@ private:
     [[nodiscard]] SwayWindow::Card drawn();  // as it looks now, and where
     void see(bool isSeen);                   // or it is out of sight, but still there to be pressed
     void moveTo(int offset);
+    void cutFrom(int offset);
     void close();
-    void slideAway();   // one step of it
-    void endSliding();  // whether it was over or not
+    void slide();  // one step of its way in or out
+    void stopSliding();
     void goAtOnce();
+    [[nodiscard]] int offset() const;  // to the right of its place, where it is now
+    [[nodiscard]] Point onDesktop(Point at) const;
 
     void pointerMoved(Point at);
     void pointerPressed(Point at);
@@ -119,11 +124,14 @@ private:
     unsigned dpi_ = 96;
     std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;
+    int edge_ = 0;  // of its screen at the right, or of the taskbar there
+    bool isCut_ = false;  // by that
     Rect keepClearOf_;
 
     PreviewStay stay_;
-    std::optional<PreviewStay::Time> slidesSince_;
-    int slidesFrom_ = 0;  // to the right of its place, after a swipe
+    motion::Moving way_;  // on its way in or out, in pixels to the right of its place
+    bool isLeaving_ = false;
+    Redraws eachRedraw_;
     SwayWindow sway_;
     Pointed pointed_;
     bool isOnClose_ = false;

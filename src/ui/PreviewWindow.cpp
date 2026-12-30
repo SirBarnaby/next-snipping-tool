@@ -3,6 +3,7 @@
 #include "text/Text.h"
 #include "theme/Look.h"
 #include "win/Bitmap.h"
+#include "win/Clock.h"
 #include "win/Dpi.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
@@ -11,6 +12,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <system_error>
@@ -22,7 +24,6 @@ namespace {
 
 constexpr wchar_t WindowClass[] = L"SnippingPreview";
 constexpr UINT_PTR TimeUp = 1;
-constexpr UINT_PTR Slide = 2;
 constexpr UINT PressMessage = WM_APP;  // a button, by Narrator
 
 PreviewStay::Time now() noexcept {
@@ -43,7 +44,11 @@ bool hasSameButtons(const Card& a, const Card& b) {
 }  // namespace
 
 PreviewWindow::PreviewWindow(Events events, const Options& options)
-    : events_(std::move(events)), options_(options), look_(readWindowsLook()), sway_([this](bool isSeen) { see(isSeen); }, options.unseen) {
+    : events_(std::move(events)),
+      options_(options),
+      look_(readWindowsLook()),
+      eachRedraw_([this] { slide(); }),
+      sway_([this](bool isSeen) { see(isSeen); }, options.unseen) {
     WNDCLASSW description{};
     description.style = CS_DBLCLKS;
     description.lpfnWndProc = windowProcOf<PreviewWindow, &PreviewWindow::handle>;
@@ -62,7 +67,7 @@ PreviewWindow::PreviewWindow(Events events, const Options& options)
     SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
     keepOutOfPictures(window_);
     const BOOL yes = TRUE;
-    // The picture must be there at once, not fade in.
+    // It has a way of its own to come and go.
     DwmSetWindowAttribute(window_, DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof yes);
     if (options_.unseen) {
         require(DwmSetWindowAttribute(window_, DWMWA_CLOAK, &yes, sizeof yes), "DWMWA_CLOAK");
@@ -81,7 +86,9 @@ PreviewWindow::~PreviewWindow() {
 }
 
 void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const Rect& snipped) {
-    endSliding();
+    if (isLeaving_) {
+        stopSliding();
+    }
     if (picture || sway_.isLeaving()) {
         sway_.end();
     }
@@ -151,7 +158,7 @@ void PreviewWindow::setPicture(std::shared_ptr<const Image> picture) {
 }
 
 void PreviewWindow::goAtOnce() {
-    endSliding();
+    stopSliding();
     stay_.close();
     sway_.end();
     refresh();
@@ -161,7 +168,7 @@ void PreviewWindow::goAtOnce() {
 }
 
 void PreviewWindow::hide() {
-    if (slidesSince_) {
+    if (isLeaving_) {
         return;
     }
     if (!look_.animations || !stay_.isVisible()) {
@@ -169,33 +176,45 @@ void PreviewWindow::hide() {
         return;
     }
     sway_.end();
-    RECT there{};
-    GetWindowRect(window_, &there);
     stay_.close();
     KillTimer(window_, TimeUp);
-    slidesFrom_ = there.left - place_.left;
-    slidesSince_ = now();
     // Clicks go through it from here on, since there is nothing left to press.
     SetWindowLongPtrW(window_, GWL_EXSTYLE, GetWindowLongPtrW(window_, GWL_EXSTYLE) | WS_EX_TRANSPARENT);
-    SetTimer(window_, Slide, USER_TIMER_MINIMUM, nullptr);
+    isLeaving_ = true;
+    const int from = offset();  // after a swipe, or if it was still coming
+    way_.go(motion::card::Goes.times(std::max(edge_ - place_.left, from)).startingAt(from), snip::now());
+    eachRedraw_.start();
 }
 
-void PreviewWindow::slideAway() {
-    if (const auto step = previewLeaving(*slidesSince_, now(), layout_.size.width)) {
-        SetLayeredWindowAttributes(window_, 0, step->opacity, LWA_ALPHA);
-        moveTo(slidesFrom_ + step->offset);
-    } else {
+void PreviewWindow::slide() {
+    const Time time = snip::now();
+    if (way_.isMoving(time)) {
+        moveTo(static_cast<int>(std::lround(way_.at(time))));
+    } else if (isLeaving_) {
         goAtOnce();
+    } else {
+        eachRedraw_.stop();
+        moveTo(0);
     }
 }
 
-void PreviewWindow::endSliding() {
-    if (std::exchange(slidesSince_, std::nullopt)) {
-        KillTimer(window_, Slide);
-        ShowWindow(window_, SW_HIDE);  // before it is solid again
-        SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
+void PreviewWindow::stopSliding() {
+    eachRedraw_.stop();
+    if (std::exchange(isLeaving_, false)) {
+        ShowWindow(window_, SW_HIDE);  // before the mouse is for it again
         SetWindowLongPtrW(window_, GWL_EXSTYLE, GetWindowLongPtrW(window_, GWL_EXSTYLE) & ~static_cast<LONG_PTR>(WS_EX_TRANSPARENT));
+        moveTo(0);
     }
+}
+
+int PreviewWindow::offset() const {
+    return onDesktop({0, 0}).x - place_.left;
+}
+
+Point PreviewWindow::onDesktop(Point at) const {
+    RECT there{};
+    GetWindowRect(window_, &there);
+    return {at.x + there.left, at.y + there.top};
 }
 
 void PreviewWindow::close() {
@@ -204,7 +223,7 @@ void PreviewWindow::close() {
 }
 
 void PreviewWindow::setSnipping(bool snipping) {
-    if (snipping && slidesSince_) {
+    if (snipping && isLeaving_) {
         goAtOnce();
     }
     stay_.setSnipping(now(), snipping);
@@ -277,6 +296,7 @@ void PreviewWindow::layOut() {
     const RECT& work = about.rcWork;
     place_ = placePreview({work.left, work.top, work.right, work.bottom}, layout_.size.width, layout_.size.height,
                           look::scaled(look::preview::FromScreenEdge, dpi), keepClearOf_);
+    edge_ = work.right;
 }
 
 void PreviewWindow::tellNarrator() {
@@ -320,16 +340,30 @@ void PreviewWindow::refresh() {
     if (stay_.isVisible()) {
         // It goes above everything only as it comes up. Later it would cover a menu that is open over it.
         const bool comesUp = !IsWindowVisible(window_);
+        const bool slidesIn = comesUp && look_.animations;
+        if (comesUp) {
+            cutFrom(0);  // all of it has to be drawn
+        }
+        if (slidesIn) {
+            SetLayeredWindowAttributes(window_, 0, 0, LWA_ALPHA);  // until it is where it begins
+        }
         // Drawn before it shows, so nothing old is ever seen.
-        SetWindowPos(window_, HWND_TOPMOST, place_.left, place_.top, place_.width(), place_.height(),
-                     SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
+        SetWindowPos(window_, HWND_TOPMOST, eachRedraw_.isRunning() ? place_.left + offset() : place_.left, place_.top, place_.width(),
+                     place_.height(), SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
         RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_NOERASE);
         if (comesUp) {
             ShowWindow(window_, SW_SHOWNOACTIVATE);
         }
         UpdateWindow(window_);
-        sway_.moveTo(place_);
-    } else if (!slidesSince_ && !sway_.isLeaving()) {
+        if (slidesIn) {
+            way_.go(motion::card::Comes.times(edge_ - place_.left), snip::now());
+            eachRedraw_.start();
+            slide();
+            SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
+        }
+        sway_.moveTo(place_.moved(offset(), 0));
+    } else if (!isLeaving_ && !sway_.isLeaving()) {
+        eachRedraw_.stop();
         ShowWindow(window_, SW_HIDE);
     }
     if (const auto left = stay_.left(now())) {
@@ -370,7 +404,7 @@ SwayWindow::Card PreviewWindow::drawn() {
 }
 
 void PreviewWindow::see(bool isSeen) {
-    const bool isOver = !stay_.isVisible() && !slidesSince_;
+    const bool isOver = !stay_.isVisible() && !isLeaving_;
     if (isOver) {
         ShowWindow(window_, SW_HIDE);
     }
@@ -415,7 +449,17 @@ bool PreviewWindow::draw(HDC device) {
     }
 }
 
+// What lies beyond the edge of its screen doesn't show, since there can be another one.
+void PreviewWindow::cutFrom(int offset) {
+    const int width = std::clamp(edge_ - place_.left - offset, 0, place_.width());
+    if (const bool isCut = width < place_.width(); isCut || std::exchange(isCut_, isCut)) {
+        isCut_ = isCut;
+        SetWindowRgn(window_, isCut ? CreateRectRgn(0, 0, width, place_.height()) : nullptr, !isCut);
+    }
+}
+
 void PreviewWindow::moveTo(int offset) {
+    cutFrom(offset);
     SetWindowPos(window_, nullptr, place_.left + offset, place_.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     sway_.moveTo(place_.moved(offset, 0));
 }
@@ -431,8 +475,9 @@ void PreviewWindow::pointerMoved(Point at) {
 
     if (press_) {
         const auto before = press_->kind();
-        switch (press_->moveTo({at.x + place_.left, at.y + place_.top})) {
+        switch (press_->moveTo(onDesktop(at))) {
             case PreviewPress::Kind::Swipe:
+                eachRedraw_.stop();
                 sway_.letGo();
                 moveTo(press_->offset());
                 break;
@@ -472,7 +517,8 @@ bool PreviewWindow::wasAlreadyThere(Point at) const {
     if (now() - cameUp_ >= PreviewStay::Time(GetDoubleClickTime())) {
         return false;
     }
-    const Point then{pointerThen_.x - place_.left, pointerThen_.y - place_.top};
+    const Point corner = onDesktop({0, 0});
+    const Point then{pointerThen_.x - corner.x, pointerThen_.y - corner.y};
     // As far as Windows lets a hand move between two clicks.
     const bool hasHardlyMoved = std::abs(then.x - at.x) <= GetSystemMetricsForDpi(SM_CXDOUBLECLK, dpi_) &&
                                 std::abs(then.y - at.y) <= GetSystemMetricsForDpi(SM_CYDOUBLECLK, dpi_);
@@ -488,7 +534,7 @@ void PreviewWindow::pointerPressed(Point at) {
     isOnPlay_ = play_.contains(at);
     if (!pressedButton_ && !isOnClose_ && !isOnPlay_) {
         // Measured on the desktop, because the window follows the pointer.
-        press_.emplace(Point{at.x + place_.left, at.y + place_.top}, GetSystemMetrics(SM_CXDRAG));
+        press_.emplace(onDesktop(at), GetSystemMetrics(SM_CXDRAG));
         if (look_.animations && isMeant_) {
             sway_.press(drawn(), at);
         }
@@ -551,7 +597,11 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK: pointerPressed(at); return 0;
         case WM_LBUTTONUP: pointerReleased(at); return 0;
-        case WM_RBUTTONUP: events_.menuWanted({at.x + place_.left, at.y + place_.top}); return 0;
+        case WM_RBUTTONUP: {
+            const Point there = onDesktop(at);
+            events_.menuWanted({there.x, there.y});
+            return 0;
+        }
         case WM_MOUSELEAVE:
             pointed_ = {};
             InvalidateRect(window_, nullptr, FALSE);
@@ -568,12 +618,6 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             pressedButton_.reset();
             return 0;
         case WM_TIMER:
-            if (wide == Slide) {
-                if (slidesSince_) {
-                    slideAway();
-                }
-                return 0;
-            }
             KillTimer(window_, TimeUp);
             if (const auto left = stay_.left(now()); left && *left == PreviewStay::Time{}) {
                 close();
