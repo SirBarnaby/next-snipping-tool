@@ -289,16 +289,47 @@ std::optional<SnipScene::Panel> SnipScene::panel(const ColorsAround& colorsAroun
     }
     // It stands where it has room for everything, so that it only grows downward and nothing in it moves.
     const int height = panel.layout.size.height + panel.layout.comes;
+    const auto px = [&](int size) { return look::scaled(size, screen.dpi); };
+    if (panel.layout.isMinimal) {
+        panel.place = placePanel(screen.area, pointer(), width, height,
+                                 {px(look::panel::MinimalBeside) - look::EdgeWidth, px(look::panel::MinimalBelow) - look::EdgeWidth});
+        panel.layout.isOnBright = isBright(panel.place, colorsAround);
+        return panel;
+    }
+    const int away = px(look::panel::FromPointer);
     panel.place = facts_.settings.panelInCorner
                       ? placePanelInCorner(screen.area, pointer(), width, height,
-                                           look::scaled(look::panel::FromScreenEdge, screen.dpi))
-                      : placePanel(screen.area, pointer(), width, height, look::scaled(look::panel::FromPointer, screen.dpi));
+                                           px(look::panel::FromScreenEdge))
+                      : placePanel(screen.area, pointer(), width, height, {away, away});
     panel.place.bottom -= panel.layout.comes;
     return panel;
 }
 
+// Outside the area the screen is dimmed so much that nothing there is bright.
+bool SnipScene::isBright(const Rect& place, const ColorsAround& colorsAround) const {
+    const Point middle{(place.left + place.right) / 2, (place.top + place.bottom) / 2};
+    const auto shown = kind() == SnipKind::Freeform ? std::nullopt : area();
+    if (!shown || !shown->contains(middle)) {
+        return false;
+    }
+    int bright = 0;
+    int all = 0;
+    for (const int x : {(place.left + middle.x) / 2, middle.x, (middle.x + place.right) / 2}) {
+        for (const int y : {(place.top + middle.y) / 2, (middle.y + place.bottom) / 2}) {
+            Colors colors{};
+            colorsAround({x, y}, colors);
+            for (const std::uint32_t color : colors) {
+                const look::Color there = look::rgb(color);
+                bright += look::contrast(there, look::rgb(0x000000)) > look::contrast(there, look::rgb(0xFFFFFF)) ? 1 : 0;
+                ++all;
+            }
+        }
+    }
+    return 2 * bright > all;
+}
+
 std::optional<SnipScene::Wish> SnipScene::copyColor(const ColorsAround& colorsAround) {
-    if (!facts_.settings.panelColor || !panel(colorsAround)) {
+    if (!facts_.settings.panelColor || facts_.settings.panelMinimal || !panel(colorsAround)) {
         return std::nullopt;
     }
     Colors colors{};

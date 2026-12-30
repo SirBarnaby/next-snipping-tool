@@ -115,7 +115,7 @@ void everySwitchDoesWhatItSays(Tested& tested) {
             ++count;
         }
     }
-    CHECK(count == static_cast<int>(settingSwitches().size()) - 1);  // one of them is a choice of two
+    CHECK(count == static_cast<int>(settingSwitches().size()) - 2);  // one of them is a choice of two
     CHECK(tested.other.load() == Settings{});
 }
 

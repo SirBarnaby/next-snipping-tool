@@ -39,6 +39,7 @@ constexpr SettingSwitch Switches[] = {
     {L"PanelFolder", &Settings::panelFolder, Page::Panel, true, &Settings::showPanel},
     {L"UseAccent", &Settings::useAccent, Page::Panel},
     {L"PanelInCorner", &Settings::panelInCorner, Page::Panel},
+    {L"PanelMinimal", &Settings::panelMinimal, Page::Panel},
     {L"PreviewPin", &Settings::previewPin, Page::Preview, true},
     {L"PreviewDraw", &Settings::previewDraw, Page::Preview, true},
     {L"PreviewMove", &Settings::previewMove, Page::Preview, true},

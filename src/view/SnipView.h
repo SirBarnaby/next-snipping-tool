@@ -156,7 +156,7 @@ private:
     void pressed(std::size_t button);
     void sayWhereItIs() const;
     [[nodiscard]] ScreenLayers::Lines linesFor(unsigned dpi) const;
-    [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.apps, .accent = known_.look.accent}; }
+    [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.apps, .accent = known_.look.accent, .shades = known_.look.shades}; }
 
     FindSights findSights_;
     Doors doors_;

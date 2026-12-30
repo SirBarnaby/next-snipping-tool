@@ -229,8 +229,8 @@ void looksAtPixels() {
 }
 
 void thePanelKeepsOutOfTheWay() {
-    CHECK((placePanel(Main, {500, 500}, 170, 200, 20) == Rect{520, 520, 690, 720}));
-    CHECK((placePanel(Main, {1900, 1060}, 170, 200, 20) == Rect{1710, 840, 1880, 1040}));
+    CHECK((placePanel(Main, {500, 500}, 170, 200, {20, 20}) == Rect{520, 520, 690, 720}));
+    CHECK((placePanel(Main, {1900, 1060}, 170, 200, {20, 20}) == Rect{1710, 840, 1880, 1040}));
     for (int x = -1280; x < 1920; x += 7) {
         for (int y = 0; y < 1080; y += 7) {
             const Point pointer{x, y};
@@ -238,7 +238,7 @@ void thePanelKeepsOutOfTheWay() {
             if (!screen.contains(pointer)) {
                 continue;
             }
-            for (const Rect& panel : {placePanel(screen, pointer, 170, 200, 20), placePanelInCorner(screen, pointer, 170, 200, 16)}) {
+            for (const Rect& panel : {placePanel(screen, pointer, 170, 200, {20, 20}), placePanelInCorner(screen, pointer, 170, 200, 16)}) {
                 CHECK(!panel.contains(pointer) && panel.intersected(screen) == panel);
             }
         }

@@ -141,6 +141,23 @@ void saveToolbars(const std::filesystem::path& file) {
         put(layout.size, x, 20, [&](const Canvas& canvas) { paint(canvas, layout, colorsFor(dark)); });
         x += layout.size.width + 20;
     }
+    // The two lines without a box, on the dimmed screen and on something bright, with a few accents
+    Settings minimal;
+    minimal.panelMinimal = true;
+    x = 760;
+    for (const bool isOnBright : {false, true}) {
+        ComPtr<ID2D1SolidColorBrush> behind;
+        probe::require(target->CreateSolidColorBrush(toF(look::rgb(isOnBright ? 0xF5F6F7 : 0x3A3F44)), &behind), "a brush");
+        target->FillRectangle(D2D1_RECT_F{static_cast<float>(x), 260, static_cast<float>(x) + 180, 500}, behind.Get());
+        int top = 270;
+        for (const std::uint32_t accent : {0x0078D7U, 0x00188FU, 0xFFB900U, 0xE81123U, 0x4C4A48U}) {
+            auto layout = layOutPanel(minimal, facts, 96, 100, measure);
+            layout.isOnBright = isOnBright;
+            put(layout.size, x + 20, top, [&](const Canvas& canvas) { paint(canvas, layout, {look::Light, look::rgb(accent)}); });
+            top += layout.size.height + 10;
+        }
+        x += 200;
+    }
     probe::require(target->EndDraw(), "drawing the page");
     probe::savePng(*factory.Get(), *page.Get(), file.c_str());
 }
@@ -278,7 +295,7 @@ void saveBars(const std::filesystem::path& file) {
 void savePins(const std::filesystem::path& file) {
     constexpr int Width = 240;
     constexpr int Height = 150;
-    constexpr int Beside = 80;
+    constexpr int Beside = 90;
     const ShadowStyle soft = PinShadow::styleFor(96);
     constexpr std::array<std::uint32_t, 3> Behind{0xFFFFFF, 0x7A8794, 0x1F1F1F};
     const auto borders = pinBorders();

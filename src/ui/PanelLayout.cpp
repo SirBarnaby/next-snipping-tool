@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <string_view>
+#include <utility>
 
 namespace snip::ui {
 
@@ -48,6 +49,32 @@ std::vector<Fact> factsToShow(const Settings& settings, const PanelFacts& facts)
     return result;
 }
 
+// The numbers stand in a column of their own, so they keep their place while they change.
+PanelLayout layOutMinimal(const PanelFacts& facts, unsigned dpi, int textPercent, const MeasureWords& measure) {
+    PanelLayout layout;
+    layout.isMinimal = true;
+    layout.fontSize = look::scaledText(look::font::Small, dpi, textPercent);
+    const auto room = [&](std::wstring_view words) { return measure(words, layout.fontSize, 10000); };
+    const bool isLong = std::min(facts.position.x, facts.position.y) < 0 || std::max(facts.position.x, facts.position.y) >= 10000;
+    const Size numbers = room(isLong ? L"-00000" : L"0000");
+    const int letters = std::max(room(text(Text::Across)).width, room(text(Text::Down)).width);
+    const int start = look::EdgeWidth;  // the edge of the letters needs it
+    const int value = start + letters + layout.fontSize / 2;
+    int y = start;
+    for (const auto& [letter, number] : {std::pair{Text::Across, facts.position.x}, std::pair{Text::Down, facts.position.y}}) {
+        layout.rows.push_back({.label = {start, y, start + letters, y + numbers.height},
+                               .labelWords = std::wstring(text(letter)),
+                               .swatch = {},
+                               .swatchColor = {},
+                               .value = {value, y, value + numbers.width, y + numbers.height},
+                               .valueWords = std::to_wstring(number)});
+        y += numbers.height;
+    }
+    layout.size = {value + numbers.width + start, y + start};
+    layout.inside = {0, 0, layout.size.width, layout.size.height};
+    return layout;
+}
+
 }  // namespace
 
 std::wstring colorWords(look::Color color) {
@@ -58,6 +85,9 @@ std::wstring colorWords(look::Color color) {
 
 PanelLayout layOutPanel(const Settings& settings, const PanelFacts& facts, unsigned dpi, int textPercent,
                         const MeasureWords& measure) {
+    if (settings.panelMinimal) {
+        return layOutMinimal(facts, dpi, textPercent, measure);
+    }
     const auto px = [&](int size) { return look::scaled(size, dpi); };
     const int line = px(look::LineWidth);
     const int padding = px(sizes::Padding);

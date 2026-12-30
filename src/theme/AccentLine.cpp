@@ -43,6 +43,19 @@ double contrast(Color a, Color b) noexcept {
     return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
 }
 
+Color readable(Color accent, const AccentShades& shades, Color beside) noexcept {
+    // Thin letters in a color look weaker on black than on white, so they need more there.
+    const bool isOnDark = brightness(beside) < 0.18;
+    const double enough = isOnDark ? 7 : 4;
+    const auto isEnough = [&](Color color) { return contrast(color, beside) >= enough; };
+    if (isEnough(accent)) {
+        return accent;
+    }
+    const auto& others = isOnDark ? shades.lighter : shades.darker;
+    const auto found = std::ranges::find_if(others, isEnough);
+    return found == others.end() ? others.back() : *found;
+}
+
 Outline outlineAround(const Rect& area, int width) noexcept {
     return {.line = frameAround(area, width), .edge = frameAround(grown(area, width), EdgeWidth)};
 }

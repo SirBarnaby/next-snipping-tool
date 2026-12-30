@@ -28,6 +28,9 @@ SNIP_TEXT(PanelSize, L"Size")
 SNIP_TEXT(PanelColor, L"Color")
 SNIP_TEXT(PanelFolder, L"Folder")
 SNIP_TEXT(AreaSize, L"{0} x {1}")
+// The two lines of the small panel, before the numbers
+SNIP_TEXT(Across, L"X")
+SNIP_TEXT(Down, L"Y")
 
 // Where snips go
 SNIP_TEXT(ClipboardOnly, L"Clipboard only")
@@ -289,6 +292,9 @@ SNIP_TEXT(KeepSnipsHelp, L"You can still save them, or paste them into File Expl
 // Settings: Crosshair panel
 SNIP_TEXT(ShowPanel, L"Show panel")
 SNIP_TEXT(ShowPanelHelp, L"Tab turns it on and off while you snip.")
+SNIP_TEXT(PanelStyleGroup, L"Style")
+SNIP_TEXT(PanelFull, L"Full")
+SNIP_TEXT(PanelMinimal, L"Minimal")
 SNIP_TEXT(InPanelGroup, L"Show in panel")
 SNIP_TEXT(Magnifier, L"Magnifier")
 SNIP_TEXT(PanelColorHelp, L"Press C while you snip to copy it.")

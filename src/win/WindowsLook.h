@@ -1,5 +1,6 @@
 #pragma once
 
+#include "theme/AccentLine.h"
 #include "theme/Look.h"
 #include "win/Registry.h"
 
@@ -14,6 +15,7 @@ struct WindowsLook {
     bool darkApps = false;
     bool darkWindows = true;
     look::Color accent = look::rgb(0x0078D7);
+    look::AccentShades shades;
     int textPercent = 100;  // 100 to 225, apart from the scaling of the screen
     bool highContrast = false;
     bool animations = true;

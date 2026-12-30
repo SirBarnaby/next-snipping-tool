@@ -6,6 +6,11 @@ namespace {
 
 using Kind = PageRow::Kind;
 
+constexpr PageRow full(PageRow row) {
+    row.isForFullPanel = true;
+    return row;
+}
+
 constexpr PageRow General[] = {
     {Kind::StartAtSignIn, Text::StartAtSignIn},
     {Kind::Heading, Text::LookGroup},
@@ -32,14 +37,16 @@ constexpr PageRow Folders[] = {
 constexpr PageRow Panel[] = {
     {Kind::LivePanel},
     {Kind::Switch, Text::ShowPanel, &Settings::showPanel, Text::ShowPanelHelp},
-    {Kind::Heading, Text::InPanelGroup},
-    {Kind::Switch, Text::Magnifier, &Settings::panelMagnifier},
-    {Kind::Switch, Text::PanelPosition, &Settings::panelPosition},
-    {Kind::Switch, Text::PanelColor, &Settings::panelColor, Text::PanelColorHelp},
-    {Kind::Switch, Text::PanelFolder, &Settings::panelFolder},
-    {Kind::Switch, Text::PanelSize, &Settings::panelSize},
-    {Kind::Heading, Text::PanelPlaceGroup},
-    {Kind::TwoChoices, Text::BesidePointer, &Settings::panelInCorner, {}, Text::InCorner},
+    {Kind::Heading, Text::PanelStyleGroup},
+    {Kind::TwoChoices, Text::PanelFull, &Settings::panelMinimal, {}, Text::PanelMinimal},
+    full({Kind::Heading, Text::InPanelGroup}),
+    full({Kind::Switch, Text::Magnifier, &Settings::panelMagnifier}),
+    full({Kind::Switch, Text::PanelPosition, &Settings::panelPosition}),
+    full({Kind::Switch, Text::PanelColor, &Settings::panelColor, Text::PanelColorHelp}),
+    full({Kind::Switch, Text::PanelFolder, &Settings::panelFolder}),
+    full({Kind::Switch, Text::PanelSize, &Settings::panelSize}),
+    full({Kind::Heading, Text::PanelPlaceGroup}),
+    full({Kind::TwoChoices, Text::BesidePointer, &Settings::panelInCorner, {}, Text::InCorner}),
     {Kind::Heading, Text::LinesGroup},
     {Kind::Switch, Text::GuideLines, &Settings::guideLines},
     {Kind::Switch, Text::UseAccent, &Settings::useAccent, Text::UseAccentHelp},

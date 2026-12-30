@@ -109,8 +109,32 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
     paintEdge(canvas, wholeOf(layout.size), layout.fontSize, colors);
 }
 
+// Words that can be read on anything, with an edge of the opposite color around them.
+void paintOnAnything(const Canvas& canvas, const Rect& place, const std::wstring& words, int fontSize, look::Color ink, look::Color edge) {
+    for (int y = -look::EdgeWidth; y <= look::EdgeWidth; ++y) {
+        for (int x = -look::EdgeWidth; x <= look::EdgeWidth; ++x) {
+            if (x != 0 || y != 0) {
+                canvas.words(place.moved(x, y), words, fontSize, edge);
+            }
+        }
+    }
+    canvas.words(place, words, fontSize, ink);
+}
+
 void paint(const Canvas& canvas, const PanelLayout& layout, const Colors& colors) {
     const look::Palette& palette = colors.palette;
+    if (layout.isMinimal) {
+        canvas.clear({0, 0, 0, 0});
+        const bool isContrast = isHighContrast(palette);  // then only with the colors that are chosen in Windows
+        const look::Color ink = isContrast ? palette.text : look::rgb(layout.isOnBright ? 0x000000 : 0xFFFFFF);
+        const look::Color edge = isContrast ? palette.surface : look::rgb(layout.isOnBright ? 0xFFFFFF : 0x000000);
+        const look::Color letters = isContrast ? ink : look::readable(colors.accent, colors.shades, edge);
+        for (const PanelLayout::Row& row : layout.rows) {
+            paintOnAnything(canvas, row.label, row.labelWords, layout.fontSize, letters, edge);
+            paintOnAnything(canvas, row.value, row.valueWords, layout.fontSize, ink, edge);
+        }
+        return;
+    }
     canvas.clear(palette.panelEdge);
     canvas.fill(layout.inside, palette.surface);
     for (const PanelLayout::Cell& cell : layout.cells) {

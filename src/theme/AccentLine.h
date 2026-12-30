@@ -14,6 +14,16 @@ namespace snip::look {
 // How well two colors can be told apart, from 1 (the same) to 21, as WCAG measures it.
 [[nodiscard]] double contrast(Color a, Color b) noexcept;
 
+// Windows' own lighter and darker shades of the accent color, the nearest first.
+struct AccentShades {
+    std::array<Color, 3> lighter{rgb(0x429CE3), rgb(0x76B9ED), rgb(0xA6D8FF)};
+    std::array<Color, 3> darker{rgb(0x005A9E), rgb(0x004275), rgb(0x002642)};
+
+    friend bool operator==(const AccentShades&, const AccentShades&) = default;
+};
+// The accent color where it can be read beside this one, and otherwise the first of its shades that can.
+[[nodiscard]] Color readable(Color accent, const AccentShades& shades, Color beside) noexcept;
+
 // A line around an area with its edge outside it. Both lie outside the area, so they are never
 // in a snip of it. No two parts overlap. `width` is that of the line.
 struct Outline {

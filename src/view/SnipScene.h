@@ -123,6 +123,8 @@ public:
     [[nodiscard]] std::optional<Wish> copyColor(const ColorsAround& colorsAround);
 
 private:
+    // Whether what lies there is seen as it is, and is rather light.
+    [[nodiscard]] bool isBright(const Rect& place, const ColorsAround& colorsAround) const;
     [[nodiscard]] const Screen& screenAt(Point at) const noexcept;
     void layOutToolbar();
     [[nodiscard]] Point belowEdge(Point at) const noexcept;

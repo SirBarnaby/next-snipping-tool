@@ -115,6 +115,8 @@ inline constexpr int Padding = 8;
 inline constexpr int Gap = 10;
 inline constexpr int BetweenRows = 2;
 inline constexpr int FromPointer = 20;
+inline constexpr int MinimalBeside = 10;  // the two lines without a box, from the pointer
+inline constexpr int MinimalBelow = 8;
 inline constexpr int FromScreenEdge = 16;
 }  // namespace panel
 
@@ -158,6 +160,8 @@ inline constexpr double NarrowStrength = 0.15;
 
 // The settings window. Windows' own controls bring everything else.
 namespace settings {
+inline constexpr int CrosshairWidth = 240;  // the example of the two lines
+inline constexpr int CrosshairHeight = 90;
 inline constexpr int List = 280;  // the pages
 inline constexpr int Most = 720;  // a page gets no wider
 inline constexpr int Side = 24;

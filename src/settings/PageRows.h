@@ -34,6 +34,7 @@ struct PageRow {
     std::optional<Text> help;
     Text other{};
     Shortcut Settings::* keys = nullptr;
+    bool isForFullPanel = false;  // means nothing to the small one, and doesn't show then
 };
 
 [[nodiscard]] std::span<const PageRow> rowsOf(SettingsPage page) noexcept;

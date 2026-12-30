@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <tuple>
 #include <utility>
 
 namespace snip {
@@ -105,6 +106,28 @@ Card sampleCard(const Folder& folder) {
     (void)saving.snipTaken(1);
     saving.saved(1);
     return saving.card().value();
+}
+
+// Without a box it only shows on something, so this is a piece of a dimmed screen with the lines.
+Image drawBesideCrosshair(ui::Fonts& fonts, const ui::PanelLayout& layout, const ui::Colors& colors, bool useAccent, unsigned dpi) {
+    const auto px = [dpi](int size) { return look::scaled(size, dpi); };
+    const ui::Size size{px(sizes::CrosshairWidth), std::max(px(sizes::CrosshairHeight), px(sizes::CrosshairHeight) / 3 + 2 * layout.size.height)};
+    const Point at{size.width / 3, size.height / 3};
+    const Image words = ui::drawImage(layout.size, fonts, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) { ui::paint(canvas, layout, colors); });
+    const Image page = ui::samplePage(static_cast<std::uint32_t>(size.width), static_cast<std::uint32_t>(size.height));
+    return ui::drawImage(size, fonts, [&](const ui::Canvas& canvas, ID2D1RenderTarget& target) {
+        const Rect whole{0, 0, size.width, size.height};
+        canvas.picture(whole, ui::toBitmap(target, page).Get());
+        canvas.fill(whole, look::Dim);
+        const look::Color line = useAccent ? colors.accent : look::rgb(0xFFFFFF);
+        const int wide = px(look::LineWidth);
+        for (const auto& [from, thick, color] : {std::tuple{wide, look::EdgeWidth, look::edgeBeside(line)}, std::tuple{0, wide, line}}) {
+            canvas.fill({0, at.y + from, size.width, at.y + from + thick}, color);
+            canvas.fill({at.x + from, 0, at.x + from + thick, size.height}, color);
+        }
+        const Point corner{at.x + px(look::panel::MinimalBeside) - look::EdgeWidth, at.y + px(look::panel::MinimalBelow) - look::EdgeWidth};
+        canvas.picture({corner.x, corner.y, corner.x + layout.size.width, corner.y + layout.size.height}, ui::toBitmap(target, words).Get());
+    });
 }
 
 }  // namespace
@@ -199,7 +222,13 @@ void SettingsWindow::showPage(SettingsPage page) {
     } else {
         for (const PageRow& row : rowsOf(page)) {
             const bool isExample = row.kind == PageRow::Kind::LivePanel || row.kind == PageRow::Kind::LivePreview;
+            const std::uint32_t before = content.Children().Size();
             add(isExample ? head : content, row);
+            for (std::uint32_t i = before; row.isForFullPanel && i < content.Children().Size(); ++i) {
+                refreshers_.push_back([this, part = content.Children().GetAt(i)] {
+                    part.Visibility(settings_.panelMinimal ? xaml::Visibility::Collapsed : xaml::Visibility::Visible);
+                });
+            }
         }
     }
     if (page != SettingsPage::About) {
@@ -675,7 +704,7 @@ void SettingsWindow::addLive(const Panel& page, bool preview) {
         const unsigned dpi = GetDpiForWindow(window_.window());
         const int textPercent = window_.look().textPercent;
         // Each as it will look, and the two can differ.
-        const ui::Colors colors{.palette = preview ? window_.look().windows : window_.look().apps, .accent = window_.look().accent};
+        const ui::Colors colors{.palette = preview ? window_.look().windows : window_.look().apps, .accent = window_.look().accent, .shades = window_.look().shades};
         const ui::MeasureWords measure = [this](std::wstring_view what, int size, int width) {
             return fonts_.measure(what, size, width);
         };
@@ -706,9 +735,12 @@ void SettingsWindow::addLive(const Panel& page, bool preview) {
                     all.*each.value = true;
                 }
             }
+            all.panelMinimal = false;
             most = ui::layOutPanel(all, facts, dpi, textPercent, measure).size.height;
             const auto layout = ui::layOutPanel(settings_, facts, dpi, textPercent, measure);
-            if (settings_.showPanel && layout.size.width > 0) {
+            if (settings_.showPanel && settings_.panelMinimal) {
+                drawn = drawBesideCrosshair(fonts_, layout, colors, settings_.useAccent, dpi);
+            } else if (settings_.showPanel && layout.size.width > 0) {
                 drawn = ui::drawImage(layout.size, fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
                     ui::paint(canvas, layout, colors);
                 });

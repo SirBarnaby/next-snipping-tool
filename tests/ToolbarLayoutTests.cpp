@@ -123,6 +123,24 @@ void eachPartOfThePanelCanGo() {
     CHECK(only.size.width == only.size.height && only.rows.empty());
 }
 
+void saysOnlyWhereItIs() {
+    Settings minimal;
+    minimal.panelMinimal = true;
+    PanelFacts facts;
+    facts.position = {5, 7};
+    const auto before = layOutPanel(minimal, facts, 96, 100, measure);
+    CHECK(before.isMinimal && before.cells.empty() && before.rows.size() == 2 && before.comes == 0);
+    CHECK(before.rows[0].labelWords == L"X" && before.rows[0].valueWords == L"5" && before.rows[1].labelWords == L"Y" && before.rows[1].valueWords == L"7");
+    facts.position = {1919, 1079};
+    facts.area = Size{400, 300};  // which it doesn't say
+    const auto after = layOutPanel(minimal, facts, 96, 100, measure);
+    CHECK(after.size.width == before.size.width && after.size.height == before.size.height && after.rows[1].value == before.rows[1].value);
+    CHECK(after.size.width < 60 && after.size.height < 40);
+    facts.position = {-1204, 20};
+    CHECK(layOutPanel(minimal, facts, 96, 100, measure).size.width > after.size.width);
+    CHECK(layOutPanel(minimal, facts, 96, 225, measure).size.height > 2 * after.size.height);
+}
+
 void givesTheFolderItsWholeName() {
     // Words that are too long for a line go on in the next one, as Windows measures them.
     const auto breaking = [](std::wstring_view words, int size, int width) {
@@ -146,6 +164,7 @@ int main() {
     leavesNoGaps();
     thePanelStaysStill();
     eachPartOfThePanelCanGo();
+    saysOnlyWhereItIs();
     givesTheFolderItsWholeName();
     return snip::test::checkResult();
 }

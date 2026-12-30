@@ -36,6 +36,7 @@ struct Settings {
     bool panelFolder = true;
     bool useAccent = true;
     bool panelInCorner = false;  // or next to the pointer
+    bool panelMinimal = false;   // only where the pointer is, in two lines without a box
 
     bool pointerInSnips = false;
     bool drawTools = true;  // arrow, box, text and blur in the window for drawing
