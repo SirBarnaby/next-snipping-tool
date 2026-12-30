@@ -1,5 +1,7 @@
 #include "recorder/editor/PictureMaker.h"
 
+#include "recorder/gif/OneFrame.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -99,16 +101,18 @@ PictureMaker::Picture PictureMaker::make(const Look& look, const Wanted& wanted)
     try {
         const Clip clip{.store = look.store, .frames = {}, .view = look.view};
         if (!renderer_ || look != rendered_) {
-            renderer_.emplace(clip, look.size.width, look.size.height);
+            renderer_.emplace(clip, look.size);
             before_.reset();
             rendered_ = look;
         }
         auto picture = std::make_shared<Image>(renderer_->render(wanted.frame));
         if (wanted.before) {
             if (!before_) {
-                before_.emplace(clip, look.size.width, look.size.height);
+                before_.emplace(clip, look.size);
             }
-            hideUnchanged(*picture, before_->render(*wanted.before), Unchanged);
+            hideUnchanged(*picture, before_->render(*wanted.before), Unchanged, look.view.colors.ignored);
+        } else if (look.palette) {
+            gif::reduceColorsOf(*picture, *look.palette);
         }
         return picture;
     } catch (...) {

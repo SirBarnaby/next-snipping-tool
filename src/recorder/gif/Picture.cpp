@@ -40,7 +40,6 @@ Area changedArea(const Picture& before, const Picture& now, const Area& within) 
 
 void countNewColors(const Picture& before, const Picture& now, const Area& area,
                     ColorCounter& counter) {
-    counter.clear();
     for (std::uint32_t y = area.top; y < area.bottom; ++y) {
         const auto oldRow = before.row(y);
         const auto newRow = now.row(y);

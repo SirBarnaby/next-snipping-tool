@@ -79,8 +79,13 @@ Handed handOver() {
              .pointer = i == 3 ? PointerPlace{} : PointerPlace{.shape = pointer, .left = i * 9 - 10, .top = 40},
              .delay = Hundredths{2 + i}});
     }
-    clip.view = {.crop = {.left = 3, .top = 5, .right = 95, .bottom = 66}, .percent = 75, .showsPointer = true};
+    clip.view = {.crop = {.left = 3, .top = 5, .right = 95, .bottom = 66},
+                 .isSharp = true,
+                 .colors = {.mode = snip::recorder::ColorMode::Grayscale, .most = 40, .dithering = snip::recorder::Dithering::Pattern,
+                            .amount = 30, .ignored = 3, .brightness = -7, .contrast = 8, .saturation = 9}};
+    clip.view.resize({.width = 70, .height = 80});
     clip.playsBackAndForth = true;
+    clip.repeats = 3;
     clip.hides = true;
     handed.recording.gifBytes = 123'456'789'012;
     handed.recording.number = 42;
@@ -136,7 +141,7 @@ HandedBack handBack(const Handed& handed) {
     editor.recording.edited->remove({.first = 3});
     freezeIn(editor, {10, 20}, {80, 60});
     editor.recording.edited->setDelay({.first = 0}, Hundredths{33});
-    editor.recording.edited->view.percent = 50;
+    editor.recording.edited->view.scaleTo(50);
     editor.recording.edited->playsBackAndForth = false;
     editor.recording.edited->hides = false;
     editor.recording.gifBytes = 4321;
@@ -149,7 +154,7 @@ void arrivesAsItWas() {
     const Clip& sent = handed.recording.clip;
     Recording got = unpack(handed.list, handed.file);
     CHECK(got.gifBytes == handed.recording.gifBytes && got.number == 42 && got.saved == handed.recording.saved);
-    CHECK(got.clip.view == sent.view && got.clip.playsBackAndForth && got.clip.hides && got.clip.frames.size() == sent.frames.size());
+    CHECK(got.clip.view == sent.view && got.clip.playsBackAndForth && got.clip.repeats == 3 && got.clip.hides && got.clip.frames.size() == sent.frames.size());
     FrameRenderer before(sent);
     FrameRenderer after(got.clip);
     for (std::size_t i = 0; i < sent.frames.size(); ++i) {

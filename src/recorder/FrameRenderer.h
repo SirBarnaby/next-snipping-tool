@@ -5,6 +5,7 @@
 #include "recorder/Clip.h"
 #include "recorder/PictureStore.h"
 #include "recorder/Resizer.h"
+#include "recorder/Tone.h"
 
 #include <cstdint>
 #include <memory>
@@ -18,8 +19,8 @@ class FrameRenderer {
 public:
     // For the frames of `clip`, as its view is now.
     explicit FrameRenderer(const Clip& clip);
-    // The same in another size, which must not be larger than the crop.
-    FrameRenderer(const Clip& clip, std::uint32_t width, std::uint32_t height);
+    // The same in another size.
+    FrameRenderer(const Clip& clip, Extent size);
 
     // Valid until the next call.
     const Image& render(const ClipFrame& frame);
@@ -34,11 +35,13 @@ private:
     Image recorded_;
     std::optional<Resizer> resizer_;
     Image resized_;
+    std::optional<Tone> tone_;
+    Image toned_;
     Area changed_;
 };
 
 // Paints over what is the same in both pictures, so what a frame adds stands out. `color` is
-// 0x00RRGGBB.
-void hideUnchanged(Image& image, const Image& before, std::uint32_t color);
+// 0x00RRGGBB. `ignored` are the changes that count as none, see ColorChoice.
+void hideUnchanged(Image& image, const Image& before, std::uint32_t color, std::uint32_t ignored = 0);
 
 }  // namespace snip::recorder

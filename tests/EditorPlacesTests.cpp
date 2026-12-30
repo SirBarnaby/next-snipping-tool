@@ -21,7 +21,9 @@ bool isBox(const Box& box, double left, double top, double width, double height)
 }
 
 View viewOf(std::uint32_t width, std::uint32_t height, std::uint32_t percent = 100) {
-    return {.crop = {.left = 100, .top = 50, .right = 100 + width, .bottom = 50 + height}, .percent = percent};
+    View view{.crop = {.left = 100, .top = 50, .right = 100 + width, .bottom = 50 + height}};
+    view.scaleTo(percent);
+    return view;
 }
 
 void showsThePictureAtItsRealSize() {

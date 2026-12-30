@@ -20,15 +20,16 @@ constexpr std::size_t ManyColors = 4096;
 
 // A table for this frame alone, if its colors are worth the room it takes. `nearest` is for the
 // shared table, and then for the one returned, or nothing if that has every color.
-std::optional<ColorTable> betterTable(const ColorCounter& colors,
+std::optional<ColorTable> betterTable(const ColorCounter& colors, std::size_t most,
                                       std::optional<NearestColors>& nearest) {
-    constexpr std::array<std::size_t, 7> Sizes = {255, 127, 63, 31, 15, 7, 3};
+    const std::array<std::size_t, 7> sizes = {most, 127, 63, 31, 15, 7, 3};
     const std::size_t colorCount = colors.entries().size();
     double lowestCost = nearest->errorFor(colors) * BytesPerDifference;
     std::optional<ColorTable> best;
-    for (const std::size_t size : Sizes) {
-        const bool isLargest = size == ColorTable::MostColors;
-        if (!isLargest && (colorCount <= size / 2 || colorCount > ManyColors)) {
+    for (std::size_t i = 0; i < sizes.size(); ++i) {
+        const std::size_t size = sizes[i];
+        const bool isLargest = i == 0;
+        if (!isLargest && (size >= most || colorCount <= size / 2 || colorCount > ManyColors)) {
             continue;
         }
         const auto room = static_cast<double>(roomForTable(std::min(size, colorCount)));
@@ -104,14 +105,17 @@ Bytes FrameEncoder::encode(const FrameTask& frame) {
     std::optional<NearestColors> nearest;  // nothing if the table has every new color
     std::optional<ColorTable> own;
     if (!frame.sharedHasAll) {
+        colors_.clear();
         countNewColors(*frame.before, *frame.wanted, frame.area, colors_);
         nearest.emplace(frame.shared.colors());
-        own = betterTable(colors_, nearest);
+        if (frame.most > 0) {
+            own = betterTable(colors_, frame.most, nearest);
+        }
     }
     const ColorTable& table = own ? *own : frame.shared;
 
     FramePainter painter({*frame.before, *frame.wanted, *frame.shown}, frame.area, table,
-                         nearest ? &*nearest : nullptr);
+                         nearest ? &*nearest : nullptr, frame.closeness);
     turn.paintAll(painter);
 
     Bytes out;

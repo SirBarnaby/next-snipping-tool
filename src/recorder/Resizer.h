@@ -10,12 +10,12 @@
 
 namespace snip::recorder {
 
-// Makes pictures smaller. Text stays readable, and a plain area keeps exactly its color.
+// Makes pictures smaller or larger. Text stays readable, and a plain area keeps exactly its color.
 class Resizer {
 public:
-    // Throws std::invalid_argument if the new size is empty or larger than the old one.
-    Resizer(std::uint32_t fromWidth, std::uint32_t fromHeight, std::uint32_t toWidth,
-            std::uint32_t toHeight);
+    // With `isSharp` no colors are mixed: each pixel is taken as it is, once, several times or not at
+    // all. Throws std::invalid_argument if a size is empty.
+    Resizer(Extent from, Extent to, bool isSharp = false);
 
     // `from` and `to` have the sizes given before. Only the rows of `from` from `top` to before
     // `bottom` are different from the last time, so the rest of `to` stays as it is. Returns the
@@ -28,7 +28,7 @@ private:
         std::size_t first;
         std::vector<std::int32_t> weights;  // add up to One
     };
-    static std::vector<Part> partsOf(std::uint32_t from, std::uint32_t to);
+    static std::vector<Part> partsOf(std::uint32_t from, std::uint32_t to, bool isSharp);
     void mixRows(const Image& from, const Part& rows);
     void mixColumns(std::span<std::byte> row) const;
 

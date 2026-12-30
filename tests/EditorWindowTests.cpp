@@ -167,7 +167,7 @@ void resizes() {
     CHECK(sizes.Size() == 4 && itemAt(0).IsChecked() && itemAt(2).Text() == L"50% (160 x 90)");
     CHECK(AutomationProperties::GetName(itemAt(2)) == L"50 percent, 160 by 90 pixels");
     Peers::FrameworkElementAutomationPeer::CreatePeerForElement(itemAt(2)).as<Provider::IToggleProvider>().Toggle();
-    CHECK(editor.until([&] { return editor.model().clip().view.percent == 50; }));
+    CHECK(editor.until([&] { return editor.model().clip().view.percent() == 50; }));
     CHECK(itemAt(2).IsChecked() && !itemAt(0).IsChecked());
     CHECK(editor.until([&] { return editor.window.picture().shown()->width() == 160; }));
 }

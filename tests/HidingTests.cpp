@@ -69,7 +69,7 @@ Clip anotherSecret() {
 std::vector<std::byte> gifOf(const Clip& clip) {
     MemorySink sink;
     gif::EncodingThreads threads(2);
-    CHECK(writeGif(clip, sink, threads, {}));
+    CHECK(writeGif(clip, sink, threads, {}).has_value());
     return sink.file;
 }
 FrameRange allOf(const Clip& clip) { return {.first = 0, .count = clip.frames.size()}; }
@@ -96,7 +96,7 @@ void leavesNoTrace() {
 
     // Whatever is done to it afterwards.
     const std::vector<std::function<void(Clip&)>> edits{
-        [](Clip& clip) { clip.view.percent = 50; },
+        [](Clip& clip) { clip.view.scaleTo(50); },
         [](Clip& clip) { clip.view.crop = {30, 20, 101, 71}; },
         [](Clip& clip) { clip.view.showsPointer = false; },
         [](Clip& clip) { clip.changeSpeed(200); },

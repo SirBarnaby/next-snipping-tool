@@ -18,7 +18,7 @@ namespace {
 
 constexpr std::uint32_t Mark = 0x47494E53;  // "SNIG"
 constexpr std::uint32_t EditedMark = 0x45494E53;  // "SNIE"
-constexpr std::uint32_t Version = 3;
+constexpr std::uint32_t Version = 4;
 constexpr std::uint32_t NoShape = 0xFFFFFFFF;
 
 // More than a day of a whole large screen. A list that asks for more is damaged.
@@ -236,6 +236,26 @@ struct SharedParts {
     Numbers<PointerShape> shapes;
 };
 
+void putView(Writer& out, const View& view) {
+    out.put(view.crop.left);
+    out.put(view.crop.top);
+    out.put(view.crop.right);
+    out.put(view.crop.bottom);
+    out.put(view.width());
+    out.put(view.height());
+    out.put(static_cast<std::uint8_t>(view.isSharp));
+    out.put(static_cast<std::uint8_t>(view.showsPointer));
+    const ColorChoice& colors = view.colors;
+    out.put(static_cast<std::uint8_t>(colors.mode));
+    out.put(colors.most);
+    out.put(static_cast<std::uint8_t>(colors.dithering));
+    out.put(colors.amount);
+    out.put(colors.ignored);
+    out.put(colors.brightness);
+    out.put(colors.contrast);
+    out.put(colors.saturation);
+}
+
 // Whoever reads it knows already what is in `known`, which the rest of the clip is added to.
 void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& placeOf) {
     const std::size_t knownPictures = known.pictures.all().size();
@@ -262,13 +282,9 @@ void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& p
     }
     out.putCount(clip.frames.size());
     out.put(frames);
-    out.put(clip.view.crop.left);
-    out.put(clip.view.crop.top);
-    out.put(clip.view.crop.right);
-    out.put(clip.view.crop.bottom);
-    out.put(clip.view.percent);
-    out.put(static_cast<std::uint8_t>(clip.view.showsPointer));
+    putView(out, clip.view);
     out.put(static_cast<std::uint8_t>(clip.playsBackAndForth));
+    out.put(clip.repeats);
     out.put(static_cast<std::uint8_t>(clip.hides));
 }
 
@@ -278,10 +294,24 @@ View getView(Reader& in, const PictureStore& store) {
     view.crop.top = in.get<std::uint32_t>();
     view.crop.right = in.get<std::uint32_t>();
     view.crop.bottom = in.get<std::uint32_t>();
-    view.percent = in.get<std::uint32_t>();
+    Extent size;
+    size.width = in.get<std::uint32_t>();
+    size.height = in.get<std::uint32_t>();
+    view.isSharp = in.get<std::uint8_t>() != 0;
     view.showsPointer = in.get<std::uint8_t>() != 0;
+    ColorChoice& colors = view.colors;
+    colors.mode = static_cast<ColorMode>(in.get<std::uint8_t>());
+    colors.most = in.get<std::uint32_t>();
+    colors.dithering = static_cast<Dithering>(in.get<std::uint8_t>());
+    colors.amount = in.get<std::uint32_t>();
+    colors.ignored = in.get<std::uint32_t>();
+    colors.brightness = in.get<std::int32_t>();
+    colors.contrast = in.get<std::int32_t>();
+    colors.saturation = in.get<std::int32_t>();
     require(!view.crop.empty() && overlap(view.crop, store.area()) == view.crop, "A crop outside the picture");
-    require(view.percent > 0 && view.percent <= 100, "A size that can't be");
+    require(view.isPossible(size), "A size that can't be");
+    view.resize(size);
+    require(colors.isPossible(), "Colors that can't be");
     return view;
 }
 
@@ -323,6 +353,8 @@ Clip getClip(Reader& in, const std::shared_ptr<PictureStore>& store, const Share
     }
     clip.view = getView(in, *store);
     clip.playsBackAndForth = in.get<std::uint8_t>() != 0;
+    clip.repeats = in.get<std::uint32_t>();
+    require(clip.repeats <= gif::MostRepeats, "More often than a GIF can play");
     clip.hides = in.get<std::uint8_t>() != 0;
     return clip;
 }

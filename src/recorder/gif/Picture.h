@@ -41,7 +41,7 @@ private:
 // the same outside of `within`.
 [[nodiscard]] Area changedArea(const Picture& before, const Picture& now, const Area& within);
 
-// Counts the colors of the pixels in the area that differ, and nothing else.
+// Adds the colors of the pixels in the area that differ to what is counted already.
 void countNewColors(const Picture& before, const Picture& now, const Area& area,
                     ColorCounter& counter);
 

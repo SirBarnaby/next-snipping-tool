@@ -7,13 +7,17 @@
 
 namespace snip::recorder {
 
-FrameRenderer::FrameRenderer(const Clip& clip) : FrameRenderer(clip, clip.view.width(), clip.view.height()) {}
+FrameRenderer::FrameRenderer(const Clip& clip) : FrameRenderer(clip, {.width = clip.view.width(), .height = clip.view.height()}) {}
 
-FrameRenderer::FrameRenderer(const Clip& clip, std::uint32_t width, std::uint32_t height)
+FrameRenderer::FrameRenderer(const Clip& clip, Extent size)
     : store_(clip.store), view_(clip.view), recorded_(view_.crop.width(), view_.crop.height()) {
-    if (width != recorded_.width() || height != recorded_.height()) {
-        resizer_.emplace(recorded_.width(), recorded_.height(), width, height);
-        resized_ = Image(width, height);
+    if (const Extent whole{.width = recorded_.width(), .height = recorded_.height()}; size != whole) {
+        resizer_.emplace(whole, size, view_.isSharp);
+        resized_ = Image(size.width, size.height);
+    }
+    if (Tone tone(view_.colors); !tone.isNeutral()) {
+        tone_ = tone;
+        toned_ = Image(size.width, size.height);
     }
 }
 
@@ -35,20 +39,23 @@ const Image& FrameRenderer::render(const ClipFrame& frame) {
                     .right = changed.right - view_.crop.left,
                     .bottom = changed.bottom - view_.crop.top};
     }
-    if (!resizer_) {
-        return recorded_;
-    }
-    if (!changed_.empty()) {
+    if (resizer_ && !changed_.empty()) {
         changed_ = resizer_->resize(recorded_, resized_, changed_.top, changed_.bottom);
     }
-    return resized_;
+    const Image& asRecorded = resizer_ ? resized_ : recorded_;
+    if (!tone_) {
+        return asRecorded;
+    }
+    tone_->apply(asRecorded, toned_, changed_);
+    return toned_;
 }
 
-void hideUnchanged(Image& image, const Image& before, std::uint32_t color) {
+void hideUnchanged(Image& image, const Image& before, std::uint32_t color, std::uint32_t ignored) {
+    const int most = stepsApart(ignored);
     const auto pixels = image.pixels();
     const auto others = before.pixels();
     for (std::size_t i = 0; i < pixels.size(); i += Image::BytesPerPixel) {
-        if (loadColor(&pixels[i]) == loadColor(&others[i])) {
+        if (difference(loadColor(&pixels[i]), loadColor(&others[i])) <= most) {
             storeColor(&pixels[i], color);
         }
     }

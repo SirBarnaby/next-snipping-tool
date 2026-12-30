@@ -3,6 +3,7 @@
 #include "core/Image.h"
 #include "recorder/Clip.h"
 #include "recorder/FrameRenderer.h"
+#include "recorder/gif/Palette.h"
 
 #include <condition_variable>
 #include <cstddef>
@@ -25,7 +26,9 @@ public:
     struct Look {
         std::shared_ptr<PictureStore> store;
         View view;
-        Extent size;  // not larger than the crop
+        Extent size;
+        // Shows the colors as the GIF has them. Without it they are as recorded.
+        std::shared_ptr<const gif::Palette> palette = {};
 
         friend bool operator==(const Look&, const Look&) = default;
     };

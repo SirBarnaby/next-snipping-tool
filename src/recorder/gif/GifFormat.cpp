@@ -28,7 +28,6 @@ void putText(Bytes& out, std::string_view text) {
 
 // A table's length is a power of two, written as its number of bits less one. The first place
 // is for the value that leaves a pixel as it is.
-constexpr unsigned MostTableBits = 8;
 constexpr unsigned tableBits(std::size_t colorCount) {
     return static_cast<unsigned>(std::bit_width(colorCount));
 }
@@ -47,24 +46,28 @@ void putTable(Bytes& out, const ColorTable& table, unsigned bits) {
 
 }  // namespace
 
-void putStart(Bytes& out, std::uint32_t width, std::uint32_t height, const ColorTable& shared) {
+void putStart(Bytes& out, const Start& start, const ColorTable& shared) {
+    const unsigned bits = tableBits(start.mostColors);
     constexpr unsigned EightBitChannels = 7 << 4;
     putText(out, "GIF89a");
-    putNumber(out, width);
-    putNumber(out, height);
-    putByte(out, HasTable | EightBitChannels | (MostTableBits - 1));
+    putNumber(out, start.width);
+    putNumber(out, start.height);
+    putByte(out, HasTable | EightBitChannels | (bits - 1));
     putByte(out, 0);  // background
     putByte(out, 0);  // square pixels
-    putTable(out, shared, MostTableBits);
+    putTable(out, shared, bits);
 
-    // Repeats forever.
+    if (start.repeats == 1) {
+        return;  // a GIF that says nothing plays once
+    }
     putByte(out, ExtensionStart);
     putByte(out, 0xFF);
     putByte(out, 11);
     putText(out, "NETSCAPE2.0");
     putByte(out, 3);
     putByte(out, 1);
-    putNumber(out, 0);
+    // Programs play it once and then as often as this says, or forever if that is 0.
+    putNumber(out, start.repeats == RepeatsForever ? 0 : start.repeats - 1);
     putByte(out, 0);
 }
 

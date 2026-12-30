@@ -129,7 +129,7 @@ std::vector<std::size_t> differences(const Gif& now, const Gif& before, const st
 std::vector<std::byte> savedAgain(const Clip& clip) {
     MemorySink sink;
     gif::EncodingThreads threads(2);
-    CHECK(writeGif(clip, sink, threads, {}));
+    CHECK(writeGif(clip, sink, threads, {}).has_value());
     return sink.file;
 }
 

@@ -481,9 +481,9 @@ void EditorWindow::showSizes() {
     const auto items = sizes_.Items();
     for (std::uint32_t i = 0; i < items.Size(); ++i) {
         View view = model_.clip().view;
-        const bool isNow = view.percent == EditorModel::Percents[i];
-        view.percent = EditorModel::Percents[i];
-        const std::wstring percent = std::to_wstring(view.percent);
+        const bool isNow = view.percent() == EditorModel::Percents[i];
+        view.scaleTo(EditorModel::Percents[i]);
+        const std::wstring percent = std::to_wstring(EditorModel::Percents[i]);
         const std::wstring width = std::to_wstring(view.width());
         const std::wstring height = std::to_wstring(view.height());
         const auto item = items.GetAt(i).as<xaml::Controls::ToggleMenuFlyoutItem>();

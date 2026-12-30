@@ -15,7 +15,7 @@ constexpr std::int32_t One = 1 << WeightBits;
 // What is kept below 8 bits between the two directions.
 constexpr int ExtraBits = 6;
 
-// How much a pixel counts at some distance from the middle, in target pixels. A sinc in a
+// How much a pixel counts at some distance from the middle, in the larger pixels of both. A sinc in a
 // Hamming window: sharper than averaging, without the halos of wider filters, and those halos
 // would also cost bytes in a GIF.
 constexpr double Reach = 1;
@@ -30,15 +30,20 @@ double weightAt(double distance) {
 
 }  // namespace
 
-std::vector<Resizer::Part> Resizer::partsOf(std::uint32_t from, std::uint32_t to) {
-    if (to == 0 || to > from) {
-        throw std::invalid_argument("A picture can only be made smaller");
+std::vector<Resizer::Part> Resizer::partsOf(std::uint32_t from, std::uint32_t to, bool isSharp) {
+    if (from == 0 || to == 0) {
+        throw std::invalid_argument("A picture needs a size");
     }
-    const double scale = static_cast<double>(from) / to;
+    const double step = static_cast<double>(from) / to;
+    const double scale = std::max(step, 1.0);
     std::vector<Part> parts;
     parts.reserve(to);
     for (std::uint32_t i = 0; i < to; ++i) {
-        const double middle = (i + 0.5) * scale;
+        const double middle = (i + 0.5) * step;
+        if (isSharp) {
+            parts.push_back({.first = static_cast<std::size_t>(middle), .weights = {One}});
+            continue;
+        }
         const double first = std::max(std::floor(middle - Reach * scale), 0.0);
         const double end = std::min(std::ceil(middle + Reach * scale), static_cast<double>(from));
         std::vector<double> exact;
@@ -57,11 +62,10 @@ std::vector<Resizer::Part> Resizer::partsOf(std::uint32_t from, std::uint32_t to
     return parts;
 }
 
-Resizer::Resizer(std::uint32_t fromWidth, std::uint32_t fromHeight, std::uint32_t toWidth,
-                 std::uint32_t toHeight)
-    : columns_(partsOf(fromWidth, toWidth)),
-      rows_(partsOf(fromHeight, toHeight)),
-      mixed_(std::size_t{fromWidth} * Image::BytesPerPixel) {}
+Resizer::Resizer(Extent from, Extent to, bool isSharp)
+    : columns_(partsOf(from.width, to.width, isSharp)),
+      rows_(partsOf(from.height, to.height, isSharp)),
+      mixed_(std::size_t{from.width} * Image::BytesPerPixel) {}
 
 Area Resizer::resize(const Image& from, Image& to, std::uint32_t top, std::uint32_t bottom) {
     Area made;

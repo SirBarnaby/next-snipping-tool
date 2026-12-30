@@ -204,7 +204,7 @@ void EditorModel::run(Command command, Time now) {
 
 void EditorModel::resize(std::uint32_t percent) {
     if (isOn(Command::Resize) && std::ranges::find(Percents, percent) != Percents.end()) {
-        change([percent](Clip& clip) { clip.view.percent = percent; });
+        change([percent](Clip& clip) { clip.view.scaleTo(percent); });
     }
 }
 
@@ -480,7 +480,7 @@ void EditorModel::endMode(bool counts) {
     const Mode ended = std::exchange(mode_, Mode::Usual);
     leaveOff();
     if (ended == Mode::Cropping && counts) {
-        change([this](Clip& clip) { clip.view.crop = cropFrame_; });
+        change([this](Clip& clip) { clip.view.cropTo(cropFrame_); });
     }
     if (ended != Mode::Cropping && !counts && strokes_ > 0) {
         for (; strokes_ > 0; --strokes_) {
@@ -495,7 +495,7 @@ View EditorModel::shownView() const {
     View view = clip().view;
     if (mode_ == Mode::Cropping) {
         view.crop = clip().store->area();
-        view.percent = 100;
+        view.size.reset();
     }
     return view;
 }

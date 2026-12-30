@@ -1,6 +1,5 @@
 #include "recorder/gif/ColorTable.h"
 
-#include "recorder/gif/ColorReducer.h"
 #include "recorder/gif/Hash.h"
 
 #include <algorithm>
@@ -16,9 +15,9 @@ ColorTable::ColorTable(std::vector<Rgb> colors) : colors_(std::move(colors)) {
     }
 }
 
-ColorTable ColorTable::forColors(const ColorCounter& counter, std::size_t most) {
+ColorTable ColorTable::forColors(const ColorCounter& counter, std::size_t most, Care care) {
     if (counter.entries().size() > most) {
-        return ColorTable(reduceColors(counter.entries(), most));
+        return ColorTable(reduceColors(counter.entries(), most, care));
     }
     ColorTable table({});
     table.add(counter);

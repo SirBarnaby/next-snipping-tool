@@ -2,12 +2,14 @@
 
 #include "recorder/Color.h"
 #include "recorder/gif/ColorCounter.h"
+#include "recorder/gif/ColorReducer.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace snip::recorder::gif {
@@ -26,7 +28,10 @@ public:
     static constexpr std::size_t MostColors = 255;
 
     // Every counted color if they fit, otherwise the closest `most` colors.
-    static ColorTable forColors(const ColorCounter& counter, std::size_t most = MostColors);
+    static ColorTable forColors(const ColorCounter& counter, std::size_t most = MostColors, Care care = Care::Quick);
+
+    // Exactly these, each one once and at most MostColors.
+    static ColorTable ofThese(std::vector<Rgb> colors) { return ColorTable(std::move(colors)); }
 
     [[nodiscard]] std::span<const Rgb> colors() const noexcept { return colors_; }
 

@@ -20,7 +20,9 @@ public:
     ColorCounter();
 
     void clear();
-    void add(Rgb color);
+    void add(Rgb color, std::uint32_t count = 1);
+    // Makes about half as many of them, or fewer. The rare ones become one with those close to them.
+    void joinRare();
 
     // Each color once, in the order it was first seen.
     [[nodiscard]] std::span<const Entry> entries() const noexcept { return entries_; }

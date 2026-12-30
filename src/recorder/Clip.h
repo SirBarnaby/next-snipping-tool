@@ -1,6 +1,7 @@
 #pragma once
 
 #include "recorder/Area.h"
+#include "recorder/ColorChoice.h"
 #include "recorder/Hundredths.h"
 #include "recorder/Mask.h"
 #include "recorder/PictureStore.h"
@@ -9,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -24,12 +26,26 @@ struct ClipFrame {
 
 // What part of the recorded pictures goes into the GIF, and how.
 struct View {
-    Area crop;
-    std::uint32_t percent = 100;  // of the size of the crop
-    bool showsPointer = true;
+    static constexpr std::uint32_t LargestPercent = 400;
 
-    [[nodiscard]] std::uint32_t width() const noexcept;
-    [[nodiscard]] std::uint32_t height() const noexcept;
+    Area crop;
+    std::optional<Extent> size;  // of the GIF, if it isn't that of the crop
+    bool isSharp = false;        // no colors are mixed for another size, see Resizer
+    bool showsPointer = true;
+    ColorChoice colors;
+
+    [[nodiscard]] std::uint32_t width() const noexcept { return size ? size->width : crop.width(); }
+    [[nodiscard]] std::uint32_t height() const noexcept { return size ? size->height : crop.height(); }
+
+    // How large it is compared to the crop, rounded.
+    [[nodiscard]] std::uint32_t percent() const noexcept;
+    // Whether a GIF can have this size, and the crop be shown in it.
+    [[nodiscard]] bool isPossible(Extent wanted) const noexcept;
+    // The closest that is possible.
+    void resize(Extent wanted) noexcept;
+    void scaleTo(std::uint32_t wantedPercent) noexcept;
+    // Another part, as much larger or smaller than recorded as this one.
+    void cropTo(const Area& part) noexcept;
 
     friend bool operator==(const View&, const View&) = default;
 };
@@ -49,6 +65,7 @@ struct Clip {
     std::vector<ClipFrame> frames;
     View view;
     bool playsBackAndForth = false;
+    std::uint32_t repeats = 0;  // how often it plays, and 0 is forever
     bool hides = false;  // something that nobody may find any more, see hide()
 
     // How long the GIF is.

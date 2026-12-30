@@ -5,6 +5,7 @@
 #include "recorder/gif/ColorTable.h"
 #include "recorder/gif/LzwPacker.h"
 #include "recorder/gif/NearestColors.h"
+#include "recorder/gif/Palette.h"
 #include "recorder/gif/Picture.h"
 
 #include <array>
@@ -30,7 +31,7 @@ public:
     // every color that is new. Otherwise smooth parts are dithered and busy parts get leeway for
     // the packer.
     FramePainter(Pictures pictures, const Area& area, const ColorTable& table,
-                 NearestColors* nearest);
+                 NearestColors* nearest, const Closeness& closeness = {});
 
     void paintRow(std::uint32_t y);
 
@@ -54,6 +55,9 @@ private:
     [[nodiscard]] Choice paintExactly(Rgb wanted, Rgb& shown) const;
     [[nodiscard]] Choice paintClosely(Rgb wanted, Rgb& shown, std::uint32_t x, std::uint32_t y);
     [[nodiscard]] Detail detailAt(std::uint32_t x, std::uint32_t y) const;
+    [[nodiscard]] bool isCloseEnough(Rgb wanted, Rgb shown) const noexcept;
+    [[nodiscard]] Rgb dithered(Rgb color, std::uint32_t x, std::uint32_t y) const;
+    [[nodiscard]] Rgb withPattern(Rgb color, std::uint32_t x, std::uint32_t y) const;
     [[nodiscard]] Rgb withError(Rgb color, std::uint32_t x) const;
     void passOnError(Rgb target, Rgb result, std::uint32_t x);
 
@@ -61,6 +65,8 @@ private:
     Area area_;
     const ColorTable& table_;
     NearestColors* nearest_;
+    Closeness closeness_;
+    int patternReach_ = 0;  // how far the pattern moves a color, up or down, times 128
     PixelChoices choices_;
 
     // For this row and the next, with a spare entry at both ends.

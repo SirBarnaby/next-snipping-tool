@@ -231,14 +231,35 @@ void showsCropPointerAndSize() {
     clip.view.showsPointer = false;
     CHECK(sameColors(FrameRenderer(clip).render(clip.frames[0]), expected(false)));
 
-    clip.view.percent = 50;
+    clip.view.scaleTo(50);
     CHECK(clip.view.width() == 30 && clip.view.height() == 20);
     const Image half = FrameRenderer(clip).render(clip.frames[0]);
     CHECK(half.width() == 30 && half.height() == 20);
     clip.view.crop = {.left = 3, .top = 3, .right = 4, .bottom = 4};
-    clip.view.percent = 25;
+    clip.view.scaleTo(25);
     CHECK(clip.view.width() == 1 && clip.view.height() == 1);
     CHECK(colorAt(FrameRenderer(clip).render(clip.frames[0]), 0) == colorAt(picture, 3, 3));
+}
+
+void sizesTheGif() {
+    View view{.crop = {.left = 10, .top = 20, .right = 210, .bottom = 120}};
+    CHECK(view.width() == 200 && view.height() == 100 && view.percent() == 100);
+    view.resize({.width = 150, .height = 90});  // any shape
+    CHECK(view.width() == 150 && view.height() == 90 && view.percent() == 75);
+    view.cropTo({.left = 0, .top = 0, .right = 100, .bottom = 200});  // as large as before
+    CHECK(view.width() == 75 && view.height() == 180);
+    view.scaleTo(100);
+    CHECK(!view.size && view.width() == 100);
+    view.cropTo({.left = 0, .top = 0, .right = 50, .bottom = 50});
+    CHECK(!view.size && view.width() == 50);
+    view.scaleTo(9999);
+    CHECK(view.width() == 200 && view.percent() == View::LargestPercent);
+    view.resize({.width = 0, .height = 7});
+    CHECK(view.width() == 1 && view.height() == 7);
+    CHECK(view.isPossible({.width = 200, .height = 1}) && !view.isPossible({.width = 201, .height = 1}) && !view.isPossible({.width = 1, .height = 0}));
+    view = {.crop = {.right = 40'000, .bottom = 10}};
+    view.scaleTo(400);
+    CHECK(view.width() == 65'535 && view.height() == 40);  // no GIF is wider
 }
 
 // Frames in any order must look the same as each frame on its own, although only what is
@@ -259,7 +280,7 @@ void rendersInAnyOrder() {
     }
     clip.view.crop = {.left = 5, .top = 9, .right = 180, .bottom = 171};
     for (const std::uint32_t percent : {100U, 60U}) {
-        clip.view.percent = percent;
+        clip.view.scaleTo(percent);
         FrameRenderer renderer(clip);
         for (int i = 0; i < 60; ++i) {
             const auto& frame = clip.frames[random.below(8)];
@@ -294,8 +315,10 @@ void saysWhereAPictureDiffers() {
             clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(clip.store->add(screen)), .pointer = place, .delay = Hundredths{4}});
         }
         clip.view = {.crop = {.left = random.below(100), .top = random.below(80), .right = 150 + random.below(151), .bottom = 100 + random.below(101)},
-                     .percent = round % 2 == 0 ? 100U : 25 + random.below(75),
-                     .showsPointer = random.below(4) != 0};
+                     .isSharp = round % 5 == 0,
+                     .showsPointer = random.below(4) != 0,
+                     .colors = {.saturation = round % 3 == 0 ? 40 : 0}};
+        clip.view.scaleTo(round % 2 == 0 ? 100U : 25 + random.below(125));
         FrameRenderer renderer(clip);
         Image before = renderer.render(clip.frames[0]);
         CHECK((renderer.changed() == Area{.right = before.width(), .bottom = before.height()}));
@@ -350,7 +373,7 @@ void undoesEverything() {
     mask.paint({5, 5}, {30, 30}, 9);
     edit([&](Clip& clip) { clip.freeze({.first = 3, .count = 2}, mask); });
     edit([](Clip& clip) { clip.remove({.first = 0}); });
-    edit([](Clip& clip) { clip.view.percent = 75; });
+    edit([](Clip& clip) { clip.view.scaleTo(75); });
     edit([](Clip& clip) { clip.view.crop.right = 50; });
     edit([](Clip& clip) { clip.view.showsPointer = false; });
     edit([](Clip& clip) { clip.setDelay({.first = 0, .count = 5}, Hundredths{10}); });
@@ -384,6 +407,7 @@ int main() {
     playsBack();
     freezesAPart();
     showsCropPointerAndSize();
+    sizesTheGif();
     rendersInAnyOrder();
     saysWhereAPictureDiffers();
     hidesWhatStaysTheSame();

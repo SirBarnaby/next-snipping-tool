@@ -20,6 +20,7 @@ add_library(snip_recorder STATIC
   Resizer.cpp
   TileLists.cpp
   Tiles.cpp
+  Tone.cpp
   editor/EditorLife.cpp
   editor/EditorModel.cpp
   editor/FinishedGif.cpp
@@ -40,6 +41,8 @@ add_library(snip_recorder STATIC
   gif/GifRepair.cpp
   gif/LzwPacker.cpp
   gif/NearestColors.cpp
+  gif/OneFrame.cpp
+  gif/Palette.cpp
   gif/Picture.cpp)
 target_link_libraries(snip_recorder PUBLIC snip_core Threads::Threads)
 

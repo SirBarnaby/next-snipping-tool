@@ -7,6 +7,7 @@
 #include "recorder/gif/ColorTable.h"
 #include "recorder/gif/EncodingThreads.h"
 #include "recorder/gif/GifFormat.h"
+#include "recorder/gif/Palette.h"
 #include "recorder/gif/Picture.h"
 #include "recorder/gif/RowProgress.h"
 
@@ -42,19 +43,24 @@ public:
 class GifEncoder {
 public:
     // Keeps using `sink` and `threads` until it is destroyed.
-    GifEncoder(std::uint32_t width, std::uint32_t height, GifSink& sink, EncodingThreads& threads);
+    GifEncoder(std::uint32_t width, std::uint32_t height, GifSink& sink, EncodingThreads& threads,
+               Palette palette = {}, std::uint32_t repeats = RepeatsForever);
 
     // Frames in order, each with the time it starts to show. Throws std::invalid_argument for a
     // frame of another size or one that starts less than ShortestDelay after the one before.
-    // Outside of `changed` it has to be the same as the one before, and nobody looks there.
-    void add(const Image& image, Hundredths start, const Area& changed);
-    void add(const Image& image, Hundredths start) { add(image, start, whole()); }
+    // Outside of `changed` it has to be the same as the one before, and nobody looks there. False if
+    // it is the same everywhere, and the one before shows for longer instead.
+    bool add(const Image& image, Hundredths start, const Area& changed);
+    bool add(const Image& image, Hundredths start) { return add(image, start, whole()); }
 
     // Writes every frame but the newest, which stays until it is known how long it shows.
     void writeStarted();
 
     // Completes the file. Throws std::logic_error if there was no frame.
     void finish(Hundredths end);
+
+    // How many bytes each frame has taken that is written already, without those left out by add().
+    [[nodiscard]] const std::vector<std::uint64_t>& frameSizes() const noexcept { return frameSizes_; }
 
 private:
     // A picture that was the latest once. When it is used again, only what it has missed since then
@@ -83,6 +89,8 @@ private:
     std::uint32_t height_;
     GifSink& sink_;
     EncodingThreads& threads_;
+    const Palette palette_;
+    const Start start_;
     bool finished_ = false;
 
     std::shared_ptr<Picture> latest_;
@@ -92,6 +100,7 @@ private:
     std::optional<ColorTable> sharedTable_;
     ColorCounter missingColors_;
     std::deque<Pending> pending_;
+    std::vector<std::uint64_t> frameSizes_;
 };
 
 }  // namespace snip::recorder::gif

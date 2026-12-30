@@ -1,6 +1,7 @@
 #include "recorder/Clip.h"
 
 #include "core/Blur.h"
+#include "recorder/gif/GifFormat.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -13,15 +14,39 @@
 namespace snip::recorder {
 namespace {
 
-std::uint32_t scaled(std::uint32_t size, std::uint32_t percent) {
-    return std::max<std::uint32_t>(
-        static_cast<std::uint32_t>((std::uint64_t{size} * percent + 50) / 100), 1);
+// Rounded, but never nothing. `share` out of `whole` of it.
+std::uint32_t scaled(std::uint32_t size, std::uint32_t share, std::uint32_t whole) {
+    return std::max<std::uint32_t>(static_cast<std::uint32_t>((std::uint64_t{size} * share + whole / 2) / whole), 1);
 }
+
+std::uint32_t longestFor(std::uint32_t side) { return std::min(scaled(side, View::LargestPercent, 100), gif::LongestSide); }
 
 }  // namespace
 
-std::uint32_t View::width() const noexcept { return scaled(crop.width(), percent); }
-std::uint32_t View::height() const noexcept { return scaled(crop.height(), percent); }
+std::uint32_t View::percent() const noexcept { return scaled(100, width(), crop.width()); }
+
+bool View::isPossible(Extent wanted) const noexcept {
+    return wanted.width > 0 && wanted.height > 0 && wanted.width <= longestFor(crop.width()) && wanted.height <= longestFor(crop.height());
+}
+
+void View::resize(Extent wanted) noexcept {
+    const Extent possible{.width = std::clamp(wanted.width, 1U, longestFor(crop.width())),
+                          .height = std::clamp(wanted.height, 1U, longestFor(crop.height()))};
+    const bool isAsCropped = possible == Extent{.width = crop.width(), .height = crop.height()};
+    size = isAsCropped ? std::nullopt : std::optional(possible);
+}
+
+void View::scaleTo(std::uint32_t wantedPercent) noexcept {
+    resize({.width = scaled(crop.width(), wantedPercent, 100), .height = scaled(crop.height(), wantedPercent, 100)});
+}
+
+void View::cropTo(const Area& part) noexcept {
+    const Extent now{.width = width(), .height = height()};
+    const Area before = std::exchange(crop, part);
+    if (size) {
+        resize({.width = scaled(part.width(), now.width, before.width()), .height = scaled(part.height(), now.height, before.height())});
+    }
+}
 
 Hundredths Clip::length() const {
     Hundredths sum{0};

@@ -68,6 +68,15 @@ std::vector<Point> joinCloseColors(std::span<const ColorCounter::Entry> colors) 
     return cells;
 }
 
+std::vector<Point> pointsOf(std::span<const ColorCounter::Entry> colors) {
+    std::vector<Point> points;
+    points.reserve(colors.size());
+    std::ranges::transform(colors, std::back_inserter(points), [](const ColorCounter::Entry& entry) {
+        return Point{.at = placeOf(entry.color), .weight = static_cast<float>(entry.count)};
+    });
+    return points;
+}
+
 // Points that will share one color, and what that costs.
 struct Group {
     std::span<Point> points;
@@ -184,7 +193,7 @@ void settle(std::vector<Place>& places, std::size_t fixed, std::span<const Point
 
 }  // namespace
 
-std::vector<Rgb> reduceColors(std::span<const ColorCounter::Entry> colors, std::size_t most) {
+std::vector<Rgb> reduceColors(std::span<const ColorCounter::Entry> colors, std::size_t most, Care care) {
     // A flat background must keep its exact color, or every patch drawn on it later would
     // stand out. Anything with at least twice its fair share counts as one.
     std::uint64_t pixels = 0;
@@ -202,7 +211,7 @@ std::vector<Rgb> reduceColors(std::span<const ColorCounter::Entry> colors, std::
         }
     }
 
-    std::vector<Point> points = joinCloseColors(others);
+    std::vector<Point> points = care == Care::Quick ? joinCloseColors(others) : pointsOf(others);
     std::vector<Place> places;
     std::ranges::transform(kept, std::back_inserter(places), placeOf);
     std::ranges::copy(splitIntoGroups(points, most - kept.size()), std::back_inserter(places));

@@ -248,7 +248,7 @@ void keepsTheClipWhenTheDiskIsFull() {
     CHECK(result.clip.frames.size() == 60);
 
     MemorySink elsewhere;
-    CHECK(writeGif(result.clip, elsewhere, recorder.threads, {}));
+    CHECK(writeGif(result.clip, elsewhere, recorder.threads, {}).has_value());
     checkFile(elsewhere.file, result.clip);
 }
 
@@ -346,9 +346,9 @@ void writesAnEditedClip() {
     clip.removeEveryOther();
     clip.playsBackAndForth = true;
     clip.view.crop = {.left = 10, .top = 20, .right = 90, .bottom = 60};
-    clip.view.percent = 50;
+    clip.view.scaleTo(50);
     MemorySink edited;
-    CHECK(writeGif(clip, edited, recorder.threads, {}));
+    CHECK(writeGif(clip, edited, recorder.threads, {}).has_value());
     const Gif gif = readGif(edited.file);
     CHECK(gif.width == 40 && gif.height == 20);
     checkFile(edited.file, clip);
@@ -356,7 +356,7 @@ void writesAnEditedClip() {
     std::stop_source stop;
     stop.request_stop();
     MemorySink given;
-    CHECK(!writeGif(clip, given, recorder.threads, stop.get_token()));
+    CHECK(!writeGif(clip, given, recorder.threads, stop.get_token()).has_value());
 }
 
 }  // namespace

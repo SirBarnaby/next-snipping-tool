@@ -16,9 +16,20 @@ using Bytes = std::vector<std::byte>;
 inline constexpr std::uint32_t LongestSide = 0xFFFF;
 inline constexpr Hundredths LongestDelay{0xFFFF};
 
-// The size, the shared colors and that it repeats forever. Always takes the same room, so that
-// it can be written again over itself when the table has grown.
-void putStart(Bytes& out, std::uint32_t width, std::uint32_t height, const ColorTable& shared);
+// How often a GIF plays, if not until it is closed.
+inline constexpr std::uint32_t RepeatsForever = 0;
+inline constexpr std::uint32_t MostRepeats = 0xFFFF;
+
+// What comes before the first frame.
+struct Start {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::size_t mostColors = ColorTable::MostColors;  // that the shared table can grow to
+    std::uint32_t repeats = RepeatsForever;
+};
+// Always takes the same room for the same start, so that it can be written again over itself when the
+// table has grown.
+void putStart(Bytes& out, const Start& start, const ColorTable& shared);
 
 // Comes before the frame it belongs to.
 void putDelay(Bytes& out, Hundredths delay);

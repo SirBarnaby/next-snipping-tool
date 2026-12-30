@@ -42,4 +42,9 @@ constexpr int difference(Rgb a, Rgb b) noexcept {
     return RedWeight * red * red + GreenWeight * green * green + BlueWeight * blue * blue;
 }
 
+// The same for two colors that are this far apart in every channel.
+constexpr int stepsApart(std::uint32_t steps) noexcept {
+    return static_cast<int>(steps * steps) * (RedWeight + GreenWeight + BlueWeight);
+}
+
 }  // namespace snip::recorder

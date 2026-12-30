@@ -5,9 +5,11 @@
 #include "recorder/gif/ColorTable.h"
 #include "recorder/gif/GifFormat.h"
 #include "recorder/gif/LzwPacker.h"
+#include "recorder/gif/Palette.h"
 #include "recorder/gif/Picture.h"
 #include "recorder/gif/RowProgress.h"
 
+#include <cstddef>
 #include <memory>
 
 namespace snip::recorder::gif {
@@ -20,6 +22,8 @@ struct FrameTask {
     Area area;
     ColorTable shared;
     bool sharedHasAll;  // every new color is in the shared table
+    std::size_t most = ColorTable::MostColors;  // in a table of its own. None if it may not have one
+    Closeness closeness;
     std::shared_ptr<const RowProgress> previousFrame;
     std::shared_ptr<RowProgress> progress;
 };

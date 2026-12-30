@@ -270,10 +270,10 @@ void crops() {
     EditorModel model(recorded(3));
     model.resize(50);
     model.resize(33);  // not one of the choices
-    CHECK(model.clip().view.percent == 50);
+    CHECK(model.clip().view.percent() == 50);
     model.run(Command::Crop, Now);
     CHECK(model.mode() == Mode::Cropping && model.look(Command::Crop).isChecked);
-    CHECK(model.shownView().percent == 100 && model.shownView().crop.width() == Width);
+    CHECK(model.shownView().percent() == 100 && model.shownView().crop.width() == Width);
     for (const Command off : {Command::Undo, Command::Delete, Command::Freeze, Command::Resize, Command::Save, Command::Copy}) {
         CHECK(!isOn(model, off));
     }
@@ -293,7 +293,7 @@ void crops() {
     model.run(Command::Done, Now);
     CHECK(model.clip().view.crop == frame && model.clip().view.width() == 40);
     model.run(Command::Undo, Now);
-    CHECK(model.clip().view.crop.width() == Width && model.clip().view.percent == 50);
+    CHECK(model.clip().view.crop.width() == Width && model.clip().view.percent() == 50);
     model.run(Command::Crop, Now);
     model.run(Command::Done, Now);
     CHECK(isOn(model, Command::Redo));  // nothing was cropped, so that was no step
@@ -564,7 +564,7 @@ void goesOnFromWhatWasSaved() {
     const Clip start = recorded(5);
     Clip edited = start;
     edited.remove({.first = 1, .count = 2});
-    edited.view.percent = 50;
+    edited.view.scaleTo(50);
     EditorModel model(start, edited);
     CHECK(model.clip() == edited && !model.hasUnsavedChanges() && !isOn(model, Command::Redo));
     CHECK(isSelected(model, 0, 1) && colorsOf(model) == std::vector<Rgb>({1, 4, 5}));

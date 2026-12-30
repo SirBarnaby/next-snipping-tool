@@ -226,7 +226,7 @@ struct Journey : Stage {
         {
             GifFile gif(file);
             gif::EncodingThreads threads(2);
-            CHECK(writeGif(clip, gif, threads, {}));
+            CHECK(writeGif(clip, gif, threads, {}).has_value());
             recording.gifBytes = gif.size();
         }
         app->gifTaken(recording.number, file.wstring(), std::make_shared<const Image>(plain(64, 48, 1)), {0, 0, 64, 48});

@@ -189,7 +189,8 @@ void RecordingPipeline::writeFrames(const std::stop_token& stop) {
 
 void RecordingPipeline::writeFile(const std::stop_token& stop) {
     FrameRenderer renderer(clip_);
-    gif::GifEncoder encoder(clip_.view.width(), clip_.view.height(), sink_, threads_);
+    gif::GifEncoder encoder(clip_.view.width(), clip_.view.height(), sink_, threads_,
+                            gif::paletteFor(clip_.view.colors), clip_.repeats);
     std::size_t written = 0;
     while (const auto next = frameToWrite(written, encoder, stop)) {
         const Image& picture = renderer.render(next->frame);

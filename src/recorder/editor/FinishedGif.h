@@ -1,6 +1,7 @@
 #pragma once
 
 #include "recorder/Clip.h"
+#include "recorder/ClipWriter.h"
 #include "recorder/gif/EncodingThreads.h"
 #include "recorder/gif/GifEncoder.h"
 
@@ -45,6 +46,7 @@ public:
         std::shared_ptr<NewGif> file;  // null if the recorded GIF is right, or it failed
         std::uint64_t bytes = 0;
         std::exception_ptr failure;
+        WrittenGif written = {};
     };
 
     // After the last change. Longer if writing the GIF takes long, or it would begin again and
