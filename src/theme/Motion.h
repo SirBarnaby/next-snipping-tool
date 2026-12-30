@@ -1,0 +1,85 @@
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <vector>
+
+// How things move and fade: every length and every curve in one place. Most are Windows' own, read from the
+// files of its snipping tool and its notifications on build 19045. Nothing moves if WindowsLook::animations is
+// off, and nothing ever waits for a motion: keys and the mouse count from the first moment.
+namespace snip::motion {
+
+using Length = std::chrono::milliseconds;
+using Since = std::chrono::duration<double, std::milli>;  // how long it has been going on
+
+// How far something has come once this part of its time is over, both from 0 to 1. A Bezier curve from 0, 0 to
+// 1, 1 with these two points, as in Windows' own files. By itself it is a straight line.
+struct Curve {
+    double x1 = 0;
+    double y1 = 0;
+    double x2 = 1;
+    double y2 = 1;
+
+    friend bool operator==(const Curve&, const Curve&) = default;
+};
+[[nodiscard]] double at(const Curve& curve, double part) noexcept;
+
+// A value on its way to another one, and maybe on from there. One that waits first goes to where it is already.
+struct Step {
+    Length until{};  // from the very beginning
+    double value = 0;
+    Curve curve;
+};
+struct Path {
+    double from = 0;
+    Step first;
+    Step second;  // may be left out
+
+    [[nodiscard]] constexpr Length lasts() const noexcept { return second.until > first.until ? second.until : first.until; }
+    [[nodiscard]] constexpr double to() const noexcept { return second.until > first.until ? second.value : first.value; }
+    // The same way from where something is just now, because it was still moving.
+    [[nodiscard]] constexpr Path startingAt(double value) const noexcept {
+        Path path = *this;
+        path.from = value;
+        // It waits where it is, and not where it would have been.
+        path.first.value = first.value == from && second.until > first.until ? value : first.value;
+        return path;
+    }
+    // In other units, such as pixels instead of parts of the way.
+    [[nodiscard]] constexpr Path times(double factor) const noexcept {
+        Path path = *this;
+        path.from *= factor;
+        path.first.value *= factor;
+        path.second.value *= factor;
+        return path;
+    }
+};
+[[nodiscard]] double at(const Path& path, Since since) noexcept;
+
+// The same path in the form in which Windows' compositor takes it: a + b t + c t^2 + d t^3, with t in seconds
+// from where the piece begins. The pieces follow each other without a gap, up to path.lasts().
+struct Piece {
+    double begins = 0;  // in seconds
+    std::array<double, 4> factors{};
+};
+[[nodiscard]] std::vector<Piece> piecesOf(const Path& path);
+
+inline constexpr Curve Slowing{0.1, 0.9, 0.2, 1};  // there almost at once, and then gently to its place
+inline constexpr Curve Gathering{1, 0, 0.45, 1};   // slow to start, for what leaves
+
+// The dimmed screen. 1 is all of the dimming, and all of the way between the toolbar's place and the edge of the
+// screen above it.
+namespace view {
+inline constexpr Path DimmingComes{0, {Length(350), 1}};
+inline constexpr Path DimmingGoes{1, {Length(200), 0}};
+inline constexpr Path DimmingGoesForFullScreen{1, {Length(50), 0}};
+inline constexpr Path EdgeGoes{1, {Length(100), 0}};  // of the area
+inline constexpr Path ToolbarComes{-1, {Length(350), 0, Slowing}};
+inline constexpr Path ToolbarGoes{0, {Length(250), -1, Gathering}};
+inline constexpr Path ToolbarFades{1, {Length(250), 0}};                       // as the view is closed
+inline constexpr Path ToolbarFadesForArea{1, {Length(50), 1}, {Length(250), 0}};  // as an area is begun
+// All of the screen lights up for a moment when it is snipped as a whole.
+inline constexpr Path Flash{0, {Length(167), 0.4, {0.1, 0, 0.2, 1}}, {Length(300), 0, {0.21, 0, 0, 1}}};
+}  // namespace view
+
+}  // namespace snip::motion
