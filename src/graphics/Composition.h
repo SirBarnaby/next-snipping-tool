@@ -4,6 +4,7 @@
 #include "core/Rect.h"
 #include "graphics/Device.h"
 #include "theme/Look.h"
+#include "theme/Motion.h"
 
 #include <windows.h>
 #include <dcomp.h>
@@ -28,10 +29,20 @@ public:
         Rect place;
         std::optional<Rect> part;
     };
+    // Layers that fade and slide together.
+    struct Group {
+        ComPtr<IDCompositionVisual> visual;
+        ComPtr<IDCompositionEffectGroup> effect;
+        motion::Moving opacity;
+        motion::Moving offset;
+    };
 
     Composition(Device device, HWND window);
 
-    void add(Layer& layer);  // above all others so far
+    // Above all others so far
+    void add(Layer& layer) { place(layer, *root_.Get()); }
+    void add(Group& group);
+    void add(Layer& layer, const Group& group) { place(layer, *group.visual.Get()); }
 
     // ---- a color
     [[nodiscard]] Surface makeColor(look::Color color) const;
@@ -50,6 +61,11 @@ public:
     void remove(Layer& layer);
     void setSmooth(Layer& layer, bool isSmooth);  // for a picture that isn't shown at its own size
 
+    // ---- motion. Windows does all of it by itself from the next show() on, evenly and however busy we are. One
+    // that is still on its way goes on from where it is.
+    void fade(Group& group, const motion::Path& opacity);
+    void slide(Group& group, const motion::Path& down);  // in pixels
+
     void setOpacity(double opacity);  // of everything together
 
     // The graphics chip was reset, and nothing of this shows any more.
@@ -60,7 +76,11 @@ public:
 
 private:
     [[nodiscard]] Surface makeSurface(int width, int height, bool isOpaque) const;
+    void place(Layer& layer, IDCompositionVisual& parent);
     void setContent(Layer& layer, IDCompositionSurface* surface);
+    // Hands it to `set`, as an animation or, if nothing moves, as a number.
+    template <typename Set>
+    void send(const motion::Path& path, Set&& set);
 
     Device device_;
     ComPtr<IDCompositionDevice> composition_;

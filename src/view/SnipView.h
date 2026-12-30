@@ -137,7 +137,11 @@ private:
     void prepare();
     void release();
     void start(Purpose purpose);
-    void hide();
+    // What has become of it, which decides how it goes off the screen.
+    enum class End { GivenUp, Taken, TakenByHand, TakenWhole };
+    void hide(End end = End::GivenUp);
+    void leave(End end);
+    void takeOff();
     void finish();
     void deliver();
     void heardNews();
@@ -149,6 +153,7 @@ private:
     void goOnAfter();  // whatever has just happened to the scene
 
     void update();
+    void showArea();
     void showToolbar();
     void showPanel();
     void showNote(std::wstring words);
@@ -158,6 +163,8 @@ private:
     void pressed(std::size_t button);
     void sayWhereItIs() const;
     [[nodiscard]] ScreenLayers::Lines linesFor(unsigned dpi) const;
+    // The path, or only where it ends if nothing moves in Windows.
+    [[nodiscard]] motion::Path moving(const motion::Path& path) const { return known_.look.animations ? path : motion::staysAt(path.to()); }
     [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.apps, .accent = known_.look.accent}; }
 
     FindSights findSights_;
@@ -184,6 +191,7 @@ private:
     std::optional<Time> opensAt_;
     Purpose opensFor_ = Purpose::Snip;
     std::optional<Time> looksAgainAt_;  // after a fault of the graphics chip
+    std::optional<Time> goneAt_;        // it is closed, and only fades until then
     bool isDirty_ = false;
     bool isInMenu_ = false;
     bool hasFailed_ = false;
@@ -192,6 +200,7 @@ private:
 
     // What is drawn already
     ui::ToolbarLayout toolbar_;
+    bool isToolbarIn_ = false;  // or on its way in
     ui::Pointed pointed_;
     std::optional<ui::Colors> toolbarColors_;
     ui::PanelLayout panel_;

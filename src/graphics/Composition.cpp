@@ -1,5 +1,7 @@
 #include "graphics/Composition.h"
 
+#include "win/Clock.h"
+
 #include <dxgi1_2.h>
 
 #include <algorithm>
@@ -75,10 +77,18 @@ Composition::Surface Composition::makeColor(look::Color color) const {
     return surface;
 }
 
-void Composition::add(Layer& layer) {
+void Composition::place(Layer& layer, IDCompositionVisual& parent) {
     require(composition_->CreateVisual(&layer.visual), "CreateVisual");
     // Behind no other one, which means on top of all of them.
-    require(root_->AddVisual(layer.visual.Get(), FALSE, nullptr), "AddVisual");
+    require(parent.AddVisual(layer.visual.Get(), FALSE, nullptr), "AddVisual");
+}
+
+void Composition::add(Group& group) {
+    require(composition_->CreateVisual(&group.visual), "CreateVisual");
+    require(composition_->CreateEffectGroup(&group.effect), "CreateEffectGroup");
+    require(group.visual->SetEffect(group.effect.Get()), "SetEffect");
+    require(root_->AddVisual(group.visual.Get(), FALSE, nullptr), "AddVisual");
+    fade(group, motion::staysAt(1));
 }
 
 void Composition::setContent(Layer& layer, IDCompositionSurface* surface) {
@@ -156,6 +166,31 @@ void Composition::crop(Layer& layer, const std::optional<Rect>& part) {
     }
     layer.part = part;
     isNew_ = true;
+}
+
+template <typename Set>
+void Composition::send(const motion::Path& path, Set&& set) {
+    isNew_ = true;
+    if (path.lasts() == motion::Length{}) {
+        require(set(static_cast<float>(path.to())), "a number for a property");
+        return;
+    }
+    ComPtr<IDCompositionAnimation> animation;
+    require(composition_->CreateAnimation(&animation), "CreateAnimation");
+    for (const auto& [begins, factors] : motion::piecesOf(path)) {
+        const auto& [a, b, c, d] = factors;
+        require(animation->AddCubic(begins, static_cast<float>(a), static_cast<float>(b), static_cast<float>(c), static_cast<float>(d)), "AddCubic");
+    }
+    require(animation->End(std::chrono::duration<double>(path.lasts()).count(), static_cast<float>(path.to())), "End");
+    require(set(animation.Get()), "an animation for a property");
+}
+
+void Composition::fade(Group& group, const motion::Path& opacity) {
+    send(group.opacity.go(opacity, now()), [&](auto value) { return group.effect->SetOpacity(value); });
+}
+
+void Composition::slide(Group& group, const motion::Path& down) {
+    send(group.offset.go(down, now()), [&](auto value) { return group.visual->SetOffsetY(value); });
 }
 
 void Composition::setOpacity(double opacity) {

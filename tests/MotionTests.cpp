@@ -52,9 +52,25 @@ void turnsBack() {
     CHECK(isNear(at(pixels, Since(0)), -49) && isNear(at(pixels, Since(350)), 0));
 }
 
+void goesOnFromWhereItIs() {
+    Moving value;
+    CHECK(!value.isMoving(Since(5)) && value.at(Since(5)) == 0);
+    CHECK(value.go(view::DimmingComes, Since(1000)) == view::DimmingComes && value.isMoving(Since(1349)) && !value.isMoving(Since(1350)));
+    CHECK(isNear(value.at(Since(1175)), 0.5) && isNear(value.at(Since(5000)), 1));
+    // Turned back halfway, and then once more
+    CHECK(isNear(value.go(view::DimmingGoes, Since(1175)).from, 0.5) && isNear(value.at(Since(1375)), 0));
+    value.go(view::DimmingComes, Since(1275));
+    CHECK(isNear(value.at(Since(1275)), 0.25) && isNear(value.at(Since(1625)), 1));
+    // It has come to its place, so the next way begins where it says.
+    value.go(view::ToolbarComes, Since(2000));
+    CHECK(isNear(value.at(Since(2000)), -1));
+    // Without animations it is there at once, also in the middle of a way.
+    CHECK(value.go(staysAt(0.7), Since(2100)) == staysAt(0.7) && value.at(Since(2100)) == 0.7 && !value.isMoving(Since(2100)));
+}
+
 // Windows' compositor goes the same way.
 void isTheSameInPieces() {
-    for (const Path& path : {view::DimmingComes, view::ToolbarComes, view::ToolbarGoes, view::ToolbarFadesForArea, view::Flash,
+    for (const Path& path : {view::DimmingComes, view::ToolbarComes, view::ToolbarGoes, view::ToolbarFadesForArea, view::Flash, view::FlashEdge,
                              view::ToolbarComes.times(-200), view::ToolbarGoes.startingAt(-0.7)}) {
         const auto pieces = piecesOf(path);
         const double size = std::abs(path.from) + std::abs(path.first.value) + std::abs(path.second.value);
@@ -75,7 +91,7 @@ void isTheSameInPieces() {
         }
     }
     // One that lasts no time at all has none.
-    CHECK(piecesOf(Path{}).empty() && at(Path{.from = 1}, Since(0)) == 0);
+    CHECK(piecesOf(staysAt(0.4)).empty() && at(staysAt(0.4), Since(0)) == 0.4 && staysAt(0.4).lasts() == Length{});
 }
 
 }  // namespace
@@ -84,6 +100,7 @@ int main() {
     followsWindowsCurves();
     goesFromStepToStep();
     turnsBack();
+    goesOnFromWhereItIs();
     isTheSameInPieces();
     return test::checkResult();
 }

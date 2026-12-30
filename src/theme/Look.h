@@ -90,6 +90,7 @@ inline constexpr Color Dim = rgb(0x000000, 0.6);  // over what is not chosen
 inline constexpr int LineWidth = 1;               // guide lines and edges of an area
 // White or black beside a line, at every scaling. Any wider, it would look stronger than the line.
 inline constexpr int EdgeWidth = 1;
+inline constexpr int FlashEdge = 4;  // around the light over a screen that is snipped as a whole, as Windows' own
 
 namespace toolbar {
 inline constexpr int Button = 48;  // both as in Windows' own
