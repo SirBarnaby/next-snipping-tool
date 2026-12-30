@@ -126,8 +126,6 @@ void PinWindow::setOnEveryDesktop(bool onEveryDesktop) {
         ShowWindow(window_, SW_HIDE);
         SetWindowLongPtrW(window_, GWL_EXSTYLE, style);
         ShowWindow(window_, SW_SHOWNOACTIVATE);
-        shadow_.reset();  // it has to be on the same desktops
-        drawShadow();
     }
 }
 

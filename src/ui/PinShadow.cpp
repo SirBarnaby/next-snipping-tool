@@ -6,7 +6,9 @@
 
 #include <dwmapi.h>
 
+#include <algorithm>
 #include <cstring>
+#include <vector>
 
 namespace snip::ui {
 
@@ -16,6 +18,16 @@ constexpr wchar_t WindowClass[] = L"SnippingPinShadow";
 
 BLENDFUNCTION blendOf(int opacity) {
     return {AC_SRC_OVER, 0, static_cast<BYTE>(opacity * 255 / 100), AC_SRC_ALPHA};
+}
+
+// Windows gives its callback nothing to find them by.
+thread_local std::vector<const PinShadow*> shadows;
+
+// Windows cloaks what stays on a desktop while another one shows.
+bool isOnAnotherDesktop(HWND window) {
+    DWORD cloak = 0;
+    DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof cloak);
+    return (cloak & DWM_CLOAKED_SHELL) != 0;
 }
 
 ShadowStyle styleFor(HWND pin) {
@@ -33,9 +45,9 @@ PinShadow::PinShadow(HWND pin, bool isUnseen) : pin_(pin) {
     if (!RegisterClassW(&description) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         throwLastError("RegisterClass");
     }
-    // It can't be activated, which also keeps it out of Alt+Tab where the pin is there.
-    const auto desktops = static_cast<DWORD>(GetWindowLongPtrW(pin, GWL_EXSTYLE)) & WS_EX_TOOLWINDOW;
-    window_.reset(CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | desktops, WindowClass, L"", WS_POPUP,
+    // Windows shows a window that can't be activated on every desktop. As a tool window it is at least never in Alt+Tab,
+    // and follow() hides it with its pin.
+    window_.reset(CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, WindowClass, L"", WS_POPUP,
                                   0, 0, 1, 1, GetWindow(pin, GW_OWNER), nullptr, description.hInstance, nullptr));
     if (!window_) {
         throwLastError("a window for a shadow");
@@ -44,6 +56,21 @@ PinShadow::PinShadow(HWND pin, bool isUnseen) : pin_(pin) {
     DwmSetWindowAttribute(window_.get(), DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof yes);
     if (isUnseen) {
         require(DwmSetWindowAttribute(window_.get(), DWMWA_CLOAK, &yes, sizeof yes), "DWMWA_CLOAK");
+    }
+    shadows.push_back(this);
+    hook_.reset(SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, onCloak, GetCurrentProcessId(), GetCurrentThreadId(),
+                                WINEVENT_OUTOFCONTEXT));
+}
+
+PinShadow::~PinShadow() {
+    std::erase(shadows, this);
+}
+
+void CALLBACK PinShadow::onCloak(HWINEVENTHOOK hook, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
+    // Each shadow has a hook of its own, and they all hear of every pin.
+    const auto found = std::ranges::find_if(shadows, [&](const PinShadow* each) { return each->pin_ == window && each->hook_.get() == hook; });
+    if (object == OBJID_WINDOW && found != shadows.end()) {
+        (*found)->follow();
     }
 }
 
@@ -86,7 +113,7 @@ void PinShadow::follow() const {
     GetWindowRect(pin_, &place);
     // Not above anything that lies over the pin
     SetWindowPos(window_.get(), pin_, place.left - style_.margin(), place.top - style_.margin(), 0, 0,
-                 SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (IsWindowVisible(pin_) ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+                 SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (IsWindowVisible(pin_) && !isOnAnotherDesktop(pin_) ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 }
 
 }  // namespace snip::ui

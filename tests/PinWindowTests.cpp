@@ -200,7 +200,13 @@ void changesWhatIsAroundIt() {
     CHECK(below);
 
     tested.pin.setOnEveryDesktop(false);
-    CHECK(tested.pin.shadow() && (GetWindowLongPtrW(tested.pin.shadow(), GWL_EXSTYLE) & WS_EX_TOOLWINDOW) == 0 && isAround());
+    // Never in Alt+Tab, where the pin is now
+    CHECK(tested.pin.shadow() && (GetWindowLongPtrW(tested.pin.shadow(), GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0 && isAround());
+    CHECK(IsWindowVisible(tested.pin.shadow()));
+    ShowWindow(tested.pin.window(), SW_HIDE);
+    CHECK(!IsWindowVisible(tested.pin.shadow()));
+    ShowWindow(tested.pin.window(), SW_SHOWNOACTIVATE);
+    CHECK(IsWindowVisible(tested.pin.shadow()));
     tested.pin.setFrame({.border = 1, .hasShadow = false});
     CHECK(!tested.pin.shadow());
     tested.pin.setFrame({});
