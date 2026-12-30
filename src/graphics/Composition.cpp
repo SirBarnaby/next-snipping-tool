@@ -3,6 +3,8 @@
 #include <dxgi1_2.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <utility>
 
 namespace snip::graphics {
@@ -158,12 +160,71 @@ void Composition::crop(Layer& layer, const std::optional<Rect>& part) {
     isNew_ = true;
 }
 
-void Composition::setOpacity(double opacity) {
+void Composition::needEffect() {
     if (!effect_) {
         require(composition_->CreateEffectGroup(&effect_), "CreateEffectGroup");
         require(root_->SetEffect(effect_.Get()), "SetEffect");
     }
+}
+
+void Composition::setOpacity(double opacity) {
+    needEffect();
     require(effect_->SetOpacity(static_cast<float>(std::clamp(opacity, 0.0, 1.0))), "SetOpacity");
+    isNew_ = true;
+}
+
+ComPtr<IDCompositionAnimation> Composition::animation(const motion::Path& path) const {
+    ComPtr<IDCompositionAnimation> made;
+    require(composition_->CreateAnimation(&made), "CreateAnimation");
+    for (const motion::Piece& piece : motion::piecesOf(path)) {
+        const auto& [still, speed, second, third] = piece.factors;
+        require(made->AddCubic(piece.begins, static_cast<float>(still), static_cast<float>(speed), static_cast<float>(second), static_cast<float>(third)),
+                "AddCubic");
+    }
+    require(made->End(std::chrono::duration<double>(path.lasts()).count(), static_cast<float>(path.to())), "End");
+    return made;
+}
+
+void Composition::move(const CardMotion& motion, const Rect& card, double distance) {
+    needEffect();
+    if (!turning_) {
+        Turning made;
+        require(composition_->CreateScaleTransform3D(&made.scale), "CreateScaleTransform3D");
+        require(composition_->CreateRotateTransform3D(&made.tilt), "CreateRotateTransform3D");
+        require(composition_->CreateRotateTransform3D(&made.turn), "CreateRotateTransform3D");
+        require(composition_->CreateMatrixTransform3D(&made.eye), "CreateMatrixTransform3D");
+        // A new one turns around the axis that points at whoever looks.
+        require(made.tilt->SetAxisX(1), "SetAxisX");
+        require(made.tilt->SetAxisZ(0), "SetAxisZ");
+        require(made.turn->SetAxisY(1), "SetAxisY");
+        require(made.turn->SetAxisZ(0), "SetAxisZ");
+        // In the order in which Windows' own notifications do it
+        std::array<IDCompositionTransform3D*, 4> parts{made.scale.Get(), made.tilt.Get(), made.turn.Get(), made.eye.Get()};
+        require(composition_->CreateTransform3DGroup(parts.data(), static_cast<UINT>(parts.size()), &made.all), "CreateTransform3DGroup");
+        require(effect_->SetTransform3D(made.all.Get()), "SetTransform3D");
+        require(root_->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT), "SetBorderMode");  // no edge is straight any more
+        turning_ = std::move(made);
+    }
+    const Turning& parts = *turning_;
+    const float x = static_cast<float>(card.left + card.right) / 2;
+    const float y = static_cast<float>(card.top + card.bottom) / 2;
+    const auto turnAroundMiddle = [&](auto& part) {
+        require(part.SetCenterX(x), "SetCenterX");
+        require(part.SetCenterY(y), "SetCenterY");
+    };
+    turnAroundMiddle(*parts.scale.Get());
+    turnAroundMiddle(*parts.tilt.Get());
+    turnAroundMiddle(*parts.turn.Get());
+    // What is further away looks smaller, and the middle stays where it is.
+    const auto away = static_cast<float>(1 / distance);
+    require(parts.eye->SetMatrix(D3DMATRIX{1, 0, 0, 0, 0, 1, 0, 0, x * away, y * away, 1, away, 0, 0, 0, 1}), "SetMatrix");
+
+    require(parts.tilt->SetAngle(animation(motion.tilt).Get()), "SetAngle");
+    require(parts.turn->SetAngle(animation(motion.turn).Get()), "SetAngle");
+    const auto scale = animation(motion.scale);
+    require(parts.scale->SetScaleX(scale.Get()), "SetScaleX");
+    require(parts.scale->SetScaleY(scale.Get()), "SetScaleY");
+    require(effect_->SetOpacity(animation(motion.opacity).Get()), "SetOpacity");
     isNew_ = true;
 }
 

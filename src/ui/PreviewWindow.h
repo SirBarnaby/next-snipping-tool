@@ -7,6 +7,7 @@
 #include "ui/Canvas.h"
 #include "ui/Paint.h"
 #include "ui/PreviewLayout.h"
+#include "ui/SwayWindow.h"
 #include "ui/Tips.h"
 #include "ui/WindowAutomation.h"
 #include "win/WindowsLook.h"
@@ -73,6 +74,7 @@ public:
     [[nodiscard]] const PreviewLayout& layout() const noexcept { return layout_; }
     [[nodiscard]] bool isVisible() const noexcept { return stay_.isVisible(); }
     [[nodiscard]] const std::shared_ptr<const Image>& picture() const noexcept { return picture_; }
+    [[nodiscard]] const SwayWindow& sway() const noexcept { return sway_; }
 
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
@@ -83,7 +85,9 @@ private:
     void refresh();  // shows, hides and sets the timer as stay_ says
     void paint();
     [[nodiscard]] bool draw(HDC device);
-    void moveTo(int offset) const;
+    [[nodiscard]] SwayWindow::Card drawn();  // as it looks now, and where
+    void see(bool isSeen);                   // or it is out of sight, but still there to be pressed
+    void moveTo(int offset);
     void close();
     void slideAway();   // one step of it
     void endSliding();  // whether it was over or not
@@ -120,6 +124,7 @@ private:
     PreviewStay stay_;
     std::optional<PreviewStay::Time> slidesSince_;
     int slidesFrom_ = 0;  // to the right of its place, after a swipe
+    SwayWindow sway_;
     Pointed pointed_;
     bool isOnClose_ = false;
     bool isOnPlay_ = false;

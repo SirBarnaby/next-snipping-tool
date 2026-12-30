@@ -82,4 +82,16 @@ inline constexpr Path ToolbarFadesForArea{1, {Length(50), 1}, {Length(250), 0}};
 inline constexpr Path Flash{0, {Length(167), 0.4, {0.1, 0, 0.2, 1}}, {Length(300), 0, {0.21, 0, 0, 1}}};
 }  // namespace view
 
+// The card with a snip on it, when it is pressed and clicked. It turns around its middle, in degrees.
+namespace card {
+inline constexpr Length Sways(200);      // there, and as long back again, both evenly
+inline constexpr Length LeastPress(120);  // ours: a quick tap is answered too, and goes on so long before it turns back
+inline constexpr double Tilt = 9;    // its upper or lower edge goes back
+inline constexpr double Turn = 6;    // and its left or right one
+inline constexpr double SeenFrom = 999;  // so many pixels away, at 100%
+inline constexpr double Middle = 0.98;   // ours: pressed there, all of it goes back a little
+inline constexpr Path ClickedShrinks{1, {Length(300), 0.8, Slowing}};
+inline constexpr Path ClickedFades{1, {Length(300), 0, {0.9, 0.1, 1, 0.2}}};
+}  // namespace card
+
 }  // namespace snip::motion
