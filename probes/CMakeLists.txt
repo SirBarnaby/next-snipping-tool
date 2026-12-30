@@ -96,4 +96,4 @@ snip_add_probe(LiveJourney snip_files snip_link snip_settings advapi32 dwmapi gd
 
 # How Windows' own notification and snipping bar answer the mouse, in pictures. Refuses to start where
 # somebody works.
-snip_add_probe(WindowsPress snip_files dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowsapp windowscodecs)
+snip_add_probe(WindowsPress snip_files d3d11 dwmapi dxgi gdi32 ole32 oleaut32 shell32 uiautomationcore windowsapp windowscodecs)

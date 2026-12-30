@@ -4,6 +4,7 @@
 //
 //   WindowsPress <folder>
 
+#include "Desktop.h"
 #include "Eyes.h"
 #include "Hands.h"
 
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -66,7 +68,7 @@ Image checkers(std::uint32_t width, std::uint32_t height, std::uint32_t side) {
     return image;
 }
 
-// A part of the screen again and again, as often as Windows puts it together. Only what differs is kept.
+// A part of the screen each time that Windows changes it. Only what differs is kept.
 class Film {
 public:
     struct Shot {
@@ -79,45 +81,56 @@ public:
     [[nodiscard]] std::vector<Shot> end() {
         thread_.request_stop();
         thread_.join();
+        if (!failure_.empty()) {
+            say("  the film stopped: " + failure_);
+        }
         return std::move(shots_);
     }
     [[nodiscard]] int looks() const { return looks_; }
 
 private:
     void run(const std::stop_token& stop) {
-        const int width = part_.width();
-        const int height = part_.height();
-        BITMAPINFO format{};
-        format.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-        void* bits = nullptr;
-        HDC const screen = GetDC(nullptr);
-        HDC const memory = CreateCompatibleDC(screen);
-        HBITMAP const bitmap = CreateDIBSection(memory, &format, DIB_RGB_COLORS, &bits, nullptr, 0);
-        HGDIOBJ const before = SelectObject(memory, bitmap);
-        const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
-        while (!stop.stop_requested()) {
-            DwmFlush();
-            const snip::Time at = snip::now();
-            BitBlt(memory, 0, 0, width, height, screen, part_.left, part_.top, SRCCOPY | CAPTUREBLT);
-            GdiFlush();
-            ++looks_;
-            auto* const pixels = static_cast<std::byte*>(bits);
-            for (std::size_t i = 3; i < size; i += 4) {
-                pixels[i] = std::byte{0xFF};
+        try {
+            const Screen screen = openScreen(true);
+            const auto duplication = duplicate(screen);
+            D3D11_TEXTURE2D_DESC description{};
+            description.Width = static_cast<UINT>(part_.width());
+            description.Height = static_cast<UINT>(part_.height());
+            description.MipLevels = 1;
+            description.ArraySize = 1;
+            description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            description.SampleDesc.Count = 1;
+            description.Usage = D3D11_USAGE_STAGING;
+            description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            ComPtr<ID3D11Texture2D> readable;
+            require(screen.device->CreateTexture2D(&description, nullptr, &readable), "a texture to read");
+            const D3D11_BOX box{static_cast<UINT>(part_.left), static_cast<UINT>(part_.top), 0, static_cast<UINT>(part_.right),
+                                static_cast<UINT>(part_.bottom), 1};
+            while (!stop.stop_requested()) {
+                const Frame frame(duplication.Get(), 50);
+                if (!frame.hasNewPicture()) {
+                    continue;
+                }
+                ++looks_;
+                screen.context->CopySubresourceRegion(readable.Get(), 0, 0, 0, 0, frame.texture(), 0, &box);
+                D3D11_MAPPED_SUBRESOURCE mapped{};
+                require(screen.context->Map(readable.Get(), 0, D3D11_MAP_READ, 0, &mapped), "reading the texture");
+                Image picture = Image::fromRows(description.Width, description.Height,
+                                                {static_cast<const std::byte*>(mapped.pData), std::size_t{mapped.RowPitch} * description.Height},
+                                                mapped.RowPitch);
+                screen.context->Unmap(readable.Get(), 0);
+                if (shots_.empty() || !std::ranges::equal(shots_.back().picture.pixels(), picture.pixels())) {
+                    shots_.push_back({snip::fromTicks(frame.presentedAt()), std::move(picture)});
+                }
             }
-            if (shots_.empty() || std::memcmp(shots_.back().picture.pixels().data(), pixels, size) != 0) {
-                shots_.push_back({at, Image::fromRows(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
-                                                      {pixels, size}, static_cast<std::size_t>(width) * 4)});
-            }
+        } catch (const std::exception& error) {
+            failure_ = error.what();
         }
-        SelectObject(memory, before);
-        DeleteObject(bitmap);
-        DeleteDC(memory);
-        ReleaseDC(nullptr, screen);
     }
 
     Rect part_;
     std::atomic<int> looks_ = 0;
+    std::string failure_;
     std::vector<Shot> shots_;
     std::jthread thread_;
 };
@@ -131,7 +144,7 @@ struct Step {
 // Does one step after the other and says when each was, and when each picture.
 void film(const std::filesystem::path& folder, const std::string& name, const Rect& part, const std::vector<Step>& steps) {
     Film film(part);
-    sleepFor(150);
+    sleepFor(300);  // until it looks
     std::vector<std::pair<snip::Time, std::string>> events;
     for (const Step& step : steps) {
         events.emplace_back(snip::now(), step.name);
@@ -291,6 +304,10 @@ void filmNotification(const std::filesystem::path& folder) {
     constexpr Place Places[] = {{"middle", 0.5, 0.5},      {"left", 0.04, 0.5},         {"right", 0.96, 0.5},      {"top", 0.5, 0.04},
                                 {"bottom", 0.5, 0.96},     {"upper left", 0.04, 0.04},  {"lower left", 0.04, 0.96}, {"lower right", 0.96, 0.96},
                                 {"quarter", 0.25, 0.5}};
+    // How it comes, and goes by itself
+    glideTo(away);
+    film(folder, "comes and goes", part, {{"shown", 2500, [&] { notifications.show(false); }}, {"taken back", 1800, [&] { notifications.hide(); }}});
+    pump(500);
     const auto comes = [&](bool hasButtons) {
         glideTo(away);
         notifications.show(hasButtons);
@@ -366,11 +383,12 @@ void filmNotification(const std::filesystem::path& folder) {
 void filmBar(const std::filesystem::path& folder) {
     const Reader reader;
     const int middle = GetSystemMetrics(SM_CXSCREEN) / 2;
+    const Rect part{middle - 180, 0, middle + 180, 80};
     glideTo({middle, 400});
-    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    film(folder, "bar comes", part, {{"Win+Shift+S", 3500, [] { tapWith({VK_LWIN, VK_LSHIFT}, 'S'); }}});
     HWND bar = nullptr;
     waitUntil([&] { return (bar = FindWindowW(nullptr, L"Screen Snipping")) != nullptr; });
-    sleepFor(2500);
+    sleepFor(300);
     if (!bar) {
         say("no snipping bar");
         listWindows();
@@ -391,14 +409,25 @@ void filmBar(const std::filesystem::path& folder) {
     // The second and the third of five, 48 pixels each
     const Point second{middle - 48, 25};
     const Point third{middle, 25};
-    film(folder, "bar", {middle - 180, 0, middle + 180, 80},
+    film(folder, "bar", part,
          {{"on the second", 500, [&] { moveTo(second); }},
           {"on the third", 500, [&] { moveTo(third); }},
           {"down", 600, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }},
           {"up", 600, [] { sendMouse(MOUSEEVENTF_LEFTUP); }},
           {"away", 500, [&] { moveTo({middle, 300}); }}});
-    tap(VK_ESCAPE, 2);
-    sleepFor(500);
+    film(folder, "bar goes", part, {{"Esc", 1200, [] { tap(VK_ESCAPE); }}});
+}
+
+// Windows Server moves nothing at first. What draws notifications starts again by itself, and finds it changed.
+void letWindowsMove() {
+    BOOL before = FALSE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &before, 0);
+    SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, reinterpret_cast<void*>(TRUE), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    ANIMATIONINFO windows{.cbSize = sizeof windows, .iMinAnimate = TRUE};
+    SystemParametersInfoW(SPI_SETANIMATION, sizeof windows, &windows, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    say(std::format("animations were {}", before ? "on" : "off"));
+    (void)_wsystem(L"taskkill /f /im ShellExperienceHost.exe");
+    sleepFor(1500);
 }
 
 }  // namespace
@@ -417,6 +446,7 @@ int wmain(int count, wchar_t** words) {
         DEVMODEW mode{.dmSize = sizeof mode};
         EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode);
         say(std::format("screen {}x{} at {} Hz, {} dpi", mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency, GetDpiForSystem()));
+        letWindowsMove();
         const auto tryTo = [](const std::function<void()>& work) {
             try {
                 work();
