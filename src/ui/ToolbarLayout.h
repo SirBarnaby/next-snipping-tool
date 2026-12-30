@@ -41,7 +41,7 @@ struct ToolbarLayout {
         wchar_t glyph = 0;
         Rect underline;  // empty if it has none
         bool isChosen = false;
-        // Only the folder button has words
+        // Only the folder button has words, and only while a folder is chosen
         std::wstring words;
         Rect wordsPlace;
         Rect arrow;

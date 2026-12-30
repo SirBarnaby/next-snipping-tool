@@ -97,6 +97,8 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
         canvas.icon(button.icon, button.glyph, layout.iconSize, ink);
         if (!button.words.empty()) {
             canvas.words(button.wordsPlace, button.words, layout.fontSize, ink, Align::Left, Lines::OneWithDots);
+        }
+        if (!button.arrow.empty()) {
             canvas.icon(button.arrow, look::icon::Down, layout.arrowSize, isHighContrast(palette) ? ink : palette.quietText);
         }
         canvas.fill(button.underline, colors.accent);

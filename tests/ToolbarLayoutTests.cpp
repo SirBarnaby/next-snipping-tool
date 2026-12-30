@@ -46,8 +46,10 @@ void alwaysShowsWhereSnipsGo() {
 
     const auto off = layOutToolbar(toolbarButtons({}, false), {}, pickedStyle(), 96, 100, measure);
     const auto clipboard = std::ranges::find(off.buttons, Button::Folder, &ToolbarLayout::ButtonPlace::button);
-    CHECK(clipboard->words == L"Clipboard only" && clipboard->underline.empty());
-    CHECK(clipboard->glyph != folder->glyph);
+    CHECK(clipboard->words.empty() && clipboard->underline.empty() && clipboard->glyph != folder->glyph);
+    CHECK(nameOf(*clipboard) == L"Clipboard only" && nameOf(*folder) == L"Where snips go: Client work");
+    // Only its icon and its arrow
+    CHECK(!clipboard->arrow.empty() && clipboard->arrow.left > clipboard->icon.right && clipboard->place.width() < 70);
 }
 
 void offersEverythingInTheHeightOfWindows() {
@@ -55,9 +57,10 @@ void offersEverythingInTheHeightOfWindows() {
                           Button::Folder,    Button::Panel,    Button::Delay,  Button::Settings,   Button::Close};
     CHECK(toolbarButtons({}, false) == all);
     const auto layout = layOutToolbar(all, {}, pickedStyle(), 96, 100, measure);
-    CHECK(layout.size.height == 48 && layout.separators.size() == 2);
+    CHECK(layout.size.height == 48 && layout.separators.size() == 3);
     const auto& settings = layout.buttons[8];
     CHECK(nameOf(settings) == L"Settings" && settings.place.width() == 48 && settings.icon.width() == 16);
+    CHECK(layout.size.width < 510);
 }
 
 void leavesNoGaps() {

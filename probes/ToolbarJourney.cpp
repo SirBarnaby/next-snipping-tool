@@ -60,6 +60,12 @@ void numberTheFolders(const Journey& journey) {
     sleepFor(1000);
 }
 
+// The button is called like this only while a folder is chosen, and "Clipboard only" otherwise.
+void openTheFolders(const Journey& journey) {
+    const snip::FolderSettings now = snip::SettingsStore(L"Software\\Snipping").loadFolders();
+    clickOnTheToolbar(journey, now.chosen.empty() ? L"Clipboard only" : L"Where snips go");
+}
+
 void usesTheMenus(const Journey& journey) {
     numberTheFolders(journey);
     const Rect area{300, 310, 560, 480};
@@ -67,7 +73,7 @@ void usesTheMenus(const Journey& journey) {
         const NextIn next(journey, journey.saved);
         openView(journey);
         expect(isOwnCross(), "with guide lines the pointer is our own cross as soon as the view is there");
-        clickOnTheToolbar(journey, L"Where snips go");
+        openTheFolders(journey);
         clickAt(middleOf(lineIn(journey, L"Client work").place));
         sleepFor(500);
         expect(isViewThere(), "the view stays open after a folder was chosen in its menu");
@@ -78,7 +84,7 @@ void usesTheMenus(const Journey& journey) {
     {
         const NextIn next(journey, journey.saved);
         openView(journey);
-        clickOnTheToolbar(journey, L"Where snips go");
+        openTheFolders(journey);
         clickAt(middleOf(lineIn(journey, L"Clipboard only").place));
         sleepFor(500);
         drag({area.left, area.top}, {area.right, area.bottom});
