@@ -220,7 +220,11 @@ public:
         SetCurrentProcessExplicitAppUserModelID(ProgramId);
         save(checkers(364, 180, 26), picture_);
         notifier_ = toasts::ToastNotificationManager::CreateToastNotifier(ProgramId);
-        say(std::format("notifications allowed: {} (0 is yes)", static_cast<int>(notifier_.Setting())));
+        try {
+            say(std::format("notifications allowed: {} (0 is yes)", static_cast<int>(notifier_.Setting())));
+        } catch (const winrt::hresult_error& error) {
+            say("whether notifications are allowed isn't known: " + winrt::to_string(error.message()));  // before the first one
+        }
     }
     ~Notifications() { RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\AppUserModelId\\") + ProgramId).c_str()); }
     Notifications(const Notifications&) = delete;
@@ -234,7 +238,7 @@ public:
                       L"</toast>");
         toast_ = toasts::ToastNotification(words);
         toast_.Failed([](const auto&, const toasts::ToastFailedEventArgs& why) {
-            say(std::format("failed: {:08x}", static_cast<unsigned>(why.ErrorCode().value)));
+            say(std::format("  failed: {:08x}", static_cast<unsigned>(why.ErrorCode().value)));
         });
         toast_.Dismissed([](const auto&, const toasts::ToastDismissedEventArgs& why) {
             say(std::format("  dismissed: {}", static_cast<int>(why.Reason())));
@@ -413,13 +417,21 @@ int wmain(int count, wchar_t** words) {
         DEVMODEW mode{.dmSize = sizeof mode};
         EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode);
         say(std::format("screen {}x{} at {} Hz, {} dpi", mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency, GetDpiForSystem()));
-        filmNotification(folder);
-        filmBar(folder);
-        return 0;
-    } catch (const winrt::hresult_error& error) {
-        say("stopped: " + winrt::to_string(error.message()));
+        const auto tryTo = [](const std::function<void()>& work) {
+            try {
+                work();
+                return true;
+            } catch (const winrt::hresult_error& error) {
+                say("stopped: " + winrt::to_string(error.message()));
+            } catch (const std::exception& error) {
+                say(std::string("stopped: ") + error.what());
+            }
+            return false;
+        };
+        const bool isBarDone = tryTo([&] { filmBar(folder); });
+        return tryTo([&] { filmNotification(folder); }) && isBarDone ? 0 : 1;
     } catch (const std::exception& error) {
-        say(std::string("stopped: ") + error.what());
+        std::puts(error.what());
+        return 1;
     }
-    return 1;
 }
