@@ -61,7 +61,7 @@ public:
     void setGif(std::wstring name, bool standsStill);
     // It goes on. That is no news, so it changes nothing about how long the card stays.
     void setPicture(std::shared_ptr<const Image> picture);
-    // Without telling anyone. It slides away, unless Windows is set to move nothing.
+    // Without telling anyone. It slides away as Windows' own notifications do, unless Windows is set to move nothing.
     void hide();
 
     void setSnipping(bool snipping);
@@ -90,12 +90,16 @@ private:
     [[nodiscard]] SwayWindow::Card drawn();  // as it looks now, and where
     void see(bool isSeen);                   // or it is out of sight, but still there to be pressed
     void moveTo(int offset);                 // to the right of its place
-    void letReturn();                        // from there, to its place
-    void returning();                        // one step of it
+    void cutFrom(int offset);
+    void go(const motion::Path& offset);
+    void slide();      // one step of that
+    void halt();       // where it is
+    void letReturn();  // from there, to its place
+    void stopSliding();
     void close();
-    void slideAway();   // one step of it
-    void endSliding();  // whether it was over or not
     void goAtOnce();
+    [[nodiscard]] int offset() const;  // to the right of its place, where it is now
+    [[nodiscard]] Point onDesktop(Point at) const;
 
     void pointerMoved(Point at);
     void pointerPressed(Point at);
@@ -123,19 +127,20 @@ private:
     unsigned dpi_ = 96;
     std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;
+    int edge_ = 0;  // of its screen at the right, or of the taskbar there
+    bool isCut_ = false;  // by that
     Rect keepClearOf_;
 
     PreviewStay stay_;
-    std::optional<PreviewStay::Time> slidesSince_;
-    int slidesFrom_ = 0;  // to the right of its place, after a swipe
-    int offset_ = 0;  // where it is now, to the right of its place
-    motion::Moving way_;  // back to its place
+    motion::Moving way_;  // on its way in, out or back to its place, in pixels to the right of that
+    bool isLeaving_ = false;
     Redraws eachRedraw_;  // on that way
     SwayWindow sway_;
     Pointed pointed_;
     bool isOnClose_ = false;
     bool isOnPlay_ = false;
     std::optional<PreviewPress> press_;
+    int pressedAt_ = 0;  // how far to the right of its place it was then
     std::optional<std::size_t> pressedButton_;
     // When something else to press last came up here, and where on the desktop the pointer was then. The second
     // of two clicks must not hit that, but whoever goes to a button means it, however quickly.

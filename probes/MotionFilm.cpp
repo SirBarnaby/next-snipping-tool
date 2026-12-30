@@ -1,0 +1,248 @@
+// How Windows' own snipping bar and notification come and go, and ours beside them, picture by picture.
+//
+//   MotionFilm <folder> <SnippingInPictures.exe>
+
+#include "Journey.h"
+
+#include "core/Settings.h"
+#include "settings/SettingsStore.h"
+#include "win/Bitmap.h"
+#include "win/Handle.h"
+
+#include <cstdint>
+#include <format>
+#include <functional>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace probe;
+using snip::Settings;
+
+namespace {
+
+// A part of the screen each time that Windows changes it.
+class Film {
+public:
+    struct Shot {
+        snip::Time at;
+        Image picture;
+    };
+    explicit Film(const Rect& part) : part_(part), thread_([this](const std::stop_token& stop) { run(stop); }) {}
+    [[nodiscard]] std::vector<Shot> end() {
+        thread_.request_stop();
+        thread_.join();
+        if (!failure_.empty()) {
+            say("        the film stopped: %s\n", failure_.c_str());
+        }
+        return std::move(shots_);
+    }
+
+private:
+    void run(const std::stop_token& stop) {
+        try {
+            const Screen screen = openScreen(true);
+            const auto duplication = duplicate(screen);
+            D3D11_TEXTURE2D_DESC description{};
+            description.Width = static_cast<UINT>(part_.width());
+            description.Height = static_cast<UINT>(part_.height());
+            description.MipLevels = 1;
+            description.ArraySize = 1;
+            description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            description.SampleDesc.Count = 1;
+            description.Usage = D3D11_USAGE_STAGING;
+            description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            ComPtr<ID3D11Texture2D> readable;
+            require(screen.device->CreateTexture2D(&description, nullptr, &readable), "a texture to read");
+            const D3D11_BOX box{static_cast<UINT>(part_.left), static_cast<UINT>(part_.top), 0, static_cast<UINT>(part_.right),
+                                static_cast<UINT>(part_.bottom), 1};
+            while (!stop.stop_requested()) {
+                const Frame frame(duplication.Get(), 50);
+                if (!frame.hasNewPicture()) {
+                    continue;
+                }
+                screen.context->CopySubresourceRegion(readable.Get(), 0, 0, 0, 0, frame.texture(), 0, &box);
+                D3D11_MAPPED_SUBRESOURCE mapped{};
+                require(screen.context->Map(readable.Get(), 0, D3D11_MAP_READ, 0, &mapped), "reading the texture");
+                Image picture = Image::fromRows(description.Width, description.Height,
+                                                {static_cast<const std::byte*>(mapped.pData), std::size_t{mapped.RowPitch} * description.Height},
+                                                mapped.RowPitch);
+                screen.context->Unmap(readable.Get(), 0);
+                shots_.push_back({snip::fromTicks(frame.presentedAt()), std::move(picture)});
+            }
+        } catch (const std::exception& error) {
+            failure_ = error.what();
+        }
+    }
+
+    Rect part_;
+    std::string failure_;
+    std::vector<Shot> shots_;
+    std::jthread thread_;
+};
+
+void pump(int ms) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < end) {
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            DispatchMessageW(&message);
+        }
+        sleepFor(5);
+    }
+}
+
+struct Move {
+    const char* name;
+    int ms;
+    std::function<void()> act;
+};
+using Tell = std::function<std::string(const Image&)>;
+
+void film(const char* name, const Rect& part, const std::vector<Move>& steps, const Tell& tell) {
+    Film film(part);
+    pump(300);
+    std::vector<std::pair<snip::Time, std::string>> events;
+    for (const Move& step : steps) {
+        events.emplace_back(snip::now(), step.name);
+        step.act();
+        pump(step.ms);
+    }
+    const auto shots = film.end();
+    const auto ms = [&](snip::Time at) { return std::chrono::duration<double, std::milli>(at - events.front().first).count(); };
+    say("    %s, %zu pictures\n", name, shots.size());
+    std::string before;
+    auto event = events.begin();
+    for (const auto& shot : shots) {
+        for (; event != events.end() && event->first <= shot.at; ++event) {
+            say("      %7.1f  -- %s\n", ms(event->first), event->second.c_str());
+        }
+        const std::string now = tell(shot.picture);
+        if (now != before) {
+            say("      %7.1f  %s\n", ms(shot.at), now.c_str());
+            before = now;
+        }
+    }
+}
+
+void letWindowsMove(const Journey&) {
+    BOOL before = FALSE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &before, 0);
+    SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, reinterpret_cast<void*>(TRUE), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    ANIMATIONINFO windows{.cbSize = sizeof windows, .iMinAnimate = TRUE};
+    SystemParametersInfoW(SPI_SETANIMATION, sizeof windows, &windows, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    BOOL dwm = FALSE;
+    DwmIsCompositionEnabled(&dwm);
+    say("        animations were %s, composition %s\n", before ? "on" : "off", dwm ? "on" : "off");
+    (void)_wsystem(L"taskkill /f /im ShellExperienceHost.exe");
+    sleepFor(3000);
+}
+
+// ---- The snipping bar
+
+constexpr Rect Upper{0, 0, 1920, 520};
+constexpr Rect Drawn{300, 300, 700, 500};
+
+int greenOf(std::uint32_t color) { return static_cast<int>(color >> 8 & 0xFF); }
+int partOf(const Image& seen, int x, int y) { return greenOf(pixelOf(seen, x, y)) * 100 / greenOf(colorAt(x, y)); }
+
+std::string viewIn(const Image& seen) {
+    const int column = 960 + 30;
+    const double light = greenOf(pixelOf(seen, 20, 70)) / static_cast<double>(greenOf(colorAt(20, 70)));
+    int bottom = 0;
+    for (int y = 0; y < 80; ++y) {
+        const std::uint32_t found = pixelOf(seen, column, y);
+        const std::uint32_t paper = colorAt(column, y);
+        for (int shift = 0; shift < 24; shift += 8) {
+            const double wanted = (paper >> shift & 0xFF) * light;
+            if (std::abs(wanted - (found >> shift & 0xFF)) > 14) {
+                bottom = y + 1;
+            }
+        }
+    }
+    return std::format("light {:3} %  toolbar to {:2}  {:06X}  in the area {:3} %  edge {:06X} {:06X} {:06X}  at the screen's {:06X} {:06X}", partOf(seen, 20, 70),
+                       bottom, pixelOf(seen, column, std::max(bottom - 5, 0)), partOf(seen, 500, 400), pixelOf(seen, 299, 400), pixelOf(seen, 300, 400), pixelOf(seen, 301, 400),
+                       pixelOf(seen, 1, 300), pixelOf(seen, 8, 300));
+}
+
+void showsAView(const Journey& journey, bool isOurs) {
+    const auto keys = [] { tapWith({VK_LWIN, VK_LSHIFT}, 'S'); };
+    glideTo({960, 420});
+    film("opens, and Esc", Upper, {{"Win+Shift+S", 1000, keys}, {"Esc", 700, [] { tap(VK_ESCAPE); }}}, viewIn);
+    pump(1500);
+    keys();
+    pump(1200);
+    glideTo({Drawn.left, Drawn.top});
+    film("an area", Upper,
+         {{"button down", 0, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }},
+          {"dragged", 500, [] { glideTo({Drawn.right, Drawn.bottom}, 200); }},
+          {"button up", 700, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}},
+         viewIn);
+    pump(6500);  // until the notification has gone
+    keys();
+    pump(1200);
+    if (isOurs) {
+        const auto button = onTheToolbar(journey, L"Full screen snip");
+        if (button) {
+            glideTo(middleOf(button->place));
+        }
+    } else {
+        glideTo({960 + 24, 25});
+    }
+    pump(300);
+    film("the whole screen", Upper, {{"click", 900, [] { press(); letGo(); }}}, viewIn);
+    pump(6500);
+    tap(VK_ESCAPE);
+    pump(1000);
+}
+
+// Where the notification begins, from the right edge of the screen
+constexpr Rect Lower{1420, 640, 1920, 1040};
+
+std::string cardIn(const Image& seen) {
+    const int row = static_cast<int>(seen.height()) - 60;
+    const int width = static_cast<int>(seen.width());
+    int from = width;
+    for (int x = width - 1; x >= 0; --x) {
+        if (pixelOf(seen, x, row) != (colorAt(Lower.left + x, Lower.top + row) & 0xFFFFFF)) {
+            from = x;
+        }
+    }
+    int to = from;
+    while (to < width && pixelOf(seen, to, row) != (colorAt(Lower.left + to, Lower.top + row) & 0xFFFFFF)) {
+        ++to;
+    }
+    return from == width ? "nothing" : std::format("from {:3} to {:3}  {:06X}", width - from, width - to, pixelOf(seen, std::min(from + 20, width - 1), row));
+}
+
+void showsACard() {
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    pump(1200);
+    glideTo({Drawn.left, Drawn.top});
+    sendMouse(MOUSEEVENTF_LEFTDOWN);
+    glideTo({Drawn.right, Drawn.bottom}, 200);
+    film("the notification", Lower, {{"button up", 14000, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}}, cardIn);
+    pump(1500);
+}
+
+void beside(const Journey& journey) {
+    const snip::SettingsStore store(L"Software\\Snipping");
+    const Settings before = store.load();
+    Settings windows = before;
+    windows.takeKeys.isOn = false;
+    say("  ours\n");
+    showsAView(journey, true);
+    pump(6000);
+    showsACard();
+    say("  Windows' own\n");
+    store.save(before, windows);
+    pump(1000);
+    showsAView(journey, false);
+    showsACard();
+}
+
+}  // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    return play(argc, argv, {{"Animations on", letWindowsMove}, {"Ours and Windows' own", beside}}, 0);
+}

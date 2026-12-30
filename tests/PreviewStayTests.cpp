@@ -82,19 +82,6 @@ void stepsAside() {
     CHECK(stay.isVisible() && stay.left(70000ms) == 6000ms);
 }
 
-void leavesToTheRight() {
-    using namespace std::chrono_literals;
-    const auto at = [](PreviewStay::Time after) { return previewLeaving(1000ms, 1000ms + after, 300); };
-    CHECK(at(0ms)->offset == 0 && at(0ms)->opacity == 255);
-    int before = 0;
-    for (int ms = 1; ms < 167; ++ms) {
-        const auto now = at(PreviewStay::Time{ms});
-        CHECK(now && now->offset >= before && now->offset < 300);
-        before = now ? now->offset : before;
-    }
-    CHECK(before > 280 && !at(167ms) && !at(5000ms));
-}
-
 }  // namespace
 
 int main() {
@@ -103,6 +90,5 @@ int main() {
     tellsAPressFromASwipe();
     standsAtTheLowerRight();
     stepsAside();
-    leavesToTheRight();
     return snip::test::checkResult();
 }

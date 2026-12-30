@@ -108,8 +108,14 @@ inline constexpr Path Flash{0, {Length(167), 0.4, {0.1, 0, 0.2, 1}}, {Length(300
 inline constexpr Path FlashEdge{0, {Length(167), 1, {0.06, 0, 0, 1}}, {Length(300), 0, {0.06, 0, 0, 1}}};
 }  // namespace view
 
-// The card with a snip on it, when it is pressed and clicked. It turns around its middle, in degrees.
+// The card with a snip on it.
 namespace card {
+// 1 is all of the way between its place and beyond the edge of the screen. It is solid all the time, as Windows'
+// own notification is on film. How that comes isn't in its files, so this is read from there.
+inline constexpr Path Comes{1, {Length(430), 0, Slowing}};
+inline constexpr Path Goes{0, {Length(1000), 1, Slowing}};
+
+// When it is pressed and clicked. It turns around its middle, in degrees.
 inline constexpr Length Sways(200);      // there, and as long back again, both evenly
 inline constexpr Length LeastPress(120);  // ours: a quick tap is answered too, and goes on so long before it turns back
 inline constexpr double Tilt = 9;    // its upper or lower edge goes back
