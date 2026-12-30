@@ -113,6 +113,21 @@ void turnsAsWindowsDoes() {
     CHECK(isNear(at.bottomLeft, between(-1.26, 4.02, Across)) && isNear(at.bottomRight, between(-1.26, 4.02, 1 - Across)));
 }
 
+// What the person waits for with the button held down
+void saysHowQuickItIs() {
+    Tested tested;
+    handleMessages(300ms);
+    for (int i = 0; i < 3; ++i) {
+        const auto start = std::chrono::steady_clock::now();
+        tested.sway.press(card(), {20, 20});
+        std::printf("answers a press after %.1f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        handleMessages(250ms);
+        tested.sway.letGo();
+        handleMessages(400ms);
+        CHECK(!tested.sway.isShown());
+    }
+}
+
 void comesBack() {
     Tested tested;
     tested.sway.press(card(), {Width - 20, 20});
@@ -170,6 +185,7 @@ int main() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     liesOverTheCardAtFirst();
     turnsAsWindowsDoes();
+    saysHowQuickItIs();
     comesBack();
     leaves();
     return test::checkResult();

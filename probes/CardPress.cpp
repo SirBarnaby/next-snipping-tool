@@ -87,7 +87,7 @@ private:
                                            .draggedOut =
                                                [this] {
                                                    say("  dragged out");
-                                                   snip::app::dragOut(dragged_);
+                                                   snip::app::dragOut(dragged_, snip::ui::samplePage(96, 60));
                                                },
                                            .menuWanted = [](POINT) {},
                                            .closed = [] { say("  closed"); },

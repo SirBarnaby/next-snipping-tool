@@ -1410,7 +1410,8 @@ void App::openMenu(POINT at) {
 
 void App::dragOut() {
     if (const auto snip = onCard(); snip && !known_[*snip].ownFile.empty()) {
-        doors_.dragOut(known_[*snip].ownFile);
+        const auto picture = preview().picture();
+        doors_.dragOut(known_[*snip].ownFile, picture ? *picture : Image());
     }
 }
 

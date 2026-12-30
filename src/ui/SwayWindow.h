@@ -78,6 +78,7 @@ private:
     bool tryTo(Work work);  // false if there is no graphics chip for it
     bool comeUp(const Card& card);
     void draw(const Image& picture);
+    void enter(Stage stage) noexcept;
     void go(const CardMotion& motion);
     void redrawn();
     void goAway();

@@ -75,7 +75,7 @@ App::Doors closedDoors() {
     return {.pickFolder = [] { return std::nullopt; },
             .openFolder = [](const std::wstring&) {},
             .recycle = [](const std::wstring&) { return false; },
-            .dragOut = [](const std::wstring&) {},
+            .dragOut = [](const std::wstring&, const Image&) {},
             .showMenu = [](POINT, const auto&) { return std::nullopt; },
             .showInExplorer = [](bool) {},
             .useShortcuts = [](const Settings&) {},
