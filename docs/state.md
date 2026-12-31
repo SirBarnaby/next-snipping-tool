@@ -1,6 +1,6 @@
 # State on 31 December 2026
 
-"The Next Snipping Tool" is out, and this is version 1.2.0. `.\Build.ps1` builds it and runs 98 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+"The Next Snipping Tool" is out, and this is version 1.2.0. `.\Build.ps1` builds it and runs 99 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -27,6 +27,7 @@ After 1.2.0:
 
 - The card comes up two redraws later, once Windows has its new picture for certain. On another screen a strip of the last snip could be on it before.
 - Around a freeform snip the card shows, where it was black.
+- The buttons of the card stay while the mouse rests on it after a click. They could fade until it moved again.
 
 ## Waits for the real screen
 

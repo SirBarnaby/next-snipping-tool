@@ -10,6 +10,7 @@
 #include "win/Dpi.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
+#include "win/PointerOn.h"
 
 #include <dwmapi.h>
 #include <windowsx.h>
@@ -27,6 +28,8 @@ namespace {
 
 constexpr wchar_t WindowClass[] = L"SnippingPreview";
 constexpr UINT_PTR TimeUp = 1;
+constexpr UINT_PTR LookForPointer = 2;
+constexpr UINT LookEvery = 100;  // ms
 constexpr UINT PressMessage = WM_APP;  // a button, by Narrator
 
 PreviewStay::Time now() noexcept {
@@ -648,6 +651,7 @@ Rect PreviewWindow::placeOf(Card::Button button) const {
 void PreviewWindow::pointerMoved(Point at) {
     at = setPointedAt(true, at);
     KillTimer(window_, TimeUp);
+    KillTimer(window_, LookForPointer);
     waitUntilLeft();
     if (look_.animations) {
         sway_.getReady();
@@ -686,6 +690,28 @@ void PreviewWindow::waitUntilLeft() {
         TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = window_, .dwHoverTime = 0};
         TrackMouseEvent(&leave);
     }
+}
+
+// After a press Windows can say this while the mouse rests on the card, as long as it hasn't moved there. Then nobody
+// says so again when it really goes, so this looks for itself until it has gone or moves on the card.
+void PreviewWindow::pointerGone() {
+    if (isPointerHere()) {
+        SetTimer(window_, LookForPointer, LookEvery, nullptr);
+        return;
+    }
+    KillTimer(window_, LookForPointer);
+    pointed_ = {};
+    drawAgain();
+    (void)setPointedAt(false);
+    setTimer();
+}
+
+bool PreviewWindow::isPointerHere() const {
+    if (!options_.pointer) {
+        return isPointerOn(window_);
+    }
+    const Point corner = onDesktop({0, 0});
+    return stay_.isVisible() && Rect{0, 0, place_.width(), place_.height()}.moved(corner.x, corner.y).contains(options_.pointer());
 }
 
 void PreviewWindow::noteWhereThePointerIs() {
@@ -791,10 +817,7 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             if (GetCapture() == window_) {
                 return 0;  // not while it is pressed, or the button would be gone before it is let go
             }
-            pointed_ = {};
-            drawAgain();
-            (void)setPointedAt(false);
-            setTimer();
+            pointerGone();
             return 0;
         case WM_CAPTURECHANGED:
             sway_.letGo();
@@ -805,6 +828,12 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             waitUntilLeft();  // Windows says at once if the pointer isn't here any more
             return 0;
         case WM_TIMER:
+            if (wide == LookForPointer) {
+                if (GetCapture() != window_) {
+                    pointerGone();
+                }
+                return 0;
+            }
             KillTimer(window_, TimeUp);
             if (const auto left = stay_.left(now()); left && *left == PreviewStay::Time{}) {
                 close();
