@@ -204,10 +204,11 @@ void MarkHand::drag(int right, int down, bool isEven) {
     }
 }
 
-void MarkHand::move(const InkSpot& at, bool isEven) {
-    if (!isDown_) {
+void MarkHand::move(std::span<const InkSpot> spots, bool isEven) {
+    if (!isDown_ || spots.empty()) {
         return;
     }
+    const InkSpot& at = spots.back();
     at_ = at;
     const Point start = pointOf(from_);
     const Point now = pointOf(at);
@@ -223,8 +224,7 @@ void MarkHand::move(const InkSpot& at, bool isEven) {
     }
     Mark& mark = held_.front();
     if (auto* const shape = std::get_if<Shape>(&mark.what)) {
-        const bool isLine = shape->kind == Shape::Kind::Line || shape->kind == Shape::Kind::Arrow;
-        shape->to = !isEven ? now : isLine ? evenLine(start, now) : evenBox(start, now);
+        shape->to = !isEven ? now : isStraight(*shape) ? evenLine(start, now) : evenBox(start, now);
     } else if (auto* const step = std::get_if<Step>(&mark.what)) {
         step->at = now;
     } else if (auto* const ink = std::get_if<Ink>(&mark.what)) {
@@ -232,7 +232,7 @@ void MarkHand::move(const InkSpot& at, bool isEven) {
             const Point end = evenLine(start, now);
             spots_ = {from_, {.x = static_cast<float>(end.x), .y = static_cast<float>(end.y), .pressure = from_.pressure}};
         } else {
-            spots_.push_back(at);
+            spots_.insert(spots_.end(), spots.begin(), spots.end());
         }
         ink->spots = std::make_shared<const std::vector<InkSpot>>(spots_);
     }

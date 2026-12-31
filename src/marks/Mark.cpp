@@ -87,7 +87,7 @@ Point evenBox(Point from, Point to) noexcept {
 }
 
 // Room for two digits.
-int reachOf(const Step&, const Style& style) noexcept { return std::max(4, style.width * 9 / 10); }
+int reachOfStep(const Style& style) noexcept { return std::max(4, style.width * 9 / 10); }
 
 std::uint32_t numberColor(const Style& style) noexcept {
     constexpr look::Color White = look::rgb(0xFFFFFF);
@@ -103,6 +103,8 @@ float roundness(const Style& style, const Rect& place) noexcept {
 
 int besideWords(const Style& style) noexcept { return style.width / 4; }
 
+Rect frameOf(const Words& words) noexcept { return {words.at.x, words.at.y, words.at.x + words.taken.width, words.at.y + words.taken.height}; }
+
 Rect frameOf(const Mark& mark) {
     if (const auto* const ink = std::get_if<Ink>(&mark.what)) {
         return frameOf(*ink);
@@ -111,10 +113,10 @@ Rect frameOf(const Mark& mark) {
         return Rect::between(shape->from, shape->to);
     }
     if (const auto* const words = std::get_if<Words>(&mark.what)) {
-        return {words->at.x, words->at.y, words->at.x + words->taken.width, words->at.y + words->taken.height};
+        return frameOf(*words);
     }
     const Step& step = std::get<Step>(mark.what);
-    const int reach = reachOf(step, mark.style);
+    const int reach = reachOfStep(mark.style);
     return {step.at.x - reach, step.at.y - reach, step.at.x + reach, step.at.y + reach};
 }
 

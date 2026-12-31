@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -49,7 +50,9 @@ public:
     // `pixel` is how large one of the window is there, and `reach` how far from it something still counts.
     // With `extends` more are chosen than before, or fewer.
     void press(const InkSpot& at, double pixel, double reach, bool extends);
-    void move(const InkSpot& at, bool isEven);
+    // All the places where it has been since the last time, in order. At least one.
+    void move(std::span<const InkSpot> spots, bool isEven);
+    void move(const InkSpot& at, bool isEven) { move(std::span(&at, 1), isEven); }
     void release(bool counts);
     [[nodiscard]] bool isBusy() const noexcept { return isDown_; }
     // Twice at the same place: writes in the words that are there. False if there are none.
@@ -72,7 +75,6 @@ public:
     [[nodiscard]] bool isChanged(std::wstring_view text) const;
     void endWriting(std::wstring_view text);
     void restyleWriting(const Style& style);
-    void cancelWriting() noexcept { writing_.reset(); }
 
     // ---- Those that are chosen ----
 

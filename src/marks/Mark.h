@@ -139,6 +139,12 @@ struct Spot {
 
 [[nodiscard]] Spot shifted(const InkSpot& spot, const Shift& shift) noexcept;
 
+// A line or an arrow, which has two ends and nothing inside.
+[[nodiscard]] constexpr bool isStraight(const Shape& shape) noexcept { return shape.kind == Shape::Kind::Line || shape.kind == Shape::Kind::Arrow; }
+// How far everything goes to the right and down, so that a line with an odd width lies in the middle of its
+// pixels. Otherwise it would be blurred.
+[[nodiscard]] constexpr float halfPixel(const Style& style) noexcept { return style.width % 2 == 0 ? 0.0f : 0.5f; }
+
 // The points that the pen goes through. Nothing for an ellipse, or if there is nothing to see.
 [[nodiscard]] std::vector<Spot> lineOf(const Shape& shape, double width);
 // With Shift: a line in one of eight directions, and a box with equal sides.
@@ -146,7 +152,7 @@ struct Spot {
 [[nodiscard]] Point evenBox(Point from, Point to) noexcept;
 
 // How far the circle of a step reaches from its middle.
-[[nodiscard]] int reachOf(const Step& step, const Style& style) noexcept;
+[[nodiscard]] int reachOfStep(const Style& style) noexcept;
 // The number in it is black or white, whatever can be read better there, and gets smaller with three digits.
 [[nodiscard]] std::uint32_t numberColor(const Style& style) noexcept;
 [[nodiscard]] int numberFont(const Step& step, const Style& style) noexcept;
@@ -157,6 +163,7 @@ constexpr float DigitsBelowMiddle = 0.064f;
 // How much what words stand on is wider than they are, on both sides.
 [[nodiscard]] int besideWords(const Style& style) noexcept;
 
+[[nodiscard]] Rect frameOf(const Words& words) noexcept;
 // What it is, without the width of its line. This is the frame that is dragged.
 [[nodiscard]] Rect frameOf(const Mark& mark);
 

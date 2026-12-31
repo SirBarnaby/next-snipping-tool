@@ -15,7 +15,6 @@
 #include <inkrenderer.h>
 
 #include <functional>
-#include <optional>
 
 namespace snip::marks {
 

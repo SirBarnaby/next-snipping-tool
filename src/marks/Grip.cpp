@@ -19,7 +19,7 @@ bool isCorner(Grip grip) noexcept { return (isLeft(grip) || isRight(grip)) && (i
 
 bool isStraight(const Mark& mark) noexcept {
     const auto* const shape = std::get_if<Shape>(&mark.what);
-    return shape && (shape->kind == Shape::Kind::Line || shape->kind == Shape::Kind::Arrow);
+    return shape && isStraight(*shape);
 }
 
 Point placeOf(Grip grip, const Rect& frame) noexcept {
@@ -126,7 +126,7 @@ void drag(Ink& ink, const Rect& frame, Grip grip, int right, int down, bool isEv
 }
 
 void drag(Words& words, Style& style, Grip grip, int right, int down) {
-    const Rect frame{words.at.x, words.at.y, words.at.x + words.taken.width, words.at.y + words.taken.height};
+    const Rect frame = frameOf(words);
     if (!isCorner(grip)) {
         const int by = isLeft(grip) ? -right : right;
         const int before = words.taken.width;
@@ -208,7 +208,7 @@ Mark dragged(const Mark& from, Grip grip, int right, int down, bool isEven) {
         drag(*words, mark.style, grip, right, down);
     } else {
         const int outwards = std::max(isLeft(grip) ? -right : right, isTop(grip) ? -down : down);
-        const int reach = std::max(1, reachOf(std::get<Step>(mark.what), mark.style));
+        const int reach = std::max(1, reachOfStep(mark.style));
         mark.style.width = std::clamp(from.style.width * std::max(1, reach + outwards) / reach, SmallestFont, LargestFont);
     }
     return mark;

@@ -58,9 +58,6 @@ bool isAlike(const Mark& a, const Mark& b) {
     return a.id == b.id && a.what.index() == b.what.index() && (!one || one->kind == other->kind);
 }
 
-// Where the painter puts it too, see there.
-float halfPixel(const Style& style) noexcept { return style.width % 2 == 0 ? 0.0f : 0.5f; }
-
 void round(const Polyline& line) {
     line.StrokeLineJoin(xaml::Media::PenLineJoin::Round);
     line.StrokeStartLineCap(xaml::Media::PenLineCap::Round);
@@ -119,7 +116,7 @@ std::size_t showInk(const Polyline& line, const Ink& ink, const Style& style, st
 }
 
 void showStep(const xaml::Controls::Grid& all, const Step& step, const Style& style) {
-    const int reach = reachOf(step, style);
+    const int reach = reachOfStep(style);
     controls::place(all, step.at.x - reach, step.at.y - reach, 2 * reach, 2 * reach);
     all.Children().GetAt(0).as<xaml::Shapes::Ellipse>().Fill(brush(style.color));
     const auto number = all.Children().GetAt(1).as<xaml::Controls::TextBlock>();
@@ -202,8 +199,7 @@ void MarkLayer::update(Shown& shown, const Mark& mark) {
         shown.spots = showInk(element.as<Polyline>(), *ink, style, shown.spots);
         opacity *= ink->pen.kind == Pen::Kind::Highlighter ? Marker : 1;
     } else if (const auto* const shape = std::get_if<Shape>(&mark.what)) {
-        const bool isLine = shape->kind == Shape::Kind::Line || shape->kind == Shape::Kind::Arrow;
-        isLine ? showLine(element.as<Polyline>(), *shape, style) : showFigure(element.as<xaml::Shapes::Shape>(), *shape, style);
+        isStraight(*shape) ? showLine(element.as<Polyline>(), *shape, style) : showFigure(element.as<xaml::Shapes::Shape>(), *shape, style);
     } else if (const auto* const words = std::get_if<Words>(&mark.what)) {
         const auto all = element.as<xaml::Controls::Border>();
         showWords(all, *words, style);
@@ -250,7 +246,7 @@ void MarkLayer::showChosen(const Marks& marks) {
     for (const Mark& mark : marks) {
         const auto* const shape = std::get_if<Shape>(&mark.what);
         // A line that is alone has a handle at each end, and a frame would only hide it.
-        if (marks.size() > 1 || !shape || shape->kind == Shape::Kind::Box || shape->kind == Shape::Kind::Ellipse) {
+        if (marks.size() > 1 || !shape || !isStraight(*shape)) {
             frames.push_back(frameOf(mark));
         }
     }

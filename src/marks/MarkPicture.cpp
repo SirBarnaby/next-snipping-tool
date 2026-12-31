@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -59,6 +60,18 @@ void darken(std::byte* pixel, std::uint32_t color) noexcept {
     }
 }
 
+// On all of these pixels. Most of a box or of a thick line covers what is below it, which is much quicker.
+void lay(std::span<std::byte> pixels, std::uint32_t color, bool isHighlighter) noexcept {
+    const bool covers = !isHighlighter && color >> 24 == 255;
+    for (std::size_t i = 0; i < pixels.size(); i += Image::BytesPerPixel) {
+        if (covers) {
+            std::memcpy(&pixels[i], &color, sizeof color);
+        } else {
+            isHighlighter ? darken(&pixels[i], color) : over(&pixels[i], color);
+        }
+    }
+}
+
 }  // namespace
 
 MarkPicture::MarkPicture(Point at, const Image& painted, std::optional<std::uint32_t> highlighter) : isHighlighter_(highlighter.has_value()) {
@@ -110,9 +123,9 @@ void MarkPicture::draw(Image& picture, Point origin, const Rect& part) const {
             const Run& run = runs_[i];
             const int left = std::max(place_.left + run.left, wanted.left) - origin.x;
             const int right = std::min(place_.left + run.left + run.width, wanted.right) - origin.x;
-            for (int x = left; x < right; ++x) {
-                std::byte* const pixel = &row[static_cast<std::size_t>(x) * Image::BytesPerPixel];
-                isHighlighter_ ? darken(pixel, run.color) : over(pixel, run.color);
+            if (left < right) {
+                lay(row.subspan(static_cast<std::size_t>(left) * Image::BytesPerPixel, static_cast<std::size_t>(right - left) * Image::BytesPerPixel), run.color,
+                    isHighlighter_);
             }
         }
     }

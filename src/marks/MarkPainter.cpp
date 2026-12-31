@@ -226,8 +226,7 @@ ComPtr<ID2D1SolidColorBrush> MarkPainter::brush(std::uint32_t color) {
 }
 
 void MarkPainter::draw(const Shape& shape, const Style& style) {
-    // A line with an odd width lies in the middle of its pixels, or it would be blurred.
-    const float half = style.width % 2 == 0 ? 0 : 0.5f;
+    const float half = halfPixel(style);
     const auto width = static_cast<float>(style.width);
     const auto line = brush(style.color);
     const auto fill = style.fill ? brush(*style.fill) : nullptr;
@@ -272,7 +271,7 @@ void MarkPainter::draw(const Shape& shape, const Style& style) {
 }
 
 void MarkPainter::draw(const Words& words, const Style& style) {
-    const Rect frame{words.at.x, words.at.y, words.at.x + words.taken.width, words.at.y + words.taken.height};
+    const Rect frame = frameOf(words);
     if (style.fill) {
         const int beside = besideWords(style);
         const Rect ground{frame.left - beside, frame.top, frame.right + beside, frame.bottom};
@@ -287,7 +286,7 @@ void MarkPainter::draw(const Words& words, const Style& style) {
 }
 
 void MarkPainter::draw(const Step& step, const Style& style) {
-    const auto reach = static_cast<float>(marks::reachOf(step, style));
+    const auto reach = static_cast<float>(reachOfStep(style));
     const D2D1_POINT_2F middle{static_cast<float>(step.at.x), static_cast<float>(step.at.y)};
     context_->FillEllipse({middle, reach, reach}, brush(style.color).Get());
     const std::wstring number = std::to_wstring(step.number);
