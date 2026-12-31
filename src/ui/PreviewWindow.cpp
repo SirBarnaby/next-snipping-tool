@@ -224,8 +224,11 @@ void PreviewWindow::go(const motion::Path& offset) {
 }
 
 void PreviewWindow::redrawn() {
-    if (isComingUp() && --redrawsToWait_ == 0) {
-        comeIn();
+    if (isComingUp()) {
+        --redrawsToWait_;
+        if (!isComingUp()) {
+            comeIn();
+        }
     }
     if (way_) {
         slide();
