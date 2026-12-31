@@ -60,7 +60,7 @@ std::optional<Message> unpack(std::span<const std::byte> bytes) {
     }
     std::memcpy(&header, bytes.data(), sizeof header);
     const auto letters = bytes.subspan(sizeof header);
-    if (header.version != Version || header.what > static_cast<std::uint32_t>(Message::What::EndEditor) ||
+    if (header.version != Version || header.what > static_cast<std::uint32_t>(Message::What::SnipNotPinned) ||
         header.isSnip > 1 || header.isCopy > 1 || header.isLost > 1 || header.hides > 1 || header.isPart > 1 || header.why > static_cast<std::uint32_t>(SaveFailure::FileInUse) || header.fileLetters > LongestFile ||
         header.placeLetters > LongestFile || header.targetLetters > LongestFile ||
         letters.size() != (std::size_t{header.fileLetters} + header.placeLetters + header.targetLetters) * sizeof(wchar_t)) {

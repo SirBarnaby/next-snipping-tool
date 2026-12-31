@@ -209,6 +209,9 @@ private:
         // the version before, which it must not take for its own.
         bool isChangeHere = false;
         bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
+        // For each version that an editor has handed over without saving it, until it is here: whether it is for
+        // a pin and not for the clipboard.
+        std::deque<bool> forPins;
         bool isDeleted = false;    // by the person, from its card
         // Only for a GIF
         files::Moment stopped;
@@ -270,7 +273,8 @@ private:
     [[nodiscard]] static bool isPlaceFor(const std::wstring& target, const std::wstring& file);
     void saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited);
     void showUnchanged(SnipNumber snip, Known& known);  // of a GIF, everywhere that it shows
-    void copyFromEditor(const link::Message& message, HWND from);
+    void copyFromEditor(const link::Message& message, HWND from);  // or to pin it
+    [[nodiscard]] static bool isNextForPin(Known& known);
     void ask(Known& known, HWND from);
     void answer(Known& known, link::Message message);
     void addTrouble(EditorTrouble trouble);

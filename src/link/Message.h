@@ -38,6 +38,13 @@ struct Message {
         // To an editor that has said GifNotSaved: drop the changes and end without asking. Only
         // for when the card about that is closed.
         EndEditor,
+
+        // From the window for drawing, as with CopyGif: the snip is to be pinned as it looks in `file`. That is
+        // what it is from now on, for its card and the menu of the pin too.
+        PinSnip,
+        // The app's answers. See `why`.
+        SnipPinned,
+        SnipNotPinned,
     };
 
     What what{};

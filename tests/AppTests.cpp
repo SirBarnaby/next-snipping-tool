@@ -730,6 +730,60 @@ void eachVersionGetsWhereItBelongs() {
     CHECK(place.count(L"Client work") == 1);  // each over the one before, however quick
 }
 
+// Pin in the window for drawing. The pin has a menu of its own, and what that does is about what the pin shows,
+// also when something was hidden there.
+void pinsWhatWasDrawn() {
+    const Place place(L"pin drawn");
+    Tested tested(place);
+    Editor window(place.name());
+    const SnipNumber snip = tested.snip();
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    const std::uint64_t taken = tested.drawing.taken;
+    const auto send = [&](What what, const std::wstring& file) {
+        const std::size_t before = window.heard.size();
+        CHECK(window.link.send(window.app, {.what = what, .recording = taken, .isSnip = true, .file = file}));
+        CHECK(tested.waitFor([&] { return window.heard.size() > before; }) && window.heard.back().recording == taken);
+        return window.heard.back();
+    };
+    // Something newer is on the clipboard meanwhile, and it stays there.
+    const SnipNumber newer = tested.snip();
+    CHECK(tested.waitFor([&] { return tested.board->holds() == newer; }));
+    CHECK(send(What::PinSnip, drawnFile(place, 0x80)).what == What::SnipPinned);
+    const auto* const pin = tested.app.pins().find(snip);
+    CHECK(pin && shadeOf(pin->picture()) == 0x80 && tested.app.pins().count() == 1 && tested.board->holds() == newer);
+    CHECK(place.count(L"Screenshots") == 0);  // it isn't saved by that
+
+    const auto choose = [&](const std::wstring& words) {
+        tested.wanted = words;
+        tested.app.openPinMenu(snip, {});
+    };
+    choose(L"Copy");
+    CHECK(tested.waitFor([&] { return tested.board->holds() == snip; }));
+    CHECK(std::ranges::equal(tested.board->picture()->pixels(), pin->picture()->pixels()));
+    choose(L"Draw");
+    CHECK(shadeOf(tested.drawing.file) == 0x80 && tested.drawing.taken == taken);
+
+    // Once more, and a copy right after it. Each gets where it belongs, and the pin shows the newest.
+    for (const auto& [what, shade, number] : {std::tuple(What::PinSnip, 0x90, 1), std::tuple(What::CopyGif, 0xA0, 2)}) {
+        const std::wstring file = drawnFile(place, static_cast<std::uint8_t>(shade));
+        const std::wstring own = place.at(L"own").path + L"\\Drawing pin " + std::to_wstring(number) + L".png";
+        CHECK(MoveFileW(file.c_str(), own.c_str()));
+        CHECK(window.link.send(window.app, {.what = what, .recording = taken, .isSnip = true, .file = own}));
+    }
+    CHECK(tested.waitFor([&] { return window.heard.size() == 3; }));
+    CHECK(window.heard[1].what == What::SnipPinned && window.heard[2].what == What::GifCopied);
+    CHECK(tested.app.pins().count() == 1 && shadeOf(pin->picture()) == 0xA0 && shadeOf(tested.board->picture()) == 0xA0);
+
+    // Only a file that our own window has made, and one that is there.
+    for (const std::wstring& wrong : {std::wstring{}, place.at(L"Screenshots").path + L"\\Drawing 1.png", place.at(L"own").path + L"\\Other.png"}) {
+        CHECK(!window.link.send(window.app, {.what = What::PinSnip, .recording = taken, .isSnip = true, .file = wrong}));
+    }
+    CHECK(!window.link.send(window.app, {.what = What::PinSnip, .recording = taken, .file = drawnFile(place, 0xB0)}));
+    CHECK(send(What::PinSnip, place.at(L"own").path + L"\\Drawing nothing.png").what == What::SnipNotPinned);
+    CHECK(shadeOf(pin->picture()) == 0xA0);
+}
+
 // The snip itself gets to its folder only after its window has handed over a change. The window waits
 // to hear of the change, and closes once that is safe.
 void hearsOnlyOfItsOwnSave() {
@@ -2072,6 +2126,7 @@ int main() {
     savesADrawingWhereItIsTold();
     eachVersionGetsWhereItBelongs();
     hearsOnlyOfItsOwnSave();
+    pinsWhatWasDrawn();
     aCopyDoesntMakeItForgetTheFolder();
     anOlderVersionDoesntComeBack();
     finishesAGif();

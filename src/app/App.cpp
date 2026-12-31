@@ -516,7 +516,8 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     }
     // A new version takes the place of the old one on the clipboard, but never that of anything newer.
     // Without an editor that waits for it, somebody wanted it back and then took another one.
-    const bool wasAsked = version == Version::Copied && known.editor;
+    const bool isForPin = version == Version::Copied && isNextForPin(known);
+    const bool wasAsked = version == Version::Copied && known.editor && !isForPin;
     const bool goesThere = wasAsked || std::exchange(known.mustCopy, false) || clipboard_->holds() == snip;
     if (isSnip && version == Version::Taken) {
         clipboard_->fileReady(snip, ownFile);  // the picture is there already
@@ -528,6 +529,10 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
         } else {
             copyFile(snip, ownFile, whom);
         }
+    }
+    if (isForPin) {
+        pin(snip);
+        answer(known, {.what = pins_.find(snip) ? What::SnipPinned : What::SnipNotPinned});
     }
     if (toDraw_ == snip) {
         draw(snip);
@@ -626,7 +631,11 @@ void App::refused(SnipNumber snip, SaveFailure why, files::SnipFiles::Version ve
               .where = {}});
         return;
     }
-    answer(known_[snip], {.what = What::GifNotSaved, .why = why, .isCopy = isCopy, .isLost = true});
+    if (isCopy && isNextForPin(known_[snip])) {
+        answer(known_[snip], {.what = What::SnipNotPinned, .why = why, .isLost = true});
+    } else {
+        answer(known_[snip], {.what = What::GifNotSaved, .why = why, .isCopy = isCopy, .isLost = true});
+    }
     if (toEdit_ == snip) {
         edit(snip);  // from the version before
     }
@@ -852,6 +861,12 @@ bool App::heard(const link::Message& message, HWND from) {
             }
             inbox_.add([this, message, from] { copyFromEditor(message, from); });
             return true;
+        case What::PinSnip:
+            if (message.recording == 0 || !message.isSnip || !isFromEditor(message.file, true)) {
+                return false;
+            }
+            inbox_.add([this, message, from] { copyFromEditor(message, from); });
+            return true;
         case What::GifNotSaved:
             inbox_.add([this, message, from] {
                 addTrouble({.recording = message.recording, .isSnip = message.isSnip, .editor = from, .why = message.why});
@@ -954,12 +969,23 @@ void App::copyFromEditor(const link::Message& message, HWND from) {
         copyAgain(snip, CopyFor::Editor);
         return;
     }
+    known.forPins.push_back(message.what == What::PinSnip);
     if (message.file.empty()) {
         files_->keepCopy(snip, known.recording, message.saved);
     } else {
         const files::Moment now = files::Moment::now();
         files_->addCopy(snip, known.recording, message.file, stemFor(known, now), now);
     }
+}
+
+// They come in the order in which they were handed over.
+bool App::isNextForPin(Known& known) {
+    if (known.forPins.empty()) {
+        return false;
+    }
+    const bool isForPin = known.forPins.front();
+    known.forPins.pop_front();
+    return isForPin;
 }
 
 void App::showUnchanged(SnipNumber snip, Known& known) {
