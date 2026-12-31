@@ -473,7 +473,7 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         .saved = snip.saved,
         .isChanged = snip.isChanged,
         .registry = setup.places.registry + L"\\Drawing",
-        .hasTools = SettingsStore(setup.places.registry).load().drawTools,
+        .hasTools = SettingsStore(setup.places.registry).load().proDrawing,
         .isUnseen = setup.places.isTest,
         // Into the app's own folder. It moves the file from there and gives it its name.
         .write = [&setup](const Image& drawn) -> draw::DrawLife::Written {

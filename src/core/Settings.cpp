@@ -19,6 +19,9 @@ struct Choice {
 
 // The look is worked out from the switches. This only says what they meant when they were stored.
 constexpr wchar_t WasLikeWindows[] = L"LikeWindows";
+constexpr wchar_t ProDrawing[] = L"ProDrawing";
+// What there was before Easy and Pro: four tools beside Windows' own pens, unless they were turned off.
+constexpr wchar_t DrawTools[] = L"DrawTools";
 
 constexpr SettingSwitch Switches[] = {
     {L"GifButton", &Settings::gifButton, Page::General, true},
@@ -27,7 +30,7 @@ constexpr SettingSwitch Switches[] = {
     {L"FolderButton", &Settings::folderButton, Page::General, true},
     {L"SettingsButton", &Settings::settingsButton, Page::General, true},
     {L"PointerInSnips", &Settings::pointerInSnips, Page::General},
-    {L"DrawTools", &Settings::drawTools, Page::General, true},
+    {ProDrawing, &Settings::proDrawing, Page::General, true, nullptr, true},
     {L"TrayIcon", &Settings::trayIcon, Page::General, true},
     {L"ExplorerMenu", &Settings::explorerMenu, Page::Folders, true},
     {L"GuideLines", &Settings::guideLines, Page::Panel, true},
@@ -119,7 +122,7 @@ Look lookOf(const Settings& settings) noexcept {
     if (allExtras(showsNothing)) {
         return Look::LikeWindows;
     }
-    return allExtras(isOn) ? Look::WithExtras : Look::Custom;
+    return allExtras([&](const SettingSwitch& each) { return each.isEither || isOn(each); }) ? Look::WithExtras : Look::Custom;
 }
 
 void applyLook(Settings& settings, Look look) noexcept {
@@ -128,7 +131,7 @@ void applyLook(Settings& settings, Look look) noexcept {
     }
     for (const SettingSwitch& each : Switches) {
         if (each.isExtra) {
-            settings.*each.value = look == Look::WithExtras;
+            settings.*each.value = look == Look::WithExtras && (!each.isEither || settings.*each.value);
         }
     }
 }
@@ -136,7 +139,7 @@ void applyLook(Settings& settings, Look look) noexcept {
 void copyExtras(Settings& to, const Settings& from) noexcept {
     for (const SettingSwitch& each : Switches) {
         if (each.isExtra) {
-            to.*each.value = from.*each.value;
+            to.*each.value = from.*each.value || (each.isEither && to.*each.value);
         }
     }
 }
@@ -189,6 +192,13 @@ Settings loadSettings(const ReadValue& read) {
         }
     }
     return settings;
+}
+
+void bringUpToDate(bool isNew, const ReadValue& read, const WriteValue& write) {
+    if (!read(ProDrawing)) {
+        const bool hadTools = read(DrawTools).value_or(read(WasLikeWindows) == 1u ? 0 : 1) != 0;
+        write(ProDrawing, !isNew && hadTools ? 1 : 0);
+    }
 }
 
 void saveSettings(const Settings& settings, const Settings& before, const WriteValue& write) {
