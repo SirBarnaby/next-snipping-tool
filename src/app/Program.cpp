@@ -467,12 +467,14 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         },
         name);
     const auto app = [&setup] { return Link::find(Role::App, setup.places.apart); };
+    const SettingsStore store(setup.places.registry);
+    SettingsDoor settings(setup);
     window = std::make_unique<draw::DrawWindow>(draw::DrawWindow::Setup{
         .picture = std::move(*picture),
         .snip = snip.taken,
         .saved = snip.saved,
         .isChanged = snip.isChanged,
-        .mode = SettingsStore(setup.places.registry).load().proDrawing ? draw::Mode::Pro : draw::Mode::Easy,
+        .mode = store.load().proDrawing ? draw::Mode::Pro : draw::Mode::Easy,
         .registry = setup.places.registry + L"\\Drawing",
         .isUnseen = setup.places.isTest,
         // Into the app's own folder. It moves the file from there and gives it its name.
@@ -493,7 +495,15 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         .choosePlace = [&setup, &snip](HWND owner, const std::wstring& place) -> std::optional<std::wstring> {
             return choosePlace(setup.places, owner, FileKind::Snip, place, std::filesystem::path(place.empty() ? snip.file : place).stem().wstring());
         },
-        .hasFolder = [&setup] { return hasFolder(setup.places); }});
+        .hasFolder = [&setup] { return hasFolder(setup.places); },
+        .keepMode =
+            [&store](draw::Mode mode) {
+                const Settings before = store.load();
+                Settings after = before;
+                after.proDrawing = mode == draw::Mode::Pro;
+                store.save(after, before);
+            },
+        .openSettings = [&settings] { settings.open(); }});
     window->run();
     controls::Controls::endProcess(0);
 }
