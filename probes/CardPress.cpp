@@ -39,6 +39,23 @@ using namespace probe;
 using namespace std::chrono_literals;
 using snip::ui::PreviewWindow;
 
+// Whether Windows takes a picture for the pointer at all
+void sayWhetherItCanHang(const std::filesystem::path& path) {
+    snip::ComPtr<IShellItem> file;
+    snip::ComPtr<IDataObject> data;
+    snip::ComPtr<IDragSourceHelper> helper;
+    (void)SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&file));
+    (void)file->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data));
+    const HRESULT found = CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&helper));
+    snip::Bitmap bitmap(96, 60);
+    SHDRAGIMAGE how{.sizeDragImage = {96, 60}, .ptOffset = {48, 60}, .hbmpDragImage = bitmap.handle.get(), .crColorKey = CLR_NONE};
+    const HRESULT taken = helper ? helper->InitializeFromBitmap(&how, data.Get()) : E_FAIL;
+    if (SUCCEEDED(taken)) {
+        (void)bitmap.handle.release();
+    }
+    say(std::format("  helper {:x}, picture {:x}", static_cast<unsigned long>(found), static_cast<unsigned long>(taken)));
+}
+
 // The card on a thread of its own, as in the app. A click opens nothing here, but what it opens would be there
 // after a while.
 class CardThread {
@@ -97,6 +114,7 @@ private:
                                            .draggedOut =
                                                [this] {
                                                    say("  dragged out");
+                                                   sayWhetherItCanHang(dragged_);
                                                    snip::app::dragOut(dragged_, snip::ui::samplePage(96, 60));
                                                },
                                            .menuWanted = [](POINT) {},
@@ -143,29 +161,11 @@ void sayWhatIsThere(Point at) {
     }
 }
 
-// Whether Windows takes a picture for the pointer at all
-void sayWhetherItCanHang(const std::filesystem::path& path) {
-    snip::ComPtr<IShellItem> file;
-    snip::ComPtr<IDataObject> data;
-    snip::ComPtr<IDragSourceHelper> helper;
-    (void)SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&file));
-    (void)file->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data));
-    const HRESULT found = CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&helper));
-    snip::Bitmap bitmap(96, 60);
-    SHDRAGIMAGE how{.sizeDragImage = {96, 60}, .ptOffset = {48, 60}, .hbmpDragImage = bitmap.handle.get(), .crColorKey = CLR_NONE};
-    const HRESULT taken = helper ? helper->InitializeFromBitmap(&how, data.Get()) : E_FAIL;
-    if (SUCCEEDED(taken)) {
-        (void)bitmap.handle.release();
-    }
-    say(std::format("  helper {:x}, picture {:x}", static_cast<unsigned long>(found), static_cast<unsigned long>(taken)));
-}
-
 void filmCard(const std::filesystem::path& folder) {
     const Rect work = workArea();
     const Rect part{work.right - 460, work.bottom - 460, work.right, work.bottom};
     const PaperWindow paper(part);
     save(snip::ui::samplePage(960, 600), folder / "dragged.png");
-    sayWhetherItCanHang(folder / "dragged.png");
     CardThread card(folder / "dragged.png");
     const Point away{work.left + 200, work.top + 200};
     struct Place {
@@ -216,7 +216,14 @@ void filmCard(const std::filesystem::path& folder) {
     }
     // What hangs on the pointer while it is dragged out. It is let go where nothing takes it.
     const Point dragged = upperLeft(snip::ui::samplePage(960, 600));
-    const PaperWindow under({work.left + 300, work.top + 100, work.left + 700, work.top + 400});
+    std::filesystem::create_directories(folder / "dropped");
+    ShellExecuteW(nullptr, L"open", (folder / "dropped").c_str(), nullptr, nullptr, SW_SHOWNOACTIVATE);
+    HWND explorer = nullptr;
+    for (int i = 0; i < 50 && !(explorer = FindWindowW(L"CabinetWClass", nullptr)); ++i) {
+        sleepFor(200);
+    }
+    SetWindowPos(explorer, HWND_TOPMOST, work.left + 200, work.top + 60, 560, 420, SWP_NOACTIVATE);
+    sleepFor(1500);
     film(folder, "drag", {work.left + 300, work.top + 100, work.left + 700, work.top + 400},
          {{"down", 300, [&] {
                moveTo(dragged);
