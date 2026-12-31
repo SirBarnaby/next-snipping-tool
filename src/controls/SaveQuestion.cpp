@@ -6,8 +6,8 @@
 
 namespace snip::controls {
 
-SaveQuestion::SaveQuestion(const ControlsWindow& window, std::wstring words, std::function<void(Answer)> answered)
-    : window_(window), words_(std::move(words)), answered_(std::move(answered)) {}
+SaveQuestion::SaveQuestion(const ControlsWindow& window, std::wstring words, std::function<void(Answer)> answered, std::wstring title)
+    : window_(window), title_(std::move(title)), words_(std::move(words)), answered_(std::move(answered)) {}
 
 void SaveQuestion::ask() {
     if (open_ && open_->dialog) {  // the last one is still fading out, and Windows shows only one
@@ -19,7 +19,11 @@ void SaveQuestion::ask() {
     dialog.XamlRoot(window_.root().XamlRoot());
     dialog.RequestedTheme(window_.root().RequestedTheme());
     dialog.Content(winrt::box_value(winrt::hstring(words_)));
-    xaml::Automation::AutomationProperties::SetName(dialog, words_);  // or Narrator only reads the first button
+    if (!title_.empty()) {
+        dialog.Title(winrt::box_value(winrt::hstring(title_)));
+    }
+    // Or Narrator only reads the first button.
+    xaml::Automation::AutomationProperties::SetName(dialog, winrt::hstring(title_.empty() ? words_ : title_ + L" " + words_));
     dialog.PrimaryButtonText(winrt::hstring(text(Text::Save)));
     dialog.SecondaryButtonText(winrt::hstring(text(Text::DontSave)));
     dialog.CloseButtonText(winrt::hstring(text(Text::Cancel)));
