@@ -95,21 +95,11 @@ public:
         found->get_Length(&count);
         for (int i = 0; i < count; ++i) {
             snip::ComPtr<IUIAutomationElement> element;
-            BSTR name = nullptr;
-            RECT place{};
-            BOOL isOn = FALSE;
-            BOOL isAway = TRUE;
-            if (FAILED(found->GetElement(i, &element)) || FAILED(element->get_CurrentName(&name))) {
+            if (FAILED(found->GetElement(i, &element))) {
                 continue;
             }
-            const std::wstring words = name ? name : L"";
-            SysFreeString(name);
-            element->get_CurrentBoundingRectangle(&place);
-            element->get_CurrentIsEnabled(&isOn);
-            element->get_CurrentIsOffscreen(&isAway);
-            isAway = isAway || place.right <= place.left;
-            if (words.starts_with(begins) && (alsoAway || !isAway)) {
-                parts.push_back({.name = words, .place = snip::capture::toRect(place), .isOn = isOn != FALSE, .isAway = isAway != FALSE});
+            if (auto part = partOf(*element.Get()); part && part->name.starts_with(begins) && (alsoAway || !part->isAway)) {
+                parts.push_back(std::move(*part));
             }
         }
         return parts;
@@ -129,14 +119,6 @@ public:
         }, longestMs);
         return result;
     }
-    // The names of all of that kind, for when one that should be there isn't. Those out of view have a *.
-    [[nodiscard]] std::wstring names(HWND window, CONTROLTYPEID kind) const {
-        std::wstring names;
-        for (const Part& part : all(window, kind, {}, true)) {
-            names += L" [" + part.name + (part.isAway ? L"]*" : L"]");
-        }
-        return names;
-    }
     // A line of any menu that is open, whose name begins like this.
     [[nodiscard]] std::optional<Part> lineOfMenu(const std::wstring& begins, int longestMs = 4000) const {
         std::optional<Part> line;
@@ -153,17 +135,51 @@ public:
     }
     // Where the keyboard is.
     [[nodiscard]] std::wstring focused() const {
+        const std::vector<Part> around = aroundFocus();
+        return around.empty() ? std::wstring{} : around.front().name;
+    }
+    // The same, and everything that it lies in, from the inside out. Narrator reads what is new of it whenever
+    // the keyboard goes somewhere else.
+    [[nodiscard]] std::vector<Part> aroundFocus() const {
+        std::vector<Part> parts;
+        snip::ComPtr<IUIAutomationTreeWalker> walker;
         snip::ComPtr<IUIAutomationElement> element;
-        BSTR name = nullptr;
-        if (FAILED(automation_->GetFocusedElement(&element)) || !element || FAILED(element->get_CurrentName(&name))) {
-            return {};
+        if (FAILED(automation_->get_ControlViewWalker(&walker)) || FAILED(automation_->GetFocusedElement(&element))) {
+            return parts;
         }
-        std::wstring words = name ? name : L"";
-        SysFreeString(name);
-        return words;
+        while (element) {
+            if (auto part = partOf(*element.Get())) {
+                parts.push_back(std::move(*part));
+            }
+            snip::ComPtr<IUIAutomationElement> next;
+            if (FAILED(walker->GetParentElement(element.Get(), &next))) {
+                break;
+            }
+            element = std::move(next);
+        }
+        return parts;
     }
 
 private:
+    static std::optional<Part> partOf(IUIAutomationElement& element) {
+        BSTR name = nullptr;
+        RECT place{};
+        BOOL isOn = FALSE;
+        BOOL isAway = TRUE;
+        if (FAILED(element.get_CurrentName(&name))) {
+            return std::nullopt;
+        }
+        std::wstring words = name ? name : L"";
+        SysFreeString(name);
+        element.get_CurrentBoundingRectangle(&place);
+        element.get_CurrentIsEnabled(&isOn);
+        element.get_CurrentIsOffscreen(&isAway);
+        return Part{.name = std::move(words),
+                    .place = snip::capture::toRect(place),
+                    .isOn = isOn != FALSE,
+                    .isAway = isAway != FALSE || place.right <= place.left};
+    }
+
     snip::ComPtr<IUIAutomation> automation_;
 };
 
