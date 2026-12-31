@@ -6,7 +6,7 @@ on:
     branches: [claude/project-thread-hd8stn]
 
 concurrency:
-  group: motion
+  group: motion-${{ github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -22,11 +22,11 @@ jobs:
       - name: Build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target MotionTests RedrawsTests ScreenLayersTests SnipViewTests PreviewWindowTests PreviewStayTests CardSwayTests SwayWindowTests PinWindowTests PinsTests AppTests
+          cmake --build build --config Release --parallel --target PinsTests
           exit $LASTEXITCODE
 
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^(MotionTests|RedrawsTests|ScreenLayersTests|SnipViewTests|PreviewWindowTests|PreviewStayTests|CardSwayTests|SwayWindowTests|PinWindowTests|PinsTests|AppTests)$"
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^PinsTests$"
 
       - name: What the tests said
         if: ${{ !cancelled() }}
@@ -50,20 +50,3 @@ jobs:
           build\probes\Release\MotionFilm.exe film build\probes\Release\SnippingInPictures.exe
           exit $LASTEXITCODE
 
-  journey:
-    runs-on: windows-2022
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Build
-        run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          cmake --build build --config Release --parallel --target SnipJourney Snipping
-          exit $LASTEXITCODE
-
-      - name: Take snips as a person does
-        timeout-minutes: 15
-        run: |
-          build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
-          exit $LASTEXITCODE

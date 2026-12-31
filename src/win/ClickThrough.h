@@ -16,7 +16,7 @@ inline void letMouseThrough(HWND window, bool isThrough) noexcept {
     const LONG_PTR both = WS_EX_TRANSPARENT | (isBare ? WS_EX_LAYERED : 0);
     SetWindowLongPtrW(window, GWL_EXSTYLE, isThrough ? style | both : style & ~both);
     if (isThrough && isBare) {
-        SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);  // a layered window isn't seen before that
+        SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);  // Windows promises to show a layered one only after that
     }
 }
 

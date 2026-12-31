@@ -406,14 +406,98 @@ void whatIsSeen(const Journey&) {
                                    all.show();
                                }}}, tell);
     }
+    // The same step by step as a pin that leaves
+    const auto print = [&](const char* when, HWND window) {
+        const HDC memory = CreateCompatibleDC(nullptr);
+        const snip::Bitmap bitmap(400, 300);
+        HGDIOBJ const before = SelectObject(memory, bitmap.handle.get());
+        DwmFlush();
+        DwmFlush();
+        SetLastError(0);
+        const BOOL worked = PrintWindow(window, memory, PW_RENDERFULLCONTENT);
+        const DWORD error = GetLastError();
+        GdiFlush();
+        std::uint32_t pixel = 0;
+        std::memcpy(&pixel, reinterpret_cast<const std::byte*>(bitmap.pixels) + (150 * 400 + 200) * 4, 4);
+        say("      printed %s: %d, error %lu, %06X\n", when, worked, error, pixel & 0xFFFFFF);
+        SelectObject(memory, before);
+        DeleteDC(memory);
+    };
+    struct Turned {
+        const char* name;
+        bool layered;
+        bool afterItself;
+        bool hasTwo;
+        bool turns;
+    };
+    for (const Turned& way : {Turned{"turned", false, false, false, true}, Turned{"turned, layered", true, false, false, true}, Turned{"after itself", true, true, false, false},
+                              Turned{"after itself, turned", true, true, false, true}, Turned{"two layers", true, false, true, false},
+                              Turned{"two layers, turned", true, false, true, true}}) {
+        auto window = snip::ui::makePictureWindow(place, false);
+        SetWindowDisplayAffinity(window.get(), WDA_NONE);
+        snip::graphics::Composition all(snip::graphics::createDevice(), window.get());
+        snip::graphics::Composition::Group group;
+        snip::graphics::Composition::Layer under;
+        snip::graphics::Composition::Layer layer;
+        all.add(group);
+        way.hasTwo ? all.add(under, group) : void();
+        all.add(layer, group);
+        if (way.hasTwo) {
+            all.setSmooth(under, true);
+            all.drawWhole(under, red, false);
+        }
+        all.drawWhole(layer, red, false);
+        all.put(layer, {0, 0});
+        if (way.layered) {
+            snip::letMouseThrough(window.get(), true);
+        }
+        film(way.name, part, {{"shown", 200, [&] {
+                                   all.show();
+                                   SetWindowPos(window.get(), way.afterItself ? window.get() : HWND_TOPMOST, 0, 0, 0, 0,
+                                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                                   say("      the first above it: %p, itself %p, error %lu\n", static_cast<void*>(GetWindow(window.get(), GW_HWNDPREV)),
+                                       static_cast<void*>(window.get()), GetLastError());
+                               }},
+                              {"goes", 300, [&] {
+                                   try {
+                                       if (way.hasTwo) {
+                                           all.put(under, {0, 0});
+                                       }
+                                       all.setSmooth(layer, true);
+                                       if (way.turns) {
+                                           snip::CardMotion motion;
+                                           motion.scale = snip::motion::pin::Shrinks;
+                                           motion.opacity = snip::motion::pin::Fades;
+                                           all.turn(group, motion, layer.place, 1000);
+                                       } else {
+                                           all.fade(group, snip::motion::pin::Fades);
+                                       }
+                                       all.show();
+                                   } catch (const std::exception& error) {
+                                       say("      it failed: %s\n", error.what());
+                                   }
+                               }}}, tell);
+        all.fade(group, snip::motion::staysAt(1));
+        all.show();
+        print("as it is", window.get());
+        SetWindowLongPtrW(window.get(), GWL_EXSTYLE, GetWindowLongPtrW(window.get(), GWL_EXSTYLE) & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+        print("without the style", window.get());
+    }
     snip::ui::PinPainter painter;
     snip::ui::LeavingPins leaving(painter, false);
     auto pin = std::make_unique<snip::ui::PinWindow>(painter, snip::ui::PinWindow::Events{}, std::make_shared<const Image>(red), place, snip::WindowsLook{},
                                                      snip::ui::PinWindow::Options{.name = L"A pin"});
     pump(300);
+    HWND const old = pin->window();
     film("a pin leaves", part, {{"closed", 700, [&] {
                                      leaving.add(std::move(pin));
                                      SetWindowDisplayAffinity(leaving.window(0), WDA_NONE);
+                                     say("      the picture is %p, and above the pin is %p\n", static_cast<void*>(leaving.window(0)),
+                                         static_cast<void*>(GetWindow(old, GW_HWNDPREV)));
+                                     while (IsWindow(old)) {
+                                         pump(1);
+                                     }
+                                     say("      the pin has gone, and %zu pictures are there\n", leaving.count());
                                  }}}, tell);
 }
 

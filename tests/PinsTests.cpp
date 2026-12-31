@@ -234,7 +234,7 @@ void leavesLikeAWindow() {
     SetWindowLongPtrW(picture, GWL_EXSTYLE, style & ~static_cast<LONG_PTR>(WS_EX_LAYERED));  // or it can't be printed
     const Look first(picture);
     CHECK(first.light == 255 && first.width == 400);
-    CHECK(test::waitFor([&] { return !IsWindow(window) && !IsWindow(shadow); }, test::handleMessages));
+    CHECK(test::waitFor([&] { return !IsWindow(window) && !IsWindow(shadow); }, test::handleMessages) && IsWindow(picture));
     std::vector<Look> looks;
     while (IsWindow(picture) && looks.size() < 100) {
         if (const Look now(picture); now.light > 0) {
