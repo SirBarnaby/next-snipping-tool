@@ -339,6 +339,84 @@ void keepTheMenus(const Journey& journey, HWND window, const std::wstring& name)
     }
 }
 
+// Easy mode at the sizes that Windows' own window was looked at, with each menu, a crop and what Copy shows.
+void keepEasyMode(const Journey& journey, HWND window, const std::wstring& name) {
+    const Rect before = placeOf(window);
+    const auto size = [&](int width, int height) {
+        const auto dpi = static_cast<int>(GetDpiForWindow(window));
+        SetWindowPos(window, nullptr, 120, 60, std::min(MulDiv(width, dpi, 96), workArea().width() - 120), std::min(MulDiv(height, dpi, 96), workArea().height() - 60),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        sleepFor(700);
+    };
+    const auto save = [&](const wchar_t* what) {
+        const Rect place = placeOf(window);
+        keep(journey, std::wstring(L"easy ") + what + L" " + name, {place.left - 10, place.top - 10, place.right + 10, place.bottom + 10});
+    };
+    // Which kind each of them is to Narrator is up to Windows.
+    const auto placeOfButton = [&](const wchar_t* begins) -> std::optional<Rect> {
+        for (const CONTROLTYPEID kind : {UIA_ButtonControlTypeId, UIA_SplitButtonControlTypeId, UIA_CustomControlTypeId, UIA_RadioButtonControlTypeId}) {
+            if (const auto all = journey.reader.all(window, kind, begins); !all.empty()) {
+                return all.front().place;
+            }
+        }
+        say("        there is no \"%ls\"\n", begins);
+        expect(false, "Easy mode has all buttons");
+        return std::nullopt;
+    };
+    const auto saveMenu = [&](const wchar_t* begins, bool isTwice) {
+        const auto place = placeOfButton(begins);
+        if (!place) {
+            return;
+        }
+        const Point at{place->right - std::min(place->width() / 2, 8), middleOf(*place).y};
+        clickAt(at);
+        if (isTwice) {  // the first one only takes the tool
+            sleepFor(400);
+            clickAt(at);
+        }
+        sleepFor(800);
+        save(begins);
+        tap(VK_ESCAPE);
+        sleepFor(400);
+    };
+    size(516, 720);
+    save(L"narrow");
+    size(516, 329);
+    save(L"smallest");
+    size(1214, 807);
+    save(L"wide");
+    saveMenu(L"New", false);
+    saveMenu(L"Pencil", true);
+    saveMenu(L"Eraser", true);
+    saveMenu(L"Zoom", false);
+    if (const auto more = journey.moreIn(window)) {
+        clickAt(middleOf(more->place));
+        sleepFor(800);
+        save(L"more");
+        tap(VK_ESCAPE);
+        sleepFor(400);
+    }
+    if (const auto crop = placeOfButton(L"Crop")) {
+        clickAt(middleOf(*crop));
+        sleepFor(700);
+        save(L"crop");
+        tap(VK_ESCAPE);
+        sleepFor(400);
+    }
+    tapWith({VK_LCONTROL}, 'C');
+    sleepFor(250);
+    save(L"copied");
+    if (const auto ruler = placeOfButton(L"Ruler")) {
+        clickAt(middleOf(*ruler));
+        sleepFor(700);
+        save(L"ruler");
+        clickAt(middleOf(*ruler));
+        sleepFor(400);
+    }
+    SetWindowPos(window, nullptr, before.left, before.top, before.width(), before.height(), SWP_NOZORDER | SWP_NOACTIVATE);
+    sleepFor(500);
+}
+
 // Something of each kind, in Pro mode, and takes it back.
 void drawAndKeep(const Journey& journey, HWND window, const std::wstring& name) {
     const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
@@ -656,6 +734,7 @@ void showAll(const Journey& journey, const std::wstring& name, const Expected& e
         keep(journey, L"drawing " + name, placeOf(drawing));
         expect(isIn(placeOf(drawing).intersected(workArea()), workArea()) && placeOf(drawing).height() <= workArea().height() + 16,
                "the window for drawing fits on the screen");
+        keepEasyMode(journey, drawing, name);
         keepTheMenus(journey, drawing, name);
         journey.changeMode(drawing, L"Pro mode");
         drawAndKeep(journey, drawing, name);

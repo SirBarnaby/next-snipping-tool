@@ -248,9 +248,28 @@ public:
         }
         clickAt(middleOf(part->place));
     }
+    // The "..." of a window for drawing. In Easy mode it's Windows' own, which has another name.
+    [[nodiscard]] std::optional<Reader::Part> moreIn(HWND drawing) const {
+        std::optional<Reader::Part> found;
+        waitUntil([&] {
+            for (const wchar_t* const name : {L"More", L"See more"}) {
+                for (const auto& each : reader.all(drawing, UIA_ButtonControlTypeId, name)) {
+                    if (!found || each.place.left > found->place.left) {
+                        found = each;
+                    }
+                }
+            }
+            return found.has_value();
+        }, 8000);
+        return found;
+    }
     // In a window for drawing: "Easy mode" or "Pro mode", whichever it isn't in.
     void changeMode(HWND drawing, const wchar_t* mode) const {
-        click(drawing, L"More");
+        const auto more = moreIn(drawing);
+        if (!more) {
+            throw Missing("there is no button for more");
+        }
+        clickAt(middleOf(more->place));
         const auto line = atRest([&] { return inAnyList(reader, drawing, mode); });
         if (!line) {
             throw Missing("the menu doesn't offer the other mode");

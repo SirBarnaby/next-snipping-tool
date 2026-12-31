@@ -287,8 +287,15 @@ void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool d
     save(L"draw-pro-crop");
     const auto png = files::toPng(window.result());
     std::ofstream(folder / (L"draw-result" + ending), std::ios::binary).write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    window.run(draw::Command::CancelCrop);
     window.run(draw::Command::EasyMode);
+    const auto size = [&](int width, int height) { SetWindowPos(handle, nullptr, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); };
+    size(516, 329);
+    save(L"draw-easy-smallest");
+    size(1214, 807);  // 1200 x 800 of it can be seen
     save(L"draw-easy");
+    window.change([&] { model.choose(Tool::Crop); });
+    save(L"draw-easy-crop");
 }
 
 // The real view on the real screen, but its pictures are made up. It hears no keys here and the
