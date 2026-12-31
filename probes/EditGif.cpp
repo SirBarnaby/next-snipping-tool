@@ -425,7 +425,7 @@ void drawMarks(Editor& editor, const std::function<void(const wchar_t* state)>& 
     editor.window.menu().menu().Hide();
     editor.wait(400);
     hand.letGo();
-    while (!all.empty()) {
+    while (!model.clip().marks.empty()) {  // `all` belongs to the step that is taken back
         editor.window.run(Command::Undo);
     }
 }
