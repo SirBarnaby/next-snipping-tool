@@ -90,6 +90,7 @@ struct Ink {
 
     friend bool operator==(const Ink&, const Ink&) = default;
 };
+[[nodiscard]] Ink inkOf(std::vector<InkSpot> spots, const Pen& pen, const Shift& shift = {});
 
 // ---- The others ----
 

@@ -68,7 +68,7 @@ Mark line(const std::vector<Point>& through, Pen pen, std::uint32_t color) {
     for (const Point& at : through) {
         spots.push_back({.x = static_cast<float>(at.x), .y = static_cast<float>(at.y), .time = spots.size() * 10'000});
     }
-    return {.id = 1, .style = {.color = color}, .what = Ink{.spots = std::make_shared<const std::vector<InkSpot>>(std::move(spots)), .pen = pen}};
+    return {.id = 1, .style = {.color = color}, .what = inkOf(std::move(spots), pen)};
 }
 
 void paintsShapes(MarkPainter& painter) {

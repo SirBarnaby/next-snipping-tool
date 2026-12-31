@@ -181,7 +181,7 @@ void MarkHand::begin(const InkSpot& at) {
     const Style& look = style(tool_);
     if (drawsByHand(tool_)) {
         spots_ = {at};
-        held_ = {{.style = look, .what = Ink{.spots = std::make_shared<const std::vector<InkSpot>>(spots_), .pen = penOf(tool_, look.width)}}};
+        held_ = {{.style = look, .what = inkOf(spots_, penOf(tool_, look.width))}};
     } else if (const auto kind = shapeOf(tool_)) {
         held_ = {{.style = look, .what = Shape{.kind = *kind, .from = pointOf(at), .to = pointOf(at)}}};
     } else if (tool_ == Tool::Step) {

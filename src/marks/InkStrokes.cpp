@@ -71,9 +71,7 @@ Mark markOf(const InkStroke& stroke) {
     const auto color = look.Color();
     return {.style = {.color = static_cast<std::uint32_t>(color.R) << 16 | static_cast<std::uint32_t>(color.G) << 8 | color.B,
                       .width = std::max(1, static_cast<int>(std::lround(std::max(size.Width, size.Height))))},
-            .what = Ink{.spots = std::make_shared<const std::vector<InkSpot>>(std::move(spots)),
-                        .pen = pen,
-                        .shift = {.acrossX = to.m11, .acrossY = to.m12, .downX = to.m21, .downY = to.m22, .byX = to.m31, .byY = to.m32}}};
+            .what = inkOf(std::move(spots), pen, {.acrossX = to.m11, .acrossY = to.m12, .downX = to.m21, .downY = to.m22, .byX = to.m31, .byY = to.m32})};
 }
 
 }  // namespace snip::marks

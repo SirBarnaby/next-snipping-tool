@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <limits>
 #include <numbers>
+#include <utility>
 
 namespace snip::marks {
 namespace {
@@ -99,6 +100,12 @@ float roundness(const Style& style, const Rect& place) noexcept {
 }
 
 int besideWords(const Style& style) noexcept { return style.width / 4; }
+
+Ink inkOf(std::vector<InkSpot> spots, const Pen& pen, const Shift& shift) {
+    Ink ink{.spots = nullptr, .pen = pen, .shift = shift};
+    ink.spots = std::make_shared<const std::vector<InkSpot>>(std::move(spots));
+    return ink;
+}
 
 Rect frameOf(const Words& words) noexcept { return {words.at.x, words.at.y, words.at.x + words.taken.width, words.at.y + words.taken.height}; }
 

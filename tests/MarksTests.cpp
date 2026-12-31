@@ -20,7 +20,7 @@ Mark shape(Shape::Kind kind, Point from, Point to, int width = 4) {
 }
 
 Mark line(std::vector<InkSpot> spots, float width = 4) {
-    return {.id = 2, .style = {}, .what = Ink{.spots = std::make_shared<const std::vector<InkSpot>>(std::move(spots)), .pen = {.width = width, .height = width}, .shift = {}}};
+    return {.id = 2, .style = {}, .what = inkOf(std::move(spots), {.width = width, .height = width})};
 }
 
 Mark words(Point at, Size taken, int font = 20) {
