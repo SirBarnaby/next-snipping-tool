@@ -121,6 +121,20 @@ inline void clickAt(Point at) {
     press();
     letGo();
 }
+// As Windows itself plays a finger, for a machine without a screen for that. False if it can't.
+inline bool tapWithAFinger(Point at) {
+    static const bool isReady = InitializeTouchInjection(1, TOUCH_FEEDBACK_NONE) != FALSE;
+    POINTER_TOUCH_INFO finger{};
+    finger.pointerInfo.pointerType = PT_TOUCH;
+    finger.pointerInfo.ptPixelLocation = {at.x, at.y};
+    finger.pointerInfo.pointerFlags = POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
+    finger.touchMask = TOUCH_MASK_CONTACTAREA;
+    finger.rcContact = {at.x - 2, at.y - 2, at.x + 2, at.y + 2};
+    const bool isDown = isReady && InjectTouchInput(1, &finger) != FALSE;
+    sleepFor(60);
+    finger.pointerInfo.pointerFlags = POINTER_FLAG_UP;
+    return isDown && InjectTouchInput(1, &finger) != FALSE;
+}
 inline Point middleOf(const Rect& area) { return {(area.left + area.right) / 2, (area.top + area.bottom) / 2}; }
 inline void drag(Point from, Point to, int ms = 400) {
     glideTo(from);
