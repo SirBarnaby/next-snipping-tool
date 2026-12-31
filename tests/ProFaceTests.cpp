@@ -29,7 +29,7 @@ struct Pro : Drawer {
     }
     [[nodiscard]] ProFace& face() { return static_cast<ProFace&>(window.face()); }
     [[nodiscard]] SheetView& view() { return face().picture(); }
-    bool press(VirtualKey key, bool ctrl = false, bool shift = false) { return face().press(key, ctrl, shift); }
+    bool press(VirtualKey pressed, bool ctrl = false, bool shift = false) { return face().press(pressed, ctrl, shift); }
     void use(Tool tool) { face().toolOptions().choose(tool); }
     // With the button held at the end of it, unless it `counts`.
     void drag(float x, float y, float toX, float toY, bool counts = true) {
