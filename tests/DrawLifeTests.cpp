@@ -49,6 +49,9 @@ struct Tested {
         CHECK(life.hear({.what = what, .recording = Snip, .isSnip = true, .why = why, .isCopy = isCopy, .isLost = isLost,
                          .saved = {.place = L"D:\\Work\\b.png", .stamp = 6}}));
     }
+    void copied(const std::wstring& place) {  // and where the snip is by now, if anywhere
+        CHECK(life.hear({.what = What::GifCopied, .recording = Snip, .isSnip = true, .saved = {.place = place, .stamp = place.empty() ? 0u : 6u}}));
+    }
 
     Drawing drawing{Rect{0, 0, 100, 100}};
     std::optional<SaveFailure> cannotWrite;
@@ -345,13 +348,25 @@ void copies() {
     Tested tested(L"");  // a snip that was only copied
     tested.life.copy(0ms);
     CHECK(tested.sent[0].what == What::CopyGif && tested.sent[0].file == L"new 1.png");  // the app may have another version
-    tested.answer(What::GifCopied);
+    tested.copied(L"");
     tested.stroke();
     tested.life.copy(0ms);
     CHECK(tested.sent[1].file == L"new 2.png");
-    tested.answer(What::GifCopied);
+    tested.copied(L"");
     tested.life.close();
     CHECK(tested.ends == 1 && tested.questions == 0);  // it is where it was meant to be
+
+    // The snip is still on its way into the chosen folder, or has just got there: without the drawing.
+    for (const wchar_t* const place : {L"", L"D:\\Work\\a.png"}) {
+        Tested late(L"");
+        late.hasFolder = true;
+        late.stroke();
+        late.life.copy(0ms);
+        late.copied(place);
+        CHECK(late.drawing.isChanged() && late.life.place() == place);
+        late.life.close();
+        CHECK(late.ends == 0 && late.questions == 1);
+    }
 
     Tested filed;
     filed.stroke();
@@ -373,6 +388,15 @@ void copies() {
     onItsWay.answer(What::GifSaved);
     onItsWay.life.saveAs(0ms);  // this one always asks
     CHECK(onItsWay.askedWith.size() == 1 && onItsWay.sent.size() == 2 && onItsWay.sent[1].target == L"D:\\Work\\b.png");
+
+    // The folder can't be written to, so it isn't tried once more.
+    Tested full(L"");
+    full.hasFolder = true;
+    full.stroke();
+    full.life.save(0ms);
+    full.answer(What::GifNotSaved, SaveFailure::NoPermission);
+    full.life.save(0ms);
+    CHECK(full.askedWith.size() == 1 && full.sent.size() == 2 && full.sent[1].target == L"D:\\Work\\b.png");
 }
 
 }  // namespace

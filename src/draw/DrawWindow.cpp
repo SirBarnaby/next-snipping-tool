@@ -190,6 +190,7 @@ void DrawWindow::bind() {
         if (isFitted_) {
             fit();
         }
+        fitLayer();
     });
     room_.ViewChanged([this](const auto&, const auto&) {
         showCropFrame();
@@ -358,6 +359,13 @@ bool DrawWindow::press(VirtualKey key, bool ctrl, bool shift) {
 }
 
 bool DrawWindow::pressForMarks(VirtualKey key, bool shift) {
+    if (hand_.writing()) {  // and only the box has lost the keys, say to a button
+        const bool isDone = key == VirtualKey::Escape;
+        if (isDone) {
+            endWriting();
+        }
+        return isDone;
+    }
     if ((key == VirtualKey::Delete || key == VirtualKey::Back) && isOn(Command::Delete)) {
         run(Command::Delete);
         return true;
@@ -378,9 +386,12 @@ bool DrawWindow::pressForMarks(VirtualKey key, bool shift) {
     }
     if (key == VirtualKey::Tab) {  // from one to the next, and after the last one on as usual
         const bool isThere = hand_.chooseNext(!shift);
+        if (isThere) {
+            chooseBlur(std::nullopt);  // or Delete would mean that one
+        }
         showMarks();
         if (isThere) {
-            controls::announce(room_, marks::nameOf(hand_.chosenMarks().front()));
+            controls::announce(room_, nameOf(hand_.chosenMarks().front()));
         }
         return isThere;
     }
@@ -463,7 +474,7 @@ void DrawWindow::showMarks() {
         // Narrator reads what is written there.
         std::wstring words;
         for (const marks::Mark& each : marksOn({.pieces = pieces})) {
-            if (const auto* const written = std::get_if<marks::Words>(&each.what)) {
+            if (const auto* const written = std::get_if<marks::Words>(&each.what); written && !isBlurred(pieces, each.id)) {
                 words += (words.empty() ? L"" : L"\n") + written->text;
             }
         }
@@ -482,9 +493,12 @@ void DrawWindow::showMarks() {
         }
     }
     if (!cropping_) {
-        AutomationProperties::SetName(room_, winrt::hstring(chosen.size() == 1 ? marks::nameOf(chosen.front()) : std::wstring{}));
+        AutomationProperties::SetName(room_, winrt::hstring(chosen.size() == 1 ? nameOf(chosen.front()) : std::wstring{}));
     }
 }
+
+// Nobody hears words that nobody can read any more.
+std::wstring DrawWindow::nameOf(const marks::Mark& mark) const { return marks::nameOf(mark, !isBlurred(drawing_.now().pieces, mark.id)); }
 
 // ---- the sheet and the frame for cropping
 
@@ -498,17 +512,24 @@ void DrawWindow::showSheet() {
     xaml::Media::RectangleGeometry inside;
     inside.Rect({static_cast<float>(seen.left), static_cast<float>(seen.top), static_cast<float>(seen.width()), static_cast<float>(seen.height())});
     part<xaml::Controls::Canvas>(content_, L"Paper").Clip(inside);
+    // As large as what shows of it, or Windows would cut off what reaches further.
     const auto sheet = part<xaml::Controls::Canvas>(content_, L"Sheet");
-    sheet.Width(drawing_.picture().width());
-    sheet.Height(drawing_.picture().height());
+    sheet.Width(seen.width());
+    sheet.Height(seen.height());
     xaml::Media::TranslateTransform shift;
     shift.X(-seen.left);
     shift.Y(-seen.top);
     sheet.RenderTransform(shift);
 
-    part<xaml::UIElement>(content_, L"UsualRow").Visibility(visibleIf(!cropping_));
+    const auto row = part<xaml::UIElement>(content_, L"UsualRow");
+    const bool isBack = !cropping_ && row.Visibility() == xaml::Visibility::Collapsed;
+    row.Visibility(visibleIf(!cropping_));
     part<xaml::UIElement>(content_, L"CropRow").Visibility(visibleIf(cropping_.has_value()));
+    if (isBack) {
+        fitRow();  // the window or the text may have another size by now
+    }
     ink_.InkPresenter().IsInputEnabled(!cropping_);
+    part<xaml::UIElement>(content_, L"Beside").IsHitTestVisible(!cropping_);
     showCropFrame();
 }
 
@@ -715,18 +736,22 @@ void DrawWindow::lookChanged(std::size_t pen) {
         return;  // with Windows' own nobody can have chosen a mark
     }
     const marks::Tool tool = *handTool(*changed.tool);
-    marks::Style style = hand_.style(tool);
-    style.color = changed.color;
     // Words can be larger than the menu goes, and stay so when only their color changes.
-    if (const int width = widthOf(changed.button); width != changed.width) {
-        changed.width = style.width = width;
-    }
-    if (style == hand_.style(tool)) {
+    const int width = widthOf(changed.button);
+    const bool hasNewWidth = std::exchange(changed.width, width) != width;
+    const bool hasNewColor = changed.color != hand_.style(tool).color;
+    if (!hasNewWidth && !hasNewColor) {
         return;
     }
-    hand_.setStyle(tool, style);
-    if (hand_.writing()) {
-        hand_.restyleWriting(style);
+    // Only what is new, since those that are chosen can differ in the rest.
+    const auto inNew = [&](marks::Style style) {
+        style.color = hasNewColor ? changed.color : style.color;
+        style.width = hasNewWidth ? width : style.width;
+        return style;
+    };
+    hand_.setStyle(tool, inNew(hand_.style(tool)));
+    if (const marks::Mark* const writing = hand_.writing()) {
+        hand_.restyleWriting(inNew(writing->style));
         showMarks();
         showButtons();
         return;
@@ -734,7 +759,7 @@ void DrawWindow::lookChanged(std::size_t pen) {
     marks::Marks chosen = hand_.chosenMarks();
     std::erase_if(chosen, [tool](const marks::Mark& each) { return marks::toolOf(each) != tool; });
     if (!chosen.empty()) {
-        std::ranges::transform(chosen, chosen.begin(), [&](const marks::Mark& each) { return painter_.measured(marks::restyled(each, style)); });
+        std::ranges::transform(chosen, chosen.begin(), [&](const marks::Mark& each) { return painter_.measured(marks::restyled(each, inNew(each.style))); });
         step([&] { drawing_.put(chosen, Drawing::Series::Look); });
     }
 }

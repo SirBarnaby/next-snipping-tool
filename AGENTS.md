@@ -98,6 +98,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - Everything on a snip is a mark, the same as on a GIF (`src/marks`), or a blur. Their order in `Sheet::pieces` is what lies over what. A blur hides what lies under it.
 - A line is Windows' own only while it is drawn. `marks::markOf` makes a mark of it and `marks::strokeOf` a stroke again, `SheetPainter` paints it into the picture, and the `InkCanvas` lets go of it a moment later. So nothing of it may be read from the `InkCanvas`.
 - `marks::MarkHand` is what the pointer and the keys do with marks, `marks::MarkLayer` shows what is held, written or chosen. The picture has everything else.
+- Two canvases hear the pointer: `Making` on the picture and `Beside` all around it, since marks reach out of it. With a pen of Windows neither does.
 - Ctrl+C always copies the whole snip, also while a mark is chosen. People draw an arrow and press Ctrl+C.
 - `Drawing` knows every step and undoes it, `DrawLife` decides about saving, copying and closing. Both are tested without a window.
 - What was drawn goes to the app in the same messages as an edited GIF, with `isSnip` set and the moment it was taken as its number.

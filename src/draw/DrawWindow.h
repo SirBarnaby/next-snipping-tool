@@ -97,7 +97,7 @@ public:
     void drag(Point from, Point to, bool isEven = false);
     void type(std::wstring_view words) const { layer_.type(words); }  // where it was just begun
     void rubOutAt(Point at, bool isPress) { rub(at, isPress); }
-    void hold(Point at) { press(spotAt(at), false, false); }  // the button goes down, and stays there
+    void hold(Point at, bool extends = false) { press(spotAt(at), false, extends); }  // the button goes down, and stays there
     void moveHeld(Point at) { moveTo(spotAt(at), false); }
     void release() { letGo(); }
     [[nodiscard]] Rect chosenBlurPlace() const;
@@ -144,6 +144,7 @@ private:
     void useTool();  // the one that was just chosen
     void bindTools();
     void bindSheet();
+    void bindGround(const controls::xaml::Controls::Canvas& ground);
     void bindEraser();
     [[nodiscard]] marks::MarkHand::Doors handDoors();
     // What a tool of ours is for the hand. Nothing if it has nothing to do with marks.
@@ -166,7 +167,7 @@ private:
     [[nodiscard]] bool isWriting() const { return hand_.isChanged(layer_.written()); }
 
     // ---- blurs and the eraser
-    [[nodiscard]] std::optional<Blur> blurAt(double x, double y) const;  // nothing if a mark lies over it
+    [[nodiscard]] std::optional<Blur> blurInFront(double x, double y) const;  // nothing if a mark lies over it
     void chooseBlur(const std::optional<Blur>& which);
     void removeBlur();
     void rub(Point at, bool isPress);
@@ -181,6 +182,7 @@ private:
     void colorChanged(std::size_t pen);
     void lookChanged(std::size_t pen);  // of what is chosen or written too
     void takeLook(const marks::Mark& mark);  // the menu of its tool speaks of this one now
+    [[nodiscard]] std::wstring nameOf(const marks::Mark& mark) const;  // for Narrator
 
     void loadPen();
     void savePen() const;

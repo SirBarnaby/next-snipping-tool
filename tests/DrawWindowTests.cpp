@@ -15,11 +15,13 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <functional>
 #include <new>
+#include <string_view>
 #include <vector>
 
 using namespace snip;
@@ -78,6 +80,10 @@ const std::vector<Piece>& pieces(const DrawWindow& window) { return window.drawi
 const marks::Mark& markAt(const DrawWindow& window, std::size_t i) { return std::get<marks::Mark>(pieces(window).at(i)); }
 marks::Words wordsAt(const DrawWindow& window, std::size_t i) { return std::get<marks::Words>(markAt(window, i).what); }
 
+xaml::FrameworkElement contentOf(DrawWindow& window) {
+    return window.window().root().as<xaml::Controls::Panel>().Children().GetAt(0).as<xaml::FrameworkElement>();
+}
+
 struct Tested {
     explicit Tested(Image picture = plain(200, 100, 0xFFFFFFFF), link::Message::Saved saved = {L"D:\\Work\\a.png", 5})
         : window({.picture = std::move(picture),
@@ -111,6 +117,9 @@ struct Tested {
         for (int i = 0; i < 5; ++i) {
             window.window().step(10);
         }
+    }
+    bool until(const std::function<bool()>& holds) {
+        return test::waitFor(holds, [this] { handle(); return true; }, 5000);
     }
     [[nodiscard]] std::wstring title() const {
         wchar_t words[256]{};
@@ -302,10 +311,57 @@ void showsEveryToolInANarrowWindow() {
     // Longer words than there is room for go, and the icons stay.
     results.PrimaryCommands().GetAt(0).as<xaml::Controls::AppBarButton>().Label(L"As in a language that needs far more letters for the same thing");
     SetWindowPos(window, nullptr, 0, 0, MulDiv(820, static_cast<int>(GetDpiForWindow(window)), 96), 600, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    CHECK(test::waitFor([&] { return results.DefaultLabelPosition() == xaml::Controls::CommandBarDefaultLabelPosition::Collapsed; }, [&] {
-        tested.handle();
-        return true;
-    }, 5000));
+    using xaml::Controls::CommandBarDefaultLabelPosition;
+    const auto stand = [&](CommandBarDefaultLabelPosition where) { return tested.until([&] { return results.DefaultLabelPosition() == where; }); };
+    CHECK(stand(CommandBarDefaultLabelPosition::Collapsed));
+
+    // While a snip is cropped the row is hidden, and nobody knows how wide it is.
+    const auto first = results.PrimaryCommands().GetAt(0).as<xaml::Controls::AppBarButton>();
+    const winrt::hstring longer = first.Label();
+    first.Label(L"Copy");
+    tested.window.run(Command::Crop);
+    tested.window.run(Command::Cancel);
+    CHECK(stand(CommandBarDefaultLabelPosition::Right));
+    tested.window.run(Command::Crop);
+    first.Label(longer);
+    tested.handle();
+    tested.window.run(Command::Cancel);
+    CHECK(stand(CommandBarDefaultLabelPosition::Collapsed));
+}
+
+// Marks and their handles reach out of the picture, and can be taken there.
+void hearsThePointerAllAround() {
+    using xaml::Media::VisualTreeHelper;
+    Tested tested;
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    const auto content = contentOf(window);
+    const auto picture = controls::part<xaml::Controls::Image>(content, L"Picture");
+    const auto isInFront = [&](const winrt::Windows::Foundation::Point& at, std::wstring_view name) {
+        return tested.until([&] {
+            const auto all = VisualTreeHelper::FindElementsInHostCoordinates(picture.TransformToVisual(nullptr).TransformPoint(at), content);
+            const auto top = begin(all) == end(all) ? nullptr : (*begin(all)).try_as<xaml::FrameworkElement>();
+            return top && top.Name() == name;
+        });
+    };
+    window.choose(DrawWindow::Tool::Choose);
+    CHECK(isInFront({100, 50}, L"Making") && isInFront({-10, 50}, L"Beside") && isInFront({210, 110}, L"Beside"));
+    window.run(Command::Crop);
+    window.dragCrop(CropGrip::TopLeft, 50, 30);
+    window.run(Command::Done);
+    CHECK(isInFront({100, 50}, L"Making") && isInFront({40, 50}, L"Beside") && isInFront({-10, 20}, L"Beside"));
+
+    // An arrow can come in from there, and what stays out there is nothing.
+    window.choose(DrawWindow::Tool::Arrow);
+    window.drag({30, 20}, {10, 10});
+    CHECK(pieces(window).empty());
+    window.drag({30, 20}, {150, 60});
+    CHECK(pieces(window).size() == 1);
+
+    // With a pen of Windows it is as if nothing of ours was there.
+    const auto tools = controls::findInside<xaml::Controls::InkToolbar>(content);
+    tools.ActiveTool(tools.GetToolButton(xaml::Controls::InkToolbarTool::BallpointPen));
+    CHECK(tested.until([&] { return !controls::part<xaml::Controls::Canvas>(content, L"Beside").Background(); }));
 }
 
 void drawsArrowsAndBoxes() {
@@ -372,6 +428,27 @@ void writesWords() {
     window.drag({50, 60}, {50, 60});
     window.type(L"Not saved");
     CHECK(SendMessageW(window.window().window(), WM_QUERYENDSESSION, 0, 0) == FALSE);  // Windows waits for these too
+}
+
+// The box loses the keys to a button, or to the room around the picture.
+void deletesNoWordsWhileTheyAreWritten() {
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Text);
+    window.drag({50, 60}, {50, 60});
+    window.type(L"Look here");
+    window.drag({300, 150}, {300, 150});
+    window.drag({60, 60}, {60, 60});  // to change them
+    const auto room = controls::part<xaml::Controls::ScrollViewer>(contentOf(window), L"Room");
+    CHECK(tested.until([&] { return xaml::Input::FocusManager::GetFocusedElement(room.XamlRoot()).try_as<xaml::Controls::TextBox>() != nullptr; }));
+    CHECK(tested.until([&] { return room.Focus(xaml::FocusState::Programmatic) && room.FocusState() != xaml::FocusState::Unfocused; }));
+    test::pressKey(window.window().window(), VK_BACK);
+    test::pressKey(window.window().window(), VK_DELETE);
+    tested.handle();
+    CHECK(window.hand().writing() && pieces(window).size() == 1);
+    test::pressKey(window.window().window(), VK_ESCAPE);
+    CHECK(tested.until([&] { return !window.hand().writing(); }) && wordsAt(window, 0).text == L"Look here");
 }
 
 // Windows says a moment later that something was written, and the window can be gone by then.
@@ -454,6 +531,53 @@ void changesWhatIsThere() {
     window.run(Command::Cancel);
 }
 
+// Several that were chosen together keep what they differ in.
+void changesOnlyWhatIsNew() {
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Arrow);
+    const auto pen = controls::findInside<xaml::Controls::InkToolbar>(window.window().root()).ActiveTool().as<xaml::Controls::InkToolbarPenButton>();
+    const int red = pen.SelectedBrushIndex();
+    const int second = red == 0 ? 1 : 0;
+    const int third = red == 2 ? 1 : 2;
+    window.drag({20, 30}, {120, 30});
+    pen.SelectedStrokeWidth(9);
+    window.drag({20, 90}, {120, 90});
+    pen.SelectedStrokeWidth(3);
+    pen.SelectedBrushIndex(second);
+    CHECK(markAt(window, 0).style.width == 9 && markAt(window, 1).style.width == 3 && markAt(window, 0).style.color != markAt(window, 1).style.color);
+    window.choose(DrawWindow::Tool::Choose);
+    window.drag({60, 30}, {60, 30});
+    window.hold({60, 90}, true);
+    window.release();
+    window.choose(DrawWindow::Tool::Arrow);
+    CHECK(window.hand().chosen().size() == 2);
+    const std::uint32_t before = markAt(window, 0).style.color;
+    pen.SelectedBrushIndex(third);
+    CHECK(markAt(window, 0).style.color == markAt(window, 1).style.color && markAt(window, 0).style.color != before);
+    CHECK(markAt(window, 0).style.width == 9 && markAt(window, 1).style.width == 3);
+    pen.SelectedStrokeWidth(6);
+    CHECK(markAt(window, 0).style.width == 6 && markAt(window, 1).style.width == 6);
+}
+
+// A line by hand gets longer and no thicker, also while it is held.
+void stretchesALineByHand() {
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.draw(line(50));
+    window.choose(DrawWindow::Tool::Choose);
+    window.drag({100, 50}, {100, 50});
+    window.hold({180, 50});
+    window.moveHeld({340, 50});
+    const auto shown = controls::findInside<xaml::Shapes::Polyline>(controls::part<xaml::Controls::Canvas>(contentOf(window), L"Marks"));
+    CHECK(shown && shown.StrokeThickness() == 10 && shown.RenderTransform().try_as<xaml::Media::TranslateTransform>());
+    CHECK(std::abs(shown.Points().GetAt(shown.Points().Size() - 1).X - shown.Points().GetAt(0).X - 320) < 0.1);
+    window.release();
+    CHECK(std::abs(marks::frameOf(markAt(window, 0)).right - 340) <= 1);
+}
+
 void changesWithTheKeys() {
     Tested tested(plain(400, 200, 0xFFFFFFFF));
     waitForTools(tested);
@@ -480,6 +604,15 @@ void changesWithTheKeys() {
     CHECK(press(VK_DELETE, {}, [&] { return pieces(window).size() == 2; }));
     CHECK(press(VK_TAB, {}, [&] { return window.hand().chosen().size() == 1; }));
     CHECK(press(VK_ESCAPE, {}, [&] { return window.hand().chosen().empty(); }) && pieces(window).size() == 2);
+
+    // From a blur that is chosen on to a mark, and then only that one goes.
+    window.choose(DrawWindow::Tool::Blur);
+    window.drag({320, 100}, {390, 190});
+    window.choose(DrawWindow::Tool::Choose);
+    window.drag({350, 150}, {350, 150});
+    CHECK(!window.chosenBlurPlace().empty());
+    CHECK(press(VK_TAB, {}, [&] { return window.hand().chosen().size() == 1; }) && window.chosenBlurPlace().empty());
+    CHECK(press(VK_DELETE, {}, [&] { return pieces(window).size() == 2; }) && blurredPlaces(pieces(window)).size() == 1);
     BYTE none[256]{};
     SetKeyboardState(none);
 }
@@ -549,9 +682,15 @@ void blursForGood() {
     CHECK(redIn(result, {20, 45, 100, 55}) > 700 && redIn(result, {300, 45, 380, 55}) > 700);  // and go on beside it
     window.draw(line(80, Red, false, 20, 380));
     CHECK(redIn(window.result(), {100, 75, 300, 85}) > 1700);  // what is drawn later lies on it
+    // Nobody hears what nobody can read.
+    const auto picture = controls::part<xaml::Controls::Image>(contentOf(window), L"Picture");
+    CHECK(xaml::Automation::AutomationProperties::GetFullDescription(picture).empty());
 
-    // It can be taken away by itself.
+    // It can be taken away by itself, and be chosen under the line too.
     window.drag({200, 60}, {200, 60});
+    CHECK((window.chosenBlurPlace() == Rect{100, 20, 300, 100}));
+    window.drag({10, 190}, {10, 190});
+    window.drag({200, 80}, {200, 80});
     CHECK((window.chosenBlurPlace() == Rect{100, 20, 300, 100}));
     PostMessageW(window.window().window(), WM_NULL, 0, 0);
     window.drag({10, 190}, {10, 190});
@@ -843,10 +982,14 @@ int main() {
         tellsNarratorAboutItsTools();
         hasRoomForLargerWords();
         showsEveryToolInANarrowWindow();
+        hearsThePointerAllAround();
         drawsArrowsAndBoxes();
         writesWords();
+        deletesNoWordsWhileTheyAreWritten();
         closesWhileSomebodyWrites();
         changesWhatIsThere();
+        changesOnlyWhatIsNew();
+        stretchesALineByHand();
         changesWithTheKeys();
         takesTheInkOver();
         keepsItsStrokesAsTheyAre();

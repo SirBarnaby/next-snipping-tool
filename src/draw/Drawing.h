@@ -29,8 +29,12 @@ struct Sheet {
 
 // The one in front that shows there, as a place in the list. A mark can be taken from so far away.
 [[nodiscard]] std::optional<std::size_t> pieceAt(const Sheet& sheet, double x, double y, double reach);
+// The blur in front there, also if marks lie over it.
+[[nodiscard]] std::optional<Blur> blurAt(const Sheet& sheet, double x, double y);
 // Whether a later blur lies over the mark there.
 [[nodiscard]] bool isHidden(const Sheet& sheet, marks::MarkId id, double x, double y);
+// Whether later blurs lie over any of it, so that nobody can read all of it.
+[[nodiscard]] bool isBlurred(std::span<const Piece> pieces, marks::MarkId id);
 
 // Everything that was done to a snip, so that it can be undone. The snip itself never changes.
 class Drawing {

@@ -95,7 +95,8 @@ private:
 
     // Takes out the oldest of this kind, and what the app has passed over before it.
     [[nodiscard]] std::optional<Sheet> answeredSheet(What what);
-    [[nodiscard]] bool hasPlace() const { return !target_.empty() || !saved_.place.empty() || (doors_.hasFolder && doors_.hasFolder()); }
+    [[nodiscard]] bool hasPlace() const { return !target_.empty() || !saved_.place.empty() || (goesIntoFolder() && !hasFailed_); }
+    [[nodiscard]] bool goesIntoFolder() const { return doors_.hasFolder && doors_.hasFolder(); }
     // False if the person thought better of it.
     [[nodiscard]] bool choosePlace();
     void ask(What what, Time now);
@@ -110,6 +111,7 @@ private:
     link::Message::Saved saved_;
     std::wstring target_;  // where it is to go, until the app says that it is there
     bool isChoosing_ = false;
+    bool hasFailed_ = false;  // the last time that it was to be saved
     Doors doors_;
     std::optional<Waiting> waiting_;
     std::deque<What> wanted_;  // to do after that

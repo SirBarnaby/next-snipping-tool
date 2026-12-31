@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 namespace snip::draw {
@@ -18,6 +19,15 @@ bool isOneOf(const Piece& piece, std::span<const MarkId> ids) {
 
 bool lies(const Blur& blur, double x, double y) noexcept {
     return x >= blur.area.left && x < blur.area.right && y >= blur.area.top && y < blur.area.bottom;
+}
+
+// Whether that is so for any blur that lies before the mark.
+bool isUnderBlur(std::span<const Piece> pieces, MarkId id, const auto& covers) {
+    const auto mark = std::ranges::find_if(pieces, [id](const Piece& each) { return isOneOf(each, std::span(&id, 1)); });
+    return std::any_of(mark, pieces.end(), [&](const Piece& each) {
+        const auto* const blur = std::get_if<Blur>(&each);
+        return blur && covers(*blur, std::get<marks::Mark>(*mark));
+    });
 }
 
 }  // namespace
@@ -52,12 +62,21 @@ std::optional<std::size_t> pieceAt(const Sheet& sheet, double x, double y, doubl
     return std::nullopt;
 }
 
+std::optional<Blur> blurAt(const Sheet& sheet, double x, double y) {
+    for (const Piece& piece : sheet.pieces | std::views::reverse) {
+        if (const auto* const blur = std::get_if<Blur>(&piece); blur && lies(*blur, x, y)) {
+            return *blur;
+        }
+    }
+    return std::nullopt;
+}
+
 bool isHidden(const Sheet& sheet, MarkId id, double x, double y) {
-    const auto mark = std::ranges::find_if(sheet.pieces, [id](const Piece& each) { return isOneOf(each, std::span(&id, 1)); });
-    return std::any_of(mark, sheet.pieces.end(), [&](const Piece& each) {
-        const auto* const blur = std::get_if<Blur>(&each);
-        return blur && lies(*blur, x, y);
-    });
+    return isUnderBlur(sheet.pieces, id, [&](const Blur& blur, const marks::Mark&) { return lies(blur, x, y); });
+}
+
+bool isBlurred(std::span<const Piece> pieces, MarkId id) {
+    return isUnderBlur(pieces, id, [](const Blur& blur, const marks::Mark& mark) { return !blur.area.intersected(marks::frameOf(mark)).empty(); });
 }
 
 void Drawing::put(const marks::Marks& marks, Series series) {

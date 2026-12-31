@@ -127,6 +127,8 @@ void knowsWhatShows() {
     CHECK(pieceAt(sheet, 5, 12, 2) == 2 && pieceAt(sheet, 30, 10, 2) == 1 && pieceAt(sheet, 80, 20, 2) == 0 && pieceAt(sheet, 210, 10, 2) == 4);
     CHECK(!pieceAt(sheet, 110, 20, 2) && pieceAt(sheet, 40, 20, 2) == std::nullopt);
     CHECK(isHidden(sheet, 1, 30, 10) && !isHidden(sheet, 1, 80, 20) && !isHidden(sheet, 2, 5, 12) && !isHidden(sheet, 9, 5, 12));
+    CHECK(blurAt(sheet, 10, 10)->area.right == 40 && blurAt(sheet, 210, 10)->area.left == 200 && !blurAt(sheet, 50, 10));  // the first has a mark on it there
+    CHECK(isBlurred(sheet.pieces, 1) && !isBlurred(sheet.pieces, 2) && !isBlurred(sheet.pieces, 3) && !isBlurred(sheet.pieces, 9));
     CHECK((blurredPlaces(sheet.pieces) == std::vector<Rect>{{0, 0, 40, 40}, {200, 0, 220, 20}}));
 }
 

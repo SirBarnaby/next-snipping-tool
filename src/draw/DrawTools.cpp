@@ -159,24 +159,37 @@ void DrawWindow::bindTools() {
     bindEraser();
 }
 
-// While one of our tools is chosen, this lies over the ink and takes the pointer. The ink would do it too, but
-// no program can say what the pointer looks like there.
+// While one of our tools is chosen, one ground lies over the ink and one around the picture, and they take the
+// pointer. The ink would do it too, but no program can say what the pointer looks like there.
 void DrawWindow::bindSheet() {
+    const auto making = part<xaml::Controls::Canvas>(content_, L"Making");
+    place(making, 0, 0, setup_.picture.width(), setup_.picture.height());
+    if (hasPenToDrawWith()) {
+        making.ManipulationMode(xaml::Input::ManipulationModes::System);  // a finger moves the sheet
+    }
+    bindGround(making);
+    bindGround(part<xaml::Controls::Canvas>(content_, L"Beside"));  // marks and their handles can reach out there
+    room_.ContextRequested([this](const auto&, const xaml::Input::ContextRequestedEventArgs& request) { openMenu(request); });
+}
+
+void DrawWindow::bindGround(const xaml::Controls::Canvas& ground) {
     using winrt::Windows::System::VirtualKeyModifiers;
     const auto making = part<xaml::Controls::Canvas>(content_, L"Making");
     const bool hasPen = hasPenToDrawWith();
-    place(making, 0, 0, setup_.picture.width(), setup_.picture.height());
-    if (hasPen) {
-        making.ManipulationMode(xaml::Input::ManipulationModes::System);  // a finger moves the sheet
-    }
+    const bool isBeside = ground != making;
     const auto at = [making](const xaml::Input::PointerRoutedEventArgs& pointer) { return spotOf(pointer.GetCurrentPoint(making).Position()); };
     const auto draws = [this](const xaml::Input::PointerRoutedEventArgs& pointer) { return drawsWith_ == pointer.Pointer().PointerId(); };
-    making.PointerPressed([this, making, at, hasPen](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
-        if (!tool_ || drawsWith_ || pointer.GetCurrentPoint(making).Properties().IsRightButtonPressed() || (isFinger(pointer) && hasPen)) {
+    // Beside the picture a finger moves the sheet, unless there is something to take hold of.
+    const auto movesSheet = [this, at, hasPen, isBeside](const xaml::Input::PointerRoutedEventArgs& pointer) {
+        const marks::InkSpot spot = at(pointer);
+        return isFinger(pointer) && (hasPen || (isBeside && !hand_.gripAt(spot.x, spot.y, reachOf(true))));
+    };
+    ground.PointerPressed([this, ground, making, at, movesSheet](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+        if (!tool_ || drawsWith_ || pointer.GetCurrentPoint(making).Properties().IsRightButtonPressed() || movesSheet(pointer)) {
             return;
         }
-        (void)making.CancelDirectManipulations();  // a pen would move the sheet too
-        if (!making.CapturePointer(pointer.Pointer())) {
+        (void)ground.CancelDirectManipulations();  // a pen would move the sheet too
+        if (!ground.CapturePointer(pointer.Pointer())) {
             return;  // nobody would hear where it is let go
         }
         drawsWith_ = pointer.Pointer().PointerId();
@@ -186,38 +199,37 @@ void DrawWindow::bindSheet() {
         showPointer(at(pointer), isFinger(pointer));
         pointer.Handled(true);
     });
-    making.PointerMoved([this, making, at, draws](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+    ground.PointerMoved([this, ground, at, draws](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
         if (draws(pointer)) {
             moveTo(at(pointer), isHeld(pointer.KeyModifiers(), VirtualKeyModifiers::Shift));
         }
-        if (pointer.OriginalSource() == making) {
+        if (pointer.OriginalSource() == ground) {
             showPointer(at(pointer), isFinger(pointer));
         } else {
             controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow);  // over the button of a blur
         }
     });
-    making.PointerReleased([this, making, at, draws](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+    ground.PointerReleased([this, ground, at, draws](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
         if (draws(pointer)) {
             drawsWith_.reset();
             letGo();
             showPointer(at(pointer), isFinger(pointer));
-            making.ReleasePointerCapture(pointer.Pointer());
+            ground.ReleasePointerCapture(pointer.Pointer());
         }
     });
-    making.PointerCaptureLost([this, draws](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
+    ground.PointerCaptureLost([this, draws](const auto&, const xaml::Input::PointerRoutedEventArgs& pointer) {
         if (draws(pointer)) {
             drawsWith_.reset();
             cancel();
         }
     });
-    making.PointerExited([](const auto&, const auto&) { controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow); });
-    making.DoubleTapped([this, making](const auto&, const xaml::Input::DoubleTappedRoutedEventArgs& tap) {
+    ground.PointerExited([](const auto&, const auto&) { controls::showCursor(winrt::Windows::UI::Core::CoreCursorType::Arrow); });
+    ground.DoubleTapped([this, making](const auto&, const xaml::Input::DoubleTappedRoutedEventArgs& tap) {
         const auto spot = spotOf(tap.GetPosition(making));
         if (tool_ == Tool::Choose && !cropping_ && hand_.write(spot.x, spot.y, reachOf(false))) {
             beginWriting();
         }
     });
-    room_.ContextRequested([this](const auto&, const xaml::Input::ContextRequestedEventArgs& request) { openMenu(request); });
 }
 
 // It says where it is on a thread of Windows' own.
@@ -253,7 +265,7 @@ void DrawWindow::showPointer(const marks::InkSpot& at, bool isFinger) const {
     // A click on words is for writing in them.
     if (grip && !(tool_ == Tool::Text && grip == marks::Grip::Whole)) {
         marks::showGripCursor(*grip);
-    } else if (!tool_ || tool_ == Tool::Choose) {
+    } else if (!tool_ || tool_ == Tool::Choose || (tool_ == Tool::Text && !drawing_.now().crop.contains(wholeOf(at)))) {
         controls::showCursor(CoreCursorType::Arrow);
     } else if (tool_ == Tool::Text) {
         controls::showCursor(CoreCursorType::IBeam);
@@ -282,9 +294,11 @@ void DrawWindow::useTool() {
     showButtons();
     const bool isEraser = active && active.try_as<xaml::Controls::InkToolbarEraserButton>();
     *isErasing_ = isEraser;
-    // Without a background it lets everything through to the ink.
-    part<xaml::Controls::Canvas>(content_, L"Making")
-        .Background(tool_ ? xaml::Media::SolidColorBrush(winrt::Windows::UI::Colors::Transparent()) : nullptr);
+    // Without a background they let everything through, to the ink and to the room around it.
+    for (const wchar_t* const ground : {L"Making", L"Beside"}) {
+        part<xaml::Controls::Canvas>(content_, ground)
+            .Background(tool_ ? xaml::Media::SolidColorBrush(winrt::Windows::UI::Colors::Transparent()) : nullptr);
+    }
     ink_.InkPresenter().InputProcessingConfiguration().Mode(tool_      ? InkInputProcessingMode::None
                                                             : isEraser ? InkInputProcessingMode::Erasing
                                                                        : InkInputProcessingMode::Inking);
@@ -313,7 +327,7 @@ void DrawWindow::press(const marks::InkSpot& at, bool isFinger, bool extends) {
     }
     hand_.press(at, unit(), reach, extends && tool_ == Tool::Choose);
     if (tool_ == Tool::Choose && hand_.chosen().empty()) {
-        chooseBlur(blurAt(at.x, at.y));
+        chooseBlur(blurInFront(at.x, at.y));
     }
     showMarks();
 }
@@ -332,7 +346,7 @@ void DrawWindow::letGo() {
     if (const auto made = std::exchange(making_, std::nullopt)) {
         showMaking();
         if (std::hypot(made->to.x - made->from.x, made->to.y - made->from.y) < ClickReach * unit()) {
-            chooseBlur(blurAt(made->to.x, made->to.y));
+            chooseBlur(blurAt(drawing_.now(), made->to.x, made->to.y));  // also under a line or words
         } else {
             std::random_device chance;
             step([&] { drawing_.blur(Rect::between(made->from, made->to), static_cast<std::uint64_t>(chance()) << 32 | chance()); });
@@ -395,6 +409,8 @@ void DrawWindow::showMaking() {
 // What lies over the picture is as large as the sheet, but its lines and handles stay as they are on the screen.
 void DrawWindow::fitLayer() {
     const double zoom = room_.ZoomFactor();
+    const double beside = std::max(room_.ActualWidth(), room_.ActualHeight()) / zoom;  // all that can be seen of it
+    place(part<xaml::Controls::Canvas>(content_, L"Beside"), -beside, -beside, setup_.picture.width() + 2 * beside, setup_.picture.height() + 2 * beside);
     layerSize_.ScaleX(1 / zoom);
     layerSize_.ScaleY(1 / zoom);
     layer_.fit({.across = zoom, .down = zoom});
@@ -411,15 +427,8 @@ void DrawWindow::openMenu(const xaml::Input::ContextRequestedEventArgs& request)
     const auto making = part<xaml::Controls::Canvas>(content_, L"Making");
     winrt::Windows::Foundation::Point at{};
     if (request.TryGetPosition(making, at)) {  // and not with a key
-        const auto found = pieceAt(drawing_.now(), at.X, at.Y, reachOf(false));
-        const auto* const mark = found ? std::get_if<marks::Mark>(&drawing_.now().pieces[*found]) : nullptr;
-        const auto chosen = hand_.chosen();
-        if (!mark) {
-            hand_.letGo();
-        } else if (std::ranges::find(chosen, mark->id) == chosen.end()) {
-            hand_.choose({mark->id});
-        }
-        chooseBlur(blurAt(at.X, at.Y));
+        hand_.chooseAt(at.X, at.Y, reachOf(false));
+        chooseBlur(blurInFront(at.X, at.Y));
         showMarks();
     } else if (const marks::Marks chosen = hand_.chosenMarks(); !chosen.empty()) {
         const Rect frame = marks::frameOf(chosen.front());
@@ -468,7 +477,7 @@ void DrawWindow::endWriting() {
 
 // ---- taking something away
 
-std::optional<Blur> DrawWindow::blurAt(double x, double y) const {
+std::optional<Blur> DrawWindow::blurInFront(double x, double y) const {
     const Sheet& sheet = drawing_.now();
     const auto found = pieceAt(sheet, x, y, reachOf(false));
     const auto* const blur = found ? std::get_if<Blur>(&sheet.pieces[*found]) : nullptr;

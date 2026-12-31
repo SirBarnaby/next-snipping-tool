@@ -67,6 +67,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
                   HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
       <Grid x:Name="Shown" HorizontalAlignment="Center" VerticalAlignment="Center">
         <Canvas x:Name="Sheet" HorizontalAlignment="Left" VerticalAlignment="Top">
+          <Canvas x:Name="Beside"/>
           <Canvas x:Name="Paper">
             <Image x:Name="Picture" Stretch="Fill"/>
             <InkCanvas x:Name="Ink"/>

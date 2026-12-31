@@ -196,9 +196,13 @@ bool DrawLife::hear(const link::Message& message) {
                 target_.clear();  // it is there, and from now on it is the file of this snip
             }
             problem_.reset();  // also when the app has tried again by itself
+            hasFailed_ = false;
             return true;
         case What::GifCopied:
-            if (const auto sheet = answeredSheet(What::CopyGif); sheet && saved_.place.empty()) {
+            if (!message.saved.place.empty()) {
+                saved_ = message.saved;  // it has got there meanwhile, without what was drawn
+            }
+            if (const auto sheet = answeredSheet(What::CopyGif); sheet && saved_.place.empty() && !goesIntoFolder()) {
                 // The clipboard is all that this snip was ever for, so nothing is left to ask.
                 drawing_.saved(*sheet);
             }
@@ -210,6 +214,7 @@ bool DrawLife::hear(const link::Message& message) {
                 return true;
             }
             target_.clear();  // so that Save asks for another one
+            hasFailed_ = true;
             problem_ = {.what = Trouble::CouldNotSave, .why = message.why};
             if (message.isLost) {
                 (void)answeredSheet(What::SaveGif);  // the drawing is only here
