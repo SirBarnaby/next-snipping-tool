@@ -32,7 +32,9 @@ SettingBoxes::SettingBoxes(const xaml::FrameworkElement& content, const controls
     for (const SettingPart& part : settingParts()) {
         const std::wstring name = part.name;
         const SettingWords words = wordsOf(part.setting);
-        editor::part<xaml::Controls::TextBlock>(content_, name + L"Label").Text(text(words.label));
+        if (const auto label = content_.FindName(name + L"Label").try_as<xaml::Controls::TextBlock>()) {  // width and height share one
+            label.Text(text(words.label));
+        }
         Row row{.part = &part};
         if (part.kind == SettingKind::List) {
             row.list = editor::part<xaml::Controls::ComboBox>(content_, name);
