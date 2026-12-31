@@ -1,6 +1,7 @@
 // The window that turns the card while it is pressed. It never reaches the screen here.
 
 #include "Check.h"
+#include "OnWindows.h"
 #include "Printed.h"
 #include "ui/SwayWindow.h"
 
@@ -168,7 +169,23 @@ void leaves() {
     handleMessages(400ms);
     CHECK(!tested.sway.isShown() && (tested.heard == std::vector<std::string>{"no card"}));
 
+    // Clicks go to whatever lies there as soon as the card is gone, which may be a window of another program.
+    tested.sway.leave(card());
+    const auto letsThrough = [&] { return (GetWindowLongPtrW(tested.sway.window(), GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_LAYERED)) == (WS_EX_TRANSPARENT | WS_EX_LAYERED); };
+    CHECK(!letsThrough());
+    tested.heard.clear();
+    CHECK(test::waitFor([&] { return !tested.heard.empty(); }, test::handleMessages) && letsThrough());
+    handleMessages(500ms);
+
+    // Something ends it before the card is gone, and then the card has to hear of that.
+    tested.heard.clear();
+    tested.sway.leave(card());
+    tested.sway.end();
+    CHECK(!tested.sway.isShown() && (tested.heard == std::vector<std::string>{"card"}));
+
     // After a press that is still being answered
+    tested.sway.getReady();
+    handleMessages(100ms);
     tested.heard.clear();
     tested.sway.press(card(), {20, 20});
     handleMessages(150ms);
@@ -177,6 +194,26 @@ void leaves() {
     CHECK((tested.heard == std::vector<std::string>{"no card", "no card"}));
     handleMessages(500ms);
     CHECK(!tested.sway.isShown() && tested.heard.back() == "no card");
+}
+
+// There can be another screen beside it.
+void endsWhereItsScreenDoes() {
+    Tested tested;
+    SwayWindow::Card one = card();
+    one.edge = Place.right + 4;
+    tested.sway.press(one, {Width / 2, Height / 2});
+    const auto right = [&] {
+        RECT place{};
+        GetWindowRect(tested.sway.window(), &place);
+        return static_cast<int>(place.right);
+    };
+    CHECK(right() == one.edge);
+    tested.sway.moveTo(Place.moved(100, 0));
+    CHECK(right() == one.edge);
+    tested.sway.moveTo(Place.moved(1000, 0));  // all of it is beyond
+    CHECK(tested.sway.isShown());
+    tested.sway.moveTo(Place.moved(-100, 0));
+    CHECK(right() > Place.right - 100 && right() < one.edge);
 }
 
 }  // namespace
@@ -188,5 +225,6 @@ int main() {
     saysHowQuickItIs();
     comesBack();
     leaves();
+    endsWhereItsScreenDoes();
     return test::checkResult();
 }

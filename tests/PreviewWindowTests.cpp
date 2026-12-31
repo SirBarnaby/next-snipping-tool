@@ -655,18 +655,60 @@ void swaysWhenPressed() {
     tested.send(WM_LBUTTONUP, corner);
 }
 
+// The card and its picture that sways, with what comes in between
+void leavesNothingBehind() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    tested.setMoving(true);
+    const Card card = seriesCard();
+    const auto isGone = [&] { return !window.sway().isShown() && !IsWindowVisible(window.window()); };
+
+    // It comes up and has to step aside in the same moment, since its snip is open for drawing. Nobody sees it.
+    window.show(card, picture(), Snipped);
+    window.setAside(true);
+    CHECK(isGone());
+    window.setAside(false);
+    handleMessages(600ms);
+
+    // It leaves, and is told once more what is on it, before its picture lies over it for certain.
+    window.setAside(true);
+    CHECK(window.sway().isLeaving());
+    window.show(card, nullptr, {});
+    window.setAside(true);
+    CHECK(window.sway().isLeaving());
+    CHECK(test::waitFor(isGone, test::handleMessages));
+    window.setAside(false);
+    handleMessages(600ms);
+
+    // Or it says something else by then, which nobody is to see either.
+    window.setAside(true);
+    Card other = card;
+    other.lines.emplace_back(L"Something new");
+    window.show(other, nullptr, {});
+    CHECK(isGone());
+    window.setAside(false);
+    handleMessages(600ms);
+
+    // The next one has no picture, and comes while this one is still on its way out.
+    window.hide();
+    CHECK(IsWindowVisible(window.window()) && window.picture());
+    window.show(noticeCard(Text::CouldNotCopySnip, std::nullopt), nullptr, {});
+    CHECK(!window.picture() && window.layout().picture.empty());
+}
+
+bool isAbove(HWND upper, HWND lower) {
+    HWND below = upper;
+    while (below && below != lower) {
+        below = GetWindow(below, GW_HWNDNEXT);
+    }
+    return below != nullptr;
+}
+
 // A menu can reach over the card, its own one always does.
 void staysBelowWhatOpensOverIt() {
     Tested tested;
     PreviewWindow& window = tested.window;
     Tested other;  // stands for the menu, which is above everything too
-    const auto isAbove = [](HWND upper, HWND lower) {
-        HWND below = upper;
-        while (below && below != lower) {
-            below = GetWindow(below, GW_HWNDNEXT);
-        }
-        return below != nullptr;
-    };
     const auto isCovered = [&] { return isAbove(other.window.window(), window.window()); };
     window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
     other.window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
@@ -676,6 +718,25 @@ void staysBelowWhatOpensOverIt() {
     CHECK(isCovered());
     window.show(seriesCard(), plain(0xFF803020, 300, 100), Snipped);
     window.setPicture(plain(0xFF803020, 100, 100));
+    CHECK(isCovered());
+    // Nor does its picture come up over that while it is pressed.
+    tested.setMoving(true);
+    tested.point();
+    tested.send(WM_LBUTTONDOWN, Tested::middle(window.layout().picture));
+    CHECK(window.sway().isShown() && isAbove(other.window.window(), window.sway().window()) && isAbove(window.sway().window(), window.window()));
+    // Pushed to the right it ends where its screen does.
+    const HMONITOR screen = MonitorFromWindow(window.window(), MONITOR_DEFAULTTONEAREST);
+    MONITORINFO about{};
+    about.cbSize = sizeof about;
+    GetMonitorInfoW(screen, &about);
+    const Point start = Tested::middle(window.layout().picture);
+    tested.send(WM_MOUSEMOVE, {start.x + 60, start.y});
+    RECT swaying{};
+    GetWindowRect(window.sway().window(), &swaying);
+    CHECK(swaying.right == about.rcWork.right && swaying.left < swaying.right);
+    tested.send(WM_LBUTTONUP, start);
+    handleMessages(600ms);
+    tested.setMoving(false);
     CHECK(isCovered());
     // With the next snip it comes up anew.
     window.setSnipping(true);
@@ -945,6 +1006,7 @@ int main() {
     fadesItsStrips();
     slidesInAndOut();
     swaysWhenPressed();
+    leavesNothingBehind();
     staysBelowWhatOpensOverIt();
     keepsClearOfTheRecordingBar();
     showsAGif();

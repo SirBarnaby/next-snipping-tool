@@ -41,4 +41,20 @@ Owned<HWND, DestroyWindow> makePictureWindow(const Rect& place, bool unseen) {
     return window;
 }
 
+HWND above(HWND window) noexcept {
+    HWND const next = GetWindow(window, GW_HWNDPREV);
+    return next && (GetWindowLongPtrW(next, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 ? next : HWND_TOPMOST;
+}
+
+void putBehind(HWND picture, HWND other) noexcept {
+    SetWindowPos(picture, other, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void putRightAbove(HWND picture, HWND window) noexcept {
+    // Mostly that is only the picture itself, which is new, and then it is right.
+    if (HWND const next = above(window); next != picture) {
+        putBehind(picture, next);
+    }
+}
+
 }  // namespace snip::ui

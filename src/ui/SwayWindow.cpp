@@ -2,8 +2,10 @@
 
 #include "theme/Look.h"
 #include "ui/PictureWindow.h"
+#include "win/ClickThrough.h"
 #include "win/Clock.h"
 
+#include <algorithm>
 #include <system_error>
 #include <utility>
 
@@ -17,13 +19,20 @@ constexpr int Room = 12;  // around the card at 100%. The corner that comes near
 
 SwayWindow::Shown::Shown(const graphics::Device& device, const Card& card, bool unseen)
     : place(card.place),
+      edge(card.edge),
       room(look::scaled(Room, card.dpi)),
       distance(look::scaled(static_cast<int>(motion::card::SeenFrom), card.dpi)),
-      window(makePictureWindow(card.place.grown(room), unseen)),
+      window(makePictureWindow(area(), unseen)),
       all(device, window.get()) {
     all.add(turned);
     all.add(picture, turned);
     all.setSmooth(picture, true);
+}
+
+Rect SwayWindow::Shown::area() const {
+    Rect area = place.grown(room);
+    area.right = std::clamp(edge, area.left, area.right);
+    return area;
 }
 
 SwayWindow::SwayWindow(ShowCard showCard, bool unseen)
@@ -62,6 +71,9 @@ bool SwayWindow::comeUp(const Card& card) {
         shown_.emplace(device, card, isUnseen_);
         draw(card.picture);
         shown_->all.show();
+        if (card.window) {
+            putRightAbove(shown_->window.get(), card.window);
+        }
         ShowWindow(shown_->window.get(), SW_SHOWNOACTIVATE);
         eachRedraw_.start();
     });
@@ -109,12 +121,18 @@ void SwayWindow::leave(const Card& card) {
     // Otherwise the card would look out from behind it, so it waits until that is gone.
     if (stage_ == Stage::Alone) {
         showCard_(false);
-        go(sway_.leave(now()));
+        goOff();
     }
 }
 
+void SwayWindow::goOff() {
+    letMouseThrough(shown_->window.get(), true);  // to anyone's window, since the card is gone from below it
+    go(sway_.leave(now()));
+}
+
 void SwayWindow::end() {
-    if (shown_ && stage_ == Stage::Alone) {
+    // One that leaves may still have the card under it, and somebody has to take that away.
+    if (shown_ && (stage_ == Stage::Alone || isLeaving_)) {
         showCard_(true);
     }
     goAway();
@@ -141,7 +159,7 @@ void SwayWindow::setPicture(const Image& picture) {
 void SwayWindow::moveTo(const Rect& place) {
     if (shown_ && shown_->place != place) {
         shown_->place = place;
-        const Rect all = place.grown(shown_->room);
+        const Rect all = shown_->area();
         SetWindowPos(shown_->window.get(), nullptr, all.left, all.top, all.width(), all.height(), SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
@@ -154,7 +172,7 @@ void SwayWindow::redrawn() {
                 enter(Stage::Alone);
                 showCard_(false);
                 if (isLeaving_) {
-                    go(sway_.leave(now()));
+                    goOff();
                 }
             }
             return;

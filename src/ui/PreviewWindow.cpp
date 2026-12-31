@@ -89,14 +89,20 @@ PreviewWindow::~PreviewWindow() {
 void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const Rect& snipped) {
     if (isLeaving()) {
         stopSliding();
+        if (!picture) {  // then this one has none, and nothing of the last one belongs on it
+            forgetPicture();
+        }
     }
-    if (picture || sway_.isLeaving()) {
+    if (picture) {
         sway_.end();
     }
     // Its time starts again only if there is something new to read or to see.
     const bool isNews = picture || !stay_.isOpen() || card.lines != card_.lines || card.staysOpen != card_.staysOpen;
     if (!isNews && card == card_) {
         return;
+    }
+    if (sway_.isLeaving()) {
+        sway_.end();
     }
     const bool isAboutTheSame = stay_.isOpen() && !picture && hasSameButtons(card, card_);
     // Not if it comes back after it has stepped aside. Whoever closes the editor with the keyboard still has
@@ -166,9 +172,16 @@ void PreviewWindow::goAtOnce() {
     stay_.setPointedAt(now(), isHeld_);
     sway_.end();
     refresh();
-    // What was snipped is nobody's business any more, and takes memory.
+    forgetPicture();
+}
+
+// What was snipped is nobody's business any more, and takes memory.
+void PreviewWindow::forgetPicture() {
     picture_.reset();
     bitmap_.Reset();
+    faceAtRest_.Reset();
+    gifName_.clear();
+    standsStill_ = false;
 }
 
 void PreviewWindow::hide() {
@@ -313,7 +326,7 @@ void PreviewWindow::setAside(bool aside) {
     }
     if (!aside) {
         sway_.end();
-    } else if (look_.animations && wasVisible) {
+    } else if (look_.animations && wasVisible && !way_) {  // or it was only just on its way in, and nobody has seen it
         sway_.leave(drawn());
     }
     refresh();
@@ -419,7 +432,8 @@ void PreviewWindow::refresh() {
         // It goes above everything only as it comes up. Later it would cover a menu that is open over it.
         const bool comesUp = !IsWindowVisible(window_);
         const bool isAway = !comesUp && (way_ || GetCapture() == window_);  // from its place, and stays there for now
-        const int right = isAway ? offset() : 0;
+        // It can be on another screen from now on, so one that slides is asked how far it has come, and not where it is.
+        const int right = !isAway ? 0 : way_ ? static_cast<int>(std::lround(way_->at(snip::now()))) : offset();
         if (comesUp) {
             endFade();
         }
@@ -480,7 +494,8 @@ void PreviewWindow::paint() {
 SwayWindow::Card PreviewWindow::drawn() {
     RECT place{};
     GetWindowRect(window_, &place);
-    SwayWindow::Card card{.picture = {}, .place = {place.left, place.top, place.right, place.bottom}, .dpi = dpi_};
+    SwayWindow::Card card{
+        .picture = {}, .place = {place.left, place.top, place.right, place.bottom}, .dpi = dpi_, .edge = edge_, .window = window_};
     const Bitmap bitmap(card.place.width(), card.place.height());
     const Owned<HDC, DeleteDC> device(CreateCompatibleDC(nullptr));
     HGDIOBJ const before = SelectObject(device.get(), bitmap.handle.get());

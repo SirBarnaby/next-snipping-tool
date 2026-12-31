@@ -16,6 +16,12 @@ namespace snip::ui {
 // screen.
 [[nodiscard]] Owned<HWND, DestroyWindow> makePictureWindow(const Rect& place, bool unseen);
 
+// The window right above another one, or HWND_TOPMOST if there is none that anything can be put behind.
+[[nodiscard]] HWND above(HWND window) noexcept;
+void putBehind(HWND picture, HWND other) noexcept;
+// What lies over that window lies over its picture too then.
+void putRightAbove(HWND picture, HWND window) noexcept;
+
 inline constexpr int UntilSeen = 2;  // redraws until what was shown is on the screen for certain
 // Somebody has pressed already, and then it goes without rather than late.
 inline constexpr std::chrono::milliseconds LongestWaitForChip{100};

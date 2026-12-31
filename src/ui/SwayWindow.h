@@ -10,6 +10,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <limits>
 #include <optional>
 
 namespace snip::ui {
@@ -37,6 +38,8 @@ public:
         Image picture;
         Rect place;  // on the desktop
         unsigned dpi = 96;
+        int edge = std::numeric_limits<int>::max();  // of its screen at the right. Beyond that nothing of it shows
+        HWND window = nullptr;                       // its own, which the picture lies right above
     };
     void press(const Card& card, Point at);  // `at` is from its corner
     void letGo();
@@ -57,9 +60,11 @@ public:
 private:
     struct Shown {
         Shown(const graphics::Device& device, const Card& card, bool unseen);
+        [[nodiscard]] Rect area() const;  // of the window
 
         Rect place;  // of the card
-        int room;    // around it, for what comes nearer than it lies
+        int edge;
+        int room;  // around it, for what comes nearer than it lies
         double distance;
         Owned<HWND, DestroyWindow> window;
         graphics::Composition all;
@@ -78,6 +83,7 @@ private:
     bool comeUp(const Card& card);
     void draw(const Image& picture);
     void enter(Stage stage) noexcept;
+    void goOff();  // it leaves, and nothing but this is to be seen any more
     void go(const CardMotion& motion);
     void redrawn();
     void goAway();

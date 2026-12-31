@@ -11,20 +11,6 @@
 
 namespace snip::ui {
 
-namespace {
-
-// The window right above another one, or the top if there is none that anything can be put behind.
-HWND above(HWND window) {
-    HWND const next = GetWindow(window, GW_HWNDPREV);
-    return next && (GetWindowLongPtrW(next, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 ? next : HWND_TOPMOST;
-}
-
-void putBehind(HWND window, HWND other) {
-    SetWindowPos(window, other, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-}
-
-}  // namespace
-
 LeavingPins::Leaving::Leaving(std::unique_ptr<PinWindow> closed, const graphics::Device& device, bool unseen)
     : pin(std::move(closed)),
       seen(pin->seen()),
@@ -45,10 +31,7 @@ LeavingPins::Leaving::Leaving(std::unique_ptr<PinWindow> closed, const graphics:
     }
     all.show();
     letMouseThrough(window.get(), true);
-    // Not above anything that lies over the pin. Mostly that is only this new window itself, and then it is right.
-    if (HWND const next = above(pin->window()); next != window.get()) {
-        putBehind(window.get(), next);
-    }
+    putRightAbove(window.get(), pin->window());
     ShowWindow(window.get(), SW_SHOWNOACTIVATE);
 }
 

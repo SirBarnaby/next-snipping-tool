@@ -115,6 +115,7 @@ private:
     void endFade();  // wherever it was
     void close();
     void goAtOnce();
+    void forgetPicture();
     [[nodiscard]] int offset() const;  // to the right of its place, where it is now
     [[nodiscard]] Point onDesktop(Point at) const;
 
