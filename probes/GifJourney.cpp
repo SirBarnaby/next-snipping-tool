@@ -596,25 +596,7 @@ bool checkHidden(GifFrames& gif) {
     return expect(readableClocks(gif) == 0, "and the clock can't be read in any") && isStill;
 }
 
-// Lists of Windows' controls can have a window of their own.
-std::optional<Reader::Part> inAnyList(const Editor& editor, const std::wstring& begins) {
-    std::optional<Reader::Part> found;
-    waitUntil([&] {
-        std::vector<HWND> windows{editor.window};
-        for (HWND list = nullptr; (list = FindWindowExW(nullptr, list, L"Xaml_WindowedPopupClass", nullptr)) != nullptr;) {
-            windows.push_back(list);
-        }
-        for (const HWND window : windows) {
-            for (const CONTROLTYPEID kind : {UIA_MenuItemControlTypeId, UIA_ListItemControlTypeId}) {
-                if (const auto parts = editor.journey.reader.all(window, kind, begins); !found && !parts.empty()) {
-                    found = parts.front();
-                }
-            }
-        }
-        return found.has_value();
-    }, 4000);
-    return found;
-}
+std::optional<Reader::Part> inAnyList(const Editor& editor, const std::wstring& begins) { return probe::inAnyList(editor.journey.reader, editor.window, begins); }
 
 // A click into the box, and then what is typed there.
 void typeInto(const Editor& editor, const wchar_t* box, const wchar_t* words) {

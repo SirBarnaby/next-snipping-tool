@@ -34,6 +34,8 @@ public:
         std::function<void(const std::vector<MarkId>& ids)> remove;
         std::function<MarkId()> newId;
         std::function<Mark(Mark mark)> measured;  // words, with the room that they take
+        // Something that is no mark lies over it there, so nobody can take hold of it. May be left out.
+        std::function<bool(MarkId id, double x, double y)> isHidden = {};
     };
 
     explicit MarkHand(Doors doors);
@@ -93,6 +95,10 @@ public:
 private:
     [[nodiscard]] bool isChosen(MarkId id) const noexcept;
     [[nodiscard]] std::optional<Grip> gripOf(const Marks& all, double x, double y, double reach) const;
+    // The one in front that shows there, as a place in the list.
+    [[nodiscard]] std::optional<std::size_t> under(const Marks& marks, double x, double y, double reach) const;
+    // Whether the tool takes hold of any such mark, and not only of those that are chosen.
+    [[nodiscard]] bool takes(const Mark& mark) const noexcept;
     void begin(const InkSpot& at);
     void drag(int right, int down, bool isEven);
     void finish(bool isClick);

@@ -105,6 +105,15 @@ void MarkHand::use(Tool tool) {
 
 bool MarkHand::isChosen(MarkId id) const noexcept { return std::ranges::find(chosen_, id) != chosen_.end(); }
 
+std::optional<std::size_t> MarkHand::under(const Marks& marks, double x, double y, double reach) const {
+    const auto found = markAt(marks, x, y, reach);
+    return found && doors_.isHidden && doors_.isHidden(marks[*found].id, x, y) ? std::nullopt : found;
+}
+
+bool MarkHand::takes(const Mark& mark) const noexcept {
+    return tool_ == Tool::Choose || (tool_ == Tool::Words && std::holds_alternative<Words>(mark.what));
+}
+
 // A handle of the one that is chosen, or a place where any of the chosen ones is painted.
 std::optional<Grip> MarkHand::gripOf(const Marks& all, double x, double y, double reach) const {
     if (drawsByHand(tool_)) {
@@ -117,14 +126,16 @@ std::optional<Grip> MarkHand::gripOf(const Marks& all, double x, double y, doubl
             return handle;
         }
     }
-    return markAt(mine, x, y, reach) ? std::optional(Grip::Whole) : std::nullopt;
+    return under(mine, x, y, reach) ? std::optional(Grip::Whole) : std::nullopt;
 }
 
 std::optional<Grip> MarkHand::gripAt(double x, double y, double reach) const {
     const Marks all = doors_.marks();
-    const auto grip = gripOf(all, x, y, reach);
-    const bool isOverOne = tool_ == Tool::Choose && markAt(all, x, y, reach);
-    return grip || !isOverOne ? grip : std::optional(Grip::Whole);
+    if (const auto grip = gripOf(all, x, y, reach)) {
+        return grip;
+    }
+    const auto there = under(all, x, y, reach);
+    return there && takes(all[*there]) ? std::optional(Grip::Whole) : std::nullopt;
 }
 
 void MarkHand::press(const InkSpot& at, double pixel, double reach, bool extends) {
@@ -139,13 +150,14 @@ void MarkHand::press(const InkSpot& at, double pixel, double reach, bool extends
     if (!extends) {
         grip_ = gripOf(all, at.x, at.y, reach);
     }
-    if (!grip_ && tool_ == Tool::Choose) {
-        const auto under = markAt(all, at.x, at.y, reach);
-        if (!under && !extends) {
+    if (!grip_) {
+        const auto there = under(all, at.x, at.y, reach);
+        const bool isTaken = there && takes(all[*there]);
+        if (!isTaken && !extends) {
             letGo();
         }
-        if (under) {
-            const MarkId id = all[*under].id;
+        if (isTaken) {
+            const MarkId id = all[*there].id;
             if (!extends) {
                 chosen_ = {id};
             } else if (isChosen(id)) {
@@ -159,7 +171,6 @@ void MarkHand::press(const InkSpot& at, double pixel, double reach, bool extends
     if (grip_) {
         before_ = chosenMarks();
     } else if (tool_ != Tool::Choose) {
-        letGo();
         begin(at);
     }
 }
@@ -261,8 +272,8 @@ void MarkHand::finish(bool isClick) {
             std::erase(chosen_, *leaves_);
         } else if (isClick && !extends_ && grip_ == Grip::Whole) {
             const Marks mine = chosenMarks();  // of several only this one
-            if (const auto under = markAt(mine, at_.x, at_.y, reach_)) {
-                chosen_ = {mine[*under].id};
+            if (const auto there = under(mine, at_.x, at_.y, reach_)) {
+                chosen_ = {mine[*there].id};
             }
         }
         return;
@@ -279,8 +290,8 @@ void MarkHand::finish(bool isClick) {
     }
     if (isClick && shapeOf(tool_)) {
         const Marks all = doors_.marks();
-        if (const auto under = markAt(all, at_.x, at_.y, reach_)) {
-            chosen_ = {all[*under].id};
+        if (const auto there = under(all, at_.x, at_.y, reach_)) {
+            chosen_ = {all[*there].id};
         }
         return;
     }
@@ -297,11 +308,11 @@ void MarkHand::finish(bool isClick) {
 
 bool MarkHand::write(double x, double y, double reach) {
     const Marks all = doors_.marks();
-    const auto under = markAt(all, x, y, reach);
-    if (!under || !std::holds_alternative<Words>(all[*under].what)) {
+    const auto there = under(all, x, y, reach);
+    if (!there || !std::holds_alternative<Words>(all[*there].what)) {
         return false;
     }
-    writing_ = all[*under];
+    writing_ = all[*there];
     chosen_ = {writing_->id};
     return true;
 }
@@ -362,13 +373,7 @@ void MarkHand::restyleWriting(const Style& style) {
 
 // ---- Those that are chosen ----
 
-std::vector<MarkId> MarkHand::chosen() const {
-    std::vector<MarkId> ids;
-    for (const Mark& mark : chosenMarks()) {
-        ids.push_back(mark.id);
-    }
-    return ids;
-}
+std::vector<MarkId> MarkHand::chosen() const { return idsOf(chosenMarks()); }
 
 Marks MarkHand::chosenMarks() const {
     if (chosen_.empty()) {

@@ -88,14 +88,6 @@ GifWords gifWords(const Clip& clip, std::uint64_t bytes, wchar_t decimalPoint) {
             .name = text(Text::FinishedGifName, {width, height, frames, seconds, size})};
 }
 
-std::wstring markName(const marks::Mark& mark, const std::wstring& kind) {
-    const Rect frame = frameOf(mark);
-    const auto* const words = std::get_if<marks::Words>(&mark.what);
-    const auto* const step = std::get_if<marks::Step>(&mark.what);
-    const std::wstring what = words ? words->text : step ? std::to_wstring(step->number) : std::wstring{};
-    return text(Text::MarkName, {what.empty() ? kind : text(Text::MarkAndWords, {kind, what}), std::to_wstring(frame.left), std::to_wstring(frame.top)});
-}
-
 std::wstring recordedSizeWords(std::uint64_t bytes, std::uint64_t recorded, wchar_t decimalPoint) {
     const std::wstring before = sizeWords(recorded, decimalPoint);
     return before == sizeWords(bytes, decimalPoint) ? std::wstring{} : text(Text::SizeAsRecorded, {before});

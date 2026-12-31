@@ -88,11 +88,11 @@ add_library(snip_core STATIC
   src/core/WaitingNote.cpp
   src/draw/DrawLife.cpp
   src/draw/Drawing.cpp
-  src/draw/Marks.cpp
   src/link/Message.cpp
   src/marks/Grip.cpp
   src/marks/Mark.cpp
   src/marks/MarkHand.cpp
+  src/marks/MarkName.cpp
   src/marks/MarkPicture.cpp
   src/settings/PageRows.cpp
   src/text/Text.cpp
@@ -177,7 +177,7 @@ if(MSVC)
   endfunction()
 
   # What a person puts on a snip or a GIF, painted, and over it while it is being made.
-  add_library(snip_marks STATIC src/marks/MarkLayer.cpp src/marks/MarkPainter.cpp)
+  add_library(snip_marks STATIC src/marks/InkStrokes.cpp src/marks/MarkLayer.cpp src/marks/MarkPainter.cpp)
   target_link_libraries(snip_marks PUBLIC snip_controls snip_ui d2d1 d3d11 dxgi ole32 windowsapp)
   target_precompile_headers(snip_marks PRIVATE src/controls/Xaml.h)
 
@@ -188,8 +188,8 @@ if(MSVC)
   target_compile_definitions(snip_settings_window PUBLIC SNIP_VERSION="${PROJECT_VERSION}")
 
   # The window for drawing on a snip. It runs in a process of its own too.
-  add_library(snip_draw STATIC src/draw/DrawTools.cpp src/draw/DrawWindow.cpp src/draw/InkPicture.cpp)
-  target_link_libraries(snip_draw PUBLIC snip_controls snip_ui d2d1 d3d11 dxgi)
+  add_library(snip_draw STATIC src/draw/DrawTools.cpp src/draw/DrawWindow.cpp src/draw/SheetPainter.cpp)
+  target_link_libraries(snip_draw PUBLIC snip_marks)
   target_precompile_headers(snip_draw PRIVATE src/controls/Xaml.h)
 
   # The shortcut and the keys while an area is chosen.

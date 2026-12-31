@@ -72,6 +72,26 @@ void lay(std::span<std::byte> pixels, std::uint32_t color, bool isHighlighter) n
     }
 }
 
+// With their alpha, which is 255 where nothing shows through.
+void laySeeThrough(std::span<std::byte> pixels, std::uint32_t color, bool isHighlighter) noexcept {
+    const std::uint32_t cover = color >> 24;
+    for (std::size_t i = 0; i < pixels.size(); i += Image::BytesPerPixel) {
+        std::byte* const pixel = &pixels[i];
+        const auto alpha = std::to_integer<std::uint32_t>(pixel[3]);
+        const auto mixed = [&](std::uint32_t below, std::uint32_t above) { return static_cast<std::byte>(divided(below * (255 - cover) + above * cover)); };
+        if (isHighlighter) {
+            for (int channel = 0; channel < 3; ++channel) {
+                const auto below = std::to_integer<std::uint32_t>(pixel[channel]);
+                const std::uint32_t most = color >> (channel * 8) & 0xFF;
+                pixel[channel] = mixed(below, std::min(below, divided(most * alpha)) + divided(most * (255 - alpha)));
+            }
+        } else {
+            over(pixel, color);
+        }
+        pixel[3] = mixed(alpha, 255);
+    }
+}
+
 }  // namespace
 
 MarkPicture::MarkPicture(Point at, const Image& painted, std::optional<std::uint32_t> highlighter) : isHighlighter_(highlighter.has_value()) {
@@ -114,7 +134,11 @@ MarkPicture::MarkPicture(const Rect& place, bool isHighlighter, std::vector<std:
     }
 }
 
-void MarkPicture::draw(Image& picture, Point origin, const Rect& part) const {
+void MarkPicture::draw(Image& picture, Point origin, const Rect& part) const { draw(picture, origin, part, lay); }
+
+void MarkPicture::drawSeeThrough(Image& picture, Point origin, const Rect& part) const { draw(picture, origin, part, laySeeThrough); }
+
+void MarkPicture::draw(Image& picture, Point origin, const Rect& part, Lay how) const {
     const Rect wanted = place_.intersected(part).intersected(picture.whole().moved(origin.x, origin.y));
     for (int y = wanted.top; y < wanted.bottom; ++y) {
         const auto row = picture.row(static_cast<std::uint32_t>(y - origin.y));
@@ -124,7 +148,7 @@ void MarkPicture::draw(Image& picture, Point origin, const Rect& part) const {
             const int left = std::max(place_.left + run.left, wanted.left) - origin.x;
             const int right = std::min(place_.left + run.left + run.width, wanted.right) - origin.x;
             if (left < right) {
-                lay(row.subspan(static_cast<std::size_t>(left) * Image::BytesPerPixel, static_cast<std::size_t>(right - left) * Image::BytesPerPixel), run.color,
+                how(row.subspan(static_cast<std::size_t>(left) * Image::BytesPerPixel, static_cast<std::size_t>(right - left) * Image::BytesPerPixel), run.color,
                     isHighlighter_);
             }
         }

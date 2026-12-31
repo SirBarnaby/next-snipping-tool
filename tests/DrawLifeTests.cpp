@@ -43,7 +43,7 @@ struct Tested {
                 .askToSave = [this] { ++questions; },
                 .end = [this] { ++ends; }}) {}
 
-    void stroke() { drawing.add(std::array{++strokes}); }
+    void stroke() { drawing.put({{.id = drawing.newId(), .what = marks::Shape{.to = {10, 10}}}}); }
     void answer(What what, SaveFailure why = {}, bool isCopy = false, bool isLost = false) {
         CHECK(life.hear({.what = what, .recording = Snip, .isSnip = true, .why = why, .isCopy = isCopy, .isLost = isLost,
                          .saved = {.place = L"D:\\Work\\b.png", .stamp = 6}}));
@@ -57,7 +57,6 @@ struct Tested {
     int starts = 0;
     int questions = 0;
     int ends = 0;
-    StrokeNumber strokes = 0;
     std::vector<std::wstring> removed;
     std::vector<Message> sent;
     std::optional<std::wstring> chosen = L"D:\\Work\\b.png";  // in Windows' own window for saving

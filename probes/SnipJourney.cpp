@@ -371,7 +371,7 @@ void closeDrawing() {
     sleepFor(1000);
 }
 
-// An arrow, a box, words and a blur, with the mouse and the keyboard, and then the eraser.
+// An arrow, a box, words and a blur, with the mouse and the keyboard. Then what is there is changed, and erased.
 void drawsOnOne(const Journey& journey) {
     const auto before = journey.filesIn(journey.saved).size();
     journey.take({300, 300, 900, 700});
@@ -464,19 +464,45 @@ void drawsOnOne(const Journey& journey) {
     }
     expect(kept < 200 && pixelOf(*drawn, 590, 390) == (colorAt(890, 690) & 0xFFFFFF), "the blurred place is another, and the rest is as it was");
 
-    choose(L"Eraser");
-    clickAt(on(90, 200));  // the words, which Windows' own eraser doesn't know
+    choose(L"Choose");
+    drag(on(260, 60), on(280, 80));  // the box, by its edge
     sleepFor(300);
-    clickAt(on(120, 60));  // the arrow, which it takes only if it is moved over it
+    tapWith({VK_LSHIFT}, VK_RIGHT);
+    sleepFor(300);
+    const auto moved = save();
+    expect(moved && redIn(*moved, {250, 30, 286, 150}) == 0 && std::abs(redIn(*moved, {280, 50, 460, 150}) - box) < 100,
+           "with Choose the box is dragged, and goes on with Shift and an arrow key");
+    glideTo(on(90, 200));
+    sendMouse(MOUSEEVENTF_RIGHTDOWN);
+    sleepFor(60);
+    sendMouse(MOUSEEVENTF_RIGHTUP);
+    const auto duplicate = inAnyList(journey.reader, window, L"Duplicate");
+    if (!duplicate) {
+        throw Missing("the menu of a mark doesn't come");
+    }
+    (void)snip::files::writeNew((journey.results / L"drawing with a menu.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
+    clickAt(middleOf(duplicate->place));
+    sleepFor(400);
+    const auto doubled = save();
+    expect(doubled && redIn(*doubled, {50, 170, 250, 250}) > words * 5 / 4, "a right-click offers Duplicate, and the words are there twice");
+    tap(VK_DELETE);
+    sleepFor(300);
+    const auto single = save();
+    expect(single && redIn(*single, {50, 170, 230, 230}) == words, "Delete takes the copy, which is chosen");
+
+    choose(L"Eraser");
+    clickAt(on(90, 200));  // the words
+    sleepFor(300);
+    clickAt(on(120, 60));  // the arrow
     sleepFor(500);
     const auto erased = save();
     expect(erased && redIn(*erased, {50, 170, 230, 230}) == 0, "the eraser takes the words");
-    expect(erased && redIn(*erased, {30, 40, 210, 80}) == 0 && redIn(*erased, {250, 30, 430, 130}) > 1500, "and the arrow, and leaves the box");
-    drag(on(340, 25), on(340, 60));  // over the edge of the box
+    expect(erased && redIn(*erased, {30, 40, 210, 80}) == 0 && redIn(*erased, {280, 50, 460, 150}) > 1500, "and the arrow, and leaves the box");
+    drag(on(370, 45), on(370, 80));  // over the edge of the box
     sleepFor(500);
     const auto rubbed = save();
-    expect(rubbed && redIn(*rubbed, {250, 30, 430, 130}) == 0, "rubbing over the box takes it too");
-    for (int i = 0; i < 10; ++i) {
+    expect(rubbed && redIn(*rubbed, {280, 50, 460, 150}) == 0, "rubbing over the box takes it too");
+    for (int i = 0; i < 16; ++i) {
         tapWith({VK_LCONTROL}, 'Z');
         sleepFor(120);
     }

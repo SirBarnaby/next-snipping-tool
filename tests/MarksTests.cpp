@@ -170,6 +170,26 @@ void highlights() {
     CHECK(colorAt(picture, 0, 0) == 0xFFFFFF7F);
 }
 
+void showsOnWhatIsSeeThrough() {
+    // Colors are multiplied by their alpha there. A mark covers it all the same.
+    const MarkPicture mark({0, 0}, filled(1, 1, 0xFFE81123));
+    Image picture(1, 1);
+    mark.drawSeeThrough(picture, {}, picture.whole());
+    CHECK(colorAt(picture, 0, 0) == 0xFFE81123);
+    const MarkPicture half({0, 0}, filled(1, 1, 0x80800000));
+    put(picture, 0, 0, 0);
+    half.drawSeeThrough(picture, {}, picture.whole());
+    CHECK(colorAt(picture, 0, 0) == 0x80800000);
+    // A highlighter is on white paper where there is nothing, and as usual where there is something.
+    const MarkPicture highlighter({0, 0}, filled(1, 1, 0xFF000000), 0xFFFF00);
+    put(picture, 0, 0, 0);
+    highlighter.drawSeeThrough(picture, {}, picture.whole());
+    CHECK(colorAt(picture, 0, 0) == 0xFFFFFF00);
+    put(picture, 0, 0, 0xFF3366CC);
+    highlighter.drawSeeThrough(picture, {}, picture.whole());
+    CHECK(colorAt(picture, 0, 0) == 0xFF336600);
+}
+
 void comesBackFromItsRuns() {
     Image painted(9, 3);
     put(painted, 2, 0, 0xFF112233);
@@ -196,6 +216,7 @@ int main() {
     isDragged();
     liesOverAPicture();
     highlights();
+    showsOnWhatIsSeeThrough();
     comesBackFromItsRuns();
     return test::checkResult();
 }

@@ -1,5 +1,6 @@
 #include "recorder/editor/window/PictureView.h"
 
+#include "marks/MarkName.h"
 #include "recorder/DecimalPoint.h"
 #include "recorder/editor/EditorWords.h"
 #include "recorder/editor/Magnified.h"
@@ -37,13 +38,6 @@ void placeAt(const xaml::FrameworkElement& element, const Box& box) {
 Rect rectOf(const Box& box) {
     return {static_cast<float>(box.left), static_cast<float>(box.top), static_cast<float>(box.width),
             static_cast<float>(box.height)};
-}
-
-// The usual pointer for a grip is the one for the same place of the crop frame. The ends of a line have none.
-void showGripCursor(marks::Grip grip) {
-    static_assert(static_cast<int>(marks::Grip::Whole) == static_cast<int>(CropGrip::Whole) &&
-                  static_cast<int>(marks::Grip::BottomRight) == static_cast<int>(CropGrip::BottomRight));
-    controls::showCropCursor(grip > marks::Grip::BottomRight ? CropGrip::Whole : static_cast<CropGrip>(grip));
 }
 
 bool isHeld(winrt::Windows::System::VirtualKeyModifiers keys, winrt::Windows::System::VirtualKeyModifiers key) { return (keys & key) == key; }
@@ -286,7 +280,7 @@ std::wstring PictureView::name() const {
     }
     const marks::Marks chosen = model_.marks().hand().chosenMarks();
     if (chosen.size() == 1) {
-        return markName(chosen.front(), model_.look(MarkDesk::toolOf(marks::toolOf(chosen.front()))).words);
+        return marks::nameOf(chosen.front());
     }
     const auto& frames = model_.clip().frames;
     return frameName(model_.current(), frames.size(), frames[model_.current()].delay, decimalPoint());
@@ -415,7 +409,7 @@ void PictureView::showMarkCursor(Point at, bool isFinger) {
         return;  // it stays what it was when the button went down
     }
     if (const auto grip = model_.isMarking() ? model_.marks().hand().gripAt(recorded.x, recorded.y, markReach(isFinger)) : std::nullopt) {
-        showGripCursor(*grip);
+        marks::showGripCursor(*grip);
     } else if (model_.tool() == Tool::Select) {
         controls::showCropCursor(std::nullopt);
     } else if (model_.tool() == Tool::Words) {

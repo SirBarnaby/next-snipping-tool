@@ -1,66 +1,107 @@
 #include "draw/Drawing.h"
 
+#include "marks/Grip.h"
+
 #include <algorithm>
 #include <iterator>
 #include <utility>
 
 namespace snip::draw {
+namespace {
 
-Sheet without(Sheet sheet, const Mark& mark) {
-    const auto last = std::ranges::find(sheet.marks.rbegin(), sheet.marks.rend(), mark);
-    if (last != sheet.marks.rend()) {
-        sheet.marks.erase(std::next(last).base());
-    }
-    return sheet;
+using marks::MarkId;
+
+bool isOneOf(const Piece& piece, std::span<const MarkId> ids) {
+    const auto* const mark = std::get_if<marks::Mark>(&piece);
+    return mark && std::ranges::find(ids, mark->id) != ids.end();
 }
 
-std::vector<Rect> blurredPlaces(const Sheet& sheet) {
+bool lies(const Blur& blur, double x, double y) noexcept {
+    return x >= blur.area.left && x < blur.area.right && y >= blur.area.top && y < blur.area.bottom;
+}
+
+}  // namespace
+
+marks::Marks marksOn(const Sheet& sheet) {
+    marks::Marks marks;
+    for (const Piece& piece : sheet.pieces) {
+        if (const auto* const mark = std::get_if<marks::Mark>(&piece)) {
+            marks.push_back(*mark);
+        }
+    }
+    return marks;
+}
+
+std::vector<Rect> blurredPlaces(std::span<const Piece> pieces) {
     std::vector<Rect> places;
-    for (const Mark& mark : sheet.marks) {
-        if (const auto* const blur = std::get_if<Blur>(&mark)) {
+    for (const Piece& piece : pieces) {
+        if (const auto* const blur = std::get_if<Blur>(&piece)) {
             places.push_back(blur->area);
         }
     }
     return places;
 }
 
-Layers layersOf(const Sheet& sheet, const std::function<Rect(const Mark& mark)>& boundsOf) {
-    Layers layers;
-    std::vector<Rect> later;
-    for (std::size_t i = sheet.marks.size(); i-- > 0;) {
-        const Mark& mark = sheet.marks[i];
-        const auto* const blur = std::get_if<Blur>(&mark);
-        const bool isHidden = !blur && !later.empty() &&
-                              std::ranges::any_of(later, [bounds = boundsOf(mark)](const Rect& area) { return !area.intersected(bounds).empty(); });
-        if (blur) {
-            later.push_back(blur->area);
+std::optional<std::size_t> pieceAt(const Sheet& sheet, double x, double y, double reach) {
+    for (std::size_t i = sheet.pieces.size(); i-- > 0;) {
+        const auto* const blur = std::get_if<Blur>(&sheet.pieces[i]);
+        if (blur ? lies(*blur, x, y) : isNear(std::get<marks::Mark>(sheet.pieces[i]), x, y, reach)) {
+            return i;
         }
-        (blur || isHidden ? layers.ground : std::holds_alternative<Words>(mark) ? layers.words : layers.strokes).push_back(i);
     }
-    for (auto* const each : {&layers.ground, &layers.strokes, &layers.words}) {
-        std::ranges::reverse(*each);
-    }
-    return layers;
+    return std::nullopt;
 }
 
-void Drawing::add(std::span<const StrokeNumber> strokes) {
+bool isHidden(const Sheet& sheet, MarkId id, double x, double y) {
+    const auto mark = std::ranges::find_if(sheet.pieces, [id](const Piece& each) { return isOneOf(each, std::span(&id, 1)); });
+    return std::any_of(mark, sheet.pieces.end(), [&](const Piece& each) {
+        const auto* const blur = std::get_if<Blur>(&each);
+        return blur && lies(*blur, x, y);
+    });
+}
+
+void Drawing::put(const marks::Marks& marks, Series series) {
+    std::vector<MarkId> ids = marks::idsOf(marks);
     Sheet next = now();
-    next.marks.insert(next.marks.end(), strokes.begin(), strokes.end());
+    for (const marks::Mark& mark : marks) {
+        const auto known = std::ranges::find_if(next.pieces, [&](const Piece& each) { return isOneOf(each, std::span(&mark.id, 1)); });
+        if (known == next.pieces.end()) {
+            next.pieces.emplace_back(mark);
+        } else {
+            *known = mark;
+        }
+    }
+    if (series != Series::None && series == series_ && ids == inSeries_ && !canRedo()) {
+        steps_.pop_back();  // the last one goes on
+        --current_;
+    }
+    if (change(std::move(next))) {
+        series_ = series;
+        inSeries_ = std::move(ids);
+    }
+}
+
+void Drawing::remove(std::span<const MarkId> ids) {
+    Sheet next = now();
+    std::erase_if(next.pieces, [ids](const Piece& each) { return isOneOf(each, ids); });
     change(std::move(next));
 }
 
-void Drawing::erase(std::span<const StrokeNumber> strokes) {
+void Drawing::remove(const Blur& blur) {
     Sheet next = now();
-    std::erase_if(next.marks, [&](const Mark& mark) {
-        const auto* const stroke = std::get_if<StrokeNumber>(&mark);
-        return stroke && std::ranges::find(strokes, *stroke) != strokes.end();
-    });
+    std::erase(next.pieces, Piece(blur));
     change(std::move(next));
 }
 
 void Drawing::eraseAll() {
     Sheet next = now();
-    std::erase_if(next.marks, [](const Mark& mark) { return !std::holds_alternative<Blur>(mark); });
+    std::erase_if(next.pieces, [](const Piece& each) { return !std::holds_alternative<Blur>(each); });
+    change(std::move(next));
+}
+
+void Drawing::reorder(std::span<const MarkId> ids, bool toFront) {
+    Sheet next = now();
+    std::ranges::stable_partition(next.pieces, [&](const Piece& each) { return isOneOf(each, ids) != toFront; });
     change(std::move(next));
 }
 
@@ -77,46 +118,30 @@ void Drawing::blur(const Rect& area, std::uint64_t chance) {
     const Rect inside = area.intersected(picture_);
     if (!inside.empty()) {
         Sheet next = now();
-        next.marks.emplace_back(Blur{.area = inside, .chance = chance});
+        next.pieces.emplace_back(Blur{.area = inside, .chance = chance});
         change(std::move(next));
     }
-}
-
-void Drawing::write(Words words) {
-    if (!words.text.empty()) {
-        Sheet next = now();
-        next.marks.emplace_back(std::move(words));
-        change(std::move(next));
-    }
-}
-
-void Drawing::remove(const Mark& mark) { change(without(now(), mark)); }
-
-void Drawing::rewrite(const Words& before, Words words) {
-    if (before == words) {
-        return;
-    }
-    Sheet next = without(now(), before);
-    if (!words.text.empty()) {
-        next.marks.emplace_back(std::move(words));
-    }
-    change(std::move(next));
 }
 
 void Drawing::undo() noexcept {
     current_ -= canUndo() ? 1 : 0;
+    series_ = Series::None;
 }
 
 void Drawing::redo() noexcept {
     current_ += canRedo() ? 1 : 0;
+    series_ = Series::None;
 }
 
-void Drawing::change(Sheet sheet) {
-    if (sheet != now()) {
-        steps_.resize(current_ + 1);
-        steps_.push_back(std::move(sheet));
-        ++current_;
+bool Drawing::change(Sheet sheet) {
+    series_ = Series::None;
+    if (sheet == now()) {
+        return false;
     }
+    steps_.resize(current_ + 1);
+    steps_.push_back(std::move(sheet));
+    ++current_;
+    return true;
 }
 
 }  // namespace snip::draw

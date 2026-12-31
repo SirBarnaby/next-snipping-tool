@@ -1,5 +1,6 @@
 #include "marks/MarkPainter.h"
 
+#include "marks/InkStrokes.h"
 #include "theme/Look.h"
 
 #include <d3d11.h>
@@ -15,17 +16,12 @@
 #include <vector>
 
 #include <winrt/Windows.Foundation.Collections.h>
-#include <winrt/Windows.Foundation.Numerics.h>
-#include <winrt/Windows.UI.Input.Inking.h>
 
 namespace snip::marks {
 namespace {
 
 using winrt::Windows::UI::Input::Inking::InkDrawingAttributes;
-using winrt::Windows::UI::Input::Inking::InkPoint;
 using winrt::Windows::UI::Input::Inking::InkStroke;
-using winrt::Windows::UI::Input::Inking::InkStrokeBuilder;
-using winrt::Windows::UI::Input::Inking::PenTipShape;
 
 constexpr std::uint32_t Black = 0x000000;
 
@@ -75,31 +71,6 @@ void fade(Image& image, int opacity) {
 }
 
 Rect grownBy(const Rect& rect, int by) noexcept { return {rect.left - by, rect.top - by, rect.right + by, rect.bottom + by}; }
-
-InkStroke strokeOf(const Ink& ink) {
-    const Pen& pen = ink.pen;
-    const bool isPencil = pen.kind == Pen::Kind::Pencil;
-    InkDrawingAttributes look = isPencil ? InkDrawingAttributes::CreateForPencil() : InkDrawingAttributes();
-    if (isPencil) {
-        look.PencilProperties().Opacity(pen.pencilOpacity);
-    } else {
-        look.PenTip(pen.isSquare ? PenTipShape::Rectangle : PenTipShape::Circle);
-        look.PenTipTransform({pen.tilt.across1, pen.tilt.across2, pen.tilt.down1, pen.tilt.down2, 0, 0});
-    }
-    look.Size({pen.width, pen.height});
-    look.FitToCurve(pen.isSmooth);
-    look.IgnorePressure(pen.ignoresPressure);
-    look.IgnoreTilt(pen.ignoresTilt);
-
-    const auto spots = winrt::single_threaded_vector<InkPoint>();
-    for (const InkSpot& spot : *ink.spots) {
-        spots.Append(InkPoint({spot.x, spot.y}, spot.pressure, spot.tiltX, spot.tiltY, spot.time));
-    }
-    InkStrokeBuilder builder;
-    builder.SetDefaultDrawingAttributes(look);
-    const Shift& to = ink.shift;
-    return builder.CreateStrokeFromInkPoints(spots, {to.acrossX, to.acrossY, to.downX, to.downY, to.byX, to.byY});
-}
 
 }  // namespace
 

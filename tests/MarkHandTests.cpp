@@ -219,6 +219,35 @@ void writes() {
     page.hand.endWriting(L"abcd");
     page.drag(static_cast<float>(page.frame(0).right), static_cast<float>(page.frame(0).bottom), 200, 148);
     CHECK(page.marks[0].style.width == 48 && std::get<Words>(page.marks[0].what).taken.width == 96);
+
+    // Words can be dragged with their own tool, also if they weren't chosen, and nothing else can.
+    page.marks.push_back({.id = 90, .what = Shape{.kind = Shape::Kind::Line, .from = {10, 250}, .to = {200, 250}}});
+    page.hand.letGo();
+    const Rect before = page.frame(0);
+    CHECK(page.hand.gripAt(before.left + 20, before.top + 20, Reach) == Grip::Whole && !page.hand.gripAt(100, 250, Reach));
+    page.drag(static_cast<float>(before.left + 20), static_cast<float>(before.top + 20), static_cast<float>(before.left + 50), static_cast<float>(before.top + 60));
+    CHECK(page.frame(0) == before.moved(30, 40) && !page.hand.writing() && has(page, {page.marks[0].id}));
+}
+
+void leavesWhatIsHidden() {
+    Marks marks{{.id = 1, .what = Shape{.kind = Shape::Kind::Line, .from = {10, 50}, .to = {200, 50}}}};
+    int steps = 0;
+    MarkHand hand({.picture = [] { return Picture; },
+                   .marks = [&] { return marks; },
+                   .put = [&](const Marks&, bool) { ++steps; },
+                   .remove = [&](const std::vector<MarkId>&) { ++steps; },
+                   .newId = [] { return MarkId{2}; },
+                   .measured = [](Mark mark) { return mark; },
+                   .isHidden = [](MarkId, double x, double) { return x < 100; }});
+    CHECK(!hand.gripAt(50, 50, Reach) && hand.gripAt(150, 50, Reach) == Grip::Whole);
+    hand.press({.x = 50, .y = 50}, 1, Reach, false);
+    hand.move({.x = 80, .y = 90}, false);
+    hand.release(true);
+    CHECK(hand.chosen().empty() && steps == 0);
+    hand.press({.x = 150, .y = 50}, 1, Reach, false);
+    hand.move({.x = 180, .y = 90}, false);
+    hand.release(true);
+    CHECK(hand.chosen() == std::vector<MarkId>{1} && steps == 1);
 }
 
 }  // namespace
@@ -229,5 +258,6 @@ int main() {
     counts();
     choosesAndMoves();
     writes();
+    leavesWhatIsHidden();
     return test::checkResult();
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "controls/Parts.h"
+#include "marks/Grip.h"
 #include "marks/Mark.h"
 
 #include <winrt/Windows.UI.Xaml.Shapes.h>
@@ -10,6 +11,9 @@
 #include <vector>
 
 namespace snip::marks {
+
+// The pointer over a place where a mark can be taken hold of.
+void showGripCursor(Grip grip);
 
 // Marks that are being made, changed or written, over the picture that has all the others. They are Windows'
 // own shapes, so they follow the pointer at once. Once they are done, the picture has them too.

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace snip::marks {
@@ -26,6 +27,9 @@ public:
     // Onto a picture whose upper left corner is at `origin`, but only inside `part`. Both places are where
     // place() is. The picture keeps its alpha.
     void draw(Image& picture, Point origin, const Rect& part) const;
+    // The same onto one that is see-through in some places, with its colors multiplied by their alpha. A
+    // highlighter shows there as on white paper.
+    void drawSeeThrough(Image& picture, Point origin, const Rect& part) const;
 
     friend bool operator==(const MarkPicture&, const MarkPicture&) = default;
 
@@ -44,6 +48,9 @@ public:
     [[nodiscard]] const std::vector<Run>& runs() const noexcept { return runs_; }
 
 private:
+    using Lay = void (*)(std::span<std::byte> pixels, std::uint32_t color, bool isHighlighter) noexcept;
+    void draw(Image& picture, Point origin, const Rect& part, Lay how) const;
+
     Rect place_;
     bool isHighlighter_ = false;
     std::vector<std::uint32_t> rows_;

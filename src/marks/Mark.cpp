@@ -120,6 +120,12 @@ Rect frameOf(const Mark& mark) {
     return {step.at.x - reach, step.at.y - reach, step.at.x + reach, step.at.y + reach};
 }
 
+std::vector<MarkId> idsOf(const Marks& marks) {
+    std::vector<MarkId> ids(marks.size());
+    std::ranges::transform(marks, ids.begin(), &Mark::id);
+    return ids;
+}
+
 Mark moved(Mark mark, int right, int down) {
     const auto move = [&](Point& at) { at = {at.x + right, at.y + down}; };
     if (auto* const ink = std::get_if<Ink>(&mark.what)) {

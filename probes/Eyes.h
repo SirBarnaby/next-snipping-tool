@@ -219,4 +219,24 @@ inline snip::Image pictureOfTheScreen() {
     return image;
 }
 
+// A line in a list or a menu of Windows' controls, which can have a window of its own.
+inline std::optional<Reader::Part> inAnyList(const Reader& reader, HWND window, const std::wstring& begins) {
+    std::optional<Reader::Part> found;
+    waitUntil([&] {
+        std::vector<HWND> windows{window};
+        for (HWND list = nullptr; (list = FindWindowExW(nullptr, list, L"Xaml_WindowedPopupClass", nullptr)) != nullptr;) {
+            windows.push_back(list);
+        }
+        for (const HWND each : windows) {
+            for (const CONTROLTYPEID kind : {UIA_MenuItemControlTypeId, UIA_ListItemControlTypeId}) {
+                if (const auto parts = reader.all(each, kind, begins); !found && !parts.empty()) {
+                    found = parts.front();
+                }
+            }
+        }
+        return found.has_value();
+    }, 4000);
+    return found;
+}
+
 }  // namespace probe

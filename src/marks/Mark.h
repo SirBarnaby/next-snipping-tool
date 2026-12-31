@@ -129,6 +129,7 @@ struct Mark {
 };
 
 using Marks = std::vector<Mark>;  // from the back to the front
+[[nodiscard]] std::vector<MarkId> idsOf(const Marks& marks);
 
 // ---- What they look like ----
 

@@ -1,5 +1,5 @@
 // The real window for drawing, with Windows' own ink, which never reaches the screen here. What a
-// person would draw is put there as strokes. Its registry place is its own and is removed again.
+// person would draw with a pen is put there as strokes. Its registry place is its own and is removed again.
 
 #include "Check.h"
 #include "KeysAndPresses.h"
@@ -7,6 +7,7 @@
 #include "controls/Parts.h"
 #include "draw/DrawWindow.h"
 #include "files/Png.h"
+#include "marks/InkStrokes.h"
 #include "ui/Sample.h"
 
 #include <winrt/Windows.Foundation.Numerics.h>
@@ -68,9 +69,14 @@ Image plain(std::uint32_t width, std::uint32_t height, std::uint32_t color) {
 }
 
 Image withLine(const Image& picture, const Strokes& strokes, const Rect& crop) {
-    const InkStroke stroke = *begin(strokes);
-    return SheetPainter(picture).drawn([&](StrokeNumber) { return stroke; }, {.marks = {0u}, .crop = crop});
+    return SheetPainter(picture).drawn({.pieces = {marks::markOf(*begin(strokes))}, .crop = crop});
 }
+
+std::size_t strokesOn(const DrawWindow& window) { return marksOn(window.drawing().now()).size(); }
+const std::vector<Piece>& pieces(const DrawWindow& window) { return window.drawing().now().pieces; }
+// The mark in that place, counted from the back
+const marks::Mark& markAt(const DrawWindow& window, std::size_t i) { return std::get<marks::Mark>(pieces(window).at(i)); }
+marks::Words wordsAt(const DrawWindow& window, std::size_t i) { return std::get<marks::Words>(markAt(window, i).what); }
 
 struct Tested {
     explicit Tested(Image picture = plain(200, 100, 0xFFFFFFFF), link::Message::Saved saved = {L"D:\\Work\\a.png", 5})
@@ -181,13 +187,13 @@ void hearsItsKeysAfterAClickOnNothing() {
             return true;
         }, 3000);
     };
-    CHECK(press('Z', {VK_CONTROL}, [&] { return window.shownStrokes() == 0; }));
-    CHECK(press('Y', {VK_CONTROL}, [&] { return window.shownStrokes() == 1; }));
+    CHECK(press('Z', {VK_CONTROL}, [&] { return strokesOn(window) == 0; }));
+    CHECK(press('Y', {VK_CONTROL}, [&] { return strokesOn(window) == 1; }));
     window.choose(DrawWindow::Tool::Blur);
     window.drag({100, 20}, {180, 80});
     window.drag({120, 40}, {120, 40});
     test::clickOnNothing(window.window().root());
-    CHECK(press(VK_DELETE, {}, [&] { return blurredPlaces(window.drawing().now()).empty(); }));
+    CHECK(press(VK_DELETE, {}, [&] { return blurredPlaces(pieces(window)).empty(); }));
     BYTE none[256]{};
     SetKeyboardState(none);
 }
@@ -199,19 +205,19 @@ void undoesStrokes() {
     window.draw(line(20));
     window.draw(line(50));
     window.draw(line(80));
-    CHECK(window.shownStrokes() == 3 && window.isOn(Command::Undo) && window.isOn(Command::Save));
-    window.rubOut(std::array{StrokeNumber{1}});
-    CHECK(window.shownStrokes() == 2 && pixel(window.result(), 100, 50) == 0xFFFFFFFF);
+    CHECK(strokesOn(window) == 3 && window.isOn(Command::Undo) && window.isOn(Command::Save));
+    window.rubOutAt({100, 50}, true);
+    CHECK(strokesOn(window) == 2 && pixel(window.result(), 100, 50) == 0xFFFFFFFF);
     window.run(Command::Undo);
-    CHECK(window.shownStrokes() == 3 && pixel(window.result(), 100, 50) == 0xFFFF0000);
+    CHECK(strokesOn(window) == 3 && pixel(window.result(), 100, 50) == 0xFFFF0000);
     window.run(Command::Undo);
     window.run(Command::Undo);
-    CHECK(window.shownStrokes() == 1 && pixel(window.result(), 100, 80) == 0xFFFFFFFF);
+    CHECK(strokesOn(window) == 1 && pixel(window.result(), 100, 80) == 0xFFFFFFFF);
     window.run(Command::Redo);
-    CHECK(window.shownStrokes() == 2 && pixel(window.result(), 100, 50) == 0xFFFF0000);
+    CHECK(strokesOn(window) == 2 && pixel(window.result(), 100, 50) == 0xFFFF0000);
     window.run(Command::Undo);
     window.run(Command::Undo);
-    CHECK(window.shownStrokes() == 0 && !window.isOn(Command::Undo) && !window.isOn(Command::Save));
+    CHECK(strokesOn(window) == 0 && !window.isOn(Command::Undo) && !window.isOn(Command::Save));
 }
 
 int redIn(const Image& image, const Rect& area) {
@@ -252,7 +258,7 @@ void tellsNarratorAboutItsTools() {
     for (const auto& child : tools.Children()) {
         ours.push_back(spokenOf(child.as<xaml::Controls::InkToolbarToolButton>()));
     }
-    CHECK(chosen != other && (ours == std::vector<std::wstring>{like(other, L"Arrow"), like(chosen, L"Box"), like(other, L"Text"), like(other, L"Blur")}));
+    CHECK(chosen != other && (ours == std::vector<std::wstring>{like(other, L"Select"), like(other, L"Arrow"), like(chosen, L"Box"), like(other, L"Text"), like(other, L"Blur")}));
 }
 
 // With larger text in Windows the words beside the icons would be cut off otherwise.
@@ -281,7 +287,7 @@ void drawsArrowsAndBoxes() {
     CHECK(redIn(result, {20, 48, 150, 52}) > 450 && redIn(result, {0, 0, 15, 100}) == 0 && redIn(result, {155, 0, 200, 100}) == 0);
     CHECK(redIn(result, {130, 40, 145, 47}) > 10 && redIn(result, {130, 53, 145, 60}) > 10 && redIn(result, {20, 40, 120, 47}) == 0);  // its head
     window.drag({20, 50}, {21, 51});  // only a click
-    CHECK(window.shownStrokes() == 1);
+    CHECK(strokesOn(window) == 1);
     window.run(Command::Undo);
     window.choose(DrawWindow::Tool::Box);
     window.drag({180, 80}, {100, 20});
@@ -291,8 +297,8 @@ void drawsArrowsAndBoxes() {
     window.run(Command::Undo);
     window.drag({20, 20}, {50, 30}, true);
     CHECK(redIn(window.result(), {18, 48, 52, 52}) > 100);  // as high as it is wide
-    window.rubOut(std::array{static_cast<StrokeNumber>(std::get<StrokeNumber>(window.drawing().now().marks[0]))});
-    CHECK(window.shownStrokes() == 0);
+    window.rubOutAt({35, 20}, true);
+    CHECK(pieces(window).empty());
 }
 
 void writesWords() {
@@ -301,13 +307,14 @@ void writesWords() {
     DrawWindow& window = tested.window;
     window.choose(DrawWindow::Tool::Text);
     window.drag({50, 60}, {50, 60});
-    CHECK(window.drawing().now().marks.empty() && !window.isOn(Command::Undo));
+    CHECK(pieces(window).empty() && !window.isOn(Command::Undo));
     window.type(L"Look here");
     CHECK(window.isOn(Command::Save));
     window.drag({300, 150}, {300, 150});  // a click elsewhere says that it is done
-    CHECK(window.drawing().now().marks.size() == 1);
-    const Words first = std::get<Words>(window.drawing().now().marks[0]);
-    CHECK(first.text == L"Look here" && first.at.x == 50 && (first.color >> 16) > 0xE0 && (first.color & 0xFFFF) < 0x3000);  // red
+    CHECK(pieces(window).size() == 1);
+    const marks::Words first = wordsAt(window, 0);
+    const std::uint32_t color = markAt(window, 0).style.color;
+    CHECK(first.text == L"Look here" && first.at.x == 50 && (color >> 16) > 0xE0 && (color & 0xFFFF) < 0x3000);  // red
     const int written = redIn(window.result(), {50, 40, 200, 90});
     CHECK(written > 100 && redIn(window.result(), {0, 0, 45, 200}) == 0);
 
@@ -315,51 +322,163 @@ void writesWords() {
     window.drag({300, 150}, {300, 150});
     window.type(L" \r ");
     window.run(Command::Undo);
-    CHECK(window.drawing().now().marks.empty() && window.isOn(Command::Redo));
+    CHECK(pieces(window).empty() && window.isOn(Command::Redo));
     window.run(Command::Redo);
 
     // Moved, and changed.
     window.drag({60, 60}, {160, 110});
-    const Words moved = std::get<Words>(window.drawing().now().marks[0]);
+    const marks::Words moved = wordsAt(window, 0);
     CHECK(moved.at.x == 150 && moved.at.y == first.at.y + 50 && moved.text == first.text);
     CHECK(redIn(window.result(), {50, 40, 145, 90}) == 0);
     window.drag({170, 110}, {170, 110});
     window.type(L"Two\rlines");
     window.run(Command::Save);  // also takes what is still being written
     CHECK(tested.written.size() == 1 && redIn(tested.written[0], {150, moved.at.y + 32, 250, moved.at.y + 64}) > 30);
-    CHECK(std::get<Words>(window.drawing().now().marks[0]).text == L"Two\nlines");
+    CHECK(wordsAt(window, 0).text == L"Two\nlines");
     window.rubOutAt({160, 110}, false);
-    CHECK(window.drawing().now().marks.empty());
+    CHECK(pieces(window).empty());
 
     window.drag({50, 60}, {50, 60});
     window.type(L"Not saved");
     CHECK(SendMessageW(window.window().window(), WM_QUERYENDSESSION, 0, 0) == FALSE);  // Windows waits for these too
 }
 
-void showsTwoThatLookTheSame() {
+void changesWhatIsThere() {
     Tested tested(plain(400, 200, 0xFFFFFFFF));
     waitForTools(tested);
     DrawWindow& window = tested.window;
-    window.choose(DrawWindow::Tool::Text);
-    for (const int x : {50, 200}) {
-        window.drag({x, 60}, {x, 60});
-        window.type(L"same");
-        window.drag({300, 150}, {300, 150});
-    }
-    // Both are pushed into the corner, where they lie exactly on top of each other.
-    for (const int x : {60, 210}) {
-        window.drag({x, 60}, {5000, 5000});
-    }
-    const auto& marks = window.drawing().now().marks;
-    CHECK(marks.size() == 2 && marks[0] == marks[1] && window.shownWords() == 2);
-    window.drag({50, 60}, {50, 60});
-    window.type(L"another");
-    window.drag({300, 100}, {300, 100});
-    CHECK(window.shownWords() == 3);
+    window.draw(line(150));
+    window.choose(DrawWindow::Tool::Box);
+    window.drag({50, 30}, {150, 90});
+    const marks::Mark box = markAt(window, 1);
+    window.choose(DrawWindow::Tool::Choose);
+    CHECK(window.hand().chosen().empty() && !window.isOn(Command::Duplicate) && !window.isOn(Command::Delete));
+
+    // While it is held the picture is without it, and it is back as it is let go.
+    window.hold({100, 30});
+    window.moveHeld({200, 60});
+    CHECK(window.onScreen().size() == 1 && window.hand().held().size() == 1 && markAt(window, 1) == box);
+    window.release();
+    CHECK(window.onScreen() == pieces(window) && markAt(window, 1) == marks::moved(box, 100, 30));
+    CHECK(redIn(window.result(), {148, 58, 252, 62}) > 300 && redIn(window.result(), {48, 28, 145, 92}) == 0);
+    window.drag({250, 120}, {290, 110});  // by its corner
+    CHECK((marks::frameOf(markAt(window, 1)) == Rect{150, 60, 290, 110}));
+
+    // A line by hand too
+    window.drag({100, 150}, {120, 160});
+    CHECK(redIn(window.result(), {40, 158, 200, 162}) > 500 && redIn(window.result(), {20, 140, 200, 150}) == 0);
     window.run(Command::Undo);
+
+    window.drag({150, 80}, {150, 80});
+    window.run(Command::Duplicate);
+    CHECK(pieces(window).size() == 3 && markAt(window, 2).style == box.style && window.hand().chosen() == std::vector{markAt(window, 2).id});
+    window.run(Command::ToBack);
+    CHECK((marks::frameOf(markAt(window, 0)) == Rect{162, 72, 302, 122}));
+    window.run(Command::ToFront);
+    window.run(Command::Delete);
+    CHECK(pieces(window).size() == 2 && window.hand().chosen().empty());
+
+    // With another tool only what that one has made stays chosen, so that its menu can change it.
+    window.drag({150, 80}, {150, 80});
+    window.choose(DrawWindow::Tool::Arrow);
+    CHECK(window.hand().chosen().empty());
+    window.choose(DrawWindow::Tool::Choose);
+    window.drag({150, 80}, {150, 80});
+    window.choose(DrawWindow::Tool::Box);
+    CHECK(window.hand().chosen().size() == 1);
+    const auto pen = controls::findInside<xaml::Controls::InkToolbar>(window.window().root()).ActiveTool().as<xaml::Controls::InkToolbarPenButton>();
+    const int before = pen.SelectedBrushIndex();
+    for (const double width : {5, 6, 7, 8}) {
+        pen.SelectedStrokeWidth(width);
+    }
+    CHECK(markAt(window, 1).style.width == 8);
+    window.run(Command::Undo);  // all of it, and the menu goes with it
+    CHECK(markAt(window, 1).style == box.style && pen.SelectedStrokeWidth() == box.style.width);
+    pen.SelectedBrushIndex(before == 0 ? 1 : 0);
+    CHECK(markAt(window, 1).style.color != box.style.color && markAt(window, 1).style.width == box.style.width);
     window.run(Command::Undo);
-    window.run(Command::Redo);
-    CHECK(window.drawing().now().marks.size() == 2 && window.shownWords() == 2);
+    CHECK(markAt(window, 1).style == box.style && pen.SelectedBrushIndex() == before);
+
+    // Cropping hides the frame around it, and nothing is chosen afterwards.
+    window.run(Command::Crop);
+    CHECK(window.hand().chosen().empty());
+    window.run(Command::Cancel);
+}
+
+void changesWithTheKeys() {
+    Tested tested(plain(400, 200, 0xFFFFFFFF));
+    waitForTools(tested);
+    DrawWindow& window = tested.window;
+    window.choose(DrawWindow::Tool::Box);
+    window.drag({50, 30}, {150, 90});
+    window.drag({200, 30}, {300, 90});
+    window.choose(DrawWindow::Tool::Choose);
+    test::clickOnNothing(window.window().root());
+    const auto press = [&](WORD key, std::initializer_list<int> held, auto holds) {
+        test::pressKey(window.window().window(), key, held);
+        return test::waitFor(holds, [&] {
+            tested.handle();
+            return true;
+        }, 3000);
+    };
+    const auto left = [&](std::size_t i) { return marks::frameOf(markAt(window, i)).left; };
+    CHECK(press(VK_TAB, {}, [&] { return window.hand().chosen() == std::vector{markAt(window, 0).id}; }));
+    CHECK(press(VK_TAB, {}, [&] { return window.hand().chosen() == std::vector{markAt(window, 1).id}; }));
+    CHECK(press(VK_RIGHT, {}, [&] { return left(1) == 201; }));
+    CHECK(press(VK_RIGHT, {VK_SHIFT}, [&] { return left(1) == 211; }));
+    CHECK(press('Z', {VK_CONTROL}, [&] { return left(1) == 200; }));  // both at once
+    CHECK(press('D', {VK_CONTROL}, [&] { return pieces(window).size() == 3; }));
+    CHECK(press(VK_DELETE, {}, [&] { return pieces(window).size() == 2; }));
+    CHECK(press(VK_TAB, {}, [&] { return window.hand().chosen().size() == 1; }));
+    CHECK(press(VK_ESCAPE, {}, [&] { return window.hand().chosen().empty(); }) && pieces(window).size() == 2);
+    BYTE none[256]{};
+    SetKeyboardState(none);
+}
+
+// Windows shows a new line until the picture has it, and must not show it any longer.
+void takesTheInkOver() {
+    Tested tested;
+    DrawWindow& window = tested.window;
+    const auto ink = controls::findInside<xaml::Controls::InkCanvas>(window.window().root()).InkPresenter().StrokeContainer();
+    ink.AddStrokes(line(50));
+    window.draw(ink.GetStrokes());
+    CHECK(window.dryingStrokes() == 1 && window.onScreen().size() == 1);
+    CHECK(test::waitFor([&] { return window.dryingStrokes() == 0; }, [&] {
+        tested.handle();
+        return true;
+    }, 3000));
+    CHECK(strokesOn(window) == 1 && pixel(window.result(), 100, 50) == 0xFFFF0000);
+}
+
+// Whatever a pen of Windows has drawn looks the same when it is made again from its mark.
+void keepsItsStrokesAsTheyAre() {
+    InkDrawingAttributes pencil = InkDrawingAttributes::CreateForPencil();
+    pencil.Color(Red);
+    pencil.Size({12, 12});
+    InkDrawingAttributes highlighter;
+    highlighter.Color(Yellow);
+    highlighter.Size({6, 18});
+    highlighter.PenTip(winrt::Windows::UI::Input::Inking::PenTipShape::Rectangle);
+    highlighter.DrawAsHighlighter(true);
+    InkDrawingAttributes pen;
+    pen.Color(Red);
+    pen.Size({5, 5});
+    pen.FitToCurve(true);
+    for (const InkDrawingAttributes& how : {pen, pencil, highlighter}) {
+        InkStrokeBuilder builder;
+        builder.SetDefaultDrawingAttributes(how);
+        const auto points = winrt::single_threaded_vector<InkPoint>();
+        for (int i = 0; i <= 12; ++i) {
+            points.Append(InkPoint({20 + 12.0f * static_cast<float>(i), i % 2 == 0 ? 30.0f : 70.5f}, 0.2f + 0.05f * static_cast<float>(i)));
+        }
+        const marks::Mark mark = marks::markOf(builder.CreateStrokeFromInkPoints(points, winrt::Windows::Foundation::Numerics::float3x2::identity()));
+        const marks::Mark again = marks::markOf(marks::strokeOf(std::get<marks::Ink>(mark.what)));
+        const Rect whole{0, 0, 200, 100};
+        const Image white = plain(200, 100, 0xFFFFFFFF);
+        const Image once = SheetPainter(white).drawn({.pieces = {mark}, .crop = whole});
+        const Image twice = SheetPainter(white).drawn({.pieces = {again}, .crop = whole});
+        CHECK(std::ranges::equal(once.pixels(), twice.pixels()) && !std::ranges::equal(once.pixels(), white.pixels()));
+    }
 }
 
 void blursForGood() {
@@ -376,7 +495,6 @@ void blursForGood() {
     Image result = window.result();
     CHECK(redIn(result, {100, 20, 300, 100}) == 0);  // the line and the words under it are hidden
     CHECK(redIn(result, {20, 45, 100, 55}) > 700 && redIn(result, {300, 45, 380, 55}) > 700);  // and go on beside it
-    CHECK(window.shownStrokes() == 1);  // the other one is part of the ground now
     window.draw(line(80, Red, false, 20, 380));
     CHECK(redIn(window.result(), {100, 75, 300, 85}) > 1700);  // what is drawn later lies on it
 
@@ -386,17 +504,16 @@ void blursForGood() {
     PostMessageW(window.window().window(), WM_NULL, 0, 0);
     window.drag({10, 190}, {10, 190});
     CHECK(window.chosenBlurPlace().empty());
-    window.rubOutAt({200, 40}, false);  // rubbing over it isn't enough
-    window.rubOutAt({200, 78}, false);  // Windows' own eraser takes that line
-    CHECK(window.drawing().now().marks.size() == 5);
-    window.rubOutAt({200, 78}, true);  // but not with a click, and then only the line on top goes
-    CHECK(window.drawing().now().marks.size() == 4 && window.shownStrokes() == 1 && redIn(window.result(), {100, 20, 300, 100}) == 0);
-    window.run(Command::Undo);
+    CHECK(pieces(window).size() == 5);
     window.rubOutAt({200, 40}, true);
-    CHECK(window.drawing().now().marks.size() == 4 && redIn(window.result(), {100, 45, 300, 55}) > 1500 && window.shownStrokes() == 3);
+    CHECK(pieces(window).size() == 4 && redIn(window.result(), {100, 45, 300, 55}) > 1500 && strokesOn(window) == 4);
+    window.run(Command::Undo);
+    window.rubOutAt({200, 100}, true);  // beside everything
+    window.rubOutAt({200, 40}, false);  // over the line on it, and on over the blur itself, which isn't enough
+    CHECK(pieces(window).size() == 4 && redIn(window.result(), {100, 20, 300, 100}) == 0);
     window.run(Command::Undo);
     window.rubOutAt({40, 50}, true);  // the line that goes on beside it
-    CHECK(window.drawing().now().marks.size() == 4 && redIn(window.result(), {20, 45, 100, 55}) == 0);
+    CHECK(pieces(window).size() == 4 && redIn(window.result(), {20, 45, 100, 55}) == 0);
 }
 
 void survivesAnUndoInTheMiddle() {
@@ -408,18 +525,18 @@ void survivesAnUndoInTheMiddle() {
     window.drag({50, 60}, {50, 60});
     window.type(L"Held");
     window.run(Command::Copy);
-    CHECK(window.drawing().now().marks.size() == 1);
+    CHECK(pieces(window).size() == 1);
     window.hold({60, 60});
     window.run(Command::Undo);
     window.moveHeld({100, 100});
     window.release();
-    CHECK(window.drawing().now().marks.empty());
+    CHECK(pieces(window).empty());
     window.choose(DrawWindow::Tool::Blur);
     window.drag({100, 20}, {300, 100});
     window.hold({200, 60});
     window.run(Command::Undo);
     window.release();
-    CHECK(window.chosenBlurPlace().empty() && window.drawing().now().marks.empty());
+    CHECK(window.chosenBlurPlace().empty() && pieces(window).empty());
 }
 
 void oneTouchTakesOneThing() {
@@ -433,9 +550,9 @@ void oneTouchTakesOneThing() {
     window.drag({100, 20}, {300, 100});
     window.rubOutAt({140, 60}, true);
     window.rubOutAt({141, 60}, false);  // the same touch goes on
-    CHECK(window.drawing().now().marks.size() == 1 && std::holds_alternative<Words>(window.drawing().now().marks[0]));
+    CHECK(pieces(window).size() == 1 && wordsAt(window, 0).text == L"Hidden");
     window.rubOutAt({141, 60}, true);
-    CHECK(window.drawing().now().marks.empty());
+    CHECK(pieces(window).empty());
 }
 
 void writesALotAndAtTheEdge() {
@@ -450,7 +567,7 @@ void writesALotAndAtTheEdge() {
     }
     window.type(log);
     window.choose(DrawWindow::Tool::Arrow);
-    CHECK(window.drawing().now().marks.size() == 1 && redIn(window.result(), {50, 150, 400, 200}) > 50);
+    CHECK(pieces(window).size() == 1 && redIn(window.result(), {50, 150, 400, 200}) > 50);
     window.run(Command::Undo);
     window.run(Command::Redo);
     window.run(Command::Undo);
@@ -472,29 +589,25 @@ void writesALotAndAtTheEdge() {
     window.type(L"");
     CHECK(window.isOn(Command::Save));
     window.run(Command::Save);
-    CHECK(window.drawing().now().marks.empty());
+    CHECK(pieces(window).empty());
 }
 
-void showsAndSavesTheSameWords() {
-    // A j reaches to the left of its own place.
+// The picture in the window goes on from what it had, and has to come out as the file does.
+void showsWhatItSaves() {
     const Rect whole{0, 0, 300, 160};
-    const Words words{.at = {40, 10}, .text = L"just\njoin", .color = 0xE61B1B, .size = 48};
-    const Image white = plain(300, 160, 0xFFFFFFFF);
-    SheetPainter painter(white);
-    const Image saved = painter.drawn({}, {.marks = {words}, .crop = whole});
-    const WrittenWords shown = painter.written(words);
-    CHECK(shown.place.left < 40 && redIn(saved, {30, 0, 40, 160}) > 0);
-    int others = 0;
-    for (int y = 0; y < 160; ++y) {
-        for (int x = 0; x < 300; ++x) {
-            const bool isInside = shown.place.contains({x, y});
-            const bool isShown = isInside && (pixel(shown.picture, static_cast<std::uint32_t>(x - shown.place.left), static_cast<std::uint32_t>(y - shown.place.top)) >> 24) > 0x80;
-            const bool isSaved = (pixel(saved, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)) & 0xFF) < 0x80;
-            others += isShown != isSaved ? 1 : 0;
-        }
-    }
-    CHECK(others < 40);  // half covered pixels can fall on either side
-    CHECK(painter.written({.at = {500, 10}, .text = L"away", .color = 0, .size = 20}).place.empty());
+    const Image page = ui::samplePage(300, 160);
+    SheetPainter painter(page);
+    const marks::Mark words = painter.measured({.id = 1, .style = {.color = 0xE61B1B, .width = 48}, .what = marks::Words{.at = {40, 10}, .text = L"just\njoin", .room = 260}});
+    const marks::Mark box{.id = 2, .style = {.color = 0x0063B1, .width = 5}, .what = marks::Shape{.kind = marks::Shape::Kind::Box, .from = {60, 20}, .to = {200, 90}}};
+    marks::Mark marker = marks::markOf(*begin(line(80, Yellow, true)));
+    marker.id = 3;
+    const Blur blur{.area = {30, 0, 120, 70}, .chance = 5};
+    const auto isSame = [&](const std::vector<Piece>& pieces) {
+        return std::ranges::equal(painter.shown(pieces).pixels(), SheetPainter(page).drawn({.pieces = pieces, .crop = whole}).pixels());
+    };
+    CHECK(isSame({words}) && isSame({words, blur}) && isSame({words, blur, marker}) && isSame({words, blur, marker, box}));
+    CHECK(isSame({words, marker, box}) && isSame({}) && isSame({box, words}));
+    CHECK(redIn(painter.drawn({.pieces = {words}, .crop = whole}), {30, 0, 40, 160}) > 0);  // a j reaches to the left of its own place
 }
 
 void leavesTheToolsOutIfAsked() {
@@ -546,7 +659,7 @@ void crops() {
     CHECK((window.drawing().now().crop == Rect{0, 0, 200, 100}));
     window.run(Command::Undo);
     window.run(Command::Undo);
-    CHECK((window.drawing().now().crop == Rect{0, 0, 200, 100}) && window.shownStrokes() == 1);
+    CHECK((window.drawing().now().crop == Rect{0, 0, 200, 100}) && strokesOn(window) == 1);
     tested.handle();
 }
 
@@ -675,12 +788,15 @@ int main() {
         hasRoomForLargerWords();
         drawsArrowsAndBoxes();
         writesWords();
-        showsTwoThatLookTheSame();
+        changesWhatIsThere();
+        changesWithTheKeys();
+        takesTheInkOver();
+        keepsItsStrokesAsTheyAre();
         blursForGood();
         survivesAnUndoInTheMiddle();
         oneTouchTakesOneThing();
         writesALotAndAtTheEdge();
-        showsAndSavesTheSameWords();
+        showsWhatItSaves();
         leavesTheToolsOutIfAsked();
         crops();
         savesAndCloses();

@@ -1,6 +1,6 @@
 #include "marks/MarkLayer.h"
 
-#include "marks/Grip.h"
+#include "controls/CropFrameView.h"
 #include "text/Text.h"
 #include "theme/Look.h"
 
@@ -144,6 +144,13 @@ xaml::Controls::TextBlock textBlock() {
 }
 
 }  // namespace
+
+// Windows' own for the same place of the crop frame. The ends of a line have none.
+void showGripCursor(Grip grip) {
+    static_assert(static_cast<int>(Grip::Whole) == static_cast<int>(CropGrip::Whole) &&
+                  static_cast<int>(Grip::BottomRight) == static_cast<int>(CropGrip::BottomRight));
+    controls::showCropCursor(grip > Grip::BottomRight ? CropGrip::Whole : static_cast<CropGrip>(grip));
+}
 
 MarkLayer::MarkLayer(const Canvas& canvas, Doors doors) : doors_(std::move(doors)) {
     marks_.RenderTransform(transform_);

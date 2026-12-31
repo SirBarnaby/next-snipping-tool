@@ -3,6 +3,8 @@
 #include "controls/Parts.h"
 #include "core/FileNames.h"
 #include "draw/Markup.h"
+#include "marks/InkStrokes.h"
+#include "marks/MarkName.h"
 #include "theme/Look.h"
 #include "text/Text.h"
 #include "win/Clock.h"
@@ -12,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace snip::draw {
@@ -33,6 +36,9 @@ using xaml::Controls::InkToolbarTool;
 constexpr double GripReach = 12;  // on the screen, whatever the zoom
 constexpr double Margin = 24;    // around the snip
 constexpr int WordsAtFirst = 24;  // their size, at 100%
+constexpr int FarNudge = 10;     // with Shift
+// So many redraws later the picture is sure to be on the screen.
+constexpr int RedrawsToDry = 3;
 
 DrawLife::Time now() {
     return std::chrono::duration_cast<DrawLife::Time>(snip::now());
@@ -91,14 +97,15 @@ DrawWindow::DrawWindow(Setup setup)
              // Not at once, because this may come from inside a click in the window.
              .end = [this] { isEnding_ = true; PostMessageW(window_.window(), WM_NULL, 0, 0); }}),
       painter_(setup_.picture),
+      hand_(handDoors()),
+      layer_(part<xaml::Controls::Canvas>(content_, L"Marks"),
+             {.changed = [this] { showButtons(); }, .ended = [this] { endWriting(); }, .left = [this] { room_.Focus(xaml::FocusState::Programmatic); }}),
       question_(window_, std::wstring(text(Text::SaveSnipQuestion)),
                 [this](SaveAnswer given) {
                     given_ = given;  // from inside the click, so it is dealt with afterwards
                     PostMessageW(window_.window(), WM_NULL, 0, 0);
                 }) {
     const auto picture = part<xaml::Controls::Image>(content_, L"Picture");
-    controls::copyInto(page_, multipliedByAlpha(setup_.picture));
-    picture.Source(page_);
     AutomationProperties::SetName(picture, winrt::hstring(text(Text::SnipName)));
     for (const xaml::FrameworkElement& each : {xaml::FrameworkElement(picture), xaml::FrameworkElement(ink_)}) {
         place(each, 0, 0, setup_.picture.width(), setup_.picture.height());
@@ -152,11 +159,7 @@ void DrawWindow::bind() {
                                       : CoreInputDeviceTypes::Mouse | CoreInputDeviceTypes::Pen | CoreInputDeviceTypes::Touch);
     // As they will be in the file, also in high contrast.
     presenter.HighContrastAdjustment(winrt::Windows::UI::Input::Inking::InkHighContrastAdjustment::UseOriginalColors);
-    presenter.StrokesCollected([this](const auto&, const auto& what) { step([&] { takeStrokes(what.Strokes()); }); });
-    presenter.StrokesErased([this](const auto&, const auto& what) {
-        windowsErasedAt_ = snip::now();
-        step([&] { drawing_.erase(numbersOf(what.Strokes())); });
-    });
+    presenter.StrokesCollected([this](const auto&, const auto& what) { takeStrokes(what.Strokes()); });
     tools_.EraseAllClicked([this](const auto&, const auto&) { step([this] { drawing_.eraseAll(); }); });
 
     for (const Button& each : Buttons) {
@@ -187,6 +190,7 @@ void DrawWindow::bind() {
     room_.ViewChanged([this](const auto&, const auto&) {
         showCropFrame();
         showMaking();  // the frame and the button keep their size on the screen
+        fitLayer();
     });
     room_.DirectManipulationStarted([this](const auto&, const auto&) { isFitted_ = false; });
     room_.PointerWheelChanged([this](const auto&, const auto&) { isFitted_ = isFitted_ && !isDown(VirtualKey::Control); });
@@ -228,7 +232,7 @@ void DrawWindow::hearKey(const xaml::Input::KeyRoutedEventArgs& key) {
     const auto focused = content_.XamlRoot() ? xaml::Input::FocusManager::GetFocusedElement(content_.XamlRoot()) : nullptr;
     const bool isForButton =
         key.Key() == VirtualKey::Enter && focused && focused.try_as<xaml::Controls::Primitives::ButtonBase>();
-    if (writing_ && focused && focused.try_as<xaml::Controls::TextBox>()) {
+    if (hand_.writing() && focused && focused.try_as<xaml::Controls::TextBox>()) {
         // Everything else belongs to the words.
         const bool isDone = key.Key() == VirtualKey::Escape;
         if (isDone) {
@@ -254,11 +258,17 @@ void DrawWindow::run(Command command) {
         case Command::Redo: step([this] { drawing_.redo(); }); break;
         case Command::Crop:
             chooseBlur(std::nullopt);
+            cancel();
+            hand_.letGo();
             step([this] { cropping_ = drawing_.now().crop; });
             break;
         case Command::Done: step([this] { drawing_.cropTo(*std::exchange(cropping_, std::nullopt)); }); break;
         case Command::Cancel: step([this] { cropping_.reset(); }); break;
         case Command::Copy: life_.copy(now()); goOn(); break;
+        case Command::Duplicate: hand_.add(hand_.chosenMarks()); break;
+        case Command::Delete: chosenBlur_ ? removeBlur() : hand_.removeChosen(); break;
+        case Command::ToFront: step([this] { drawing_.bringToFront(hand_.chosen()); }); break;
+        case Command::ToBack: step([this] { drawing_.sendToBack(hand_.chosen()); }); break;
         case Command::Save:
         case Command::SaveAs:
             if (setup_.isUnseen) {
@@ -294,6 +304,10 @@ bool DrawWindow::isOn(Command command) const {
         case Command::Done:
         case Command::Cancel: return cropping_.has_value();
         case Command::Save: return !cropping_ && (drawing_.isChanged() || life_.place().empty() || isWriting());
+        case Command::Duplicate:
+        case Command::ToFront:
+        case Command::ToBack: return !cropping_ && !hand_.chosen().empty();
+        case Command::Delete: return !cropping_ && (chosenBlur_ || !hand_.chosen().empty());
         default: return !cropping_;
     }
 }
@@ -303,17 +317,14 @@ bool DrawWindow::press(VirtualKey key, bool ctrl, bool shift) {
         switch (key) {
             case VirtualKey::Z: run(shift ? Command::Redo : Command::Undo); return true;
             case VirtualKey::Y: run(Command::Redo); return true;
-            case VirtualKey::C: run(Command::Copy); return true;
+            case VirtualKey::C: run(Command::Copy); return true;  // all of it, also while a mark is chosen
+            case VirtualKey::D: run(Command::Duplicate); return true;
             case VirtualKey::S: run(shift ? Command::SaveAs : Command::Save); return true;
             default: return false;
         }
     }
     if (!cropping_) {
-        const bool removes = chosenBlur_ && (key == VirtualKey::Delete || key == VirtualKey::Back);
-        if (removes) {
-            removeBlur();
-        }
-        return removes;
+        return pressForMarks(key, shift);
     }
     // The arrow keys move the frame, and with Shift its lower right corner.
     const auto drag = [&](int right, int down) {
@@ -331,17 +342,68 @@ bool DrawWindow::press(VirtualKey key, bool ctrl, bool shift) {
     }
 }
 
+bool DrawWindow::pressForMarks(VirtualKey key, bool shift) {
+    if ((key == VirtualKey::Delete || key == VirtualKey::Back) && isOn(Command::Delete)) {
+        run(Command::Delete);
+        return true;
+    }
+    if (key == VirtualKey::Escape && (making_ || hand_.isBusy() || isOn(Command::Delete))) {
+        const bool isBusy = making_ || hand_.isBusy();
+        cancel();
+        if (!isBusy) {
+            hand_.letGo();
+            chooseBlur(std::nullopt);
+            showMarks();
+        }
+        return true;
+    }
+    const bool isOnSheet = room_.FocusState() != xaml::FocusState::Unfocused;
+    if (!tool_ || !handTool(*tool_) || !isOnSheet || hand_.isBusy()) {
+        return false;
+    }
+    if (key == VirtualKey::Tab) {  // from one to the next, and after the last one on as usual
+        const bool isThere = hand_.chooseNext(!shift);
+        showMarks();
+        if (isThere) {
+            controls::announce(room_, marks::nameOf(hand_.chosenMarks().front()));
+        }
+        return isThere;
+    }
+    if (hand_.chosen().empty()) {
+        return false;
+    }
+    const auto nudge = [&](int right, int down) {
+        const int by = shift ? FarNudge : 1;
+        hand_.nudge(right * by, down * by);
+        return true;
+    };
+    switch (key) {
+        case VirtualKey::Left: return nudge(-1, 0);
+        case VirtualKey::Right: return nudge(1, 0);
+        case VirtualKey::Up: return nudge(0, -1);
+        case VirtualKey::Down: return nudge(0, 1);
+        case VirtualKey::Enter:
+            if (!hand_.writeInChosen()) {
+                return false;
+            }
+            beginWriting();
+            return true;
+        default: return false;
+    }
+}
+
 void DrawWindow::step(const std::function<void()>& change) {
     const Sheet before = drawing_.now();
     const bool wasCropping = cropping_.has_value();
     change();
-    if (drawing_.now().marks != before.marks) {
+    if (drawing_.now().pieces != before.pieces) {
         // What they speak of may be gone.
         making_.reset();
         chosenBlur_.reset();
+        hand_.release(false);
         showMaking();
-        showMarks();
     }
+    showMarks();
     showSheet();
     if (cropping_.has_value() != wasCropping || drawing_.now().crop != before.crop) {
         isFitted_ = true;
@@ -351,131 +413,69 @@ void DrawWindow::step(const std::function<void()>& change) {
     showProblem();
 }
 
-// ---- strokes
+// ---- what is on the sheet
 
-void DrawWindow::draw(const Strokes& strokes) {
-    const auto container = ink_.InkPresenter().StrokeContainer();
-    const auto copies = winrt::single_threaded_vector<InkStroke>();
-    for (const InkStroke& stroke : strokes) {
-        copies.Append(stroke.Clone());
-    }
-    container.AddStrokes(copies);
-    step([&] { takeStrokes(copies); });
-}
-
-void DrawWindow::rubOut(std::span<const StrokeNumber> strokes) {
-    step([&] { drawing_.erase(strokes); });
-}
-
+// Windows shows a new line for as long as the picture doesn't have it yet, or it would be gone for a moment.
 void DrawWindow::takeStrokes(const Strokes& strokes) {
-    std::vector<StrokeNumber> numbers;
-    for (const InkStroke& stroke : strokes) {
-        const auto number = static_cast<StrokeNumber>(strokes_.size());
-        strokes_.push_back(stroke.Clone());
-        shown_[stroke.Id()] = number;
-        numbers.push_back(number);
+    marks::Marks marks;
+    for (const auto& stroke : strokes) {
+        marks.push_back(marks::markOf(stroke));
+        marks.back().id = drawing_.newId();
     }
-    drawing_.add(numbers);
-}
-
-std::vector<StrokeNumber> DrawWindow::numbersOf(const Strokes& strokes) const {
-    std::vector<StrokeNumber> numbers;
-    for (const InkStroke& stroke : strokes) {
-        if (const auto found = shown_.find(stroke.Id()); found != shown_.end()) {
-            numbers.push_back(found->second);
-        }
+    step([&] { drawing_.put(marks); });
+    framesToDry_ = RedrawsToDry;
+    if (!drying_) {
+        drying_ = xaml::Media::CompositionTarget::Rendering(winrt::auto_revoke, [this](const auto&, const auto&) { letInkGo(); });
     }
-    return numbers;
 }
 
-StrokeOf DrawWindow::strokeOf() const {
-    return [this](StrokeNumber number) { return strokes_[number]; };
+void DrawWindow::letInkGo() {
+    if (--framesToDry_ <= 0) {
+        drying_.revoke();
+        ink_.InkPresenter().StrokeContainer().Clear();
+    }
 }
 
-// Makes the sheet show what the drawing says.
+// Makes the window show what the drawing says, and what is being done with it.
 void DrawWindow::showMarks() {
-    // Words that are being changed are in the box for that.
-    const Sheet sheet = writing_ && writing_->instead ? without(drawing_.now(), *writing_->instead) : drawing_.now();
-    const Layers layers = layersOf(sheet, [&](const Mark& mark) { return boundsOf(mark); });
-
-    std::vector<StrokeNumber> strokes;
-    for (const std::size_t i : layers.strokes) {
-        strokes.push_back(std::get<StrokeNumber>(sheet.marks[i]));
-    }
-    showInk(strokes);
-
-    std::vector<Mark> ground;
-    for (const std::size_t i : layers.ground) {
-        ground.push_back(sheet.marks[i]);
-    }
-    if (ground != groundMarks_) {
-        if (!ground.empty()) {
-            controls::copyInto(ground_, painter_.shown(strokeOf(), {.marks = ground, .crop = drawing_.picture()}));
+    // What is held or written shows by itself meanwhile.
+    const marks::Marks& held = hand_.held();
+    const marks::Mark* const writing = hand_.writing();
+    std::vector<Piece> pieces;
+    std::ranges::remove_copy_if(drawing_.now().pieces, std::back_inserter(pieces), [&](const Piece& each) {
+        const auto* const mark = std::get_if<marks::Mark>(&each);
+        return mark && ((writing && writing->id == mark->id) || std::ranges::find(held, mark->id, &marks::Mark::id) != held.end());
+    });
+    if (!bitmap_ || pieces != onScreen_) {
+        controls::copyInto(bitmap_, painter_.shown(pieces));
+        const auto picture = part<xaml::Controls::Image>(content_, L"Picture");
+        if (picture.Source() != bitmap_) {
+            picture.Source(bitmap_);
         }
-        part<xaml::Controls::Image>(content_, L"Picture").Source(ground.empty() ? page_ : ground_);
-        groundMarks_ = std::move(ground);
-    }
-
-    const auto wordsAt = [&](std::size_t i) -> const Words& { return std::get<Words>(sheet.marks[i]); };
-    if (!std::ranges::equal(layers.words, wordsShown_, {}, wordsAt, [](const auto& shown) -> const Words& { return shown.first; })) {
-        const auto children = part<xaml::Controls::Canvas>(content_, L"Written").Children();
-        children.Clear();
-        auto before = std::exchange(wordsShown_, {});
-        for (const std::size_t i : layers.words) {
-            const Words& words = wordsAt(i);
-            // Two can look just the same, and each needs a picture of its own.
-            const auto known = std::ranges::find(before, words, [](const auto& shown) -> const Words& { return shown.first; });
-            const auto picture = known != before.end() ? known->second : pictureOf(words);
-            if (known != before.end()) {
-                before.erase(known);
+        // Narrator reads what is written there.
+        std::wstring words;
+        for (const marks::Mark& each : marksOn({.pieces = pieces})) {
+            if (const auto* const written = std::get_if<marks::Words>(&each.what)) {
+                words += (words.empty() ? L"" : L"\n") + written->text;
             }
-            children.Append(picture);
-            wordsShown_.emplace_back(words, picture);
+        }
+        AutomationProperties::SetFullDescription(picture, words);
+        onScreen_ = std::move(pieces);
+    }
+    layer_.show(held);
+    layer_.write(writing);
+    const marks::Marks chosen = hand_.chosenMarks();
+    if (cropping_ || writing) {
+        layer_.showChosen({});
+    } else {
+        layer_.showChosen(held.empty() || chosen.empty() ? chosen : held);
+        if (chosen.size() == 1 && held.empty()) {
+            takeLook(chosen.front());
         }
     }
-}
-
-xaml::Controls::Image DrawWindow::pictureOf(const Words& words) {
-    const WrittenWords written = painter_.written(words);
-    xaml::Media::Imaging::WriteableBitmap bitmap{nullptr};
-    controls::copyInto(bitmap, written.picture);
-    const xaml::Controls::Image image;
-    image.Stretch(xaml::Media::Stretch::Fill);
-    image.Source(bitmap);
-    AutomationProperties::SetName(image, winrt::hstring(words.text));
-    place(image, written.place.left, written.place.top, written.picture.width(), written.picture.height());
-    return image;
-}
-
-// After a new stroke Windows shows it already.
-void DrawWindow::showInk(const std::vector<StrokeNumber>& wanted) {
-    const auto container = ink_.InkPresenter().StrokeContainer();
-    std::vector<StrokeNumber> there;
-    for (const InkStroke& stroke : container.GetStrokes()) {
-        const auto found = shown_.find(stroke.Id());
-        there.push_back(found == shown_.end() ? static_cast<StrokeNumber>(-1) : found->second);
+    if (!cropping_) {
+        AutomationProperties::SetName(room_, winrt::hstring(chosen.size() == 1 ? marks::nameOf(chosen.front()) : std::wstring{}));
     }
-    if (there == wanted) {
-        return;
-    }
-    // All of them again, since one that comes back has to get back to its place among the others.
-    container.Clear();
-    shown_.clear();
-    const auto copies = winrt::single_threaded_vector<InkStroke>();
-    for (const StrokeNumber number : wanted) {
-        const InkStroke copy = strokes_[number].Clone();
-        shown_[copy.Id()] = number;
-        copies.Append(copy);
-    }
-    container.AddStrokes(copies);
-}
-
-std::uint32_t DrawWindow::shownStrokes() const {
-    return ink_.InkPresenter().StrokeContainer().GetStrokes().Size();
-}
-
-std::uint32_t DrawWindow::shownWords() const {
-    return part<xaml::Controls::Canvas>(content_, L"Written").Children().Size();
 }
 
 // ---- the sheet and the frame for cropping
@@ -486,9 +486,10 @@ void DrawWindow::showSheet() {
     const auto shown = part<xaml::Controls::Grid>(content_, L"Shown");
     shown.Width(seen.width());
     shown.Height(seen.height());
+    // Only what is on the paper ends there. Frames and handles over it reach a little further.
     xaml::Media::RectangleGeometry inside;
-    inside.Rect({0, 0, static_cast<float>(seen.width()), static_cast<float>(seen.height())});
-    shown.Clip(cropping_ ? nullptr : inside);  // the handles of the frame reach a little over the edge
+    inside.Rect({static_cast<float>(seen.left), static_cast<float>(seen.top), static_cast<float>(seen.width()), static_cast<float>(seen.height())});
+    part<xaml::Controls::Canvas>(content_, L"Paper").Clip(inside);
     const auto sheet = part<xaml::Controls::Canvas>(content_, L"Sheet");
     sheet.Width(drawing_.picture().width());
     sheet.Height(drawing_.picture().height());
@@ -581,7 +582,7 @@ void DrawWindow::fit() {
 // still there then, so it is only told.
 DrawLife::Written DrawWindow::write(const Sheet& sheet) {
     try {
-        return setup_.write(painter_.drawn(strokeOf(), sheet));
+        return setup_.write(painter_.drawn(sheet));
     } catch (...) {
         return std::nullopt;
     }
@@ -650,6 +651,8 @@ constexpr std::pair<DrawWindow::Tool, const wchar_t*> OwnPens[] = {
 constexpr std::uint32_t FirstOwn = 100;  // as it is stored. Windows' own have small numbers
 constexpr wchar_t ColorName[] = L"Ink";    // after the name of the pen: 0xRRGGBB
 
+int widthOf(const InkToolbarPenButton& pen) { return std::max(1, static_cast<int>(std::lround(pen.SelectedStrokeWidth()))); }
+
 }  // namespace
 
 int DrawWindow::nearestTo(const winrt::Windows::Foundation::Collections::IVector<xaml::Media::Brush>& palette, winrt::Windows::UI::Color wanted) {
@@ -676,7 +679,7 @@ void DrawWindow::findPens() {
     }
     for (const auto& [tool, name] : OwnPens) {
         if (const auto pen = buttonOf(tool).try_as<InkToolbarPenButton>()) {
-            pens_.push_back({.button = pen, .name = name});
+            pens_.push_back({.button = pen, .name = name, .tool = tool});
         }
     }
 }
@@ -684,6 +687,9 @@ void DrawWindow::findPens() {
 // As the menu of a pen opens in high contrast, Windows shows other colors there, chooses the first of them,
 // and says so as if a person had done it. From then on only what changes while the menu is open counts.
 void DrawWindow::colorChanged(std::size_t pen) {
+    if (takesLook_) {
+        return;
+    }
     Pen& changed = pens_[pen];
     wasInHighContrast_ = wasInHighContrast_ || window_.look().highContrast;
     const auto brush = changed.button.SelectedBrush() ? changed.button.SelectedBrush().try_as<xaml::Media::SolidColorBrush>() : nullptr;
@@ -693,7 +699,55 @@ void DrawWindow::colorChanged(std::size_t pen) {
         changed.isNew = changed.isNew || now != changed.color;
         changed.color = now;
     }
-    showWriting();
+    lookChanged(pen);
+}
+
+void DrawWindow::lookChanged(std::size_t pen) {
+    Pen& changed = pens_[pen];
+    if (!changed.tool || takesLook_) {
+        return;  // with Windows' own nobody can have chosen a mark
+    }
+    const marks::Tool tool = *handTool(*changed.tool);
+    marks::Style style = hand_.style(tool);
+    style.color = changed.color;
+    // Words can be larger than the menu goes, and stay so when only their color changes.
+    if (const int width = widthOf(changed.button); width != changed.width) {
+        changed.width = style.width = width;
+    }
+    if (style == hand_.style(tool)) {
+        return;
+    }
+    hand_.setStyle(tool, style);
+    if (hand_.writing()) {
+        hand_.restyleWriting(style);
+        showMarks();
+        showButtons();
+        return;
+    }
+    marks::Marks chosen = hand_.chosenMarks();
+    std::erase_if(chosen, [tool](const marks::Mark& each) { return marks::toolOf(each) != tool; });
+    if (!chosen.empty()) {
+        std::ranges::transform(chosen, chosen.begin(), [&](const marks::Mark& each) { return painter_.measured(marks::restyled(each, style)); });
+        step([&] { drawing_.put(chosen, Drawing::Series::Look); });
+    }
+}
+
+void DrawWindow::takeLook(const marks::Mark& mark) {
+    const marks::Tool tool = marks::toolOf(mark);
+    const auto pen = std::ranges::find_if(pens_, [tool](const Pen& each) { return each.tool && handTool(*each.tool) == tool; });
+    if (pen == pens_.end() || hand_.style(tool) == mark.style) {
+        return;
+    }
+    takesLook_ = true;
+    pen->button.SelectedStrokeWidth(mark.style.width);
+    if (const auto palette = pen->button.Palette()) {
+        pen->button.SelectedBrushIndex(nearestTo(palette, toColor(mark.style.color)));
+    }
+    takesLook_ = false;
+    pen->width = widthOf(pen->button);
+    pen->isNew = pen->isNew || pen->color != mark.style.color;
+    pen->color = mark.style.color;
+    hand_.setStyle(tool, mark.style);
 }
 
 void DrawWindow::loadPen() {
@@ -742,7 +796,9 @@ void DrawWindow::loadPen() {
             pens_[i].color = *color & 0xFFFFFF;  // also one that isn't in the list right now
         }
         pens_[i].isNew = pens_[i].isMenuOpen = false;
+        lookChanged(i);
         pen.RegisterPropertyChangedCallback(InkToolbarPenButton::SelectedBrushProperty(), [this, i](const auto&, const auto&) { colorChanged(i); });
+        pen.RegisterPropertyChangedCallback(InkToolbarPenButton::SelectedStrokeWidthProperty(), [this, i](const auto&, const auto&) { lookChanged(i); });
         if (const auto menu = xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(pen)) {
             // A moment later, when Windows is done with it.
             menu.Opened([this, i, isThere = isThere_, here = content_.Dispatcher()](const auto&, const auto&) {
@@ -784,7 +840,7 @@ void DrawWindow::savePen() const {
         if (pen.isNew) {
             write(pen.name + ColorName, pen.color);
         }
-        write(pen.name + L"Width", static_cast<std::uint32_t>(std::lround(pen.button.SelectedStrokeWidth())));
+        write(pen.name + L"Width", static_cast<std::uint32_t>(widthOf(pen.button)));
     }
     if (tool_) {
         write(L"Tool", FirstOwn + static_cast<std::uint32_t>(*tool_));

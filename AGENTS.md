@@ -93,8 +93,12 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 ### Drawing on a snip
 
-`draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. The pens, the eraser and the ruler are Windows' own (`InkCanvas` and `InkToolbar`), and `SheetPainter` lets Windows draw the same strokes into the picture.
+`draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. The pens, the highlighter and the ruler are Windows' own (`InkCanvas` and `InkToolbar`), the rest of the tools is ours.
 
+- Everything on a snip is a mark, the same as on a GIF (`src/marks`), or a blur. Their order in `Sheet::pieces` is what lies over what. A blur hides what lies under it.
+- A line is Windows' own only while it is drawn. `marks::markOf` makes a mark of it and `marks::strokeOf` a stroke again, `SheetPainter` paints it into the picture, and the `InkCanvas` lets go of it a moment later. So nothing of it may be read from the `InkCanvas`.
+- `marks::MarkHand` is what the pointer and the keys do with marks, `marks::MarkLayer` shows what is held, written or chosen. The picture has everything else.
+- Ctrl+C always copies the whole snip, also while a mark is chosen. People draw an arrow and press Ctrl+C.
 - `Drawing` knows every step and undoes it, `DrawLife` decides about saving, copying and closing. Both are tested without a window.
 - What was drawn goes to the app in the same messages as an edited GIF, with `isSnip` set and the moment it was taken as its number.
 - Without a file of its own, Save asks with Windows' own window, and Save as always does. The answer is the message's `target`, and the app writes exactly there. Whatever the snip was saved as before stays.
