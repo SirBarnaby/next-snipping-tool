@@ -133,12 +133,13 @@ private:
     bool isPointedAt_ = false;
     bool isHeld_ = false;
     std::wstring gifName_;  // empty for a snip
-    bool standsStill_ = false;  // and can be played
+    bool standsStill_ = false;  // a GIF that can be played
     unsigned dpi_ = 96;
     std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;
     int edge_ = 0;  // of its screen at the right, or of the taskbar there
-    bool isCut_ = false;  // by that
+    bool isCut_ = false;          // by that
+    bool isDrawnInPart_ = false;  // something has changed meanwhile, which what was cut off doesn't show yet
     Rect keepClearOf_;
 
     PreviewStay stay_;

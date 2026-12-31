@@ -378,6 +378,9 @@ void PreviewWindow::refresh() {
         // Drawn before it shows, so nothing old is ever seen.
         SetWindowPos(window_, HWND_TOPMOST, isOnItsWay ? place_.left + offset() : place_.left, place_.top, place_.width(),
                      place_.height(), SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
+        if (!comesUp) {
+            cutFrom(offset());  // it may be higher now
+        }
         RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_NOERASE);
         if (comesUp) {
             ShowWindow(window_, SW_SHOWNOACTIVATE);
@@ -403,6 +406,7 @@ void PreviewWindow::refresh() {
 void PreviewWindow::paint() {
     PAINTSTRUCT about{};
     HDC device = BeginPaint(window_, &about);
+    isDrawnInPart_ = isCut_;
     // A second time with everything made afresh. More often would help nobody, and the next card or
     // the next thing that happens to this one tries again.
     if (!draw(device)) {
@@ -477,7 +481,7 @@ void PreviewWindow::cutFrom(int offset) {
     const int width = std::clamp(edge_ - place_.left - offset, 0, place_.width());
     if (const bool isCut = width < place_.width(); isCut || std::exchange(isCut_, isCut)) {
         isCut_ = isCut;
-        SetWindowRgn(window_, isCut ? CreateRectRgn(0, 0, width, place_.height()) : nullptr, !isCut);
+        SetWindowRgn(window_, isCut ? CreateRectRgn(0, 0, width, place_.height()) : nullptr, isDrawnInPart_ || !isCut);
     }
 }
 

@@ -459,6 +459,7 @@ void isDrawnAtOnce() {
 void hasAnEdge() {
     Tested tested;
     WindowsLook contrast;
+    contrast.animations = false;
     contrast.highContrast = true;
     contrast.windows.surface = contrast.windows.button = look::rgb(0x000000);
     contrast.windows.edge = look::rgb(0xFFFF00);
@@ -472,7 +473,7 @@ void hasAnEdge() {
     const Rect button = tested.window.layout().buttons.front().place;
     CHECK(at(button.left, button.top) == 0xFFFF00 && at(button.left - 3, button.top) == 0);
     // Otherwise it is as quiet as the panel's, and the buttons have none.
-    tested.window.setLook(WindowsLook{}, true);
+    tested.window.setLook({.animations = false}, true);
     const Image usual = test::drawnIn(tested.window.window());
     const auto usualAt = [&](int x, int y) { return test::pixelOf(usual, x, y) & 0xFFFFFF; };
     CHECK(usualAt(0, 0) == 0x484848 && usualAt(right, bottom) == 0x484848 && usualAt(1, 1) == 0x1F1F1F && usualAt(right - 1, bottom - 1) == 0x1F1F1F);
@@ -614,6 +615,7 @@ void swaysWhenPressed() {
     CHECK(test::waitFor([&] { return !window.sway().isShown(); }, test::handleMessages) && alpha() == 255);
 
     // A button answers by itself.
+    tested.point();
     tested.send(WM_LBUTTONDOWN, Tested::middle(window.layout().buttons[0].place));
     CHECK(!window.sway().isShown());
     tested.send(WM_LBUTTONUP, corner);
