@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace snip::draw {
@@ -47,7 +48,7 @@ DrawLife::Time now() {
 // So large that the snip fits in at its real size, but no larger than a usual window.
 ui::Size roomFor(const Image& picture) {
     const auto scaled = [](std::uint32_t pixels) { return static_cast<int>(pixels * 96 / GetDpiForSystem()); };
-    return {std::clamp(scaled(picture.width()) + 80, 860, 1280), std::clamp(scaled(picture.height()) + 150, 480, 820)};
+    return {std::clamp(scaled(picture.width()) + 80, 900, 1280), std::clamp(scaled(picture.height()) + 150, 480, 820)};
 }
 
 struct Button {
@@ -72,7 +73,7 @@ constexpr Button Buttons[] = {
 
 DrawWindow::DrawWindow(Setup setup)
     : setup_(std::move(setup)),
-      window_({.title = {}, .size = roomFor(setup_.picture), .least = {780, 420}, .unseen = setup_.isUnseen}),
+      window_({.title = {}, .size = roomFor(setup_.picture), .least = {800, 420}, .unseen = setup_.isUnseen}),
       content_(xaml::Markup::XamlReader::Load(WindowMarkup).as<xaml::FrameworkElement>()),
       ink_(part<xaml::Controls::InkCanvas>(content_, L"Ink")),
       tools_(part<xaml::Controls::InkToolbar>(content_, L"Tools")),
@@ -122,6 +123,7 @@ DrawWindow::DrawWindow(Setup setup)
     window_.setContent(content_);
     tools_.Loaded([this](const auto&, const auto&) {
         loadPen();  // it has no pens before that
+        fitRow();
         room_.Focus(xaml::FocusState::Programmatic);  // nor does anything here take the keys
         // The window hears of another scaling before its controls do.
         content_.XamlRoot().Changed([this](const auto&, const auto&) {
@@ -183,6 +185,7 @@ void DrawWindow::bind() {
     // button keeps its Enter.
     content_.PreviewKeyDown([this](const auto&, const auto& key) { hearKey(key); });
     window_.onKey([this](const auto& key) { hearKey(key); });
+    content_.SizeChanged([this](const auto&, const auto&) { fitRow(); });
     room_.SizeChanged([this](const auto&, const auto&) {
         if (isFitted_) {
             fit();
@@ -227,6 +230,21 @@ void DrawWindow::fitBars(int textPercent) {
     for (const wchar_t* const name : {L"Results", L"CropChoices"}) {
         controls::fitToWords(part<xaml::Controls::CommandBar>(content_, name), textPercent);
     }
+    fitRow();
+}
+
+// In a narrow window or with large text there isn't room for the words beside the last icons.
+void DrawWindow::fitRow() {
+    using xaml::Controls::CommandBarDefaultLabelPosition;
+    constexpr float Unlimited = std::numeric_limits<float>::infinity();
+    const auto row = part<xaml::UIElement>(content_, L"UsualRow");
+    const auto results = part<xaml::Controls::CommandBar>(content_, L"Results");
+    results.DefaultLabelPosition(CommandBarDefaultLabelPosition::Right);
+    row.Measure({Unlimited, Unlimited});
+    if (content_.ActualWidth() > 0 && row.DesiredSize().Width > content_.ActualWidth()) {
+        results.DefaultLabelPosition(CommandBarDefaultLabelPosition::Collapsed);
+    }
+    row.InvalidateMeasure();
 }
 
 void DrawWindow::hearKey(const xaml::Input::KeyRoutedEventArgs& key) {
@@ -549,7 +567,6 @@ void DrawWindow::showCropFrame() {
     if (!cropping_) {
         cropFrame_.hide();
         controls::showCropCursor(std::nullopt);
-        AutomationProperties::SetName(room_, {});
         return;
     }
     const Rect& frame = *cropping_;

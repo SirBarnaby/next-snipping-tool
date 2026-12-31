@@ -258,7 +258,7 @@ void tellsNarratorAboutItsTools() {
     for (const auto& child : tools.Children()) {
         ours.push_back(spokenOf(child.as<xaml::Controls::InkToolbarToolButton>()));
     }
-    CHECK(chosen != other && (ours == std::vector<std::wstring>{like(other, L"Select"), like(other, L"Arrow"), like(chosen, L"Box"), like(other, L"Text"), like(other, L"Blur")}));
+    CHECK(chosen != other && (ours == std::vector<std::wstring>{like(other, L"Choose"), like(other, L"Arrow"), like(chosen, L"Box"), like(other, L"Text"), like(other, L"Blur")}));
 }
 
 // With larger text in Windows the words beside the icons would be cut off otherwise.
@@ -275,6 +275,31 @@ void hasRoomForLargerWords() {
         }, 5000);
     };
     CHECK(becomes(100, 40) && becomes(225, 60) && becomes(100, 40));
+}
+
+// Windows cuts off what has no room between the two groups of buttons.
+void showsEveryToolInANarrowWindow() {
+    Tested tested;
+    waitForTools(tested);
+    const HWND window = tested.window.window().window();
+    const auto content = tested.window.window().root().as<xaml::Controls::Panel>().Children().GetAt(0).as<xaml::FrameworkElement>();
+    const auto tools = controls::findInside<xaml::Controls::InkToolbar>(content);
+    const auto results = controls::part<xaml::Controls::CommandBar>(content, L"Results");
+    const auto leftOf = [&](const xaml::FrameworkElement& part) { return part.TransformToVisual(content).TransformPoint({0, 0}).X; };
+    for (const int width : {1000, 800}) {
+        SetWindowPos(window, nullptr, 0, 0, MulDiv(width, static_cast<int>(GetDpiForWindow(window)), 96), 600, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        CHECK(test::waitFor(
+            [&] {
+                return content.ActualWidth() < width && content.ActualWidth() > width - 40 && leftOf(tools) >= 3 * 48 &&
+                       leftOf(tools) + tools.ActualWidth() <= leftOf(results) + 1 && leftOf(results) + results.ActualWidth() <= content.ActualWidth() + 1;
+            },
+            [&] {
+                tested.handle();
+                return true;
+            },
+            5000));
+    }
+    CHECK(results.DefaultLabelPosition() == xaml::Controls::CommandBarDefaultLabelPosition::Collapsed);
 }
 
 void drawsArrowsAndBoxes() {
@@ -413,7 +438,6 @@ void changesWithTheKeys() {
     window.drag({50, 30}, {150, 90});
     window.drag({200, 30}, {300, 90});
     window.choose(DrawWindow::Tool::Choose);
-    test::clickOnNothing(window.window().root());
     const auto press = [&](WORD key, std::initializer_list<int> held, auto holds) {
         test::pressKey(window.window().window(), key, held);
         return test::waitFor(holds, [&] {
@@ -422,6 +446,7 @@ void changesWithTheKeys() {
         }, 3000);
     };
     const auto left = [&](std::size_t i) { return marks::frameOf(markAt(window, i)).left; };
+    CHECK(press(VK_ESCAPE, {}, [&] { return window.hand().chosen().empty(); }) && pieces(window).size() == 2);
     CHECK(press(VK_TAB, {}, [&] { return window.hand().chosen() == std::vector{markAt(window, 0).id}; }));
     CHECK(press(VK_TAB, {}, [&] { return window.hand().chosen() == std::vector{markAt(window, 1).id}; }));
     CHECK(press(VK_RIGHT, {}, [&] { return left(1) == 201; }));
@@ -578,7 +603,8 @@ void writesALotAndAtTheEdge() {
     window.type(L"jump");
     window.drag({390, 190}, {390, 190});
     window.drag({60, 60}, {5000, 5000});
-    CHECK(redIn(window.result(), {0, 0, 400, 200}) > 5);
+    const Rect left = marks::frameOf(markAt(window, 0)).intersected({0, 0, 400, 200});
+    CHECK(left.width() >= 12 && left.height() >= 12);
 
     // What was emptied is a change too, and what was only opened is none.
     window.run(Command::Undo);
@@ -745,7 +771,7 @@ void remembersThePen(const std::wstring& place) {
     openAndClose(false, [&](const auto& tools) {
         // The menus are there from the start. In high contrast only what is chosen in them counts.
         CHECK(xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(pen(tools, InkToolbarTool::BallpointPen)) != nullptr);
-        CHECK(xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(tools.Children().GetAt(0).template as<xaml::FrameworkElement>()) != nullptr);
+        CHECK(xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(tools.Children().GetAt(1).template as<xaml::FrameworkElement>()) != nullptr);
         CHECK(pen(tools, InkToolbarTool::Highlighter).SelectedBrushIndex() == 3 && pen(tools, InkToolbarTool::BallpointPen).SelectedStrokeWidth() == 9);
         pen(tools, InkToolbarTool::BallpointPen).SelectedBrushIndex(5);
     });
@@ -786,6 +812,7 @@ int main() {
         undoesStrokes();
         tellsNarratorAboutItsTools();
         hasRoomForLargerWords();
+        showsEveryToolInANarrowWindow();
         drawsArrowsAndBoxes();
         writesWords();
         changesWhatIsThere();

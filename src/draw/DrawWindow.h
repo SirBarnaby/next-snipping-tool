@@ -129,6 +129,7 @@ private:
     void save(Command command);
     [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place) const;
     void fitBars(int textPercent);
+    void fitRow();
     [[nodiscard]] static bool hasPenToDrawWith() noexcept;
     void hearKey(const controls::xaml::Input::KeyRoutedEventArgs& key);
     [[nodiscard]] bool press(winrt::Windows::System::VirtualKey key, bool ctrl, bool shift);
