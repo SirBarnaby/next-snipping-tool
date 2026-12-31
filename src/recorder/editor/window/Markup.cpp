@@ -167,7 +167,10 @@ Words row(Setting setting, View beside = {}) {
     return row(partOf(setting).name, label(setting), beside.empty() ? inside : L"<StackPanel Orientation=\"Horizontal\" Spacing=\"8\">" + inside + Words(beside) + L"</StackPanel>");
 }
 
-using Alias = const wchar_t* [2];
+struct Alias {
+    const wchar_t* key;
+    const wchar_t* brush;
+};
 
 // Brushes and measures of our own in every look of Windows: brushes that are another one there, ones that
 // can't be seen, and what only one of the looks has.
