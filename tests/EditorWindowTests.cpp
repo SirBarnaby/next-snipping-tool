@@ -410,6 +410,12 @@ void writesOnThePicture() {
     CHECK(editor.until([&] { return save.IsEnabled(); }));
     editor.type(L"TextSize", Setting::TextSize, L"40");  // it goes on meanwhile
     CHECK(editor.window.picture().layer().isWriting());
+    editor.window.picture().focus();  // the box has lost the keys, and they do nothing else meanwhile
+    for (const VirtualKey each : {VirtualKey::Delete, VirtualKey::Right, VirtualKey::Enter}) {
+        CHECK(editor.window.press(each, false, false));
+    }
+    CHECK(!editor.window.press(VirtualKey::Tab, false, false));  // on to what comes after the picture
+    CHECK(editor.window.picture().layer().isWriting() && model.current() == 0 && model.clip().frames.size() == 3);
     editor.window.run(Command::NextFrame);  // whatever else is done, the words stay
     CHECK(!editor.window.picture().layer().isWriting() && model.clip().marks.size() == 1 && model.current() == 1);
     const snip::marks::Mark& mark = model.clip().marks.at(0).mark;

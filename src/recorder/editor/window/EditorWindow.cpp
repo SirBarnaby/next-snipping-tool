@@ -416,8 +416,9 @@ Command EditorWindow::meant(Command command) const { return strip_.hasFocus() ? 
 // While the picture has the focus. Tab goes from one to the next, and after the last one on as usual.
 bool EditorWindow::pressForMarks(VirtualKey key, bool shift) {
     marks::MarkHand& hand = model_.marks().hand();
-    if (key == VirtualKey::Delete && hand.writing()) {
-        return true;  // only the box has lost the keys, and the words are nothing to delete yet
+    if (hand.writing() && key != VirtualKey::Escape) {
+        // Only the box has lost the keys, and nobody means the marks or the frames with them.
+        return key == VirtualKey::Delete || (picture_.hasFocus() && (key == VirtualKey::Enter || controls::isArrow(key)));
     }
     if (key == VirtualKey::Escape && (hand.isBusy() || model_.marks().hasChosen())) {
         change([&] { hand.isBusy() ? hand.release(false) : hand.letGo(); });
