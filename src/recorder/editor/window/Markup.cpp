@@ -43,6 +43,8 @@ constexpr CommandPart Commands[] = {
 constexpr ToolPart Tools[] = {
     {Tool::Select, L"SelectTool"}, {Tool::Hand, L"HandTool"},     {Tool::Zoom, L"ZoomTool"}, {Tool::PickColor, L"PickColorTool"},
     {Tool::Crop, L"CropTool"},     {Tool::Freeze, L"FreezeTool"}, {Tool::Blur, L"BlurTool"}, {Tool::Fill, L"FillTool"},
+    {Tool::Words, L"TextTool"},    {Tool::Pen, L"PenTool"},       {Tool::Highlighter, L"HighlighterTool"}, {Tool::Arrow, L"ArrowTool"},
+    {Tool::Box, L"BoxTool"},       {Tool::Ellipse, L"CircleTool"}, {Tool::Line, L"LineTool"}, {Tool::Step, L"NumbersTool"},
 };
 
 constexpr int Short = 74;   // for a number and its unit
@@ -69,6 +71,10 @@ constexpr SettingPart Settings[] = {
     {Setting::CropHeight, L"CropHeight", SettingKind::Box, Number},
     {Setting::Brush, L"Brush", SettingKind::Slider, Number},
     {Setting::KeptPicture, L"KeptPicture", SettingKind::List, 156},
+    {Setting::Thickness, L"Thickness", SettingKind::BoxWithList, Number},
+    {Setting::TextSize, L"TextSize", SettingKind::BoxWithList, Number},
+    {Setting::Opacity, L"Opacity", SettingKind::BoxWithList, Short - 10},
+    {Setting::Corner, L"Corners", SettingKind::BoxWithList, Number},
 };
 
 using Words = std::wstring;
@@ -115,7 +121,7 @@ Words tools() {
     };
     const Words across = L"<Rectangle Height=\"1\" Margin=\"2,4\" Fill=\"{ThemeResource SystemControlForegroundBaseLowBrush}\"/>";
     return L"<StackPanel" + named(L"Tools") + L" XYFocusKeyboardNavigation=\"Enabled\" TabFocusNavigation=\"Once\" Padding=\"2,4\">" + pair(0) + pair(2) +
-           across + pair(4) + pair(6) + L"</StackPanel>";
+           across + pair(4) + pair(6) + across + pair(8) + pair(10) + pair(12) + pair(14) + L"</StackPanel>";
 }
 
 // ---- Settings ----
@@ -202,9 +208,14 @@ Words options() {
     // Its box comes first here, since the slider is the less exact of the two.
     const Words brush = label(Setting::Brush) + L"<Grid Width=\"" + std::to_wstring(partOf(Setting::Brush).width) + L"\"><TextBox" + named(L"Brush") +
                         L" Style=\"{StaticResource Box}\"/></Grid><Slider" + named(L"BrushSlider") + L" Style=\"{StaticResource DenseSlider}\" Width=\"90\"/>";
-    const Words color = quiet(L"FillColorLabel", L" AutomationProperties.AccessibilityView=\"Raw\"") +
-                        L"<Border" + named(L"FillColorShown") + L" Width=\"16\" Height=\"16\" BorderThickness=\"1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseMediumBrush}\"/>"
-                        L"<Grid Width=\"74\"><TextBox" + named(L"FillColor") + L" Style=\"{StaticResource Box}\"/></Grid>";
+    // See ColorBox. A line goes through the color if there is none.
+    const auto color = [](const Words& name) {
+        return quiet(name + L"Label", L" AutomationProperties.AccessibilityView=\"Raw\"") + L"<Button" + named(name + L"Choice") +
+               L" Style=\"{StaticResource Flat}\" MinWidth=\"36\" MinHeight=\"24\" Margin=\"0,0,-4,0\"><StackPanel Orientation=\"Horizontal\" Spacing=\"4\"><Border" + named(name + L"Shown") +
+               L" Width=\"16\" Height=\"16\" BorderThickness=\"1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseMediumBrush}\">"
+               L"<Line" + named(name + L"None") + L" X1=\"0\" Y1=\"14\" X2=\"14\" Y2=\"0\" StrokeThickness=\"1\" Stroke=\"{ThemeResource SystemControlErrorTextForegroundBrush}\" Visibility=\"Collapsed\"/></Border>" +
+               markupOf({.letter = 0xE70D}, 8) + L"</StackPanel></Button><Grid Width=\"74\"><TextBox" + named(name) + L" Style=\"{StaticResource Box}\"/></Grid>";
+    };
     const Words zoom = button(L"Button", L"ZoomFit", {.letter = 0xE9A6}, Shows::IconAndWords) + button(L"Button", L"ZoomReal", {}, Shows::Words) +
                        button(L"Button", L"ZoomOut", {.letter = 0xE71F}, Shows::Icon) + button(L"Button", L"ZoomIn", {.letter = 0xE8A3}, Shows::Icon);
     const Words chosen = Line + L"<CheckBox" + named(L"OnlyChosen") + L" Style=\"{StaticResource Check}\"><TextBlock" + named(L"OnlyChosenWords") + L"/></CheckBox>";
@@ -214,7 +225,9 @@ Words options() {
            some(L"ZoomOptions", zoom) +
            some(L"CropOptions", labeled(Setting::CropLeft) + labeled(Setting::CropTop) + labeled(Setting::CropWidth) + labeled(Setting::CropHeight) + Line +
                                     command(Command::ApplyCrop, Shows::IconAndWords) + command(Command::CancelCrop, Shows::IconAndWords)) +
-           some(L"BrushOptions", brush) + some(L"FillOptions", color) + some(L"ChosenOptions", chosen) +
+           some(L"BrushOptions", brush) + some(L"ColorOptions", color(L"Color")) + some(L"GroundOptions", color(L"Fill")) +
+           some(L"ThicknessOptions", labeled(Setting::Thickness)) + some(L"TextSizeOptions", labeled(Setting::TextSize)) +
+           some(L"OpacityOptions", labeled(Setting::Opacity)) + some(L"CornerOptions", labeled(Setting::Corner)) + some(L"ChosenOptions", chosen) +
            some(L"KeptOptions", Line + labeled(Setting::KeptPicture)) + L"</StackPanel>";
 }
 
@@ -376,6 +389,7 @@ constexpr View Picture = LR"(
               <Rectangle Stroke="{ThemeResource SystemControlHighlightAccentBrush}"/>
               <Rectangle Stroke="Black"/>
             </Canvas>
+            <Canvas x:Name="Marks"/>
             <Ellipse x:Name="BrushEdge" StrokeThickness="1" Stroke="White" IsHitTestVisible="False" Visibility="Collapsed"/>
             <Ellipse x:Name="BrushOuterEdge" StrokeThickness="1" Stroke="Black" IsHitTestVisible="False" Visibility="Collapsed"/>
             <Canvas x:Name="CropFrame"/>

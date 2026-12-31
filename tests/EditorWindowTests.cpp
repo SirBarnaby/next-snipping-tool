@@ -243,30 +243,32 @@ void zooms() {
     CHECK(editor.window.press(VirtualKey::Number0, true, false) && percent() == L"Zoom, 100%" && editor.window.picture().zoom().percent == Zoom::Fit);
 }
 
+xaml::Controls::MenuFlyoutItem itemOf(const xaml::Controls::MenuFlyout& menu, const wchar_t* words) {
+    for (const auto& each : menu.Items()) {
+        if (const auto item = each.try_as<xaml::Controls::MenuFlyoutItem>(); item && item.Text() == words) {
+            return item;
+        }
+    }
+    std::fprintf(stderr, "the menu has no %ls\n", words);
+    return nullptr;
+}
+
+void press(const xaml::UIElement& button) {
+    using namespace xaml::Automation;
+    Peers::FrameworkElementAutomationPeer::CreatePeerForElement(button).as<Provider::IInvokeProvider>().Invoke();
+}
+
 void knowsTheMenu() {
     Editor editor(recordedFrames(6));
     editor.model().choose({{.first = 1, .count = 2}}, 1);
     editor.window.menu().open(editor.content(), {40, 40});
-    const auto items = editor.window.menu().menu().Items();
-    const auto find = [&](const wchar_t* words) {
-        for (const auto& each : items) {
-            if (const auto item = each.try_as<xaml::Controls::MenuFlyoutItem>(); item && item.Text() == words) {
-                return item;
-            }
-        }
-        std::fprintf(stderr, "the menu has no %ls\n", words);
-        return xaml::Controls::MenuFlyoutItem{nullptr};
-    };
-    const auto choose = [](const xaml::Controls::MenuFlyoutItem& item) {
-        using namespace xaml::Automation;
-        Peers::FrameworkElementAutomationPeer::CreatePeerForElement(item).as<Provider::IInvokeProvider>().Invoke();
-    };
+    const auto find = [&](const wchar_t* words) { return itemOf(editor.window.menu().menu(), words); };
     CHECK(find(L"Cut").KeyboardAcceleratorTextOverride() == L"Ctrl+X" && !find(L"Paste after").IsEnabled());
     CHECK(find(L"Reverse these frames") && find(L"Delete every other frame") && find(L"Choose all"));
-    choose(find(L"Delete all after"));
+    press(find(L"Delete all after"));
     CHECK(editor.until([&] { return editor.model().clip().frames.size() == 3; }));
     editor.chosen = L"D:\\Work\\One.png";
-    choose(find(L"Save this frame as a picture"));
+    press(find(L"Save this frame as a picture"));
     CHECK(editor.until([&] { return editor.savedFrame.has_value(); }) && editor.savedFrame == 1 && editor.savedColor == 2);
     CHECK(editor.until([&] { return editor.wordsIn(L"ProgressWords") == L"Saved to Work"; }));
 }
@@ -330,6 +332,126 @@ void saysWhatHappens() {
         });
         return reader.hearsAfter(L"Copied", [&] { return reader.press(L"Copy GIF"); });
     }));
+}
+
+// With the pointer, as the picture hears it. The window shows it as it would then.
+void dragMark(Editor& editor, float x, float y, float toX, float toY, bool counts = true) {
+    editor.model().pressMarks({.x = x, .y = y}, 1, 6, false);
+    editor.model().marks().hand().move({.x = toX, .y = toY}, false);
+    editor.window.picture().refresh();
+    if (counts) {
+        editor.model().marks().hand().release(true);
+        editor.window.picture().refresh();
+    }
+}
+
+std::uint32_t shownInLayer(Editor& editor) {
+    const auto layer = part<xaml::Controls::Canvas>(editor.content(), L"Marks");
+    return layer.Children().GetAt(0).as<xaml::Controls::Canvas>().Children().Size();
+}
+
+bool hasColor(Editor& editor, Rgb color, std::uint32_t x, std::uint32_t y) {
+    return editor.until([&] { return colorAt(*editor.window.picture().shown(), x, y) == color; });
+}
+
+void drawsOnThePicture() {
+    constexpr Rgb Red = 0xE81123;
+    Editor editor(recordedFrames(4));
+    EditorModel& model = editor.model();
+    const auto shows = [&](const wchar_t* group) { return part<xaml::UIElement>(editor.content(), group).Visibility() == xaml::Visibility::Visible; };
+    const auto key = [&](VirtualKey which, bool ctrl = false, bool shift = false) { return editor.window.press(which, ctrl, shift); };
+    editor.window.picture().focus();
+    CHECK(key(VirtualKey::R) && model.tool() == Tool::Box && shows(L"ColorOptions") && shows(L"GroundOptions") && shows(L"ThicknessOptions"));
+    CHECK(shows(L"CornerOptions") && !shows(L"TextSizeOptions") && !shows(L"BrushOptions") && editor.wordsIn(L"ToolWords") == L"Box");
+    dragMark(editor, 50, 40, 150, 100, false);
+    CHECK(shownInLayer(editor) == 1 && model.clip().marks.empty());
+    model.marks().hand().release(true);
+    editor.window.picture().refresh();
+    CHECK(shownInLayer(editor) == 1);  // until the picture has it
+    CHECK(hasColor(editor, Red, 50, 70) && colorAt(*editor.window.picture().shown(), 100, 70) == 1);
+    CHECK(editor.until([&] { return shownInLayer(editor) == 0; }));
+    CHECK(editor.window.picture().name() == L"Box, 50 from the left, 40 from the top");
+
+    // The keys are for it, and not for the frames.
+    CHECK(key(VirtualKey::Right) && key(VirtualKey::Down, false, true) && model.current() == 0);
+    CHECK(editor.window.picture().name() == L"Box, 51 from the left, 50 from the top");
+    editor.type(L"Thickness", Setting::Thickness, L"10");
+    CHECK(model.clip().marks[0].mark.style.width == 10 && hasColor(editor, Red, 55, 80));
+    editor.window.picture().focus();
+    CHECK(key(VirtualKey::D, true) && model.clip().marks.size() == 2 && model.clip().frames.size() == 4);
+    CHECK(key(VirtualKey::Delete) && model.clip().marks.size() == 1 && model.clip().frames.size() == 4);
+    CHECK(key(VirtualKey::Delete) && model.clip().frames.size() == 3);  // now nothing else is chosen
+    CHECK(key(VirtualKey::Z, true) && key(VirtualKey::V) && key(VirtualKey::Tab) && model.marks().hasChosen());
+    CHECK(!key(VirtualKey::Tab) && !model.marks().hasChosen());  // and on to what comes after the picture
+    CHECK(key(VirtualKey::Tab) && key(VirtualKey::Escape) && !model.marks().hasChosen() && model.tool() == Tool::Select);
+
+    model.marks().hand().choose({1});
+    editor.window.menu().openForMarks(editor.content(), {40, 40});
+    const auto only = itemOf(editor.window.menu().menu(), L"Only in this frame");
+    CHECK(itemOf(editor.window.menu().menu(), L"In all frames").as<xaml::Controls::ToggleMenuFlyoutItem>().IsChecked());
+    CHECK(only && itemOf(editor.window.menu().menu(), L"Bring to front") && itemOf(editor.window.menu().menu(), L"Copy").KeyboardAcceleratorTextOverride() == L"Ctrl+C");
+    editor.window.run(Command::ShowInChosen);
+    CHECK(model.clip().framesWith(1) == std::vector{FrameRange{.first = 0}});
+}
+
+void writesOnThePicture() {
+    Editor editor(recordedFrames(3));
+    EditorModel& model = editor.model();
+    const auto save = part<xaml::Controls::Button>(editor.content(), L"Save");
+    editor.use(Tool::Words);
+    CHECK(!save.IsEnabled());
+    dragMark(editor, 60, 60, 60, 60);
+    CHECK(editor.window.picture().layer().isWriting() && !editor.window.picture().hasWords() && model.clip().marks.empty());
+    editor.window.picture().layer().type(L"Click here");
+    CHECK(editor.until([&] { return save.IsEnabled(); }));
+    editor.type(L"TextSize", Setting::TextSize, L"40");  // it goes on meanwhile
+    CHECK(editor.window.picture().layer().isWriting());
+    editor.window.run(Command::NextFrame);  // whatever else is done, the words stay
+    CHECK(!editor.window.picture().layer().isWriting() && model.clip().marks.size() == 1 && model.current() == 1);
+    const snip::marks::Mark& mark = model.clip().marks.at(0).mark;
+    const auto& words = std::get<snip::marks::Words>(mark.what);
+    CHECK(words.text == L"Click here" && mark.style.width == 40 && words.taken.width > 100 && words.taken.height > 40);
+    CHECK(editor.until([&] {
+        const Image& shown = *editor.window.picture().shown();
+        int painted = 0;
+        for (std::uint32_t x = 60; x < 250; ++x) {
+            painted += colorAt(shown, x, 90) == 0xE81123 ? 1 : 0;
+        }
+        return painted > 5;
+    }));
+}
+
+void choosesColors() {
+    Editor editor(recordedFrames(3));
+    EditorModel& model = editor.model();
+    editor.use(Tool::Arrow);
+    ColorBox& color = editor.window.toolOptions().color();
+    color.open();
+    CHECK(editor.until([&] { return color.choices().IsOpen(); }));
+    const auto rows = color.choices().Content().as<xaml::Controls::StackPanel>().Children();
+    CHECK(rows.Size() == 6);  // the last one takes it from the picture
+    // Orange, in the second row.
+    const auto orange = rows.GetAt(1).as<xaml::Controls::StackPanel>().Children().GetAt(2).as<xaml::Controls::Button>();
+    CHECK(!AutomationProperties::GetName(orange).empty());
+    press(orange);
+    CHECK(editor.until([&] { return model.value(Setting::Color) == 0xFF5500; }));
+    const auto box = part<xaml::Controls::TextBox>(editor.content(), L"Color");
+    CHECK(box.Text() == L"#FF5500");
+    dragMark(editor, 50, 40, 150, 40);
+    CHECK(hasColor(editor, 0xFF5500, 100, 40));
+    box.Text(L"0a0b0c");
+    editor.window.toolOptions().settle();
+    CHECK(box.Text() == L"#0A0B0C" && hasColor(editor, 0x0A0B0C, 100, 40));
+    CHECK(editor.window.press(VirtualKey::Z, true, false) && box.Text() == L"#FF5500");
+    editor.use(Tool::Box);
+    const auto fill = part<xaml::Controls::TextBox>(editor.content(), L"Fill");
+    CHECK(fill.Text() == L"None" && part<xaml::UIElement>(editor.content(), L"FillNone").Visibility() == xaml::Visibility::Visible);
+    fill.Text(L"#123456");
+    editor.window.toolOptions().settle();
+    CHECK(model.value(Setting::Ground) == 0x123456);
+    fill.Text(L"");
+    editor.window.toolOptions().settle();
+    CHECK(model.value(Setting::Ground) == NoColor && fill.Text() == L"None");
 }
 
 // What shows but isn't confirmed yet must not get lost.
@@ -449,7 +571,7 @@ void showsAllWords() {
     const HWND window = editor.window.window().window();
     for (const int width : {1136, 1024, 640}) {
         SetWindowPos(window, nullptr, 0, 0, MulDiv(width, static_cast<int>(GetDpiForWindow(window)), 96), 700, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        for (const Tool tool : {Tool::Select, Tool::Zoom, Tool::Freeze, Tool::Fill, Tool::Crop}) {
+        for (const Tool tool : {Tool::Select, Tool::Zoom, Tool::Freeze, Tool::Fill, Tool::Crop, Tool::Words, Tool::Box}) {
             editor.use(tool);
             std::vector<std::wstring> cut;
             // What has only just come in still has to grow, as it would have by itself.
@@ -477,7 +599,7 @@ void reachesEverythingOnASmallScreen() {
     SetWindowPos(window, nullptr, 0, 0, MulDiv(640, dpi, 96), MulDiv(480, dpi, 96), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     CHECK(editor.until([&] { return content.ActualWidth() < 640; }));
     for (const wchar_t* const name : {L"Undo", L"Redo", L"Cut", L"Copy", L"Paste", L"Duplicate", L"Delete", L"DeleteEveryOther", L"Reverse", L"PlayBackAndForth",
-                                      L"ShowChanges", L"ShowPointer", L"CopyGif", L"SaveAs", L"Save", L"Play", L"SelectAll", L"FillTool"}) {
+                                      L"ShowChanges", L"ShowPointer", L"CopyGif", L"SaveAs", L"Save", L"Play", L"SelectAll", L"FillTool", L"TextTool", L"NumbersTool"}) {
         const auto command = part<xaml::FrameworkElement>(content, name);
         const auto isInView = [&] {
             const auto at = command.TransformToVisual(content).TransformPoint({0, 0});
@@ -866,6 +988,9 @@ const std::map<std::string, void (*)()> Tests{
     {"zooms", zooms},
     {"knowsTheMenu", knowsTheMenu},
     {"asksWhereToSave", asksWhereToSave},
+    {"drawsOnThePicture", drawsOnThePicture},
+    {"writesOnThePicture", writesOnThePicture},
+    {"choosesColors", choosesColors},
     {"knowsTheKeys", knowsTheKeys},
     {"saysWhatHappens", saysWhatHappens},
     {"savesWhatWasBegun", savesWhatWasBegun},

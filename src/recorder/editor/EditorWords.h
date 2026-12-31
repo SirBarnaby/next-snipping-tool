@@ -40,6 +40,8 @@ struct GifWords {
 };
 [[nodiscard]] GifWords gifWords(const Clip& clip, std::uint64_t bytes, wchar_t decimalPoint);
 // How large it was as it was recorded, if that is something else.
+// For Narrator: what it is, what it says and where it lies. `kind` is the name of its tool.
+[[nodiscard]] std::wstring markName(const marks::Mark& mark, const std::wstring& kind);
 [[nodiscard]] std::wstring recordedSizeWords(std::uint64_t bytes, std::uint64_t recorded, wchar_t decimalPoint);
 
 // ---- Settings ----

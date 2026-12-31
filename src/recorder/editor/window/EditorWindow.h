@@ -3,6 +3,7 @@
 #include "app/Inbox.h"
 #include "controls/ControlsWindow.h"
 #include "controls/SaveQuestion.h"
+#include "marks/MarkPainter.h"
 #include "recorder/Background.h"
 #include "recorder/editor/EditorLife.h"
 #include "recorder/editor/EditorModel.h"
@@ -109,6 +110,7 @@ private:
     void bindWords();
     void bindWindow();
     [[nodiscard]] PictureView::Doors pictureDoors();
+    [[nodiscard]] MarkPaint markPaint();
     [[nodiscard]] Later later();
 
     // Every change of the model goes through here: does it, and shows what is so now.
@@ -139,6 +141,9 @@ private:
     void goOn();
     void goOnSoon();
     void hearKey(const xaml::Input::KeyRoutedEventArgs& key);
+    // What it means at the moment: for the frames while the keys are for them, and else for marks if there are any.
+    [[nodiscard]] Command meant(Command command) const;
+    bool pressForMarks(winrt::Windows::System::VirtualKey key, bool shift);
     bool pressArrow(winrt::Windows::System::VirtualKey key, bool shift);
     bool pressToZoom(winrt::Windows::System::VirtualKey key);
     bool endWhatIsBegun(bool counts);
@@ -154,6 +159,7 @@ private:
     app::Inbox inbox_;
     Doors doors_;
     std::uint64_t recordedBytes_;
+    std::optional<marks::MarkPainter> painter_;  // once there is something to paint
     EditorModel model_;
     BackgroundThreads background_;
     gif::EncodingThreads threads_;

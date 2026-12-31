@@ -19,23 +19,45 @@ constexpr Icon Stopwatch{.letter = 0xE916};
 FrameMenu::FrameMenu(EditorModel& model, bool isInside, Change change, std::function<void(Command)> run)
     : model_(model), isInside_(isInside), change_(std::move(change)), run_(std::move(run)) {}
 
-void FrameMenu::open(const xaml::UIElement& on, winrt::Windows::Foundation::Point at) {
-    using enum Command;
+void FrameMenu::begin() {
     menu_ = xaml::Controls::MenuFlyout();
     menu_.ShouldConstrainToRootBounds(isInside_);
-    const auto line = [this] { menu_.Items().Append(xaml::Controls::MenuFlyoutSeparator()); };
+}
+
+void FrameMenu::addLine() { menu_.Items().Append(xaml::Controls::MenuFlyoutSeparator()); }
+
+void FrameMenu::openForMarks(const xaml::UIElement& on, winrt::Windows::Foundation::Point at) {
+    using enum Command;
+    begin();
+    for (const Command command : {CutMarks, CopyMarks, PasteMarks, DuplicateMarks, DeleteMarks}) {
+        add(command);
+    }
+    addLine();
+    add(ToFront);
+    add(ToBack);
+    if (model_.clip().frames.size() > 1) {
+        addLine();
+        add(ShowInAll);
+        add(ShowInChosen);
+    }
+    menu_.ShowAt(on, at);
+}
+
+void FrameMenu::open(const xaml::UIElement& on, winrt::Windows::Foundation::Point at) {
+    using enum Command;
+    begin();
     for (const Command command : {Cut, Copy, Paste, Duplicate, Delete}) {
         add(command);
     }
-    line();
+    addLine();
     for (const Command command : {DeleteBefore, DeleteAfter, DeleteEveryOther, DeleteUnchanged}) {
         add(command);
     }
-    line();
+    addLine();
     addTimes();
     add(Reverse);
     add(AddReversed);
-    line();
+    addLine();
     add(SaveFrame);
     add(SelectAll);
     menu_.ShowAt(on, at);
@@ -43,7 +65,12 @@ void FrameMenu::open(const xaml::UIElement& on, winrt::Windows::Foundation::Poin
 
 void FrameMenu::add(Command command) {
     const CommandLook look = model_.look(command);
-    const xaml::Controls::MenuFlyoutItem item;
+    const bool isChoice = command == Command::ShowInAll || command == Command::ShowInChosen;
+    const auto choice = isChoice ? xaml::Controls::ToggleMenuFlyoutItem() : nullptr;
+    const xaml::Controls::MenuFlyoutItem item = isChoice ? choice.as<xaml::Controls::MenuFlyoutItem>() : xaml::Controls::MenuFlyoutItem();
+    if (isChoice) {
+        choice.IsChecked(look.isChecked);
+    }
     item.Text(look.name);
     item.IsEnabled(look.isOn);
     item.KeyboardAcceleratorTextOverride(keyWords(command));

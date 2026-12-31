@@ -156,10 +156,6 @@ if(MSVC)
   target_link_libraries(snip_ui PUBLIC snip_screen snip_settings comctl32 d2d1 dwmapi dwrite ole32 oleaut32 shcore uiautomationcore uxtheme
     windowscodecs)
 
-  # What a person puts on a snip or a GIF, painted.
-  add_library(snip_marks STATIC src/marks/MarkPainter.cpp)
-  target_link_libraries(snip_marks PUBLIC snip_ui d2d1 d3d11 dxgi ole32 windowsapp)
-
   # The dimmed screen on which an area is chosen.
   add_library(snip_view STATIC src/view/SnipView.cpp)
   target_link_libraries(snip_view PUBLIC snip_ui)
@@ -176,6 +172,11 @@ if(MSVC)
     target_link_libraries(${target} PRIVATE snip_controls)
     target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/controls/Controls.manifest)
   endfunction()
+
+  # What a person puts on a snip or a GIF, painted, and over it while it is being made.
+  add_library(snip_marks STATIC src/marks/MarkLayer.cpp src/marks/MarkPainter.cpp)
+  target_link_libraries(snip_marks PUBLIC snip_controls snip_ui d2d1 d3d11 dxgi ole32 windowsapp)
+  target_precompile_headers(snip_marks PRIVATE src/controls/Xaml.h)
 
   # The settings window. It runs in a process of its own.
   add_library(snip_settings_window STATIC src/settings/SettingsWindow.cpp)

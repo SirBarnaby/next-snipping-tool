@@ -13,7 +13,7 @@ constexpr double ClickReach = 4;  // in the window. Who moves less than this has
 constexpr int Apart = 12;         // a copy from what it was made of
 constexpr int LeftInside = 12;    // of a mark, or nobody could take hold of it again
 
-constexpr std::uint32_t Red = 0xE81224;
+constexpr std::uint32_t Red = 0xE81123;
 constexpr std::uint32_t Yellow = 0xFFE600;
 
 Point pointOf(const InkSpot& at) noexcept { return {static_cast<int>(std::lround(at.x)), static_cast<int>(std::lround(at.y))}; }
@@ -134,6 +134,7 @@ void MarkHand::press(const InkSpot& at, double pixel, double reach, bool extends
     pixel_ = pixel;
     reach_ = reach;
     extends_ = extends;
+    leaves_.reset();
     const Marks all = doors_.marks();
     if (!extends) {
         grip_ = gripOf(all, at.x, at.y, reach);
@@ -147,10 +148,12 @@ void MarkHand::press(const InkSpot& at, double pixel, double reach, bool extends
             const MarkId id = all[*under].id;
             if (!extends) {
                 chosen_ = {id};
-            } else if (std::erase(chosen_, id) == 0) {
+            } else if (isChosen(id)) {
+                leaves_ = id;  // if it isn't dragged
+            } else {
                 chosen_.push_back(id);
             }
-            grip_ = isChosen(id) ? std::optional(Grip::Whole) : std::nullopt;
+            grip_ = Grip::Whole;
         }
     }
     if (grip_) {
@@ -254,6 +257,8 @@ void MarkHand::finish(bool isClick) {
             doors_.put(std::exchange(held_, {}), false);
         } else if (isClick && tool_ == Tool::Words) {
             (void)write(at_.x, at_.y, reach_);
+        } else if (isClick && leaves_) {
+            std::erase(chosen_, *leaves_);
         } else if (isClick && !extends_ && grip_ == Grip::Whole) {
             const Marks mine = chosenMarks();  // of several only this one
             if (const auto under = markAt(mine, at_.x, at_.y, reach_)) {
@@ -317,6 +322,15 @@ bool MarkHand::isChanged(std::wstring_view text) const {
     const Marks all = doors_.marks();
     const auto before = std::ranges::find(all, writing_->id, &Mark::id);
     return before == all.end() || *before != written(text);
+}
+
+bool MarkHand::writeInChosen() {
+    const Marks chosen = chosenMarks();
+    if (chosen.size() != 1 || !std::holds_alternative<Words>(chosen.front().what)) {
+        return false;
+    }
+    writing_ = chosen.front();
+    return true;
 }
 
 void MarkHand::endWriting(std::wstring_view text) {

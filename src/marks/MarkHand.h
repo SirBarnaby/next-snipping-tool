@@ -54,6 +54,8 @@ public:
     [[nodiscard]] bool isBusy() const noexcept { return isDown_; }
     // Twice at the same place: writes in the words that are there. False if there are none.
     bool write(double x, double y, double reach);
+    // In those that are chosen, if there is only one mark and it is words.
+    bool writeInChosen();
 
     // What is being made or dragged, as it is right now. The window shows these, and not what the picture
     // has under their numbers. A number of 0 is for one that isn't there yet.
@@ -74,6 +76,7 @@ public:
 
     // ---- Those that are chosen ----
 
+    [[nodiscard]] Marks shown() const { return doors_.marks(); }  // all of them
     [[nodiscard]] std::vector<MarkId> chosen() const;  // only those that are there
     [[nodiscard]] Marks chosenMarks() const;
     void choose(std::vector<MarkId> ids);
@@ -105,6 +108,7 @@ private:
     double pixel_ = 1;
     double reach_ = 0;
     bool extends_ = false;
+    std::optional<MarkId> leaves_;  // those that are chosen, when the button is let go
     std::optional<Grip> grip_;
     Marks before_;  // those that are dragged
     std::vector<InkSpot> spots_;

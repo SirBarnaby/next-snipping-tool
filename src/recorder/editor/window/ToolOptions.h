@@ -2,6 +2,7 @@
 
 #include "controls/ControlsWindow.h"
 #include "recorder/editor/EditorModel.h"
+#include "recorder/editor/window/ColorBox.h"
 #include "recorder/editor/window/PictureView.h"
 #include "recorder/editor/window/Xaml.h"
 
@@ -15,9 +16,15 @@ namespace snip::recorder::editor {
 // numbers are among the SettingBoxes.
 class ToolOptions {
 public:
-    // Works on the parts of the window named in Markup.h. `leave` gives the keys back to the picture.
+    struct Doors {
+        Change change;
+        std::function<void()> settle;  // what was begun counts, before another tool is chosen
+        std::function<void()> leave;   // gives the keys back to the picture
+    };
+
+    // Works on the parts of the window named in Markup.h.
     ToolOptions(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, EditorModel& model, PictureView& picture,
-                Change change, std::function<void()> leave);
+                const Doors& doors);
     ToolOptions(const ToolOptions&) = delete;
     ToolOptions& operator=(const ToolOptions&) = delete;
 
@@ -29,13 +36,14 @@ public:
     // A color that was typed but not confirmed counts too.
     void settle();
     // How large Windows shows text, in percent.
-    void fit(int textPercent);
+    void fit(int textPercent) const;
+
+    [[nodiscard]] ColorBox& color() noexcept { return color_; }
 
 private:
     void bindTools();
     void bindZoom();
-    void bindColor();
-    void showTool();
+    void showTool(Tool tool);
     void openZooms(const xaml::FrameworkElement& at);
     [[nodiscard]] std::wstring helpWords() const;
 
@@ -43,10 +51,9 @@ private:
     const controls::ControlsWindow& window_;
     EditorModel& model_;
     PictureView& picture_;
-    Change change_;
-    std::function<void()> leave_;
-    xaml::Controls::TextBox color_;
-    winrt::hstring colorShown_;
+    Doors doors_;
+    ColorBox color_;
+    ColorBox ground_;
     std::optional<Tool> shown_;
     xaml::Controls::MenuFlyout zooms_{nullptr};  // open now, or the last one that was
 };

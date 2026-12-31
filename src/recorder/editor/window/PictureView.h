@@ -1,6 +1,7 @@
 #pragma once
 
 #include "controls/CropFrameView.h"
+#include "marks/MarkLayer.h"
 #include "recorder/editor/EditorModel.h"
 #include "recorder/editor/FinishedGif.h"
 #include "recorder/editor/PictureMaker.h"
@@ -28,6 +29,7 @@ public:
         std::function<void(Rgb)> picked;         // with the tool for that
         std::function<void(winrt::Windows::Foundation::Point)> menu;  // is wanted here, from the corner of the window
         std::function<std::shared_ptr<const FinishedGif::Known>()> written;  // the GIF as it was written last
+        std::function<void()> typed;  // words that aren't in the model yet, see hasWords()
     };
     // What the pointer is over: a pixel of the GIF, or of the recorded picture while it is cropped.
     struct Pointed {
@@ -48,6 +50,7 @@ public:
     // Its size on the screen has changed, or how large a pixel is.
     void fit(look::Color accent);
     void focus() const;
+    [[nodiscard]] bool hasFocus() const;
 
     // What shows, for Narrator.
     [[nodiscard]] std::wstring name() const;
@@ -65,6 +68,14 @@ public:
     [[nodiscard]] const Zoom& zoom() const noexcept { return zoom_; }
     [[nodiscard]] const std::optional<Pointed>& pointed() const noexcept { return pointed_; }
 
+    // ---- Words that somebody is writing on the picture ----
+
+    // They count from now on.
+    void endWriting();
+    // Whether something would change then.
+    [[nodiscard]] bool hasWords() const { return model_.marks().hand().isChanged(layer_.written()); }
+    [[nodiscard]] const marks::MarkLayer& layer() const noexcept { return layer_; }
+
     // The picture at the moment. Null before the first one.
     [[nodiscard]] const PictureMaker::Picture& shown() const noexcept { return shown_; }
 
@@ -80,17 +91,24 @@ private:
     void showCropFrame();
     void showStroke();
     void showHiding();
+    void showMarks();
     void showBrush(std::optional<Point> at);
     void showCursor(Point at, bool isFinger);
+    void showMarkCursor(Point at, bool isFinger);
     void showPointed(std::optional<Point> at);
     void show(const Zoom& zoom);
 
     void press(const PointerEvent& pointer);
     void useTool(Point at, const PointerEvent& pointer);
+    void pressMarks(const PointerEvent& pointer);
+    void dragMarks(const PointerEvent& pointer);
+    void chooseUnder(Point at);
     void hear(const PointerEvent& pointer);
     void drag(Point at, const PointerEvent& pointer);
     void turnWheel(const PointerEvent& pointer);
     void release(bool counts);
+    [[nodiscard]] marks::InkSpot spotOf(const winrt::Windows::UI::Input::PointerPoint& point) const;
+    [[nodiscard]] double markReach(bool isFinger) const;
     [[nodiscard]] std::optional<CropGrip> gripUnder(Point at, bool isFinger) const;
     [[nodiscard]] std::optional<Pointed> under(Point at) const;
 
@@ -104,6 +122,7 @@ private:
     xaml::Shapes::Polyline stroke_;
     xaml::Controls::Canvas hiding_;
     std::array<xaml::Shapes::Ellipse, 2> brush_;
+    marks::MarkLayer layer_;
     controls::CropFrameView cropFrame_;
     bool isCropping_ = false;
     Tool tool_ = Tool::Select;  // that the pointer looks like
@@ -115,6 +134,7 @@ private:
     bool waits_ = false;  // for the first picture of another view, since the old one has another shape
     std::optional<Pointed> pointed_;
 
+    PictureMaker::Wanted wanted_;
     PictureMaker::Picture shown_;
     // What the bitmap has of it now.
     struct Drawn {

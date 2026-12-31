@@ -139,6 +139,10 @@ void choosesAndMoves() {
     CHECK((page.frame(0) == Rect{30, 15, 80, 65}) && (page.frame(1) == Rect{120, 105, 180, 165}) && page.steps == 3);
     page.click(120, 130, true);
     CHECK(has(page, {1}));
+    page.press(30, 30, true);  // held down for both, so it still can be dragged
+    page.move(30, 60);
+    page.hand.release(false);
+    CHECK(has(page, {1}));
     page.press(30, 30);
     page.move(32, 31);  // no more than a click that trembles
     CHECK(page.hand.held().empty());
@@ -204,8 +208,10 @@ void writes() {
     CHECK(page.marks[0].style.width == 40 && std::get<Words>(page.marks[0].what).taken.width == 200 && page.steps == 2);
     page.hand.use(Tool::Choose);
     CHECK(!page.hand.write(300, 250, Reach) && page.hand.write(110, 100, Reach));
+    page.hand.endWriting(L"Click here");
+    CHECK(page.hand.writeInChosen());
     page.hand.endWriting(L"");
-    CHECK(page.marks.empty() && page.steps == 3);
+    CHECK(!page.hand.writeInChosen() && page.marks.empty() && page.steps == 3);
 
     // A corner makes them larger, and what they take is measured anew.
     page.hand.use(Tool::Words);

@@ -15,6 +15,7 @@ The green is not a chroma key. It marks pixels that did not change since the fra
 | Unchanged pixels are transparent | Same, and the packer picks transparent or the real color per pixel, whichever packs smaller |
 | Color modes to choose from: Quantize, 256 colors, Grayscale, Monochrome | The same ones, and the one that it starts with is exact for most screen content. Besides them the number of colors, three ways of dithering, brightness, contrast and saturation |
 | Three frame rates, and the time of a single frame | Any frame rate and any speed, also afterwards, besides the time of each frame |
+| Text on a frame | Text, a pen, a highlighter, lines, arrows, boxes, circles and numbers, on any frames, and each can be changed later |
 | A menu with a right click on a frame | The same, and every command has a button and most have a key too |
 | Saves after recording; reported to lock up while saving | Packs while recording, on background threads |
 | A window that has to be placed over the area | The same region picker as a snip, with crosshair and panel |
@@ -106,7 +107,7 @@ The app has one `Recordings`, on its main thread. It keeps the recordings by num
 | Show pointer | on, off | on | `GifPointer` |
 | Frames per second | 10, 20, 33, 50 | 20 | `GifFramesPerSecond` |
 
-These rates are the ones a GIF can store evenly. An unknown stored value means the starting one, and is left as it is. Quality, colors, dithering and repeating are not settings: the best value is known.
+These rates are the ones a GIF can store evenly. An unknown stored value means the starting one, and is left as it is. Colors, dithering and repeating are chosen in the editor, for the GIF that is open.
 
 The page is the app's own, in the settings window, and the recorder needs none besides it. A change reaches the running app at once and counts from the next recording.
 
@@ -117,8 +118,8 @@ One window in the look of a Windows 10 app, in the app color mode, with Windows'
 From top to bottom:
 
 - The commands, with an icon each. The words beside some of them go when the window is narrow.
-- What the tool in use offers: the zoom, the crop area in numbers, the size of the brush, the color to fill with.
-- The tools at the left: Choose, Move the picture, Zoom, Pick a color, Crop, Freeze, Blur and Fill.
+- What the tool in use offers: the zoom, the crop area in numbers, the size of the brush, the color, and how words, lines and shapes look.
+- The tools at the left: Choose, Move the picture, Zoom, Pick a color, Crop, Freeze, Blur and Fill, and below them the ones that draw: Text, Pen, Highlighter, Arrow, Box, Circle, Line and Numbers.
 - The picture, at its real size, or fitted when larger. Ctrl and the wheel zoom, up to 800%. The middle button moves it with any tool.
 - The settings at the right, in four groups that fold: Time, Size, Colors, Picture. A slider is there for a quick try and a box for the exact number. Dragging a slider is one step to undo.
 - Play and step, where the GIF is, and how large the frames below are.
@@ -141,6 +142,7 @@ What it can do:
 - Blur: drag over a part, and nobody can find out any more what was there. The line around it while dragging is white, the accent color and black, so it shows on any picture. It has the name and the look of the blur in snips, and counts for the same frames as Freeze. See below.
 - Crop shows the whole picture with a frame around the part that stays, and ends with Crop or Cancel. The arrow keys move the frame, with Shift they resize it, as in the region picker.
 - Fill: drag over a part, and it gets a plain color. Whatever was there is as gone as with Blur.
+- Words, lines and shapes, on the picture. See below.
 - Undo and redo for everything.
 - The keys are for the frames wherever somebody has clicked, also on the picture or beside the buttons. Only while something is typed they are for the box. F6 goes from one part of the window to the next, and Esc back to Choose.
 - Edit goes on where the person left off: the GIF opens as it was last saved, and one Undo brings back all that was recorded. Nothing that was cut is lost while the recording is kept. What was hidden with Blur is the exception.
@@ -150,6 +152,18 @@ What it can do:
 - If Windows shuts down while the window is open with changes that aren't saved, Windows says so and waits, and the window asks as when it is closed. It stays in view until the app has the new GIF, because Windows waits for no program without a window. If the person shuts down anyway, or the battery is about to run out, nothing asks: the GIF from before stays as it was.
 - An editor whose window is closed holds nothing up. A new GIF that is finished but not taken yet is found at the next start.
 - The process ends only once the app has said what became of the new GIF, or has had three seconds to say that it had no room for it. Then the changes are still there, and the app's card leads back to them.
+
+### Marks
+
+What somebody draws or writes on the picture is a mark, and stays one: it can be chosen, moved, resized, changed and deleted at any time, also when the GIF is edited again. `src/marks` knows what marks are and what a person does with them, and nothing of GIFs, so that snips can use it too.
+
+- A mark is one thing in all frames that show it. It counts for the same frames as Freeze: for all of them with one frame chosen, and otherwise for those that are chosen. The menu of a mark changes that later.
+- What was just made is chosen. Its color, thickness, size, opacity and corners can be changed at once, and the same tool moves and resizes it. The next one gets the same look.
+- With Choose, a click takes the mark that lies on top, Shift and Ctrl take several, and a click beside them lets go. Two clicks on words change them. A right click opens the menu of the mark.
+- While one is chosen, Cut, Copy, Paste, Duplicate and Delete are for it and not for the frames, unless somebody is in the strip. A mark that is pasted into another frame shows there.
+- What is being drawn, dragged or written is made of Windows' own shapes and its text box, so it follows the pointer at once. Then it is painted into the picture, once for all frames, with Windows' ink and fonts (`MarkPainter`), and that is what gets into the GIF.
+- Marks lie over everything else, also over what is hidden with Blur. The pointer is below them.
+- They lie on the recorded picture, so the crop and the size of the GIF can change afterwards.
 
 ### Blur
 
@@ -178,8 +192,17 @@ A GIF whose unedited frames are gone opens from its own file, for example after 
 | Left, Right, Home, End | Another frame; with Shift, all up to there |
 | Space | Play, pause |
 | Delete, Ctrl+Z, Ctrl+Y, Ctrl+A | As everywhere |
-| Ctrl+S, Ctrl+C | Save, copy the whole GIF |
-| Enter, Esc | Done, Cancel while cropping, freezing or blurring |
+| Ctrl+S, Ctrl+Shift+S | Save, Save as |
+| Ctrl+C | Copies the whole GIF, in the strip the chosen frames, and a mark while one is chosen |
+| Ctrl+X, Ctrl+V, Ctrl+D | Cut, paste, duplicate: frames, or marks |
+| Ctrl+Backspace, Ctrl+Delete | Delete all frames before, or after |
+| V, H, Z, I, C, F, B, G | Choose, move the picture, zoom, pick a color, crop, freeze, blur, fill |
+| T, P, M, L, A, R, O, N | Text, pen, highlighter, line, arrow, box, circle, numbers |
+| Tab in the picture | From one mark to the next. The arrow keys move it by a pixel, with Shift by 10, and Enter changes its words |
+| Ctrl+Plus, Ctrl+Minus, Ctrl+0, Ctrl+1 | Closer, further away, all of it, real size |
+| D | Types how long the frame shows |
+| F6 | The next part of the window |
+| Enter, Esc | Crop, Cancel while cropping. Esc also lets go of a mark, and then goes back to Choose |
 | Enter, Esc while typing a time | Take it, or put the old one back. The keys are for the frames again after both |
 | Arrow keys while cropping | Move the frame; with Shift, its lower right corner |
 | Tab from a frame in the strip | To the end of the GIF, Shift+Tab to its start. The arrow keys move that end, Enter or Tab lets it count, Esc takes it back |
@@ -222,7 +245,7 @@ The editor takes 54 MB, and 58 MB after a while of editing. A step that can be u
 
 Everything here works in tests without a screen. These are the things that only eyes, ears and a hand can judge, in the order in which to go through them. "Unsure" means that a review expected a problem.
 
-The pictures that `EditGif` makes have been looked at: 16 states in light and dark. They leave out the title bar, the pointer, movement and true scaling, since 150% is only the same window drawn larger.
+The pictures that `EditGif` makes are looked at after each larger change, in light and dark. They leave out the title bar, the pointer, movement and true scaling, since 150% is only the same window drawn larger.
 
 1. The window as it opens: 1136 by 788 with title, commands, picture, times and strip, whole on the screen. High contrast, and a change between light and dark while it is open. No black edges while it is made larger (unsure).
 2. The commands with the mouse over them, and where the lists, the menu and the tooltips open.
@@ -232,12 +255,13 @@ The pictures that `EditGif` makes have been looked at: 16 states in light and da
 6. Trimming with the mouse at both ends (unsure): the pointer over a handle, letting go, Esc while holding it, and the way to the far end of a long clip.
 7. Cropping: grips, pointers at sides and corners, the dimmed part, arrow keys. The pointer is an arrow again after Enter.
 8. Freezing: the round brush under the pointer, a quick stroke, and the moment when it is let go. Blur: the frame while dragging, from beside the picture too, and the pointer, which is a cross as long as the tool is in use.
-9. The boxes on the right: no X inside, up and down arrow keys (unsure), holding Longer, and a click on another frame while something is typed.
-10. "Finishing the GIF" and "Copied" over the picture, an error row, and the question at closing, also answered with a very quick Enter.
-11. The keyboard alone: Tab through everything, the line around what has the focus, and Tab from the strip to its ends.
-12. Narrator through all of it. Whether it says "6 of 8" twice in the strip, and whether it reads the whole question at closing (both unsure).
-13. Windows' text size at 150% and 225%, changed while the window is open. Opened with it, `EditorWindowTests` checks that every word is there as a whole, and `EditGif` draws it.
-14. The editor from the card: Edit, Edit again while it is open, closing with Save, and a full disk.
+9. Marks: a pen, with its pressure if there is one, a line that follows the mouse without a gap, letting go without a flicker, and words that stay where they were written. The handles at 150% and with a finger.
+10. The boxes on the right: no X inside, up and down arrow keys (unsure), holding Longer, and a click on another frame while something is typed.
+11. "Finishing the GIF" and "Copied" over the picture, an error row, and the question at closing, also answered with a very quick Enter.
+12. The keyboard alone: Tab through everything, the line around what has the focus, and Tab from the strip to its ends.
+13. Narrator through all of it. Whether it says "6 of 8" twice in the strip, and whether it reads the whole question at closing (both unsure).
+14. Windows' text size at 150% and 225%, changed while the window is open. Opened with it, `EditorWindowTests` checks that every word is there as a whole, and `EditGif` draws it.
+15. The editor from the card: Edit, Edit again while it is open, closing with Save, and a full disk.
 
 ## Native look
 
@@ -275,6 +299,9 @@ Portable, no Windows headers, tested anywhere:
 | `FrameRenderer`, `Resizer` | A frame as it goes into the GIF: cropped, with pointer, resized |
 | `ClipWriter` | Writes an edited clip as a GIF, and can be told to stop |
 | `editor/EditorModel`, `editor/Player`, `editor/EditorTools` | What the frame editor knows and does. Dragging the crop frame is the app's `core/CropFrame` |
+| `editor/MarkDesk` | Marks in a GIF: on which frames, in which look, and what the commands do with them |
+| `marks/Mark`, `Grip`, `MarkHand` | What a mark is, where it can be taken hold of, and what a person does with it |
+| `marks/MarkPicture`, `MarkPainter`, `MarkLayer` | How a mark lies over a picture; paints it with Windows' ink and fonts; shows it while it is made or changed |
 | `editor/EditorKeys`, `editor/FrameSizes` | All keys in one table; how much of the file each frame takes |
 | `editor/EditorLife`, `editor/SaveDesk`, `editor/FinishedGif` | When its window hides, comes back and ends; brings finished GIFs to the app; the GIF of the clip as it is now |
 | `editor/HandOver` | A recording as a list of bytes, for the editor's process |
@@ -305,7 +332,7 @@ Windows only:
 | `editor/window/RunEditor` | The editor as a process, from its start to its end |
 | `editor/window/OpeningWindow` | Its window while a GIF is read from its own file |
 | `editor/window/EditorWindow`, `PictureView`, `FrameStrip` | The window, the large picture and the strip, made of Windows' own controls |
-| `editor/window/SettingBoxes`, `ToolOptions`, `FrameMenu` | The settings at the right, the tools with what each offers, and the menu |
+| `editor/window/SettingBoxes`, `ToolOptions`, `ColorBox`, `FrameMenu` | The settings at the right, the tools with what each offers, the colors, and the menu |
 | `editor/window/Markup`, `Icons`, `Dense` | What the window is made of, from a few tables; its icons; and Windows' controls made small |
 
 Capture, region picker, toolbar, preview, folders, clipboard, settings window, tray and all text come from the app. The recorder adds its lines to the shared text file and its page to the settings window.
@@ -521,6 +548,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - `FrameClock` runs against made-up screens of 60, 75, 144, 240 and 1000 Hz.
 - Clip editing: every operation and its undo, on small made-up clips.
 - `RecordingPipeline` with a slow disk, a full disk, no memory left, and thrown away halfway. In each case the frames that were kept must be in the file or in the clip.
+- `MarksTests`, `MarkHandTests` and `EditorMarksTests` make, drag and change marks without a window. `MarkPainterTests` paints them with Windows and looks at the pixels.
 - `FrameRenderer`: frames in any order must look the same as each on its own.
 - `ChangedAreasRecordingTests` records random screens, with windows that move, pages that scroll, a pointer and areas across every edge, while nobody keeps up. Each stored picture must be one that was shown, to the last pixel, and the GIF the same as from whole pictures.
 - `TurnedScreenTests` plays Windows with a screen turned in each of the four directions, from the picture it hands out to the finished clip. Every frame must be what people would have seen.
@@ -529,7 +557,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - The editor with the real app at the other end, as two processes with real files: saving, closing, a file in use, an app that is gone, and Windows shutting down.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
 - `WholeAppTests` goes through the real program, with its app, view, recorder and editor. Only the screen is made up: from the shortcut over the area and the card to the editor and the file in the folder, with a snip in the middle, Cancel and Undo, no folder, a window as the area, and Exit while it records.
-- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar dragged over the area, without the pointer (also when it is as large as it can be or has trails), and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It also compares how quickly a snip comes with a recording running and without. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, light and dark, at 100 and 150%, and a short one each in high contrast and with larger text, with `SnippingInPictures`, whose windows don't stay out of pictures.
+- `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar dragged over the area, without the pointer (also when it is as large as it can be or has trails), drawn on, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It also compares how quickly a snip comes with a recording running and without. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, light and dark, at 100 and 150%, and a short one each in high contrast and with larger text, with `SnippingInPictures`, whose windows don't stay out of pictures.
 - `GifClipTests` opens GIFs from their files and saves them again, whole and broken off. Every pixel must come back.
 - `GifFrames` against `GifReader`, on our own GIFs and on hand-made ones with everything the format allows, and on about 1,000 damaged files.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.

@@ -32,6 +32,7 @@ constexpr std::size_t MostThreads = 8;
 constexpr auto BeforeProgress = 500ms;  // nobody has to read about what is over at once
 constexpr auto CopiedShows = 2s;
 constexpr double KeyMoves = 48;  // the picture, with an arrow key
+constexpr int FarNudge = 10;     // of what was put on it, with Shift
 
 // The parts of the window that F6 goes through.
 constexpr const wchar_t* Regions[] = {L"CommandRow", L"OptionsRow", L"ToolsPlace", L"PicturePlace", L"Panel", L"PlayingRow", L"StripRow", L"StatusRow"};
@@ -55,7 +56,7 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
       content_(xaml::Markup::XamlReader::Load(windowMarkup()).as<xaml::Controls::Grid>()),
       doors_(setup.doors),
       recordedBytes_(setup.recording.gifBytes),
-      model_(setup.recording.clip, setup.recording.edited),
+      model_(setup.recording.clip, setup.recording.edited, markPaint()),
       threads_(std::min(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), MostThreads),
                [this] { background_.join(); }),
       gif_(setup.recording.latest(), setup.recording.gifBytes, setup.newFile, threads_,
@@ -88,16 +89,13 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
       strip_(content_, model_, sizes_,
              [this](const auto& how) {
                  boxes_.settle();  // it was typed for the frames that were chosen until now
+                 picture_.endWriting();
                  change(how);
              },
              later()),
       boxes_(content_, window_, model_, [this](const auto& how) { change(how); }, [this] { leave(); }),
       options_(content_, window_, model_, picture_,
-               [this](const auto& how) {
-                   settle();
-                   change(how);
-               },
-               [this] { leave(); }),
+               {.change = [this](const auto& how) { change(how); }, .settle = [this] { settle(); }, .leave = [this] { leave(); }}),
       menu_(model_, window_.isUnseen(),
             [this](const auto& how) {
                 settle();
@@ -139,17 +137,36 @@ PictureView::Doors EditorWindow::pictureDoors() {
                     options_.showZoom();
                 },
             .picked = [this](Rgb color) { takeColor(color); },
-            .menu = [this](winrt::Windows::Foundation::Point at) { menu_.open(content_, content_.TransformToVisual(nullptr).Inverse().TransformPoint(at)); },
-            .written = [this] { return gif_.known(); }};
+            .menu =
+                [this](winrt::Windows::Foundation::Point at) {
+                    const auto here = content_.TransformToVisual(nullptr).Inverse().TransformPoint(at);
+                    model_.marks().hasChosen() ? menu_.openForMarks(content_, here) : menu_.open(content_, here);
+                },
+            .written = [this] { return gif_.known(); },
+            .typed = [this] { showButtons(); }};
+}
+
+MarkPaint EditorWindow::markPaint() {
+    const auto painter = [this]() -> marks::MarkPainter& { return painter_ ? *painter_ : painter_.emplace(); };
+    return {.measured = [painter](marks::Mark mark) { return painter().measured(std::move(mark)); },
+            .picture =
+                [this, painter](const marks::Mark& mark) {
+                    const Area whole = model_.clip().store->area();
+                    return std::make_shared<const marks::MarkPicture>(
+                        painter().paint(mark, {0, 0, static_cast<std::int32_t>(whole.width()), static_cast<std::int32_t>(whole.height())}));
+                }};
 }
 
 void EditorWindow::change(const std::function<void()>& how) {
     ownProblem_.reset();
     try {
         how();
-    } catch (const std::exception&) {  // only these need new room on the disk
+    } catch (const std::exception&) {  // these need new room on the disk, or Windows to paint
         const Tool tool = model_.tool();
-        const Text what = tool == Tool::Blur ? Text::CouldNotBlur : tool == Tool::Fill ? Text::CouldNotFill : Text::CouldNotFreeze;
+        const Text what = tool == Tool::Blur     ? Text::CouldNotBlur
+                          : tool == Tool::Fill   ? Text::CouldNotFill
+                          : tool == Tool::Freeze ? Text::CouldNotFreeze
+                                                 : Text::CouldNotDraw;
         ownProblem_ = problemWords(what, knownFailure(std::current_exception()));
     }
     refresh();
@@ -162,7 +179,7 @@ void EditorWindow::bindCommands() {
         const auto control = part<xaml::Controls::Primitives::ButtonBase>(content_, name);
         const auto words = content_.FindName(std::wstring(name) + L"Words").try_as<TextBlock>();
         AutomationProperties::SetAcceleratorKey(control, keyWords(command));
-        control.Click([this, which = command](const auto&, const auto&) { run(which); });
+        control.Click([this, which = command](const auto&, const auto&) { run(meant(which)); });
         buttons_.push_back({.command = command, .control = control, .words = words});
     }
     for (const wchar_t* const name : {L"Sharp", L"OnlyChosen"}) {
@@ -300,7 +317,11 @@ void EditorWindow::saveFrame() {
 }
 
 void EditorWindow::takeColor(Rgb color) {
-    change([&] { model_.setColor(color); });
+    bool wasForATool = false;
+    change([&] { wasForATool = model_.pickColor(color); });
+    if (wasForATool) {
+        return;
+    }
     doors_.copyWords(colorWords(color));
     showDone(text(Text::Copied));
 }
@@ -308,6 +329,7 @@ void EditorWindow::takeColor(Rgb color) {
 void EditorWindow::settle() {
     boxes_.settle();
     options_.settle();
+    picture_.endWriting();
     strip_.settle();
 }
 
@@ -355,12 +377,18 @@ bool EditorWindow::press(VirtualKey key, bool ctrl, bool shift) {
             return true;
         }
         if (key == VirtualKey::C && !shift && !strip_.hasFocus()) {
-            run(Command::CopyGif);  // nobody has turned to the frames
+            run(model_.marks().hasChosen() ? Command::CopyMarks : Command::CopyGif);  // nobody has turned to the frames
             return true;
         }
     } else {
         if (at.try_as<xaml::Controls::ComboBox>()) {
             return false;  // it looks for words that begin like this
+        }
+        if (pressForMarks(key, shift)) {
+            return true;
+        }
+        if (key == VirtualKey::Tab) {
+            return false;
         }
         if (key == VirtualKey::Enter || key == VirtualKey::Escape) {
             return endWhatIsBegun(key == VirtualKey::Enter);
@@ -384,9 +412,43 @@ bool EditorWindow::press(VirtualKey key, bool ctrl, bool shift) {
     }
     const std::optional<Command> command = commandOf(press);
     if (command) {
-        run(*command);
+        run(meant(*command));
     }
     return command.has_value();
+}
+
+Command EditorWindow::meant(Command command) const { return strip_.hasFocus() ? command : model_.meant(command); }
+
+// While the picture has the focus. Tab goes from one to the next, and after the last one on as usual.
+bool EditorWindow::pressForMarks(VirtualKey key, bool shift) {
+    marks::MarkHand& hand = model_.marks().hand();
+    if (key == VirtualKey::Escape && (hand.isBusy() || model_.marks().hasChosen())) {
+        change([&] { hand.isBusy() ? hand.release(false) : hand.letGo(); });
+        return true;
+    }
+    if (!model_.isMarking() || !picture_.hasFocus() || hand.isBusy()) {
+        return false;
+    }
+    if (key == VirtualKey::Tab) {
+        bool isThere = false;
+        change([&] { isThere = model_.chooseNextMark(!shift); });
+        return isThere;
+    }
+    if (!model_.marks().hasChosen()) {
+        return false;
+    }
+    if (key == VirtualKey::Enter) {
+        change([&] { hand.writeInChosen(); });
+        return hand.writing() != nullptr;
+    }
+    if (!isArrow(key)) {
+        return false;
+    }
+    const int by = shift ? FarNudge : 1;
+    const int right = (key == VirtualKey::Right ? by : 0) - (key == VirtualKey::Left ? by : 0);
+    const int down = (key == VirtualKey::Down ? by : 0) - (key == VirtualKey::Up ? by : 0);
+    change([&] { hand.nudge(right, down); });
+    return true;
 }
 
 bool EditorWindow::pressToZoom(VirtualKey key) {
@@ -488,9 +550,9 @@ void EditorWindow::refresh() {
 
 void EditorWindow::showButtons() {
     for (const Button& button : buttons_) {
-        const CommandLook look = model_.look(button.command);
+        const CommandLook look = model_.look(meant(button.command));
         const auto& control = button.control;
-        control.IsEnabled(look.isOn && (button.command != Command::Save || life_.canSave()));
+        control.IsEnabled(look.isOn && (button.command != Command::Save || life_.canSave() || picture_.hasWords()));
         if (const auto toggle = control.try_as<xaml::Controls::Primitives::ToggleButton>()) {
             toggle.IsChecked(look.isChecked);
         }
@@ -548,9 +610,10 @@ void EditorWindow::showFinished() {
     AutomationProperties::SetName(part<xaml::UIElement>(content_, L"Finished"), words.name);
     showTimes();
 
-    std::size_t letters = 0;
+    // Every tool has other options.
+    auto letters = static_cast<std::size_t>(model_.marks().shownTool().value_or(model_.tool()));
     for (const wchar_t* const name : {L"PixelsOfGif", L"RateOfGif", L"FramesOfGif", L"LengthOfGif", L"ColorsOfGif", L"SizeOfGif", L"SizeAsRecorded",
-                                      L"WidestPosition", L"WidestMoment", L"Chosen", L"ToolHelp", L"ToolWords", L"OnlyChosenWords"}) {
+                                      L"WidestPosition", L"WidestMoment", L"Chosen", L"ToolHelp", L"OnlyChosenWords"}) {
         letters = letters * 31 + part<TextBlock>(content_, name).Text().size();
     }
     if (std::exchange(lettersInRows_, letters) != letters) {

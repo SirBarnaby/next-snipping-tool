@@ -151,7 +151,12 @@ Mark MarkPainter::measured(Mark mark) {
 
 MarkPicture MarkPainter::paint(const Mark& mark, const Rect& picture) {
     if (const auto* const ink = std::get_if<Ink>(&mark.what)) {
-        return paintInk(*ink, mark.style, picture);
+        try {
+            return paintInk(*ink, mark.style, picture);
+        } catch (const winrt::hresult_error& error) {
+            require(error.code(), "a line by hand");  // as all other failures here
+            throw;
+        }
     }
     const Rect part = reachOf(mark).intersected(picture);
     if (part.empty()) {

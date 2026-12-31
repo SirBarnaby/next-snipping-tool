@@ -369,6 +369,7 @@ void FrameStrip::wantPictures() {
         add(items.FirstCacheIndex(), items.FirstVisibleIndex() - 1);
     }
     maker_.want({.store = model_.clip().store,
+                 .marks = model_.clip().marks,
                  .view = view,
                  .size = PicturePlace(view, PictureWidth * size_ / 100, measures_.picture, pixel).pixels()},
                 std::move(wanted));

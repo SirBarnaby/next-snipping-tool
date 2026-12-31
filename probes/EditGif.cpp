@@ -23,6 +23,7 @@
 #include <uiautomation.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <functional>
@@ -359,6 +360,76 @@ void measureLarge() {
 
 // ---- What it looks like ----
 
+// Everything that can lie on a picture, over the text in it.
+void drawMarks(Editor& editor, const std::function<void(const wchar_t* state)>& save, const std::function<void(const wchar_t* state)>& saveLayer) {
+    EditorModel& model = editor.window.model();
+    snip::marks::MarkHand& hand = model.marks().hand();
+    const auto use = [&](Tool tool) { editor.window.toolOptions().choose(tool); };
+    const auto spot = [](double x, double y) { return snip::marks::InkSpot{.x = static_cast<float>(x), .y = static_cast<float>(y)}; };
+    const auto drag = [&](double x, double y, double toX, double toY, bool ends = true) {
+        model.pressMarks(spot(x, y), 1, 6, false);
+        for (int i = 1; i <= 20; ++i) {
+            hand.move(spot(x + (toX - x) * i / 20, y + (toY - y) * i / 20), false);
+        }
+        if (ends) {
+            hand.release(true);
+        }
+        editor.window.picture().refresh();
+    };
+    use(Tool::Highlighter);
+    drag(90, 90, 330, 90);
+    use(Tool::Box);
+    model.set(Setting::Corner, 12);
+    drag(84, 104, 250, 170);
+    use(Tool::Ellipse);
+    model.set(Setting::Ground, 0xFFCE00);
+    model.set(Setting::Opacity, 50);
+    drag(420, 60, 540, 130);
+    use(Tool::Arrow);
+    model.set(Setting::Color, 0x004DE6);
+    drag(400, 250, 262, 150);
+    use(Tool::Line);
+    drag(84, 300, 300, 300);
+    use(Tool::Step);
+    drag(110, 200, 110, 200);
+    drag(110, 240, 110, 240);
+    use(Tool::Pen);
+    model.pressMarks(spot(340, 180), 1, 6, false);
+    for (int i = 1; i <= 60; ++i) {
+        hand.move(spot(340 + i * 2.5, 180 + 24 * std::sin(i / 5.0)), false);
+    }
+    hand.release(true);
+    use(Tool::Words);
+    model.set(Setting::TextSize, 28);
+    model.set(Setting::Ground, 0xFFFFFF);
+    drag(410, 240, 410, 240);
+    editor.window.picture().layer().type(L"Click here");
+    editor.window.picture().refresh();
+    save(L"05 writing");
+    use(Tool::Box);
+    save(L"05 shapes and words");
+    drag(300, 210, 390, 330, false);
+    save(L"05 a box that is being drawn");
+    hand.release(false);
+    use(Tool::Select);
+    const auto& all = model.clip().marks;
+    hand.choose({all[1].mark.id});
+    editor.window.picture().refresh();
+    save(L"05 a chosen box");
+    editor.window.toolOptions().color().open();
+    saveLayer(L"05 usual colors");
+    editor.window.toolOptions().color().choices().Hide();
+    editor.wait(400);
+    editor.window.menu().openForMarks(editor.window.window().root().Children().GetAt(0), {300, 200});
+    saveLayer(L"05 menu of a mark");
+    editor.window.menu().menu().Hide();
+    editor.wait(400);
+    hand.letGo();
+    while (!all.empty()) {
+        editor.window.run(Command::Undo);
+    }
+}
+
 // Every state of the window, one after the other, each as a picture.
 void savePictures(Editor& editor, const std::filesystem::path& folder, const std::wstring& look, double scale, int textPercent) {
     using winrt::Windows::System::VirtualKey;
@@ -417,6 +488,7 @@ void savePictures(Editor& editor, const std::filesystem::path& folder, const std
     editor.window.run(Command::Undo);
     editor.window.toolOptions().choose(Tool::Fill);
     save(L"05 filling");
+    drawMarks(editor, save, saveLayer);
     editor.window.toolOptions().choose(Tool::Zoom);
     editor.window.picture().zoomTo(400);
     save(L"05 zoomed in");

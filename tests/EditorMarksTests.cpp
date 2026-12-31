@@ -28,7 +28,7 @@ using snip::test::plain;
 namespace {
 
 constexpr EditorModel::Time Now = 50s;
-constexpr std::int32_t Red = 0xE81224;
+constexpr std::int32_t Red = 0xE81123;
 constexpr std::int32_t Blue = 0x0078D7;
 
 Clip recorded(std::uint32_t frames) {

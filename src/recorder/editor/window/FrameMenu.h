@@ -7,7 +7,8 @@
 
 namespace snip::recorder::editor {
 
-// What there is to do with the chosen frames, with the right mouse button on one of them or on the picture.
+// What there is to do with the chosen frames, or with what was put on the picture, with the right mouse button on
+// one of them.
 class FrameMenu {
 public:
     // Inside the window if that is unseen, since it has a window of its own otherwise.
@@ -17,12 +18,15 @@ public:
 
     // `at` is a place on that element.
     void open(const xaml::UIElement& on, winrt::Windows::Foundation::Point at);
+    void openForMarks(const xaml::UIElement& on, winrt::Windows::Foundation::Point at);
 
     // For tests: the one that is open, or was last.
     [[nodiscard]] const xaml::Controls::MenuFlyout& menu() const noexcept { return menu_; }
 
 private:
+    void begin();
     void add(Command command);
+    void addLine();
     void addTimes();
 
     EditorModel& model_;

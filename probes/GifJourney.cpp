@@ -953,6 +953,112 @@ void hidesAPart(Journey& journey) {
     journey.picture(L"hidden and edited again");
 }
 
+// How much of a line is red, in the frame where it is least so. A GIF has few colors, so it needn't be exactly ours.
+double redIn(GifFrames& gif, const Rect& line) {
+    double least = 1;
+    for (std::size_t i = 0; i < gif.delays().size(); ++i) {
+        const Image picture = gif.picture(i);
+        int red = 0;
+        for (int y = line.top; y < line.bottom; ++y) {
+            const auto row = picture.row(static_cast<std::uint32_t>(y));
+            for (auto x = static_cast<std::size_t>(line.left) * 4; x < static_cast<std::size_t>(line.right) * 4; x += 4) {
+                const auto isNear = [&](std::size_t channel, int wanted) { return std::abs(std::to_integer<int>(row[x + channel]) - wanted) < 60; };
+                red += isNear(2, 0xE8) && isNear(1, 0x11) && isNear(0, 0x23) ? 1 : 0;
+            }
+        }
+        least = std::min(least, red / static_cast<double>(line.width() * line.height()));
+    }
+    return least;
+}
+
+// A box, words and a line by hand, over all frames. They can still be changed when the GIF is edited again.
+void drawsOnIt(Journey& journey) {
+    const Rect clip = journey.clipPlace();
+    constexpr int Width = 480;  // small enough to be shown at its real size
+    constexpr int Height = 300;
+    const fs::path file = journey.recordShortly({clip.left, clip.top, clip.left + Width, clip.top + Height});
+    const auto cornerOf = [](const Editor& editor) {
+        const Point middle = middleOf(editor.picturePlace());
+        return Point{middle.x - Width / 2, middle.y - Height / 2};
+    };
+    const auto mark = [&](const Editor& editor, const std::wstring& begins) {
+        const auto part = journey.reader.find(editor.window, UIA_ImageControlTypeId, begins, false, 4000);
+        say("        %ls\n", part ? part->name.c_str() : L"no mark is chosen");
+        return part ? std::pair(numberIn(part->name, 0), numberIn(part->name, 1)) : std::pair(-1, -1);
+    };
+    // The edges of a box, without its corners.
+    const auto hasBox = [&](int left, int top, int right, int bottom) {
+        return waitUntil([&] {
+            try {
+                GifFrames gif(file);
+                return std::min(redIn(gif, {left + 8, top - 1, right - 8, top + 1}), redIn(gif, {left - 1, top + 8, left + 1, bottom - 8})) > 0.9;
+            } catch (const std::exception&) {
+                return false;  // it is just being replaced
+            }
+        }, 15000);
+    };
+    const auto closeIt = [](HWND window) {
+        tapWith({VK_LMENU}, VK_F4);
+        return waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); });
+    };
+    {
+        Editor editor(journey);
+        const Point corner = cornerOf(editor);
+        const int frames = editor.count();
+        clickAt({corner.x + 240, corner.y + 200});
+        tap('R');
+        glideTo({corner.x + 40, corner.y + 90});
+        press();
+        glideTo({corner.x + 200, corner.y + 190}, 500);
+        journey.picture(L"drawing a box");
+        letGo();
+        const auto [left, top] = mark(editor, L"Box, ");
+        expect(std::abs(left - 40) <= 2 && std::abs(top - 90) <= 2, "R and a drag draw a box");
+        glideTo({corner.x + 120, corner.y + 90});
+        press();
+        glideTo({corner.x + 150, corner.y + 100}, 400);
+        letGo();
+        const auto [movedLeft, movedTop] = mark(editor, L"Box, ");
+        expect(std::abs(movedLeft - left - 30) <= 2 && std::abs(movedTop - top - 10) <= 2, "and it can be dragged by its edge");
+
+        tap('T');
+        clickAt({corner.x + 250, corner.y + 120});
+        sleepFor(300);
+        write(L"Click here");
+        journey.picture(L"writing on the picture");
+        tap(VK_ESCAPE);
+        expect(mark(editor, L"Text Click here, ").first >= 0, "T, a click and some words write on it, and Esc keeps them");
+        journey.picture(L"words on the picture");
+        tap('P');
+        drag({corner.x + 250, corner.y + 230}, {corner.x + 430, corner.y + 260});
+        expect(mark(editor, L"Pen, ").first >= 0, "P draws a line by hand");
+
+        tap(VK_ESCAPE, 2);  // lets go of the line, and of the pen
+        clickAt({corner.x + 150, corner.y + 100});
+        expect(mark(editor, L"Box, ").first == movedLeft, "a click on the box chooses it");
+        sendMouse(MOUSEEVENTF_RIGHTDOWN);
+        sendMouse(MOUSEEVENTF_RIGHTUP);
+        expect(inAnyList(editor, L"Bring to front").has_value(), "a right click on it opens its own menu");
+        journey.picture(L"the menu of a box");
+        tap(VK_ESCAPE);
+        expect(editor.count() == frames, "there are as many frames as before");
+        tapWith({VK_LCONTROL}, 'S');
+        expect(hasBox(movedLeft, movedTop, movedLeft + 160, movedTop + 100), "the box is in every frame of the GIF that was saved");
+        expect(closeIt(editor.window), "the editor closes without a question");
+    }
+    Editor again(journey);
+    const Point corner = cornerOf(again);
+    clickAt({corner.x + 150, corner.y + 100});
+    const auto [left, top] = mark(again, L"Box, ");
+    expect(left >= 0, "edited again, the box is still one that can be chosen");
+    tapWith({VK_LSHIFT}, VK_DOWN, 2);
+    expect(mark(again, L"Box, ") == std::pair(left, top + 20), "and moved with the keys");
+    journey.picture(L"a box that is changed later");
+    tapWith({VK_LCONTROL}, 'S');
+    expect(hasBox(left, top + 20, left + 160, top + 120), "and it is saved where it is now");
+    expect(closeIt(again.window), "the editor closes");
+}
+
 // How Windows draws the pointer, until this goes. With trails, and when it is very large, Windows draws it into
 // the picture of the screen by itself.
 class PointerLook {
@@ -1273,6 +1379,7 @@ void goAllTheWay(Journey& journey, bool isShort = false) {
     if (isShort) {
         journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
         journey.step("Hide a part", [&] { hidesAPart(journey); });
+        journey.step("Draw on it", [&] { drawsOnIt(journey); });
         endProgram(journey.app);
         endProgram(journey.clip);
         return;
@@ -1288,6 +1395,7 @@ void goAllTheWay(Journey& journey, bool isShort = false) {
     journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
     journey.step("Edit again", [&] { editsAgain(journey); });
     journey.step("Hide a part", [&] { hidesAPart(journey); });
+    journey.step("Draw on it", [&] { drawsOnIt(journey); });
     if (!journey.keepsPictures) {
         journey.step("Without the pointer", [&] { recordsWithoutThePointer(journey); });
     }
