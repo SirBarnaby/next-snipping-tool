@@ -42,7 +42,7 @@ public:
         std::function<std::optional<Folder>()> pickFolder;
         std::function<void(const std::wstring& path)> openFolder;
         std::function<bool(const std::wstring& path)> recycle;  // false if the file is still there
-        std::function<void(const std::wstring& path)> dragOut;
+        std::function<void(const std::wstring& path, const Image& picture)> dragOut;
         std::function<std::optional<std::size_t>(POINT at, const std::vector<MenuLine>& lines)> showMenu;
         std::function<void(bool shown)> showInExplorer;
         std::function<void(const Settings& settings)> useShortcuts;
@@ -197,6 +197,7 @@ private:
         std::wstring unchangedFile;
         std::vector<std::wstring> versions;  // all of our copies there have been
         SavedFile saved;
+        std::wstring movesTo;      // the folder it was sent to, until its file is there
         Rect place;                // where on the desktop it was snipped
         bool isByTouch = false;    // so nothing will point at its card
         // Of a GIF one picture. Here as long as a card or a shortcut may want it, see dropPictures().

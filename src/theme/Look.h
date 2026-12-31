@@ -90,6 +90,8 @@ inline constexpr Color Dim = rgb(0x000000, 0.6);  // over what is not chosen
 inline constexpr int LineWidth = 1;               // guide lines and edges of an area
 // White or black beside a line, at every scaling. Any wider, it would look stronger than the line.
 inline constexpr int EdgeWidth = 1;
+inline constexpr float HeldButton = 0.97F;  // how large a button is while it is held down, measured on Windows' own
+inline constexpr int FlashEdge = 4;  // around the light over a screen that is snipped as a whole, as Windows' own
 
 namespace toolbar {
 inline constexpr int Button = 48;  // both as in Windows' own
@@ -119,6 +121,8 @@ inline constexpr int MinimalBeside = 10;  // the two lines without a box, from t
 inline constexpr int MinimalBelow = 8;
 inline constexpr int FromScreenEdge = 16;
 }  // namespace panel
+
+inline constexpr int DraggedPicture = 96;  // that hangs on the pointer, as File Explorer's own
 
 // The list of recent snips, in a menu of Windows' own
 namespace menu {

@@ -9,7 +9,9 @@
 #include "ui/PreviewWindow.h"
 #include "win/OutOfPictures.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -42,7 +44,12 @@ void handleMessages(std::chrono::milliseconds time) {
 
 struct Tested {
     explicit Tested(PreviewStay::Time stay = 60s) : window(events(), {.leastStay = stay, .unseen = true, .pointer = [this] { return pointer; }}) {
+        setMoving(false);  // most of these look at where it ends up
+    }
+
+    void setMoving(bool isMoving) {
         WindowsLook look = readWindowsLook();
+        look.animations = isMoving;
         window.setLook(look, false);
     }
 
@@ -305,7 +312,11 @@ void tellsClicksSwipesAndDrags() {
     tested.send(WM_MOUSEMOVE, {on.x + 150, on.y});
     GetWindowRect(tested.window.window(), &place);
     CHECK(place.left == home + 150);  // it follows the pointer
-    tested.send(WM_LBUTTONUP, {on.x + 150, on.y});
+    // The mouse says where it is on the card, which has moved along.
+    tested.send(WM_MOUSEMOVE, on);
+    GetWindowRect(tested.window.window(), &place);
+    CHECK(place.left == home + 150);
+    tested.send(WM_LBUTTONUP, on);
     CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !tested.window.isVisible());
 
     tested.heard.clear();
@@ -314,6 +325,46 @@ void tellsClicksSwipesAndDrags() {
     CHECK(place.left == home);
     tested.click(Tested::middle(tested.window.layout().close));
     CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !tested.window.isVisible());
+}
+
+// Pushed to the right, it stays under the pointer, which a real one then says again from where the card is by now.
+void followsAndSpringsBack() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    window.show(seriesCard(), picture(), Snipped);
+    const auto left = [&] { return tested.onDesktop({0, 0}).x; };
+    const LONG home = left();
+    tested.setMoving(true);
+    const Point on = Tested::middle(window.layout().picture);
+    tested.send(WM_LBUTTONDOWN, on);
+    tested.send(WM_MOUSEMOVE, {on.x + 80, on.y});
+    CHECK(left() == home + 80);
+    tested.send(WM_MOUSEMOVE, on);  // the pointer hasn't moved, only the card
+    CHECK(left() == home + 80);
+    tested.send(WM_LBUTTONUP, on);
+    CHECK(tested.heard.empty() && left() > home);
+    CHECK(test::waitFor([&] { return left() == home; }, test::handleMessages));
+    handleMessages(100ms);
+    CHECK(left() == home && window.isVisible());
+
+    // Caught on its way back, it stays there until it is let go.
+    tested.send(WM_LBUTTONDOWN, on);
+    tested.send(WM_MOUSEMOVE, {on.x + 80, on.y});
+    tested.send(WM_LBUTTONUP, on);
+    tested.send(WM_LBUTTONDOWN, on);
+    const LONG caught = left();
+    handleMessages(100ms);
+    CHECK(caught > home && left() == caught);
+    tested.send(WM_LBUTTONUP, on);
+    CHECK((tested.heard == std::vector<std::wstring>{L"click"}));
+    CHECK(test::waitFor([&] { return left() == home; }, test::handleMessages));
+
+    // Nothing moves where nothing is to.
+    tested.setMoving(false);
+    tested.send(WM_LBUTTONDOWN, on);
+    tested.send(WM_MOUSEMOVE, {on.x + 80, on.y});
+    tested.send(WM_LBUTTONUP, on);
+    CHECK(left() == home);
 }
 
 void goesWhenItsTimeIsUp() {
@@ -408,6 +459,7 @@ void isDrawnAtOnce() {
 void hasAnEdge() {
     Tested tested;
     WindowsLook contrast;
+    contrast.animations = false;
     contrast.highContrast = true;
     contrast.windows.surface = contrast.windows.button = look::rgb(0x000000);
     contrast.windows.edge = look::rgb(0xFFFF00);
@@ -421,55 +473,235 @@ void hasAnEdge() {
     const Rect button = tested.window.layout().buttons.front().place;
     CHECK(at(button.left, button.top) == 0xFFFF00 && at(button.left - 3, button.top) == 0);
     // Otherwise it is as quiet as the panel's, and the buttons have none.
-    tested.window.setLook(WindowsLook{}, true);
+    tested.window.setLook({.animations = false}, true);
     const Image usual = test::drawnIn(tested.window.window());
     const auto usualAt = [&](int x, int y) { return test::pixelOf(usual, x, y) & 0xFFFFFF; };
     CHECK(usualAt(0, 0) == 0x484848 && usualAt(right, bottom) == 0x484848 && usualAt(1, 1) == 0x1F1F1F && usualAt(right - 1, bottom - 1) == 0x1F1F1F);
     CHECK(usualAt(button.left, button.top) == usualAt(button.left + 2, button.top + 2));
 }
 
-void slidesAway() {
+void slidesInAndOut() {
     Tested tested;
     PreviewWindow& window = tested.window;
-    WindowsLook look = readWindowsLook();
-    look.animations = true;
-    window.setLook(look, false);
-    window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
-    const auto left = [&] {
-        RECT place{};
-        GetWindowRect(window.window(), &place);
-        return place.left;
+    tested.setMoving(true);
+    const auto left = [&] { return tested.onDesktop({0, 0}).x; };
+    const auto alpha = [&] {
+        BYTE value = 0;
+        GetLayeredWindowAttributes(window.window(), nullptr, &value, nullptr);
+        return value;
     };
-    const LONG usual = left();
+    // How much of it shows, from its left
+    const auto shown = [&] {
+        RECT box{};
+        const int kind = GetWindowRgnBox(window.window(), &box);
+        return kind == ERROR ? window.layout().size.width : kind == NULLREGION ? 0 : static_cast<int>(box.right);
+    };
+    const auto colorNow = [&] {
+        UpdateWindow(window.window());  // if the last step showed more of it, that may still have to be drawn
+        const Image seen = test::drawnIn(window.window());
+        const Point at = Tested::middle(window.layout().picture);
+        return test::pixelOf(seen, at.x, at.y) & 0xFFFFFF;
+    };
+    MONITORINFO about{};
+    about.cbSize = sizeof about;
+    GetMonitorInfoW(MonitorFromWindow(window.window(), MONITOR_DEFAULTTOPRIMARY), &about);
+    const int edge = about.rcWork.right;
+
+    // From the edge of the screen to its place, and it is solid all the way
+    window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
+    const int width = window.layout().size.width;
+    CHECK(IsWindowVisible(window.window()) && left() > edge - width / 2 && alpha() == 255);
+    int before = left();
+    int steps = 0;
+    const auto isThere = [&] {
+        const int now = left();
+        if (now > before || shown() != std::clamp(edge - now, 0, width)) {
+            std::printf("it is at %d after %d, and %d of %d show up to %d\n", now, before, shown(), width, edge);
+        }
+        CHECK(now <= before && shown() == std::clamp(edge - now, 0, width));
+        steps += now < before ? 1 : 0;
+        before = now;
+        return now == edge - width - look::scaled(look::preview::FromScreenEdge, GetDpiForWindow(window.window()));
+    };
+    CHECK(test::waitFor(isThere, test::handleMessages) && colorNow() == 0x3060A0);
+    std::printf("it came in %d steps\n", steps);
+    const int usual = left();
+
+    // Something new on it, and nothing moves.
+    window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
+    CHECK(left() == usual && colorNow() == 0x20A040);
+
+    // Out again, to where nothing of it shows. Clicks go through it at once.
     tested.point();
-    const Rect close = window.layout().close;
-    tested.click(Tested::middle(close));
+    tested.click(Tested::middle(window.layout().close));
     CHECK(tested.heard == std::vector<std::wstring>{L"closed"} && !window.isVisible());
     window.hide();  // as the app says too, once it has heard of it
-    const auto began = std::chrono::steady_clock::now();
-    handleMessages(60ms);
-    const bool wasInTime = std::chrono::steady_clock::now() - began < 150ms;  // on a busy PC it may be over already
-    CHECK(!wasInTime || (IsWindowVisible(window.window()) && left() > usual));
-    CHECK(test::waitFor([&] { return !IsWindowVisible(window.window()); }, test::handleMessages));
-    // The next one is solid and in its place, also if it comes in the middle of that.
+    CHECK((GetWindowLongPtrW(window.window(), GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0);
+    before = left();
+    CHECK(test::waitFor(
+        [&] {
+            CHECK(!IsWindowVisible(window.window()) || (left() >= before && alpha() == 255));
+            before = left();
+            return !IsWindowVisible(window.window());
+        },
+        test::handleMessages));
+
+    // The next one comes in like the first, also in the middle of that, and what was cut off is drawn.
     for (int i = 0; i < 2; ++i) {
-        window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
-        BYTE alpha = 0;
-        GetLayeredWindowAttributes(window.window(), nullptr, &alpha, nullptr);
-        CHECK(IsWindowVisible(window.window()) && left() == usual && alpha == 255);
+        window.show(seriesCard(), plain(0xFF802060, 300, 200), Snipped);
+        CHECK(IsWindowVisible(window.window()) && left() > usual && alpha() == 255);
         CHECK((GetWindowLongPtrW(window.window(), GWL_EXSTYLE) & WS_EX_TRANSPARENT) == 0);
+        CHECK(test::waitFor([&] { return left() == usual; }, test::handleMessages) && colorNow() == 0x802060);
         window.hide();
         handleMessages(50ms);
     }
+    // What changes on its way in shows too, also before any of it is to be seen.
+    for (const auto after : {0ms, 30ms}) {
+        window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
+        if (after > 0ms) {
+            handleMessages(after);
+        }
+        window.setPicture(plain(0xFF20A040, 300, 200));
+        CHECK(test::waitFor([&] { return left() == usual; }, test::handleMessages) && colorNow() == 0x20A040);
+        window.hide();
+        window.setSnipping(true);  // so that it goes at once
+        window.setSnipping(false);
+    }
+    // And it can turn back.
+    window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
+    window.setSnipping(true);
+    window.setSnipping(false);
+    handleMessages(60ms);
+    const int there = left();
+    window.hide();
+    handleMessages(60ms);
+    CHECK(there == usual || !IsWindowVisible(window.window()) || left() >= there);
+
     // Gone at once when the next snip is chosen, and where nothing is to move.
+    window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
     window.setSnipping(true);
     CHECK(!IsWindowVisible(window.window()));
     window.setSnipping(false);
-    look.animations = false;
-    window.setLook(look, false);
+    CHECK(IsWindowVisible(window.window()));
+    window.hide();
+    window.setSnipping(true);
+    CHECK(!IsWindowVisible(window.window()));
+    window.setSnipping(false);
+    tested.setMoving(false);
     window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
+    CHECK(left() == usual && shown() == width);
     window.hide();
     CHECK(!IsWindowVisible(window.window()));
+}
+
+// Pressed, it turns there, and meanwhile the card itself is out of sight. A click still counts like any other.
+void swaysWhenPressed() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    const auto alpha = [&] {
+        BYTE value = 0;
+        GetLayeredWindowAttributes(window.window(), nullptr, &value, nullptr);
+        return value;
+    };
+    WindowsLook look = readWindowsLook();
+    look.animations = false;
+    window.setLook(look, false);
+    window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
+    const Rect picture = window.layout().picture;
+    const Point corner{picture.left + 5, picture.top + 5};
+    tested.send(WM_LBUTTONDOWN, corner);
+    CHECK(!window.sway().isShown());  // where nothing is to move
+    tested.send(WM_LBUTTONUP, corner);
+
+    look.animations = true;
+    window.setLook(look, false);
+    tested.heard.clear();
+    tested.send(WM_MOUSEMOVE, corner);
+    handleMessages(300ms);  // until the graphics chip is ready for it
+    tested.send(WM_LBUTTONDOWN, corner);
+    handleMessages(300ms);
+    CHECK(window.sway().isShown() && alpha() == 1 && IsWindowVisible(window.window()));
+    // It shows what the card does.
+    const Image turned = test::printed(window.sway().window());
+    CHECK((test::pixelOf(turned, static_cast<int>(turned.width()) / 2, picture.top + picture.height() / 2) & 0xFFFFFF) == 0x3060A0);
+    tested.send(WM_LBUTTONUP, corner);
+    CHECK((tested.heard == std::vector<std::wstring>{L"click"}));
+    CHECK(test::waitFor([&] { return !window.sway().isShown(); }, test::handleMessages) && alpha() == 255);
+
+    // A button answers by itself.
+    tested.point();
+    tested.send(WM_LBUTTONDOWN, Tested::middle(window.layout().buttons[0].place));
+    CHECK(!window.sway().isShown());
+    tested.send(WM_LBUTTONUP, corner);
+
+    // What it was clicked for is there, so it goes, and comes back as it was.
+    tested.click(corner);
+    window.setAside(true);
+    CHECK(!window.isVisible() && window.sway().isLeaving());
+    CHECK(test::waitFor([&] { return !window.sway().isShown(); }, test::handleMessages) && !IsWindowVisible(window.window()));
+    window.setAside(false);
+    CHECK(IsWindowVisible(window.window()) && alpha() == 255);
+
+    // Nothing of it is left over when a snip begins or another one comes.
+    window.setAside(true);
+    window.setSnipping(true);
+    CHECK(!window.sway().isShown() && !IsWindowVisible(window.window()));
+    window.setSnipping(false);
+    window.setAside(false);
+    tested.send(WM_LBUTTONDOWN, corner);
+    CHECK(window.sway().isShown());
+    window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
+    CHECK(!window.sway().isShown() && alpha() == 255);
+    tested.send(WM_LBUTTONUP, corner);
+}
+
+// The card and its picture that sways, with what comes in between
+void leavesNothingBehind() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    tested.setMoving(true);
+    const Card card = seriesCard();
+    const auto isGone = [&] { return !window.sway().isShown() && !IsWindowVisible(window.window()); };
+
+    // It comes up and has to step aside in the same moment, since its snip is open for drawing. Nobody sees it.
+    window.show(card, picture(), Snipped);
+    window.setAside(true);
+    CHECK(isGone());
+    window.setAside(false);
+    handleMessages(600ms);
+
+    // It leaves, and is told once more what is on it, before its picture lies over it for certain.
+    window.setAside(true);
+    CHECK(window.sway().isLeaving());
+    window.show(card, nullptr, {});
+    window.setAside(true);
+    CHECK(window.sway().isLeaving());
+    CHECK(test::waitFor(isGone, test::handleMessages));
+    window.setAside(false);
+    handleMessages(600ms);
+
+    // Or it says something else by then, which nobody is to see either.
+    window.setAside(true);
+    Card other = card;
+    other.lines.emplace_back(L"Something new");
+    window.show(other, nullptr, {});
+    CHECK(isGone());
+    window.setAside(false);
+    handleMessages(600ms);
+
+    // The next one has no picture, and comes while this one is still on its way out.
+    window.hide();
+    CHECK(IsWindowVisible(window.window()) && window.picture());
+    window.show(noticeCard(Text::CouldNotCopySnip, std::nullopt), nullptr, {});
+    CHECK(!window.picture() && window.layout().picture.empty());
+}
+
+bool isAbove(HWND upper, HWND lower) {
+    HWND below = upper;
+    while (below && below != lower) {
+        below = GetWindow(below, GW_HWNDNEXT);
+    }
+    return below != nullptr;
 }
 
 // A menu can reach over the card, its own one always does.
@@ -477,13 +709,6 @@ void staysBelowWhatOpensOverIt() {
     Tested tested;
     PreviewWindow& window = tested.window;
     Tested other;  // stands for the menu, which is above everything too
-    const auto isAbove = [](HWND upper, HWND lower) {
-        HWND below = upper;
-        while (below && below != lower) {
-            below = GetWindow(below, GW_HWNDNEXT);
-        }
-        return below != nullptr;
-    };
     const auto isCovered = [&] { return isAbove(other.window.window(), window.window()); };
     window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
     other.window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
@@ -493,6 +718,25 @@ void staysBelowWhatOpensOverIt() {
     CHECK(isCovered());
     window.show(seriesCard(), plain(0xFF803020, 300, 100), Snipped);
     window.setPicture(plain(0xFF803020, 100, 100));
+    CHECK(isCovered());
+    // Nor does its picture come up over that while it is pressed.
+    tested.setMoving(true);
+    tested.point();
+    tested.send(WM_LBUTTONDOWN, Tested::middle(window.layout().picture));
+    CHECK(window.sway().isShown() && isAbove(other.window.window(), window.sway().window()) && isAbove(window.sway().window(), window.window()));
+    // Pushed to the right it ends where its screen does.
+    const HMONITOR screen = MonitorFromWindow(window.window(), MONITOR_DEFAULTTONEAREST);
+    MONITORINFO about{};
+    about.cbSize = sizeof about;
+    GetMonitorInfoW(screen, &about);
+    const Point start = Tested::middle(window.layout().picture);
+    tested.send(WM_MOUSEMOVE, {start.x + 60, start.y});
+    RECT swaying{};
+    GetWindowRect(window.sway().window(), &swaying);
+    CHECK(swaying.right == about.rcWork.right && swaying.left < swaying.right);
+    tested.send(WM_LBUTTONUP, start);
+    handleMessages(600ms);
+    tested.setMoving(false);
     CHECK(isCovered());
     // With the next snip it comes up anew.
     window.setSnipping(true);
@@ -554,6 +798,44 @@ void showsAGif() {
     CHECK(colorAt(middle) == 0x202020);
 }
 
+// Close and play show it too when they are pointed at and held down, not only the buttons with an icon.
+void whateverCanBePressedShowsIt() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    WindowsLook look = readWindowsLook();
+    look.animations = false;
+    look.highContrast = false;
+    look.windows = look::Dark;
+    window.setLook(look, false);
+    window.show(seriesCard(), plain(0xFF202020, 364, 200), Snipped);
+    window.setGif(L"GIF, 3 seconds", true);
+    tested.point();
+    const auto blueAt = [&](Point at) {
+        UpdateWindow(window.window());
+        return test::pixelOf(test::drawnIn(window.window()), at.x, at.y) & 0xFF;
+    };
+    const auto answers = [&](const Rect& place) {
+        const Point corner{place.left + 4, place.top + 4};
+        const Point middle = Tested::middle(place);
+        tested.point();
+        tested.send(WM_MOUSEMOVE, {2, window.layout().above.bottom + 2});
+        const auto usual = blueAt(corner);
+        tested.send(WM_MOUSEMOVE, middle);
+        const auto pointed = blueAt(corner);
+        tested.send(WM_LBUTTONDOWN, middle);
+        const auto held = blueAt(corner);
+        tested.send(WM_MOUSEMOVE, {2, window.layout().above.bottom + 2});  // off it, so nothing comes of it
+        const bool isUsual = blueAt(corner) == usual;
+        tested.send(WM_LBUTTONUP, {2, window.layout().above.bottom + 2});
+        return usual < pointed && pointed < held && isUsual;
+    };
+    CHECK(answers(window.layout().close) && answers(window.layout().play) && answers(window.layout().buttons[0].place));
+    CHECK(tested.heard.empty() && window.isVisible());
+    tested.click(Tested::middle(window.layout().play));
+    tested.click(Tested::middle(window.layout().close));
+    CHECK((tested.heard == std::vector<std::wstring>{L"play", L"closed"}));
+}
+
 // Only the picture and its label, until something points at it.
 void opensUnderThePointer() {
     Tested tested;
@@ -598,6 +880,7 @@ void opensUnderThePointer() {
 
     // In high contrast nothing shows through the strips.
     WindowsLook contrast;
+    contrast.animations = false;
     contrast.highContrast = true;
     contrast.windows.surface = look::rgb(0x000000);
     contrast.windows.text = contrast.windows.panelEdge = look::rgb(0xFFFFFF);
@@ -606,6 +889,86 @@ void opensUnderThePointer() {
     tested.point();
     CHECK((test::pixelOf(test::drawnIn(window.window()), 200, 60) & 0xFFFFFF) == 0x3060A0);
     CHECK((test::pixelOf(test::drawnIn(window.window()), 8, 34) & 0xFFFFFF) == 0x000000);
+}
+
+// They come and go gently, and still everything on them can be pressed from the first moment.
+void fadesItsStrips() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    window.show(seriesCard(), plain(0xFFC0C0C0, 364, 220), Snipped);
+    tested.setMoving(true);
+    const int middle = window.layout().size.width / 2;
+    const auto light = [&] { return static_cast<int>(test::pixelOf(test::drawnIn(window.window()), middle, 2) & 0xFF); };
+    constexpr int Rest = 0xC0;
+    constexpr int Open = 0xC0 * 34 / 100;
+    // Every light on the way there, which never goes back
+    const auto watch = [&](int to) {
+        std::vector<int> seen{light()};
+        const bool isThere = test::waitFor(
+            [&] {
+                if (const int now = light(); now != seen.back()) {
+                    CHECK((now < seen.back()) == (to < seen.front()));
+                    seen.push_back(now);
+                }
+                return std::abs(seen.back() - to) <= 1;
+            },
+            test::handleMessages);
+        std::printf("the strips take %zu steps from %d to %d\n", seen.size() - 1, seen.front(), seen.back());
+        CHECK(isThere && seen.size() > 2);
+    };
+    CHECK(light() == Rest);
+    tested.point();
+    CHECK(window.layout().buttons.size() == 4 && light() > (Rest + Open) / 2);
+    tested.click(Tested::middle(window.layout().buttons[2].place));
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
+    watch(Open);
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(light() < (Rest + Open) / 2);
+    watch(Rest);
+    CHECK(test::waitFor([&] { return window.layout().buttons.empty(); }, test::handleMessages) && light() == Rest);
+
+    // It comes back before they are gone, and they go on from there.
+    tested.point();
+    watch(Open);
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(test::waitFor([&] { return light() > Open + 20; }, test::handleMessages));
+    const int before = light();
+    tested.point();
+    const int turned = light();
+    CHECK(turned < before + 40 && !window.layout().buttons.empty());  // on a busy PC it went on a little until then
+    test::handleMessages();
+    CHECK(light() <= turned);
+    handleMessages(400ms);
+    CHECK(std::abs(light() - Open) <= 1);
+
+    // A low one grows as they come.
+    window.show(seriesCard(), plain(0xFFC0C0C0, 364, 100), Snipped);
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    handleMessages(400ms);
+    const auto height = [&] {
+        RECT box{};
+        return GetWindowRgnBox(window.window(), &box) == ERROR ? window.layout().size.height : static_cast<int>(box.bottom - box.top);
+    };
+    const int low = height();
+    tested.point();
+    CHECK(window.layout().size.height > low && height() < (low + window.layout().size.height) / 2);
+    int least = height();
+    CHECK(test::waitFor(
+        [&] {
+            CHECK(height() >= least);
+            least = height();
+            return least == window.layout().size.height;
+        },
+        test::handleMessages));
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(test::waitFor([&] { return window.layout().size.height == low && height() == low; }, test::handleMessages));
+
+    // Closed while they fade, it goes as it looks.
+    tested.point();
+    window.hide();
+    CHECK(test::waitFor([&] { return !IsWindowVisible(window.window()); }, test::handleMessages));
+    window.show(seriesCard(), plain(0xFFC0C0C0, 364, 220), Snipped);
+    CHECK(window.layout().buttons.empty() && light() == Rest);
 }
 
 // The first one in a process, while Windows still loads what it draws with.
@@ -640,10 +1003,14 @@ int main() {
     isDrawnAtOnce();
     hasAnEdge();
     opensUnderThePointer();
-    slidesAway();
+    fadesItsStrips();
+    slidesInAndOut();
+    swaysWhenPressed();
+    leavesNothingBehind();
     staysBelowWhatOpensOverIt();
     keepsClearOfTheRecordingBar();
     showsAGif();
+    whateverCanBePressedShowsIt();
     isNoOrdinaryWindow();
     hearsEachButtonOnce();
     hearsAQuickClick();
@@ -652,6 +1019,7 @@ int main() {
     doesntHitWhatTookThePlace();
     keepsAPressThatIsUnderWay();
     tellsClicksSwipesAndDrags();
+    followsAndSpringsBack();
     goesWhenItsTimeIsUp();
     saysHowQuickItIs();
     return test::checkResult();

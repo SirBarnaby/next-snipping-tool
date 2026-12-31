@@ -36,6 +36,16 @@ One product, two lines of work:
 - A window that we draw ourselves gets its tooltips from `ui::Tips` and tells Narrator what is in it with `ui::WindowAutomation`. Whoever draws the same thing again and again keeps a `ui::Painter`.
 - `src/ui/Canvas.h` draws fills, words, icons and pictures. Layouts are kept apart from drawing, so they can be tested.
 
+### How things move
+
+- `src/theme/Motion.h` has every length and every curve, most of them Windows' own, read from its files or from film. A new motion gets its numbers there. `motion::Moving` says where something is now, and one that turns round halfway goes on from there.
+- Nothing waits for a motion. A press, a key or a drag counts from the first moment, and what is closed is gone for everything but the eye: the mouse goes through it, and the next snip doesn't have it.
+- If `WindowsLook::animations` is off, nothing moves at all.
+- `graphics::Composition` (`src/graphics/Composition.h`) hands a motion to Windows, which then moves the picture by itself on the graphics chip. It moves, fades and turns groups of layers, and `restsAt()` says when all of that is over. The snip view, the card that sways and a pin that leaves use it. Making the graphics chip ready takes 25 ms, so whoever may have to move something soon holds a `graphics::DeviceAhead`.
+- `Redraws` (`src/win/Redraws.h`) calls back once for each new picture of the screen, for a window that has to be moved or drawn by us. Go by the clock and not by the number of calls.
+- A window that can't be moved like that itself gets a picture over it with `ui::makePictureWindow()`. Take the window away only after `UntilSeen` redraws, or it flickers. With `letMouseThrough()` (`src/win/ClickThrough.h`) clicks go on to other programs.
+- A button that is held down goes back a little, as Windows' own do. Whoever draws a button makes a `Canvas::Held` for it first.
+
 ### Windows with Windows' own controls
 
 The settings window and the GIF editor use `controls::ControlsWindow` (`src/controls/ControlsWindow.h`), each in a process of its own.
@@ -66,7 +76,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - Everything happens on the main thread. What other threads report comes through `Inbox`, in order.
 - Whatever opens something, such as a folder picker or another process, is a door that is handed in. So tests go through whole journeys without anything appearing.
 - Each version of a snip or GIF says what it is: as it was taken, a new one to save, or one only for the clipboard. The last kind never changes where the snip is saved or waits to be.
-- `ui/PreviewLayout` has the card twice: at rest and open. The window goes from one to the other when the pointer comes and goes, `hold()` keeps it open for a menu, and Narrator always hears of everything. It is placed where the open one has room, so it only grows upward.
+- `ui/PreviewLayout` has the card twice: at rest and open. The window goes from one to the other when the pointer comes and goes. While that fades, everything lies where it does in the open one, so a button works before it is all there. `hold()` keeps it open for a menu, and Narrator always hears of everything. It is placed where the open one has room, so it only grows upward.
 - `app/Sounds` plays the notification sound that is set in Windows. No sound file belongs in this repository.
 - `app/RecorderSide` is where the recorder and the app meet, each in its own words. The app hears `gifStopped()` at once and `gifFinished()` when the file is there. The card never says "Copied" before that, and a GIF that is late never replaces anything newer.
 - `capture::Screens` has the one capture of each screen. Whoever wants pictures takes it from there.
@@ -92,7 +102,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 ### Pins
 
-`app::Pins` holds a `ui::PinWindow` for each pinned snip or GIF. A `ui::PinFace` brings the picture onto the screen: `StillFace` for a snip, `PlayingFace` for what changes many times a second. `app::ShownGif` plays a GIF there, and on the card, and lets it rest while `SeenWatch` says that nobody sees it. Where it is and how large follows from `core/PinShape`, which is tested without a window. `ui::PinShadow` is a window of its own right below the pin, so that clicks go through it. Unlike the rest of our windows a pin is in later snips and recordings, since it is part of what people see.
+`app::Pins` holds a `ui::PinWindow` for each pinned snip or GIF. A `ui::PinFace` brings the picture onto the screen: `StillFace` for a snip, `PlayingFace` for what changes many times a second. `app::ShownGif` plays a GIF there, and on the card, and lets it rest while `SeenWatch` says that nobody sees it. Where it is and how large follows from `core/PinShape`, which is tested without a window. `ui::PinShadow` is a window of its own right below the pin, so that clicks go through it. A closed pin goes to `ui::LeavingPins`, which fades a picture of it. Unlike the rest of our windows a pin is in later snips and recordings, since it is part of what people see.
 
 ### The snip view
 

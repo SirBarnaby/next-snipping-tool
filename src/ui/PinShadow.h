@@ -29,6 +29,8 @@ public:
     void follow() const;
 
     [[nodiscard]] HWND window() const noexcept { return window_.get(); }
+    [[nodiscard]] int margin() const noexcept { return style_.margin(); }  // around the pin, on each side
+    [[nodiscard]] Image picture() const { return shape_ ? ofShape_ : shadowOf(drawn_.width(), drawn_.height(), style_); }
 
     // What it looks like at this scaling.
     [[nodiscard]] static ShadowStyle styleFor(unsigned dpi) noexcept;
@@ -41,6 +43,7 @@ private:
     ShadowStyle style_;
     Rect drawn_;  // the size of the pin when it was drawn last
     std::shared_ptr<const Image> shape_;  // likewise
+    Image ofShape_;  // what that came to. It takes too long to make it once more while the pin is closed
     Owned<HWINEVENTHOOK, UnhookWinEvent> hook_;
 };
 

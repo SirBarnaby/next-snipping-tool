@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -227,6 +228,20 @@ void makesSmallPictures() {
     const Image reduced = smallPicture(wide);
     CHECK(reduced.width() == 128 && reduced.height() == 72 && reduced.row(30)[40] == std::byte{0x80});
     CHECK(smallPicture(Image(3000, 2)).height() == 1 && smallPicture(Image(100, 60)).width() == 100);
+
+    // A freeform snip keeps its shape: gray on the left, nothing on the right, and in between half of both.
+    for (std::uint32_t y = 0; y < wide.height(); ++y) {
+        const auto row = wide.row(y);
+        for (std::size_t x = 0; x < wide.width(); ++x) {
+            row[x * Image::BytesPerPixel + 3] = std::byte{0xFF};
+        }
+        std::ranges::fill(row.subspan(std::size_t{1290} * Image::BytesPerPixel), std::byte{0});
+    }
+    const Image shaped = smallPicture(wide);
+    const auto at = [&](std::size_t x) { return shaped.row(30).subspan(x * Image::BytesPerPixel, Image::BytesPerPixel); };
+    CHECK(shaped.width() == 128 && at(20)[0] == std::byte{0x80} && at(20)[3] == std::byte{0xFF} && at(100)[0] == std::byte{0} && at(100)[3] == std::byte{0});
+    const int edge = std::to_integer<int>(at(64)[3]);
+    CHECK(edge > 100 && edge < 160 && std::abs(std::to_integer<int>(at(64)[0]) - 0x80) <= 1);  // as light as the rest of it
 
     SmallPictures all;
     CHECK(!all.has(1) && !all.find(1));

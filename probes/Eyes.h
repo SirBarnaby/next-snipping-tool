@@ -35,13 +35,18 @@ bool waitUntil(Holds holds, int longestMs = 8000) {
     return true;
 }
 
+// The view is closed already then, and only fades. The mouse goes through it.
+inline bool isLeavingView(HWND window, const wchar_t* kind) {
+    return std::wcscmp(kind, L"SnippingView") == 0 && (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0;
+}
+
 // The windows of that kind that can be seen now.
 inline std::vector<HWND> seenWindows(const wchar_t* kind) {
     std::vector<HWND> windows;
     for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, kind, nullptr)) != nullptr;) {
         DWORD cloaked = 0;
         DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
-        if (IsWindowVisible(window) && cloaked == 0) {
+        if (IsWindowVisible(window) && cloaked == 0 && !isLeavingView(window, kind)) {
             windows.push_back(window);
         }
     }

@@ -65,6 +65,7 @@ endif()
 add_library(snip_core STATIC
   src/core/Blur.cpp
   src/core/Card.cpp
+  src/core/CardSway.cpp
   src/core/Choosing.cpp
   src/core/CropFrame.cpp
   src/core/FileNames.cpp
@@ -96,6 +97,7 @@ add_library(snip_core STATIC
   src/settings/PageRows.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
+  src/theme/Motion.cpp
   src/theme/WindowsEdge.cpp
   src/ui/PanelLayout.cpp
   src/ui/PreviewLayout.cpp
@@ -122,6 +124,7 @@ if(MSVC)
     src/win/Alarm.cpp
     src/win/Inbox.cpp
     src/win/OutOfPictures.cpp
+    src/win/Redraws.cpp
     src/win/SeenWatch.cpp
     src/win/SnipWindows.cpp)
   target_link_libraries(snip_screen PUBLIC snip_core d2d1 d3d11 dcomp dwmapi dxgi gdi32 shcore user32 winmm wtsapi32)
@@ -151,7 +154,7 @@ if(MSVC)
   target_link_libraries(snip_link PUBLIC snip_core user32)
 
   # What the app draws.
-  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/Painter.cpp src/ui/PinFace.cpp src/ui/PinShadow.cpp src/ui/PinWindow.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp
+  add_library(snip_ui STATIC src/ui/Canvas.cpp src/ui/Paint.cpp src/ui/Painter.cpp src/ui/LeavingPins.cpp src/ui/PictureWindow.cpp src/ui/PinFace.cpp src/ui/PinShadow.cpp src/ui/PinWindow.cpp src/ui/PreviewWindow.cpp src/ui/Sample.cpp src/ui/SwayWindow.cpp
     src/ui/Tips.cpp src/ui/WindowAutomation.cpp)
   target_link_libraries(snip_ui PUBLIC snip_screen snip_settings comctl32 d2d1 dwmapi dwrite ole32 oleaut32 shcore uiautomationcore uxtheme
     windowscodecs)

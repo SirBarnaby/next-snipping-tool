@@ -15,6 +15,7 @@ constexpr double EnoughContrast = 3;
 void paintButton(const ui::Canvas& canvas, const BarLayout& layout, const BarLayout::ButtonPlace& button, const ui::Colors& colors,
                  bool isPointedAt, bool isHeld) {
     const look::Palette& palette = colors.palette;
+    const ui::Canvas::Held held(canvas, button.place, isHeld);
     const bool isStop = button.button == BarButton::Stop;
     const bool usesLines = isHighContrast(palette);
     const look::Color onAccent = palette.chosenText.value_or(look::edgeBeside(colors.accent));

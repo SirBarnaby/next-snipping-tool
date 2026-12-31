@@ -36,8 +36,15 @@ std::uint32_t colorAt(int x, int y) {
     return 0xFF000000u | static_cast<std::uint32_t>(x & 0xFFF) << 12 | static_cast<std::uint32_t>(y & 0xFFF);
 }
 
+// Most of these look at what is there in the end, and not at how it comes.
+WindowsLook lookThat(bool isMoving) {
+    WindowsLook look;
+    look.animations = isMoving;
+    return look;
+}
+
 struct Tested {
-    explicit Tested(const graphics::Device& chip, Settings settings = {}) : device(chip) {
+    explicit Tested(const graphics::Device& chip, Settings settings = {}, bool isMoving = false) : device(chip) {
         view.emplace([this] { return std::vector<Sight>{sight(0, Left, 96), sight(1, Right, 144)}; },
                      SnipView::Doors{.ready = [this](bool is) { note([&] { isReady = is; }); },
                                      .open =
@@ -76,7 +83,7 @@ struct Tested {
                                                              &Green, sizeof Green);
                                              }
                                          }},
-                     SnipView::Known{.settings = settings, .folder = {}, .look = {}}, true);
+                     SnipView::Known{.settings = settings, .folder = {}, .look = lookThat(isMoving)}, true);
     }
 
     // What Windows would bring from that screen.
@@ -428,6 +435,66 @@ void showsWhatIsChosen(const graphics::Device& device) {
     CHECK((pixelOf(tested.print(0), 100, 300) & 0xFFFFFF) == 0);  // nothing of it is left
 }
 
+// Motion holds nothing up, neither as it comes nor as it goes.
+void fadesInAndOut(const graphics::Device& device) {
+    Tested tested(device, {}, true);
+    const auto isThrough = [&](std::size_t screen) {
+        constexpr LONG_PTR Both = WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        return (GetWindowLongPtrW(tested.view->windows()[screen], GWL_EXSTYLE) & Both) == Both;
+    };
+    const auto isEmpty = [](const Image& seen) {
+        const auto* const pixels = reinterpret_cast<const std::uint32_t*>(seen.pixels().data());
+        return std::all_of(pixels, pixels + std::size_t{seen.width()} * seen.height(), [](std::uint32_t each) { return (each & 0xFFFFFF) == 0; });
+    };
+    // The place where the toolbar ends, in its middle
+    const auto toolbarThere = [&] { return (pixelOf(tested.print(0), Left.width() / 2 + 30, 40) & 0xFFFFFF) != 0; };
+
+    tested.key(Kind::Snip);
+    CHECK(tested.isOpen && tested.isHearing && !isThrough(0));
+    CHECK(tested.until(toolbarThere));
+
+    // An area that is taken before the screen is all dimmed
+    tested.key(Kind::Close);
+    CHECK(!tested.isOpen && !tested.isHearing && isThrough(0) && isThrough(1));
+    CHECK(tested.until([&] { return !isThrough(0) && !isThrough(1); }));
+    CHECK(isEmpty(tested.print(0)) && isEmpty(tested.print(1)));
+    tested.key(Kind::Prepare);
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    tested.drag({6100, 200}, {6400, 350});
+    CHECK(!tested.isOpen && isThrough(0));
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }) && isCutFrom(tested.taken[0]));
+
+    // The next one while that still fades
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    CHECK(tested.isOpen && !isThrough(0) && !isThrough(1));
+    tested.drag({7800, 150}, {8100, 1000});
+    CHECK(tested.until([&] { return tested.taken.size() == 2; }) && isCutFrom(tested.taken[1]));
+    tested.showBoth();
+    tested.key(Kind::Snip);
+    Sleep(600);  // longer than anything fades
+    CHECK(tested.isOpen && !isThrough(0) && toolbarThere());
+
+    // All of the screen lights up for a moment, and nothing is left of that either.
+    tested.key(Kind::Toolbar);
+    for (int i = 0; i < 3; ++i) {
+        tested.key(Kind::Right);
+    }
+    tested.key(Kind::Choose);
+    CHECK(!tested.isOpen && isThrough(0));
+    CHECK(tested.until([&] { return tested.taken.size() == 3; }) && isCutFrom(tested.taken[2]));
+    CHECK(tested.until([&] { return !isThrough(0); }) && isEmpty(tested.print(0)));
+
+    // With the animations of Windows off it is there and gone at once.
+    tested.view->know({.settings = {}, .folder = {}, .look = lookThat(false)});
+    tested.key(Kind::Release);
+    tested.key(Kind::Snip);
+    CHECK(tested.isOpen && toolbarThere());
+    tested.key(Kind::Close);
+    CHECK(!tested.isOpen && !isThrough(0) && isEmpty(tested.print(0)));
+}
+
 void drawsByHand(const graphics::Device& device) {
     Settings settings;
     settings.showPanel = false;
@@ -673,7 +740,7 @@ void saysHowQuickItIs(const graphics::Device& device) {
         std::ranges::sort(times);
         return std::pair(times[times.size() / 2], times.back());
     };
-    Tested tested(device);
+    Tested tested(device, {}, true);  // as most have it
     std::vector<double> opening;
     std::vector<double> taking;
     std::vector<double> moving;
@@ -737,6 +804,7 @@ int main() {
         takesThePointerIfAsked(device);
         waitsForItsPictures(device);
         showsWhatIsChosen(device);
+        fadesInAndOut(device);
         drawsByHand(device);
         asksWithAMenu(device);
         hasTheColorOfWindowsOwnToolbar(device);

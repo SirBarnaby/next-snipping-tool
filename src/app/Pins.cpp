@@ -1,5 +1,8 @@
 #include "app/Pins.h"
 
+#include "win/Desktops.h"
+
+#include <exception>
 #include <utility>
 
 namespace snip::app {
@@ -38,11 +41,38 @@ void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture,
 }
 
 void Pins::close(SnipNumber snip) {
-    pins_.erase(snip);
+    if (auto pin = pins_.extract(snip)) {
+        (void)letLeave(std::move(pin.mapped()));
+    }
 }
 
 void Pins::closeAll() {
+    // Finding out that nothing can move one takes a moment, so the others don't try again and go with it.
+    bool canMove = true;
+    for (auto& [snip, pin] : std::exchange(pins_, {})) {
+        canMove = canMove && letLeave(std::move(pin));
+    }
+}
+
+void Pins::end() {
     pins_.clear();
+    leaving_.clear();
+}
+
+bool Pins::letLeave(Pin pin) {
+    pin.gif.reset();
+    if (!look_.animations) {
+        return false;
+    }
+    if (isOnAnotherDesktop(pin.window->window())) {
+        return true;
+    }
+    try {
+        leaving_.add(std::move(pin.window));
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 void Pins::toRealSize(SnipNumber snip) {

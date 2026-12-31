@@ -6,6 +6,7 @@
 #include "app/Removal.h"
 #include "app/Session.h"
 #include "app/Shell.h"
+#include "app/SmallPictures.h"
 #include "app/SnipSide.h"
 #include "app/Sounds.h"
 #include "clipboard/Clipboard.h"
@@ -21,7 +22,9 @@
 #include "keys/KeyChooser.h"
 #include "settings/SettingsWindow.h"
 #include "text/Text.h"
+#include "theme/Look.h"
 #include "win/Clock.h"
+#include "win/Dpi.h"
 
 #include <ole2.h>
 
@@ -293,7 +296,13 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    },
                    .openFolder = openFolder,
                    .recycle = recycle,
-                   .dragOut = dragOut,
+                   .dragOut =
+                       [](const std::wstring& path, const Image& picture) {
+                           POINT at{};
+                           GetCursorPos(&at);
+                           const int most = look::scaled(look::DraggedPicture, dpiOf(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST)));
+                           dragOut(path, picture.empty() ? Image() : smallPicture(picture, {most, most}));
+                       },
                    .showMenu =
                        [&session, &app](POINT at, const auto& lines) {
                            return showMenu(session->window(), at, lines, {.isDark = hasDarkMenus(app->look(), app->look().darkWindows)});

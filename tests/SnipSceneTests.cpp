@@ -94,6 +94,7 @@ void theToolbarTakesItsClicks() {
     CHECK(click(scene, ToolbarButton::Settings)->what == Do::OpenSettings && scene.state() == State::Open);
     CHECK(scene.pressRight()->what == Do::ToolbarMenu && scene.state() == State::Open);
     CHECK(!click(scene, ToolbarButton::Close) && scene.state() == State::Closed);
+    CHECK(!scene.area());  // or the window below would light up as the view fades
 
     SnipScene whole(factsFor());
     CHECK(!click(whole, ToolbarButton::FullScreen));

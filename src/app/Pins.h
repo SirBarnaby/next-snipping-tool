@@ -3,6 +3,7 @@
 #include "app/ShownGif.h"
 #include "core/PreviewMenu.h"
 #include "core/Saving.h"
+#include "ui/LeavingPins.h"
 #include "ui/PinWindow.h"
 #include "win/WindowsLook.h"
 
@@ -29,14 +30,16 @@ public:
         std::function<void()> closed;  // by itself, with Esc or a double click
     };
 
-    Pins(Doors doors, bool isUnseen) : doors_(std::move(doors)), isUnseen_(isUnseen) {}
+    Pins(Doors doors, bool isUnseen) : doors_(std::move(doors)), isUnseen_(isUnseen), leaving_(painter_, isUnseen) {}
 
     // `where` is where it was snipped. One that is pinned already comes to the front. Of a GIF the
     // picture shows until play().
     enum class Kind { Snip, Gif };
     void add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture, const Rect& where, const std::wstring& name);
+    // It is gone at once for everybody who asks, and only a picture of it still leaves the screen.
     void close(SnipNumber snip);
     void closeAll();
+    void end();  // without that, because the program ends
     void toRealSize(SnipNumber snip);
     void focus(SnipNumber snip) const;  // for the keys. Never by itself, since the person goes on elsewhere
     // The snip was drawn on.
@@ -57,6 +60,7 @@ public:
 
     [[nodiscard]] std::size_t count() const noexcept { return pins_.size(); }
     [[nodiscard]] const ui::PinWindow* find(SnipNumber snip) const noexcept;
+    [[nodiscard]] const ui::LeavingPins& leaving() const noexcept { return leaving_; }
 
 private:
     struct Pin {
@@ -64,9 +68,12 @@ private:
         std::unique_ptr<ShownGif> gif;  // only for one, and it goes first
     };
 
+    bool letLeave(Pin pin);  // false if nothing can move it, and then it is simply gone
+
     Doors doors_;
     bool isUnseen_;
     ui::PinPainter painter_;
+    ui::LeavingPins leaving_;
     WindowsLook look_;
     bool onEveryDesktop_ = true;
     PinFrame frame_;

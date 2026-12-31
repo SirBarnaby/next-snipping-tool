@@ -1,6 +1,6 @@
 # State on 30 December 2026
 
-"The Next Snipping Tool" is out, and this is version 1.1.0. `.\Build.ps1` builds it and runs 94 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+"The Next Snipping Tool" is out, and this is version 1.1.0. `.\Build.ps1` builds it and runs 98 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -16,6 +16,12 @@ New in 1.1.0:
 - A folder beside Save on the card saves one snip somewhere else. It and Move open the person's own list of folders first.
 - The notification sound that is set in Windows, with each card. Windows' own tool brings a shutter, but nothing in its code plays it.
 - A thin line in the accent color and the shadow of a window around pins. The line can be thick, gray or none.
+
+After 1.1.0:
+
+- The dimming, the toolbar and the flash of a snip of the whole screen come and go as in Windows' own tool, and the card as its notification does. The strips on the card fade. A closed pin shrinks and fades with its shadow, as Windows closes a window. None of it holds anything up, and none of it happens if animations are off in Windows. On GitHub's machine the screen began to dim 44 ms after S, and Windows' own tool took 360 ms there.
+- The card gives way where it is pressed, by the angles and the times of Windows' own notification, and after a click it leaves like that one. Windows' own always turns as if its upper left was pressed. A swipe that wasn't far enough glides back, and a card that is swiped stays under a real mouse, which it didn't before. Every button goes back a little while it is held down, also the cross and the one that plays. A small picture of the snip hangs on the pointer while it is dragged out, and a freeform one keeps its shape there and in the menu of recent snips.
+- A snip that was just moved can go back to its old folder at once, also if the new one is slow to answer.
 
 ## Waits for the real screen
 

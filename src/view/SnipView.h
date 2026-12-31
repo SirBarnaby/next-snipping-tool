@@ -137,7 +137,11 @@ private:
     void prepare();
     void release();
     void start(Purpose purpose);
-    void hide();
+    // How it goes off the screen, which depends on what was snipped.
+    enum class End { Usual, Area, WholeScreen };
+    void hide(End end = End::Usual);
+    void leave(End end);
+    void takeOff();
     void finish();
     void deliver();
     void heardNews();
@@ -150,6 +154,7 @@ private:
     void goOnAfter();  // whatever has just happened to the scene
 
     void update();
+    void showArea();
     void showToolbar();
     void showPanel();
     void showNote(std::wstring words);
@@ -185,6 +190,7 @@ private:
     std::optional<Time> opensAt_;
     Purpose opensFor_ = Purpose::Snip;
     std::optional<Time> looksAgainAt_;  // after a fault of the graphics chip
+    std::optional<Time> goneAt_;        // it is closed, and only fades until then
     bool isDirty_ = false;
     bool isInMenu_ = false;
     bool hasFailed_ = false;
@@ -193,6 +199,7 @@ private:
 
     // What is drawn already
     ui::ToolbarLayout toolbar_;
+    bool isToolbarIn_ = false;  // or on its way in
     ui::Pointed pointed_;
     std::optional<ui::Colors> toolbarColors_;
     ui::PanelLayout panel_;

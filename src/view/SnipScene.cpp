@@ -247,8 +247,9 @@ const SnipScene::Screen& SnipScene::screenAt(Point at) const noexcept {
 }
 
 std::optional<Rect> SnipScene::area() const noexcept {
-    // A window lights up under the pointer, but not through the toolbar.
-    return isOnToolbar() && state() == Choosing::State::Open ? std::nullopt : choosing_.area();
+    // A window lights up under the pointer, but not through the toolbar, also not as the view goes. What was taken
+    // stays, wherever the pointer is.
+    return isOnToolbar() && state() != Choosing::State::Done ? std::nullopt : choosing_.area();
 }
 
 std::optional<Point> SnipScene::guides() const noexcept {

@@ -25,11 +25,13 @@ ID2D1DCRenderTarget& PinPainter::target() {
     return *target_.Get();
 }
 
-const graphics::Device& PinPainter::chip() {
-    if (!chip_) {
-        chip_ = graphics::createDevice();
+std::shared_ptr<graphics::DeviceAhead> PinPainter::chip() {
+    auto chip = chip_.lock();
+    if (!chip) {
+        chip = std::make_shared<graphics::DeviceAhead>();
+        chip_ = chip;
     }
-    return *chip_;
+    return chip;
 }
 
 void PinPainter::makeAgain() noexcept {
@@ -55,6 +57,16 @@ void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* pict
             canvas.fill(side, color);
         }
     }
+}
+
+void PinLayers::place(graphics::Composition& all, const Rect& inside, int edge, look::Color color) {
+    if (colorNow != color) {
+        surface = all.makeColor(color);
+        colorNow = color;
+    }
+    all.fill(line, surface.Get(), edge > 0 ? inside.grown(edge) : Rect{});
+    all.setSmooth(picture, inside.width() != picture.width);
+    all.put(picture, {inside.left, inside.top}, inside);
 }
 
 // ---- one that stays as it is
@@ -122,12 +134,8 @@ void StillFace::fade(const PinShape& shape) {
 
 // ---- one that plays
 
-PlayingFace::Layers::Layers(const graphics::Device& chip, HWND window)
-    : all(chip, window) {
-    all.add(picture);
-    for (auto& side : border) {
-        all.add(side);
-    }
+PlayingFace::Layers::Layers(std::shared_ptr<graphics::DeviceAhead> ahead, HWND window) : chip(std::move(ahead)), all(chip->get(), window) {
+    pin.addTo(all);
 }
 
 // The chip may have been reset, which any of the steps can notice. Then everything on it is made
@@ -162,35 +170,16 @@ void PlayingFace::bringPicture() {
     if (!picture_) {
         return;
     }
-    const int width = static_cast<int>(picture_->width());
-    const int height = static_cast<int>(picture_->height());
-    auto& layer = layers_->picture;
-    if (layer.width != width || layer.height != height) {
+    if (picture_->whole() != Rect{0, 0, layers_->pin.picture.width, layers_->pin.picture.height}) {
         isOpaque_ = picture_->isOpaque();  // all pictures of a GIF are alike in that
-        layers_->all.makeRoom(layer, width, height, isOpaque_);
     }
-    if (isOpaque_) {
-        layers_->all.draw(layer, *picture_, {0, 0, width, height});
-    } else {
-        layers_->all.draw(layer, multipliedByAlpha(*picture_), {0, 0, width, height});
-    }
+    layers_->all.drawWhole(layers_->pin.picture, isOpaque_ ? *picture_ : multipliedByAlpha(*picture_), isOpaque_);
 }
 
 void PlayingFace::place() {
     const Rect area = shape_->area();
-    const Rect inside{edge_, edge_, edge_ + area.width(), edge_ + area.height()};
-    auto& all = layers_->all;
-    all.setSmooth(layers_->picture, area.width() != layers_->picture.width);
-    all.put(layers_->picture, {edge_, edge_}, inside);
-    if (layers_->colorNow != color_) {
-        layers_->color = all.makeColor(color_);
-        layers_->colorNow = color_;
-    }
-    const auto lines = edge_ > 0 ? look::outlineAround(inside, edge_) : look::Outline{};
-    for (std::size_t side = 0; side < lines.line.size(); ++side) {
-        all.fill(layers_->border[side], layers_->color.Get(), lines.line[side]);
-    }
-    all.setOpacity(shape_->opacity() / 100.0);
+    layers_->pin.place(layers_->all, {edge_, edge_, edge_ + area.width(), edge_ + area.height()}, edge_, color_);
+    layers_->all.setOpacity(shape_->opacity() / 100.0);
 }
 
 void PlayingFace::setPicture(std::shared_ptr<const Image> picture) {

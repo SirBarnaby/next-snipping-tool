@@ -262,10 +262,9 @@ Rect placeOfPlay(const PreviewLayout& layout, unsigned dpi) noexcept {
     return placeOfPlay(seen, dpi);
 }
 
-PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& settings, const MeasureWords& measure) {
-    if (!settings.likeWindows) {
-        return layOutOnPicture(card, snip, settings, measure);
-    }
+namespace {
+
+PreviewLayout layOutLikeWindows(const Card& card, Size snip, const PreviewSettings& settings, const MeasureWords& measure) {
     const auto px = [&](int size) { return look::scaled(size, settings.dpi); };
     const int padding = px(look::preview::Padding);
     const int gap = px(look::preview::Gap);
@@ -323,6 +322,27 @@ PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& 
     }
     layout.size.height = y + below;
     return layout;
+}
+
+}  // namespace
+
+PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& settings, const MeasureWords& measure) {
+    PreviewLayout layout = settings.likeWindows ? layOutLikeWindows(card, snip, settings, measure) : layOutOnPicture(card, snip, settings, measure);
+    if (settings.standsStill) {
+        layout.play = placeOfPlay(layout, settings.dpi);
+        layout.playIconSize = look::scaled(look::preview::PlayIcon, settings.dpi);
+    }
+    return layout;
+}
+
+std::optional<std::size_t> PreviewLayout::pressableAt(Point at) const {
+    if (const auto button = buttonAt(buttons, at)) {
+        return button;
+    }
+    if (close.contains(at)) {
+        return numberOfClose();
+    }
+    return play.contains(at) ? std::optional(numberOfPlay()) : std::nullopt;
 }
 
 }  // namespace snip::ui

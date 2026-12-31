@@ -13,9 +13,15 @@ void keepOutOfPictures(HWND window) {
     markOutOfPictures(window);
 }
 
+// Windows can be short of memory for a moment and refuse then, though the same call works right after.
 void markOutOfPictures(HWND window) {
-    if (!SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE)) {
-        throwLastError("SetWindowDisplayAffinity");
+    constexpr int Most = 10;
+    constexpr DWORD BetweenMs = 20;
+    for (int i = 1; !SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE); ++i) {
+        if (i == Most || !IsWindow(window)) {
+            throwLastError("SetWindowDisplayAffinity");
+        }
+        Sleep(BetweenMs);
     }
 }
 

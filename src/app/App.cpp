@@ -199,7 +199,7 @@ void App::finish() {
 void App::letGo() {
     link_.reset();  // so that nobody talks to this one any more
     tray_.reset();
-    pins_.closeAll();
+    pins_.end();
     cardGif_.reset();
     preview_.setSnipping(true);  // off the screen at once
 }
@@ -552,6 +552,9 @@ void App::showChanged(SnipNumber snip, const std::shared_ptr<const Image>& pictu
 void App::saved(SnipNumber snip, const SavedFile& where, const std::wstring& ownFile) {
     Known& known = known_[snip];
     known.saved = where;
+    if (known.movesTo == folderOf(where.place)) {  // or it was moved once more meanwhile
+        known.movesTo.clear();
+    }
     known.isDeleted = false;  // it was drawn on and saved once more
     if (!ownFile.empty()) {
         known.unchangedFile = ownFile;
@@ -601,7 +604,9 @@ void App::failed(SnipNumber snip, SaveFailure why) {
         playSound();  // once for all that wait
     }
     saving_.failed(snip, why);
-    if (Known& known = known_[snip]; known.isChangeHere) {
+    Known& known = known_[snip];
+    known.movesTo.clear();
+    if (known.isChangeHere) {
         answer(known, {.what = What::GifNotSaved, .why = why});
     }
     update();
@@ -1360,8 +1365,10 @@ void App::pressed(Button button) {
             return;
         case Button::Move: {
             const SnipNumber snip = shown_;  // another may be taken while the folder is chosen
-            const auto folder = chooseForCard(button, folderOf(known_[snip].saved.place));
+            const Known& known = known_[snip];
+            const auto folder = chooseForCard(button, known.movesTo.empty() ? folderOf(known.saved.place) : known.movesTo);
             if (folder && known_.contains(snip)) {
+                known_[snip].movesTo = folder->path;
                 files_->move(snip, *folder);
                 saving_.moved(snip, *folder);
             }
@@ -1415,7 +1422,8 @@ void App::openMenu(POINT at) {
 
 void App::dragOut() {
     if (const auto snip = onCard(); snip && !known_[*snip].ownFile.empty()) {
-        doors_.dragOut(known_[*snip].ownFile);
+        const auto picture = preview().picture();
+        doors_.dragOut(known_[*snip].ownFile, picture ? *picture : Image());
     }
 }
 

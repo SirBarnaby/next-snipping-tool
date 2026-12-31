@@ -18,6 +18,7 @@
 #include <cwctype>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -101,7 +102,7 @@ struct Tested {
                                   },
                                .openFolder = [this](const std::wstring& path) { opened.push_back(path); },
                                .recycle = [](const std::wstring& path) { return DeleteFileW(path.c_str()) != FALSE; },
-                               .dragOut = [this](const std::wstring& path) { opened.push_back(path); },
+                               .dragOut = [this](const std::wstring& path, const Image&) { opened.push_back(path); },
                                .showMenu = [this](POINT, const std::vector<MenuLine>& lines) { return choose(lines); },
                                .showInExplorer = [this](bool shown) { inExplorer.push_back(shown); },
                                .useShortcuts = [this](const Settings& settings) { used = settings; },
@@ -191,11 +192,14 @@ struct Tested {
     int sounds = 0;
     // Chooses `wanted` in the next menu, if it is there.
     std::optional<std::size_t> choose(const std::vector<MenuLine>& lines) {
+        offered.clear();
+        std::ranges::transform(lines, std::back_inserter(offered), &MenuLine::words);
         // A folder that waits to be picked is reached through the last line of the list on the card.
         const std::wstring last = L"Choose a folder...";
         const auto found = std::ranges::find(lines, picked && !lines.empty() && lines.back().words == last ? last : wanted, &MenuLine::words);
         return found == lines.end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - lines.begin()));
     }
+    std::vector<std::wstring> offered;  // in the last menu
     std::function<void()> whilePicking;
     std::wstring wanted;
     bool canRead = true;
@@ -387,18 +391,30 @@ void savesOneElsewhere() {
     CHECK(place.count(L"Receipts") == 2);
     tested.picked = place.at(L"Client work");
     tested.app.pressed(Button::Move);
+    tested.wanted = {};
+    tested.app.pressed(Button::Move);  // the app hasn't heard yet that the file is there
+    CHECK((tested.offered == std::vector<std::wstring>{L"Receipts", L"Choose a folder..."}));
     CHECK(tested.waitFor([&] { return place.count(L"Client work") == 1 && place.count(L"Receipts") == 1; }));
-    tested.wanted = L"Open folder";
-    CHECK(tested.waitFor([&] {  // the app hears a little later where the file is now
-        tested.app.openMenu({});
-        return !tested.opened.empty() && tested.opened.back() == place.at(L"Client work").path;
-    }));
     tested.wanted = L"Receipts";
     tested.app.pressed(Button::Move);  // back, out of the list
     CHECK(tested.waitFor([&] { return place.count(L"Client work") == 0 && place.count(L"Receipts") == 2; }));
     CHECK(!tested.app.card()->showsButtons);
     tested.app.snipTaken(std::make_shared<const Image>(80, 60), {0, 0, 80, 60}, false, true);
     CHECK(tested.app.card()->showsButtons);  // with a finger, so nothing can point at them
+}
+
+void offersTheOtherFolderAgainWhenMovingFails() {
+    const Place place(L"stays");
+    Tested tested(place);
+    tested.picked = place.at(L"Receipts");
+    tested.snip();
+    tested.app.pressed(Button::SaveElsewhere);
+    CHECK(tested.waitForCard(L"Saved to Receipts [Move to another folder] [Pin] [Draw]"));
+    tested.picked = place.at(L"not there");
+    tested.app.pressed(Button::Move);
+    CHECK(tested.waitForCard(L"Couldn't save to not there. / The folder was moved or deleted. [Choose a folder]"));
+    tested.app.pressed(Button::Move);
+    CHECK((tested.offered == std::vector<std::wstring>{L"not there", L"Choose a folder..."}));
 }
 
 void soundsLikeWindowsOwn() {
@@ -2028,6 +2044,7 @@ int main() {
     goesOnUnderAWindowOfWindows();
     waitingSnipsGoElsewhereWhenAsked();
     savesOneElsewhere();
+    offersTheOtherFolderAgainWhenMovingFails();
     soundsLikeWindowsOwn();
     followsTheSettings();
     savesWhatTheEditorHandsOver();

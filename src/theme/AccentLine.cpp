@@ -19,10 +19,6 @@ double brightness(Color color) noexcept {
     return 0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue);
 }
 
-Rect grown(const Rect& area, int by) noexcept {
-    return {area.left - by, area.top - by, area.right + by, area.bottom + by};
-}
-
 // A frame of that width just outside the area: above, below, left and right.
 std::array<Rect, 4> frameAround(const Rect& area, int width) noexcept {
     return {Rect{area.left - width, area.top - width, area.right + width, area.top},
@@ -57,13 +53,13 @@ Color readable(Color accent, const AccentShades& shades, Color beside) noexcept 
 }
 
 Outline outlineAround(const Rect& area, int width) noexcept {
-    return {.line = frameAround(area, width), .edge = frameAround(grown(area, width), EdgeWidth)};
+    return {.line = frameAround(area, width), .edge = frameAround(area.grown(width), EdgeWidth)};
 }
 
 DoubleOutline doubleOutlineAround(const Rect& area, int width) noexcept {
     return {.inner = frameAround(area, EdgeWidth),
-            .line = frameAround(grown(area, EdgeWidth), width),
-            .outer = frameAround(grown(area, EdgeWidth + width), EdgeWidth)};
+            .line = frameAround(area.grown(EdgeWidth), width),
+            .outer = frameAround(area.grown(EdgeWidth + width), EdgeWidth)};
 }
 
 }  // namespace snip::look
