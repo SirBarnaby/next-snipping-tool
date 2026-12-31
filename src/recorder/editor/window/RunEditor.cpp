@@ -1,5 +1,6 @@
 #include "recorder/editor/window/RunEditor.h"
 
+#include "win/TryTrace.h"
 #include "app/Session.h"
 #include "core/OwnFiles.h"
 #include "app/Shell.h"
@@ -44,7 +45,9 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
     const std::wstring& apart = setup.places.apart;
     const std::wstring name = editorName(order.recording, apart);
     // If Edit was pressed twice, the first editor comes to the front.
+    tryTrace("editor begins");
     const app::OnlyOne only(L"SnippingEditor" + name, [&] { return showEditor(order.recording, apart); });
+    tryTrace("editor is the first", only.isFirst());
     if (!only.isFirst()) {
         return 0;
     }
@@ -88,7 +91,9 @@ int runEditor(const StartOrder& order, const app::Setup& setup) {
     window.emplace(editor, link, std::move(shown));
     opening.reset();
     const app::Session session({.away = [](bool) {}, .ending = [&window] { window->windowsEnds(); }}, name);
+    tryTrace("editor window made");
     window->run();
+    tryTrace("editor window over");
     // The app has the GIF. What the editor still has open are files that go with it.
     controls::Controls::endProcess(0);
 }

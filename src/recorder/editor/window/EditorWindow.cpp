@@ -1,5 +1,6 @@
 #include "recorder/editor/window/EditorWindow.h"
 
+#include "win/TryTrace.h"
 #include "recorder/Background.h"
 #include "recorder/DecimalPoint.h"
 #include "recorder/KnownFailure.h"
@@ -746,6 +747,7 @@ void EditorWindow::stopPlaying() {
 
 void EditorWindow::show() {
     EnableWindow(window_.window(), TRUE);
+    tryTrace("editor shows again");
     window_.show();
     window_.bringForward();
     inbox_.add([this] { showProblem(); });  // this can come from inside a message of the app

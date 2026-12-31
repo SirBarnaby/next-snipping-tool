@@ -1,5 +1,6 @@
 #include "ui/PreviewWindow.h"
 
+#include "win/TryTrace.h"
 #include "text/Text.h"
 #include "theme/Look.h"
 #include "win/Bitmap.h"
@@ -119,6 +120,7 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
         standsStill_ = false;
     }
     if (!isAboutTheSame) {  // or what is pressed just now still counts
+        tryTrace("card is about something else, was pressed", pressedButton_.has_value());
         press_.reset();
         pressedButton_.reset();
     }
@@ -320,6 +322,7 @@ void PreviewWindow::setAside(bool aside) {
         return;
     }
     const bool wasVisible = stay_.isVisible();
+    tryTrace("card aside, was visible", aside, wasVisible);
     stay_.setAside(now(), aside);
     if (!aside && stay_.isOpen()) {
         stay_.show(now(), std::max(options_.leastStay, windowsStay()), card_.staysOpen);
@@ -665,6 +668,7 @@ void PreviewWindow::pointerMoved(Point at) {
 }
 
 void PreviewWindow::noteWhereThePointerIs() {
+    tryTrace("card notes the pointer: was open", stay_.isOpen());
     cameUp_ = now();
     POINT at{};
     if (options_.pointer) {
@@ -695,6 +699,7 @@ void PreviewWindow::pointerPressed(Point at) {
     pressedAt_ = offset();
     isMeant_ = !wasAlreadyThere(at);
     pressedButton_ = layout().pressableAt(at);
+    tryTrace("card pressed: meant, button", isMeant_, pressedButton_ ? static_cast<long long>(*pressedButton_) : -1);
     if (!pressedButton_) {
         // Measured on the desktop, because the window follows the pointer.
         press_.emplace(onDesktop(at), GetSystemMetrics(SM_CXDRAG));
@@ -708,6 +713,7 @@ void PreviewWindow::pointerPressed(Point at) {
 void PreviewWindow::pointerReleased(Point at) {
     const auto press = std::exchange(press_, std::nullopt);
     const auto button = std::exchange(pressedButton_, std::nullopt);
+    tryTrace("card released: button, now over", button ? static_cast<long long>(*button) : -1, layout().pressableAt(at) ? static_cast<long long>(*layout().pressableAt(at)) : -1);
     ReleaseCapture();
     pointed_ = {.button = layout().pressableAt(at), .pressed = false};
     drawAgain();
@@ -767,6 +773,7 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             setTimer();
             return 0;
         case WM_CAPTURECHANGED:
+            tryTrace("card capture changed", pressedButton_.has_value());
             sway_.letGo();
             letReturn();
             // If another window has taken the pointer, nothing comes of the press.

@@ -1,5 +1,6 @@
 #include "recorder/editor/EditorLife.h"
 
+#include "win/TryTrace.h"
 #include <chrono>
 #include <utility>
 
@@ -69,6 +70,7 @@ void EditorLife::forgetProblem() {
 }
 
 void EditorLife::leave() {
+    tryTrace("editor leaves: all handed over", desk_.isAllHandedOver());
     state_ = State::Finishing;
     if (!desk_.isAllHandedOver()) {
         windowsWaits_ ? window_.freeze() : window_.hide();
@@ -79,11 +81,13 @@ void EditorLife::leave() {
 void EditorLife::endIfDone() {
     if (state_ == State::Finishing && desk_.isAllHandedOver()) {
         state_ = State::Ended;
+        tryTrace("editor ends");
         window_.end();
     }
 }
 
 bool EditorLife::comeBack() {
+    tryTrace("editor comes back: state", static_cast<long long>(state_));
     if (state_ == State::Ended) {
         return false;
     }

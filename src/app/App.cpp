@@ -1,5 +1,6 @@
 #include "app/App.h"
 
+#include "win/TryTrace.h"
 #include "clipboard/MemoryBoard.h"
 #include "core/FileNames.h"
 #include "core/KeptRecordings.h"
@@ -426,6 +427,7 @@ bool App::canEdit(SnipNumber snip) const {
 
 void App::edit(SnipNumber snip) {
     const Known& known = known_[snip];
+    tryTrace("app edit: a change is on its way, can edit", known.change.has_value(), doors_.recorder.canEdit(known.recording));
     if (known.change) {
         toEdit_ = snip;  // an editor has just saved it, and the next one has to go on from there
         return;
@@ -478,6 +480,7 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     Known& known = known_[snip];
     known.ownFile = ownFile;
     known.versions.push_back(ownFile);
+    tryTrace("app kept", static_cast<long long>(version), known.change.has_value());
     if (version != Version::Copied) {
         known.unchangedFile = ownFile;
         known.isChangeHere = known.editor != nullptr;
@@ -911,6 +914,7 @@ std::wstring App::stemFor(Known& known, const files::Moment& now) {
 void App::saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited) {
     const SnipNumber snip = numberFor(message);
     Known& known = known_[snip];
+    tryTrace("app save from editor", static_cast<long long>(message.recording));
     known.change = {.keepEdited = std::move(keepEdited), .hides = message.hides};
     ask(known, from);
     known.isDeleted = false;

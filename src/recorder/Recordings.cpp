@@ -1,5 +1,6 @@
 #include "recorder/Recordings.h"
 
+#include "win/TryTrace.h"
 #include "core/RecordingNumber.h"
 #include "recorder/KnownFailure.h"
 #include "recorder/RecorderBar.h"
@@ -450,6 +451,7 @@ Handle Recordings::openEditor(std::uint64_t number, const link::Message::Saved& 
     try {
         const editor::Recording recording{.clip = *entry.clip, .gifBytes = entry.gifBytes, .number = number, .saved = saved};
         Handle editor = editor::openEditor(recording, entry.edited.get(), setup_.editor, words, setup_.apart);
+        tryTrace("recordings started an editor: process", editor ? GetProcessId(editor.get()) : 0);
         if (editor) {
             entry.editors.push_back(std::make_unique<EditorWatch>(editor.get(), [this, number] {
                 tell(number, [this, number] {
@@ -462,7 +464,8 @@ Handle Recordings::openEditor(std::uint64_t number, const link::Message::Saved& 
             }));
         }
         return editor;
-    } catch (const std::system_error&) {
+    } catch (const std::system_error& error) {
+        tryTrace(error.what(), error.code().value());
         return {};
     }
 }

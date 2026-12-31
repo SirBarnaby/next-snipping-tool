@@ -1,5 +1,6 @@
 #include "recorder/editor/AppLink.h"
 
+#include "win/TryTrace.h"
 #include <system_error>
 #include <utility>
 
@@ -60,7 +61,11 @@ bool showEditor(std::uint64_t recording, const std::wstring& apart) {
         return false;
     }
     link::Link::letComeForward(editor);
-    return link::Link::tell(editor, {.what = link::Message::What::ShowEditor, .recording = recording});
+    const bool comes = link::Link::tell(editor, {.what = link::Message::What::ShowEditor, .recording = recording});
+    DWORD process = 0;
+    GetWindowThreadProcessId(editor, &process);
+    tryTrace("an editor is there: comes, process", comes, process);
+    return comes;
 }
 
 Handle openEditor(const Recording& recording, const SharedRecording* edited, const std::filesystem::path& program,

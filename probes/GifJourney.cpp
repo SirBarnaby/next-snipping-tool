@@ -14,6 +14,7 @@
 // The folder gets journey.txt with a line for each check, and the pictures. It ends with the number of
 // checks that failed. A step that fails doesn't stop the ones after it.
 
+#include "win/TryTrace.h"
 #include "Eyes.h"
 #include "Hands.h"
 #include "Programs.h"
@@ -1209,6 +1210,81 @@ private:
     std::wstring scheme_;
 };
 
+// ---- Trying one thing for long ----
+
+void tellTrace(std::uint64_t since) {
+    wchar_t folder[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, folder);
+    std::ifstream file(fs::path(folder) / L"snip-trace.txt");
+    for (std::string line; std::getline(file, line);) {
+        const std::uint64_t at = std::strtoull(line.c_str(), nullptr, 10);
+        if (at + 6000 >= since) {
+            say("            %+lld ms %s\n", static_cast<long long>(at) - static_cast<long long>(since), line.c_str() + line.find(' ') + 1);
+        }
+    }
+}
+
+void editsOverAndOver(Journey& journey) {
+    const Rect clip = journey.clipPlace();
+    int openings = 0;
+    int failed = 0;
+    const Time end = snip::now() + 17min;
+    while (snip::now() < end && failed < 12) {
+        std::uint64_t closed = GetTickCount64();
+        try {
+            const fs::path file = journey.recordShortly({clip.left, clip.top, clip.left + 300, clip.top + 200});
+            for (int i = 0; i < 12; ++i) {
+                snip::tryTrace("journey: wants the editor", i);
+                const Editor editor(journey);
+                ++openings;
+                const int wanted = editor.count() + (i % 2 == 0 ? -1 : 1);
+                if (i % 2 == 0) {
+                    tap(VK_DELETE);
+                } else {
+                    tapWith({VK_LCONTROL}, 'Z');
+                }
+                if (!editor.counts(wanted)) {
+                    throw Missing("the frames aren't as many as they should be");
+                }
+                tapWith({VK_LCONTROL}, 'S');
+                if (!waitUntil([&] {
+                        try {
+                            return static_cast<int>(GifFrames(file).delays().size()) == wanted;
+                        } catch (const std::exception&) {
+                            return false;
+                        }
+                    }, 15000)) {
+                    throw Missing("it isn't saved");
+                }
+                snip::tryTrace("journey: saved");
+                tapWith({VK_LMENU}, VK_F4);
+                closed = GetTickCount64();
+                if (!waitUntil([&] { return !IsWindow(editor.window) || !IsWindowVisible(editor.window); })) {
+                    throw Missing("it doesn't close");
+                }
+                snip::tryTrace("journey: closed");
+            }
+        } catch (const std::exception& error) {
+            ++failed;
+            say("  AGAIN after %d openings: %s\n", openings, error.what());
+            const bool comesLate = waitUntil([] { return seenWindow(L"SnippingControls") != nullptr; }, 20000);
+            say("        within another 20 seconds it %s\n", comesLate ? "comes after all" : "doesn't come either");
+            if (!comesLate) {
+                try {
+                    const Editor second(journey);
+                    say("        a second click opens it\n");
+                } catch (const std::exception& again) {
+                    say("        and after a second click: %s\n", again.what());
+                }
+            }
+            tellTrace(closed);
+        }
+        journey.step("the next one", [] {});
+    }
+    say("%d openings, %d of them failed\n", openings, failed);
+    expect(failed == 0, "the editor opens every time");
+}
+
 // In a short round only the bar, the line, the card and the editor are looked at, as in high contrast and with
 // larger text.
 void goAllTheWay(Journey& journey, bool isShort = false) {
@@ -1226,6 +1302,12 @@ void goAllTheWay(Journey& journey, bool isShort = false) {
         return;
     }
     sleepFor(1500);
+    if (!environment(L"SNIP_ROUNDS").empty()) {
+        editsOverAndOver(journey);
+        endProgram(journey.app);
+        endProgram(journey.clip);
+        return;
+    }
     journey.step("Record, and Stop on the bar", [&] { recordsWithTheMouse(journey); });
     if (isShort) {
         journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
