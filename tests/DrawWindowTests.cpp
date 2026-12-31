@@ -299,7 +299,13 @@ void showsEveryToolInANarrowWindow() {
             },
             5000));
     }
-    CHECK(results.DefaultLabelPosition() == xaml::Controls::CommandBarDefaultLabelPosition::Collapsed);
+    // Longer words than there is room for go, and the icons stay.
+    results.PrimaryCommands().GetAt(0).as<xaml::Controls::AppBarButton>().Label(L"As in a language that needs far more letters for the same thing");
+    SetWindowPos(window, nullptr, 0, 0, MulDiv(820, static_cast<int>(GetDpiForWindow(window)), 96), 600, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    CHECK(test::waitFor([&] { return results.DefaultLabelPosition() == xaml::Controls::CommandBarDefaultLabelPosition::Collapsed; }, [&] {
+        tested.handle();
+        return true;
+    }, 5000));
 }
 
 void drawsArrowsAndBoxes() {
@@ -377,6 +383,8 @@ void changesWhatIsThere() {
     window.drag({50, 30}, {150, 90});
     const marks::Mark box = markAt(window, 1);
     window.choose(DrawWindow::Tool::Choose);
+    CHECK(window.hand().chosen() == std::vector{box.id} && window.isOn(Command::Duplicate) && window.isOn(Command::Delete));  // as it was
+    window.drag({10, 190}, {10, 190});  // beside everything
     CHECK(window.hand().chosen().empty() && !window.isOn(Command::Duplicate) && !window.isOn(Command::Delete));
 
     // While it is held the picture is without it, and it is back as it is let go.
@@ -497,7 +505,10 @@ void keepsItsStrokesAsTheyAre() {
             points.Append(InkPoint({20 + 12.0f * static_cast<float>(i), i % 2 == 0 ? 30.0f : 70.5f}, 0.2f + 0.05f * static_cast<float>(i)));
         }
         const marks::Mark mark = marks::markOf(builder.CreateStrokeFromInkPoints(points, winrt::Windows::Foundation::Numerics::float3x2::identity()));
-        const marks::Mark again = marks::markOf(marks::strokeOf(std::get<marks::Ink>(mark.what)));
+        marks::Mark again = marks::markOf(marks::strokeOf(std::get<marks::Ink>(mark.what)));
+        // Whoever paints it knows these two from the mark.
+        again.style = mark.style;
+        std::get<marks::Ink>(again.what).pen.kind = std::get<marks::Ink>(mark.what).pen.kind;
         const Rect whole{0, 0, 200, 100};
         const Image white = plain(200, 100, 0xFFFFFFFF);
         const Image once = SheetPainter(white).drawn({.pieces = {mark}, .crop = whole});
@@ -591,6 +602,9 @@ void writesALotAndAtTheEdge() {
         log += L"line " + std::to_wstring(i) + L"\r";
     }
     window.type(log);
+    window.drag({10, 10}, {10, 10});
+    tested.handle();
+    CHECK(window.hand().chosen().size() == 1);  // with a frame around it that is far longer than the window
     window.choose(DrawWindow::Tool::Arrow);
     CHECK(pieces(window).size() == 1 && redIn(window.result(), {50, 150, 400, 200}) > 50);
     window.run(Command::Undo);
