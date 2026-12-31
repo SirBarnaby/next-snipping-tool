@@ -44,7 +44,7 @@ void handleMessages(std::chrono::milliseconds time) {
 }
 
 struct Tested {
-    explicit Tested(PreviewStay::Time stay = 60s) : window(events(), {.leastStay = stay, .unseen = true, .pointer = [this] { return pointer; }}) {
+    explicit Tested(PreviewStay::Time stay = 60s) : window(events(), {.leastStay = stay, .unseen = true, .pointer = [this] { return PointerPlace{.at = {pointer.x, pointer.y}, .isLeftBehind = isLeftBehind}; }}) {
         setMoving(false);  // most of these look at where it ends up
     }
 
@@ -104,6 +104,7 @@ struct Tested {
 
     std::vector<std::wstring> heard;
     Point pointer{-10000, -10000};  // far away
+    bool isLeftBehind = false;      // by a finger or a pen
     PreviewWindow window;
 };
 
@@ -438,6 +439,67 @@ void staysOpenWhileThePointerRestsOnIt() {
     window.setSnipping(true);
     handleMessages(300ms);
     window.setSnipping(false);
+    CHECK(window.layout().buttons.empty());
+}
+
+// Windows doesn't say when a finger or a pen goes, and leaves the pointer where they were.
+void goesAfterATap() {
+    Tested tested(100ms);
+    PreviewWindow& window = tested.window;
+    window.show(seriesCard(), picture(), Snipped);
+    tested.point();
+    const Rect button = window.layout().buttons[2].place;
+    const Point pin = Tested::middle(button);
+    const auto face = [&] {
+        UpdateWindow(window.window());
+        return test::pixelOf(test::drawnIn(window.window()), button.left + 4, pin.y);
+    };
+    const auto atRest = face();
+    const auto isAtRest = [&] { return face() == atRest; };
+    // Somewhere another window moves all the time, and with each step Windows says that the pointer is here.
+    const auto comesTo = [&](auto what) {
+        return test::waitFor(
+            [&] {
+                tested.send(WM_MOUSEMOVE, pin);
+                return what();
+            },
+            test::handleMessages);
+    };
+
+    // As Windows does it: the tap comes once the finger has gone.
+    tested.pointer = tested.onDesktop(pin);
+    tested.isLeftBehind = true;
+    SetMessageExtraInfo(0xFF515780);
+    tested.send(WM_MOUSEMOVE, pin);
+    tested.click(pin);
+    SetMessageExtraInfo(0);
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}) && !isAtRest());
+    CHECK(comesTo(isAtRest));  // nothing points at the button any more
+    CHECK(window.layout().buttons.size() == 4);  // but they stay for the next tap
+    ULONG seconds = 0;
+    SystemParametersInfoW(SPI_GETMESSAGEDURATION, 0, &seconds, 0);
+    if (seconds <= 10) {
+        tested.heard.clear();
+        CHECK(comesTo([&] { return !tested.heard.empty(); }) && (tested.heard == std::vector<std::wstring>{L"closed"}));
+    }
+    window.hide();
+
+    // The next one comes up where the finger was.
+    window.show(seriesCard(), picture(), Snipped);
+    tested.point();
+    CHECK(window.layout().buttons.empty());
+
+    // Or under a pen that is near. That one is there, also if it doesn't move.
+    tested.isLeftBehind = false;
+    tested.point();
+    tested.send(WM_MOUSEMOVE, pin);
+    handleMessages(300ms);
+    CHECK(!isAtRest());
+    tested.isLeftBehind = true;
+    CHECK(comesTo(isAtRest));
+    // Something else is tapped, and that Windows does say.
+    tested.pointer = {-10000, -10000};
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
     CHECK(window.layout().buttons.empty());
 }
 
@@ -1125,6 +1187,7 @@ int main() {
     followsAndSpringsBack();
     goesWhenItsTimeIsUp();
     staysOpenWhileThePointerRestsOnIt();
+    goesAfterATap();
     saysHowQuickItIs();
     return test::checkResult();
 }
