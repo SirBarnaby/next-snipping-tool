@@ -1,5 +1,6 @@
 #include "app/Program.h"
 
+#include "app/ChoosePlace.h"
 #include "app/HandOver.h"
 #include "app/Inbox.h"
 #include "app/RecorderSide.h"
@@ -490,13 +491,9 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         .send = [app, &link](const Message& message) { return app() && link.send(app(), message); },
         .startApp = [&setup] { (void)setup.startSelf(QuietWord); },
         .choosePlace = [&setup, &snip](HWND owner, const std::wstring& place) -> std::optional<std::wstring> {
-            const std::wstring last = SettingsStore(setup.places.registry).loadFolders().lastUsed;
-            const std::wstring folder = !place.empty() ? folderOf(place) : last.empty() ? setup.places.usualFolder.path : last;
-            const std::wstring stem = std::filesystem::path(place.empty() ? snip.file : place).stem().wstring();
-            // In a test nobody is there who could choose.
-            return setup.places.isTest ? folder + L"\\" + stem + L".png" : pickPlace(owner, FileKind::Snip, folder, stem);
+            return choosePlace(setup.places, owner, FileKind::Snip, place, std::filesystem::path(place.empty() ? snip.file : place).stem().wstring());
         },
-        .hasFolder = [&setup] { return !SettingsStore(setup.places.registry).loadFolders().chosen.empty(); }});
+        .hasFolder = [&setup] { return hasFolder(setup.places); }});
     window->run();
     controls::Controls::endProcess(0);
 }

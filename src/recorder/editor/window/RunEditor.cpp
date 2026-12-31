@@ -1,7 +1,7 @@
 #include "recorder/editor/window/RunEditor.h"
 
+#include "app/ChoosePlace.h"
 #include "app/Session.h"
-#include "app/Shell.h"
 #include "clipboard/Clipboard.h"
 #include "core/FileNames.h"
 #include "core/OwnFiles.h"
@@ -11,7 +11,6 @@
 #include "recorder/editor/SharedRecording.h"
 #include "recorder/editor/window/EditorWindow.h"
 #include "recorder/editor/window/OpeningWindow.h"
-#include "settings/SettingsStore.h"
 #include "text/Text.h"
 
 #include <cstddef>
@@ -46,16 +45,6 @@ SaveDesk::Offer offer(const Clip& recorded, const Clip& edited, std::uint64_t gi
     }
 }
 
-// Windows' own window for files, beginning where the GIF is, or where something was saved last.
-std::optional<std::wstring> choosePlace(const app::Setup& setup, HWND owner, FileKind kind, const std::wstring& place, const std::wstring& stem) {
-    const std::wstring last = SettingsStore(setup.places.registry).loadFolders().lastUsed;
-    const std::wstring folder = !place.empty() ? folderOf(place) : last.empty() ? setup.places.usualFolder.path : last;
-    if (setup.places.isTest) {  // nobody is there who could choose
-        return folder + L"\\" + stem + (kind == FileKind::Gif ? L".gif" : L".png");
-    }
-    return app::pickPlace(owner, kind, folder, stem);
-}
-
 // What a file is called if nobody says otherwise.
 std::wstring stemFor(const std::wstring& place) {
     return place.empty() ? FileNames{}.next(FileKind::Gif, files::Moment::now().wall) : std::filesystem::path(place).stem().wstring();
@@ -71,11 +60,11 @@ void savePicture(const std::wstring& file, const Image& picture) {
 }
 
 EditorWindow::Doors doorsOf(const app::Setup& setup) {
-    return {.hasFolder = [&setup] { return !SettingsStore(setup.places.registry).loadFolders().chosen.empty(); },
-            .choosePlace = [&setup](HWND owner, const std::wstring& place) { return choosePlace(setup, owner, FileKind::Gif, place, stemFor(place)); },
+    return {.hasFolder = [&setup] { return app::hasFolder(setup.places); },
+            .choosePlace = [&setup](HWND owner, const std::wstring& place) { return app::choosePlace(setup.places, owner, FileKind::Gif, place, stemFor(place)); },
             .saveFrame = [&setup](HWND owner, const std::wstring& place, std::size_t frame, const Image& picture) {
                 const std::wstring stem = text(Text::FrameFile, {stemFor(place), std::to_wstring(frame + 1)});
-                std::optional<std::wstring> file = choosePlace(setup, owner, FileKind::Snip, place, stem);
+                std::optional<std::wstring> file = app::choosePlace(setup.places, owner, FileKind::Snip, place, stem);
                 if (file) {
                     savePicture(*file, picture);
                 }
