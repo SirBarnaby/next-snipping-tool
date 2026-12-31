@@ -89,6 +89,10 @@ add_library(snip_core STATIC
   src/draw/Drawing.cpp
   src/draw/Marks.cpp
   src/link/Message.cpp
+  src/marks/Grip.cpp
+  src/marks/Mark.cpp
+  src/marks/MarkHand.cpp
+  src/marks/MarkPicture.cpp
   src/settings/PageRows.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
@@ -151,6 +155,10 @@ if(MSVC)
     src/ui/Tips.cpp src/ui/WindowAutomation.cpp)
   target_link_libraries(snip_ui PUBLIC snip_screen snip_settings comctl32 d2d1 dwmapi dwrite ole32 oleaut32 shcore uiautomationcore uxtheme
     windowscodecs)
+
+  # What a person puts on a snip or a GIF, painted.
+  add_library(snip_marks STATIC src/marks/MarkPainter.cpp)
+  target_link_libraries(snip_marks PUBLIC snip_ui d2d1 d3d11 dxgi ole32 windowsapp)
 
   # The dimmed screen on which an area is chosen.
   add_library(snip_view STATIC src/view/SnipView.cpp)

@@ -42,6 +42,15 @@ Names namesOf(Command command) {
         case Command::ResetPicture: return {Text::Reset, Text::ResetPicture};
         case Command::ApplyCrop: return {Text::Crop, Text::CropToThis};
         case Command::CancelCrop: return {Text::Cancel, Text::Cancel};
+        case Command::CutMarks: return {Text::Cut, Text::Cut};
+        case Command::CopyMarks: return {Text::Copy, Text::Copy};
+        case Command::PasteMarks: return {Text::Paste, Text::Paste};
+        case Command::DuplicateMarks: return {Text::Duplicate, Text::Duplicate};
+        case Command::DeleteMarks: return {Text::Delete, Text::Delete};
+        case Command::ToFront: return {Text::BringToFront, Text::BringToFront};
+        case Command::ToBack: return {Text::SendToBack, Text::SendToBack};
+        case Command::ShowInAll: return {Text::ShowInAllFrames, Text::ShowInAllFrames};
+        case Command::ShowInChosen: return {Text::OnlyThisFrame, Text::OnlyThisFrame};
         case Command::FirstFrame: return {Text::FirstFrame, Text::FirstFrame};
         case Command::PreviousFrame: return {Text::PreviousFrame, Text::PreviousFrame};
         case Command::Play: return {Text::Play, Text::Play};
@@ -64,6 +73,14 @@ Names namesOf(Tool tool) {
         case Tool::Crop: return {Text::Crop, Text::Crop};
         case Tool::Freeze: return {Text::Freeze, Text::FreezePart};
         case Tool::Blur: return {Text::BlurTool, Text::BlurPart};
+        case Tool::Words: return {Text::TextTool, Text::AddText};
+        case Tool::Pen: return {Text::PenTool, Text::PenTool};
+        case Tool::Highlighter: return {Text::HighlighterTool, Text::HighlighterTool};
+        case Tool::Line: return {Text::LineTool, Text::LineTool};
+        case Tool::Arrow: return {Text::ArrowTool, Text::ArrowTool};
+        case Tool::Box: return {Text::BoxTool, Text::BoxTool};
+        case Tool::Ellipse: return {Text::CircleTool, Text::CircleTool};
+        case Tool::Step: return {Text::NumbersTool, Text::NumbersTool};
         case Tool::Fill: break;
     }
     return {Text::FillTool, Text::FillPart};
@@ -124,10 +141,24 @@ void EditorModel::Choice::keepInside(std::size_t frames) noexcept {
     last.count = std::min(last.count, frames - last.first);
 }
 
-EditorModel::EditorModel(const Clip& recorded, const std::optional<Clip>& edited)
-    : history_(recorded), saved_(edited.value_or(recorded)) {
+EditorModel::EditorModel(const Clip& recorded, const std::optional<Clip>& edited, MarkPaint paint)
+    : history_(recorded),
+      saved_(edited.value_or(recorded)),
+      marks_(std::move(paint), markDoors(), std::max(recorded.lastMark(), saved_.lastMark())) {
     history_.change(saved_);
     choices_.resize(history_.count());
+}
+
+MarkDesk::Doors EditorModel::markDoors() {
+    return {.clip = [this]() -> const Clip& { return clip(); },
+            .frame = [this]() -> const ClipFrame& { return clip().frames[choice_.current]; },
+            .meant = [this] { return isForAll() ? std::vector{all()} : selection(); },
+            .chosen = [this] { return selection(); },
+            .change =
+                [this](std::optional<Setting> setting, const MarkDesk::Edit& edit) {
+                    const auto change = [&edit](Clip& clip, Choice&) { edit(clip); };
+                    setting ? adjust(*setting, change) : this->change(change);
+                }};
 }
 
 // ---- Steps ----
@@ -138,6 +169,7 @@ void EditorModel::leaveOff() noexcept {
     trim_.reset();
     stroke_.reset();
     hidesFrom_.reset();
+    marks_.hand().release(false);
 }
 
 template <typename Edit>
@@ -218,6 +250,7 @@ CommandLook EditorModel::look(Command command) const {
     const std::size_t chosen = selectedCount();
     switch (command) {
         case Command::Delete: look.name = countedText(chosen, Text::DeleteFrameOne, Text::DeleteFrameOther); break;
+        case Command::ShowInChosen:
         case Command::OnlyChosen: look.words = look.name = countedText(chosen, Text::OnlyThisFrame, Text::OnlyChosenFrames); break;
         case Command::Reverse: look.name = chosen > 1 ? words(Text::ReverseChosen) : look.name; break;
         case Command::AddReversed: look.words = look.name = chosen > 1 ? words(Text::AddChosenReversed) : look.name; break;
@@ -227,7 +260,22 @@ CommandLook EditorModel::look(Command command) const {
     return look;
 }
 
+Command EditorModel::meant(Command command) const {
+    const bool areChosen = marks_.hasChosen();
+    switch (command) {
+        case Command::Cut: return areChosen ? Command::CutMarks : command;
+        case Command::Copy: return areChosen ? Command::CopyMarks : command;
+        case Command::Paste: return marks_.pastes() ? Command::PasteMarks : command;
+        case Command::Duplicate: return areChosen ? Command::DuplicateMarks : command;
+        case Command::Delete: return areChosen ? Command::DeleteMarks : command;
+        default: return command;
+    }
+}
+
 bool EditorModel::isOn(Command command) const {
+    if (MarkDesk::isMine(command)) {
+        return marks_.isOn(command);
+    }
     const std::size_t frames = clip().frames.size();
     switch (command) {
         case Command::Undo: return history_.canUndo() || hasCropToApply();
@@ -247,7 +295,7 @@ bool EditorModel::isOn(Command command) const {
         case Command::PlayBackAndForth: return frames > 2;  // two are the same both ways
         case Command::ShowPointer:
             return std::ranges::any_of(clip().frames, [](const ClipFrame& frame) { return frame.pointer.shape != nullptr; });
-        case Command::OnlyChosen: return isPainting() && frames > 1;
+        case Command::OnlyChosen: return (isPainting() || marks_.hand().tool() != marks::Tool::Choose) && frames > 1;
         case Command::ResetPicture: {
             const ColorChoice& colors = clip().view.colors;
             return colors.brightness != 0 || colors.contrast != 0 || colors.saturation != 0;
@@ -271,12 +319,16 @@ bool EditorModel::isChecked(Command command) const {
         case Command::OnlyChosen: return !isForAll() && isOn(command);
         case Command::KeepShape: return keepsShape_;
         case Command::Sharp: return clip().view.isSharp;
-        default: return false;
+        default: return marks_.isChecked(command);
     }
 }
 
 void EditorModel::run(Command command, Time now) {
     if (!isOn(command)) {
+        return;
+    }
+    if (MarkDesk::isMine(command)) {
+        marks_.run(command);
         return;
     }
     switch (command) {
@@ -314,10 +366,7 @@ void EditorModel::run(Command command, Time now) {
         case Command::Play:
         case Command::NextFrame:
         case Command::LastFrame: move(command, now); break;
-        case Command::CopyGif:
-        case Command::SaveFrame:
-        case Command::SaveAs:
-        case Command::Save: break;
+        default: break;  // up to the window
     }
 }
 
@@ -336,9 +385,13 @@ void EditorModel::editFrames(Command command) {
     switch (command) {
         case Command::Cut:
             copied_ = framesIn(selection());
+            marks_.forgetCopied();
             removeChosen();
             break;
-        case Command::Copy: copied_ = framesIn(selection()); break;
+        case Command::Copy:
+            copied_ = framesIn(selection());
+            marks_.forgetCopied();
+            break;
         case Command::Paste: insert(endOf(selection().back()), copied_); break;
         case Command::Duplicate: insert(endOf(selection().back()), framesIn(selection())); break;
         case Command::Delete: removeChosen(); break;
@@ -445,6 +498,9 @@ void EditorModel::move(Command command, Time now) {
 // ---- Settings ----
 
 std::optional<std::int32_t> EditorModel::value(Setting setting) const {
+    if (isForMarks(setting)) {
+        return marks_.value(setting);
+    }
     const View& view = clip().view;
     const ColorChoice& colors = view.colors;
     const auto& frames = clip().frames;
@@ -474,7 +530,9 @@ std::optional<std::int32_t> EditorModel::value(Setting setting) const {
         case Setting::CropWidth: return number(cropFrame_.width());
         case Setting::CropHeight: return number(cropFrame_.height());
         case Setting::Brush: return brush_;
+        case Setting::Color: return number(color_);
         case Setting::KeptPicture: break;
+        default: return std::nullopt;
     }
     return static_cast<std::int32_t>(isForAll() ? KeptPicture::Shown : keptPicture_);
 }
@@ -505,11 +563,18 @@ Limits EditorModel::limits(Setting setting) const {
         case Setting::CropHeight: return {1, number(whole.bottom - cropFrame_.top)};
         case Setting::Brush: return BrushLimits;
         case Setting::KeptPicture: break;
+        default: return MarkDesk::limits(setting);
     }
     return {static_cast<std::int32_t>(KeptPicture::Before), static_cast<std::int32_t>(KeptPicture::Shown)};
 }
 
+// Colors are for Fill too.
+bool EditorModel::isForMarks(Setting setting) const { return MarkDesk::isMine(setting) && (setting != Setting::Color || marks_.isOn(setting)); }
+
 bool EditorModel::isOn(Setting setting) const {
+    if (isForMarks(setting)) {
+        return marks_.isOn(setting);
+    }
     const ColorChoice& colors = clip().view.colors;
     const bool isGray = colors.mode == ColorMode::Grayscale || colors.mode == ColorMode::Monochrome;
     switch (setting) {
@@ -524,6 +589,7 @@ bool EditorModel::isOn(Setting setting) const {
         case Setting::CropWidth:
         case Setting::CropHeight: return tool_ == Tool::Crop;
         case Setting::KeptPicture: return !isForAll();
+        case Setting::MarkPlace: return false;
         default: return true;
     }
 }
@@ -535,6 +601,10 @@ void EditorModel::set(Setting setting, std::int32_t wanted) {
     const auto [least, most] = limits(setting);
     const std::int32_t next = std::clamp(wanted, least, most);
     const auto positive = static_cast<std::uint32_t>(std::max(next, 0));
+    if (isForMarks(setting)) {
+        marks_.set(setting, next);
+        return;
+    }
     switch (setting) {
         case Setting::Delay:
             player_.stop();  // or it would be for whatever shows right now
@@ -561,14 +631,16 @@ void EditorModel::set(Setting setting, std::int32_t wanted) {
         case Setting::CropWidth:
         case Setting::CropHeight: setCrop(setting, next); break;
         case Setting::Brush: brush_ = next; break;
+        case Setting::Color: color_ = positive; break;
         case Setting::KeptPicture: keptPicture_ = static_cast<KeptPicture>(next); break;
         default: setColors(setting, next); break;
     }
 }
 
 void EditorModel::nudge(Setting setting, std::int32_t by) {
-    // Frames that differ all become what the one that shows is, and then a little more or less.
-    set(setting, value(setting).value_or(clip().frames[choice_.current].delay.count()) + by);
+    // Those that differ all become what the frame that shows is, or the first mark, and then a little more or less.
+    const std::int32_t first = setting == Setting::Delay ? clip().frames[choice_.current].delay.count() : limits(setting).least;
+    set(setting, value(setting).value_or(first) + by);
 }
 
 void EditorModel::setInView(Setting setting, std::int32_t next) {
@@ -622,7 +694,12 @@ CommandLook EditorModel::look(Tool tool) const {
     return {.words = words(names.words), .name = words(names.name), .isOn = isOn(tool), .isChecked = tool == tool_};
 }
 
-bool EditorModel::isOn(Tool tool) const noexcept { return tool != Tool::Freeze || clip().frames.size() > 1; }
+bool EditorModel::isOn(Tool tool) const noexcept {
+    if (tool == Tool::Freeze) {
+        return clip().frames.size() > 1;
+    }
+    return tool == Tool::Select || marks_.canPaint() || !MarkDesk::handTool(tool);
+}
 
 void EditorModel::choose(Tool tool) {
     if (!isOn(tool) || tool == tool_) {
@@ -630,11 +707,43 @@ void EditorModel::choose(Tool tool) {
     }
     leaveOff();
     applyCrop();
+    before_ = tool_;
     tool_ = tool;
+    marks_.use(tool);
     cropFrame_ = clip().view.crop;
     isOneForAll_ = true;
     areSeveralForAll_ = false;
     isMeantFor(choice_);
+}
+
+bool EditorModel::pickColor(Rgb color) {
+    const bool isForMarks = marks_.hasChosen() || marks_.handTool(before_).value_or(marks::Tool::Choose) != marks::Tool::Choose;
+    if (tool_ != Tool::PickColor || !(isForMarks || before_ == Tool::Fill)) {
+        color_ = color;
+        return false;
+    }
+    const std::vector<marks::MarkId> chosen = marks_.hand().chosen();
+    choose(before_);
+    marks_.hand().choose(chosen);
+    set(Setting::Color, number(color));
+    settle();
+    return true;
+}
+
+// ---- Marks ----
+
+void EditorModel::pressMarks(const snip::marks::InkSpot& at, double pixel, double reach, bool extends) {
+    settle();
+    // Whoever takes hold of something wants it to stand still. A click beside everything changes nothing.
+    if (tool_ != Tool::Select || marks_.hand().gripAt(at.x, at.y, reach)) {
+        player_.stop();
+    }
+    marks_.hand().press(at, pixel, reach, extends);
+}
+
+bool EditorModel::chooseNextMark(bool isForward) {
+    settle();
+    return marks_.hand().chooseNext(isForward);
 }
 
 void EditorModel::isMeantFor(Choice& choice) const noexcept { choice.isForAll = choice.count() == 1 ? isOneForAll_ : areSeveralForAll_; }

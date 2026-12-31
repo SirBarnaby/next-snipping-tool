@@ -595,7 +595,7 @@ void blursAPlaceInAllFrames() {
 void fillsAPlaceWithAColor() {
     EditorModel model(recorded(4));
     model.choose(Tool::Fill);
-    model.setColor(0x123456);
+    model.set(Setting::Color, 0x123456);
     model.beginStroke({20, 10});
     model.moveStroke({40, 30});
     model.endStroke(true);
@@ -609,7 +609,7 @@ void fillsAPlaceWithAColor() {
 void paintsWhereItIsMeant() {
     EditorModel model(recorded(5));
     const auto fill = [&](Rgb color) {
-        model.setColor(color);
+        model.set(Setting::Color, static_cast<std::int32_t>(color));
         model.beginStroke({0, 0});
         model.moveStroke({5000, 5000});
         model.endStroke(true);

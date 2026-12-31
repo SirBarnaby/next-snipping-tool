@@ -9,7 +9,10 @@ namespace snip::recorder::editor {
 namespace {
 
 // How long it shows makes no difference to a picture.
-bool looksTheSame(const ClipFrame& a, const ClipFrame& b) { return a.picture == b.picture && a.pointer == b.pointer; }
+bool looksTheSame(const ClipFrame& a, const ClipFrame& b) {
+    const bool haveSameMarks = a.marks == b.marks || (a.marks && b.marks && *a.marks == *b.marks);
+    return a.picture == b.picture && a.pointer == b.pointer && haveSameMarks;
+}
 
 bool looksTheSame(const PictureMaker::Wanted& a, const PictureMaker::Wanted& b) {
     return looksTheSame(a.frame, b.frame) && a.before.has_value() == b.before.has_value() &&
@@ -99,7 +102,7 @@ void PictureMaker::work(const std::stop_token& stop) {
 // Null if there was too little memory. It isn't tried again until it has left the strip.
 PictureMaker::Picture PictureMaker::make(const Look& look, const Wanted& wanted) {
     try {
-        const Clip clip{.store = look.store, .frames = {}, .view = look.view};
+        const Clip clip{.store = look.store, .frames = {}, .marks = look.marks, .view = look.view};
         if (!renderer_ || look != rendered_) {
             renderer_.emplace(clip, look.size);
             before_.reset();

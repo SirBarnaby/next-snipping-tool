@@ -29,6 +29,7 @@ add_library(snip_recorder STATIC
   editor/FrameSizes.cpp
   editor/HandOver.cpp
   editor/Magnified.cpp
+  editor/MarkDesk.cpp
   editor/PictureMaker.cpp
   editor/Places.cpp
   editor/Player.cpp
@@ -81,6 +82,6 @@ if(MSVC)
     editor/window/RunEditor.cpp
     editor/window/SettingBoxes.cpp
     editor/window/ToolOptions.cpp)
-  target_link_libraries(snip_editor PUBLIC snip_recorder snip_controls snip_app)
+  target_link_libraries(snip_editor PUBLIC snip_recorder snip_controls snip_marks snip_app)
   target_precompile_headers(snip_editor PRIVATE ../controls/Xaml.h)
 endif()

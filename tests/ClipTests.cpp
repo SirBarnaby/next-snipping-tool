@@ -1,5 +1,6 @@
 #include "Check.h"
 #include "GifSamples.h"
+#include "MarkSamples.h"
 #include "recorder/Clip.h"
 #include "recorder/EditHistory.h"
 #include "recorder/FrameRenderer.h"
@@ -15,6 +16,7 @@ using namespace snip::test;
 using snip::Image;
 using snip::recorder::Area;
 using snip::recorder::Clip;
+using snip::recorder::ClipFrame;
 using snip::recorder::EditHistory;
 using snip::recorder::FrameRange;
 using snip::recorder::FrameRenderer;
@@ -414,13 +416,22 @@ void saysWhereAPictureDiffers() {
                      .showsPointer = random.below(4) != 0,
                      .colors = {.saturation = round % 3 == 0 ? 40 : 0}};
         clip.view.scaleTo(round % 2 == 0 ? 100U : 25 + random.below(125));
+        for (std::uint32_t id = 1; round % 4 != 0 && id < 5; ++id) {
+            const auto left = static_cast<int>(random.below(320)) - 20;
+            const auto top = static_cast<int>(random.below(220)) - 20;
+            const FrameRange first{.first = random.below(6), .count = 1 + random.below(4)};
+            clip.addMark(markAt(id, {left, top, left + 1 + static_cast<int>(random.below(90)), top + 1 + static_cast<int>(random.below(40))}, 0x80402010,
+                                id == 3 ? std::optional(0xFFFF00U) : std::nullopt),
+                         std::span(&first, 1));
+        }
         FrameRenderer renderer(clip);
         Image before = renderer.render(clip.frames[0]);
         CHECK((renderer.changed() == Area{.right = before.width(), .bottom = before.height()}));
         (void)renderer.render(clip.frames[0]);
         CHECK(!clip.view.showsPointer || clip.frames[0].pointer.shape || renderer.changed().empty());  // the same once more
         for (int i = 0; i < 30; ++i) {
-            const Image& now = renderer.render(clip.frames[random.below(10)]);  // in any order
+            const std::uint32_t shown = random.below(10);  // in any order
+            const Image& now = renderer.render(clip.frames[shown]);
             const Area changed = renderer.changed();
             CHECK(changed.empty() || (changed.right <= now.width() && changed.bottom <= now.height()));
             bool isRight = true;
@@ -433,10 +444,71 @@ void saysWhereAPictureDiffers() {
                 }
             }
             CHECK(isRight);
+            CHECK(sameColors(now, FrameRenderer(clip).render(clip.frames[shown])));
             before = now;
         }
     }
     CHECK(looked < all * 9 / 10);
+}
+
+std::vector<snip::marks::MarkId> idsOf(const Clip& clip) {
+    std::vector<snip::marks::MarkId> ids;
+    for (const snip::recorder::ClipMark& each : clip.marks) {
+        ids.push_back(each.mark.id);
+    }
+    return ids;
+}
+
+void laysMarksOver() {
+    const Recording recording(5);
+    Clip clip = recording.clip;
+    const std::vector<FrameRange> some{{.first = 1, .count = 2}, {.first = 4}};
+    const FrameRange every{.first = 0, .count = 5};
+    clip.addMark(markAt(1, {-5, -5, 10, 10}, 0xFF0000AA), some);
+    clip.addMark(markAt(2, {0, 0, 4, 4}, 0xFF0000BB), std::span(&every, 1));
+    CHECK(clip.framesWith(1) == some && clip.framesWith(2) == std::vector{every} && clip.lastMark() == 2);
+    CHECK(clip.frames[1].marks == clip.frames[4].marks && clip.frames[0].marks == clip.frames[3].marks);  // they share it
+    CHECK(colorAt(recording.shown(clip, 0), 0) == 0xBB && colorAt(recording.shown(clip, 1), 5, 5) == 0xAA && colorAt(recording.shown(clip, 0), 5, 5) == 1);
+
+    clip.bringToFront(1);
+    CHECK((idsOf(clip) == std::vector<snip::marks::MarkId>{2, 1}) && colorAt(recording.shown(clip, 1), 0) == 0xAA);
+    clip.sendToBack(1);
+    CHECK(colorAt(recording.shown(clip, 1), 0) == 0xBB);
+    clip.changeMark(markAt(2, {50, 50, 60, 60}, 0xFF0000CC));
+    CHECK(colorAt(recording.shown(clip, 1), 0) == 0xAA && colorAt(recording.shown(clip, 0), 55, 55) == 0xCC);
+    clip.changeMark(markAt(9, {0, 0, 4, 4}, 0xFF0000DD));  // there is none
+    CHECK(clip.marks.size() == 2);
+
+    // It goes along with its frames, wherever they go. The crop only leaves less of it in view.
+    clip.remove({.first = 0});
+    CHECK(clip.framesWith(1).front().first == 0);
+    clip.view.cropTo({.left = 8, .top = 8, .right = 58, .bottom = 58});
+    CHECK(colorAt(recording.shown(clip, 0), 0) == 0xAA && colorAt(recording.shown(clip, 0), 2, 2) == 2 && colorAt(recording.shown(clip, 0), 49, 49) == 0xCC);
+
+    const std::vector<ClipFrame> copied(clip.frames.begin(), clip.frames.begin() + 1);
+    clip.removeMark(1);
+    CHECK(clip.marks.size() == 1 && clip.framesWith(1).empty());
+    clip.insert(0, copied);  // from before
+    CHECK(colorAt(recording.shown(clip, 0), 0) == 2 && clip.lastMark() == 2);
+    clip.showMark(2, {});
+    CHECK(clip.framesWith(2).empty() && !clip.frames[2].marks);
+    const FrameRange tooFar{.first = 5};
+    CHECK(throws<std::invalid_argument>([&] { clip.showMark(2, std::span(&tooFar, 1)); }));
+}
+
+// Two frames that differ only in what lies over them are two all the same.
+void countsMarksAsChanges() {
+    Clip clip;
+    clip.store = std::make_shared<PictureStore>(Width, Height);
+    const auto picture = std::make_shared<const StoredPicture>(clip.store->add(plain(Width, Height, 7)));
+    clip.frames.assign(4, {.picture = picture, .pointer = {}, .delay = Hundredths{5}});
+    clip.view.crop = clip.store->area();
+    const FrameRange last{.first = 2, .count = 2};
+    clip.addMark(markAt(1, {0, 0, 4, 4}, 0xFFFF0000), std::span(&last, 1));
+    Clip hidden = clip;
+    const FrameRange every{.first = 0, .count = 4};
+    CHECK((hidden.hide(std::span(&every, 1), 0, {.left = 50, .top = 50, .right = 60, .bottom = 60}, {.chance = 1, .color = 0}) == std::vector<std::size_t>{0, 2}));
+    CHECK((clip.removeUnchanged() == std::vector<std::size_t>{0, 2}) && clip.frames[1].delay == Hundredths{10});
 }
 
 void hidesWhatStaysTheSame() {
@@ -509,6 +581,8 @@ int main() {
     sizesTheGif();
     rendersInAnyOrder();
     saysWhereAPictureDiffers();
+    laysMarksOver();
+    countsMarksAsChanges();
     hidesWhatStaysTheSame();
     undoesEverything();
     return checkResult();

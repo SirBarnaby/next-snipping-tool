@@ -1,5 +1,7 @@
 #pragma once
 
+#include "marks/Mark.h"
+#include "marks/MarkPicture.h"
 #include "recorder/Area.h"
 #include "recorder/Color.h"
 #include "recorder/ColorChoice.h"
@@ -17,10 +19,20 @@
 
 namespace snip::recorder {
 
+// Something that was put on the GIF. It lies over the recorded pictures and not in them, so it can be
+// changed as long as they are there.
+struct ClipMark {
+    marks::Mark mark;
+    std::shared_ptr<const marks::MarkPicture> picture;  // what it looks like, see marks::MarkPainter
+
+    friend bool operator==(const ClipMark& a, const ClipMark& b) { return a.mark == b.mark; }
+};
+
 struct ClipFrame {
     std::shared_ptr<const StoredPicture> picture;
     PointerPlace pointer;
     Hundredths delay{ShortestDelay};
+    std::shared_ptr<const std::vector<marks::MarkId>> marks;  // those that it shows. Null if none
 
     friend bool operator==(const ClipFrame&, const ClipFrame&) = default;
 };
@@ -77,6 +89,7 @@ struct Clip {
 
     std::shared_ptr<PictureStore> store;
     std::vector<ClipFrame> frames;
+    std::vector<ClipMark> marks;  // all that some frame shows, from the back to the front
     View view;
     bool playsBackAndForth = false;
     std::uint32_t repeats = 0;  // how often it plays, and 0 is forever
@@ -127,6 +140,22 @@ struct Clip {
     // frames that only differed there become one, or their times would. Returns which frames have
     // stayed, as they were counted before.
     std::vector<std::size_t> hide(std::span<const FrameRange> ranges, std::size_t shown, const Area& area, const Cover& cover);
+
+    // ---- What lies over the pictures ----
+
+    // In front of all others, on those frames.
+    void addMark(ClipMark mark, std::span<const FrameRange> ranges);
+    // The one with its id looks like this from now on. Nothing happens if there is none.
+    void changeMark(ClipMark mark);
+    void removeMark(marks::MarkId id);
+    void bringToFront(marks::MarkId id);
+    void sendToBack(marks::MarkId id);
+    // On those frames, and on no others.
+    void showMark(marks::MarkId id, std::span<const FrameRange> ranges);
+    [[nodiscard]] std::vector<FrameRange> framesWith(marks::MarkId id) const;
+    [[nodiscard]] static bool shows(const ClipFrame& frame, marks::MarkId id) noexcept;
+    // The largest number that any of them has, or 0.
+    [[nodiscard]] marks::MarkId lastMark() const noexcept;
 
     friend bool operator==(const Clip&, const Clip&) = default;
 

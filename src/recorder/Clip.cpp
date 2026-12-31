@@ -44,11 +44,11 @@ bool looksLike(const Image& picture, const Image& other, const Area& within, int
     return true;
 }
 
-void copyArea(const Image& from, Image& to, const Area& area) {
-    const std::size_t start = std::size_t{area.left} * Image::BytesPerPixel;
-    for (std::uint32_t y = area.top; y < area.bottom; ++y) {
-        std::ranges::copy(from.row(y).subspan(start, std::size_t{area.width()} * Image::BytesPerPixel), to.row(y).begin() + static_cast<std::ptrdiff_t>(start));
-    }
+using marks::MarkId;
+
+// Whoever has no marks shares nothing.
+std::shared_ptr<const std::vector<MarkId>> listOf(std::vector<MarkId> ids) {
+    return ids.empty() ? nullptr : std::make_shared<const std::vector<MarkId>>(std::move(ids));
 }
 
 }  // namespace
@@ -297,7 +297,7 @@ std::vector<std::size_t> Clip::hide(std::span<const FrameRange> ranges, std::siz
         if (isMeant[i] && frame.pointer.shape && !overlap(frame.pointer.area(), place).empty()) {
             frame.pointer = {};
         }
-        const bool isLikeTheLast = i > 0 && isMeant[i - 1] && isMeant[i] && frame.pointer == next.back().pointer &&
+        const bool isLikeTheLast = i > 0 && isMeant[i - 1] && isMeant[i] && frame.pointer == next.back().pointer && frame.marks == next.back().marks &&
                                    *frame.picture == *next.back().picture;
         if (isLikeTheLast && !place.empty()) {
             next.back().delay += frame.delay;
@@ -342,6 +342,88 @@ void Clip::checkRange(FrameRange range) const {
         range.count > frames.size() - range.first) {
         throw std::invalid_argument("There are no such frames");
     }
+}
+
+// ---- What lies over the pictures ----
+
+bool Clip::shows(const ClipFrame& frame, MarkId id) noexcept { return frame.marks && std::ranges::find(*frame.marks, id) != frame.marks->end(); }
+
+void Clip::addMark(ClipMark mark, std::span<const FrameRange> ranges) {
+    const MarkId id = mark.mark.id;
+    marks.push_back(std::move(mark));
+    showMark(id, ranges);
+}
+
+void Clip::changeMark(ClipMark mark) {
+    if (const auto found = std::ranges::find(marks, mark.mark.id, [](const ClipMark& each) { return each.mark.id; }); found != marks.end()) {
+        *found = std::move(mark);
+    }
+}
+
+void Clip::removeMark(MarkId id) {
+    showMark(id, {});
+    std::erase_if(marks, [id](const ClipMark& each) { return each.mark.id == id; });
+}
+
+void Clip::bringToFront(MarkId id) {
+    std::ranges::stable_partition(marks, [id](const ClipMark& each) { return each.mark.id != id; });
+}
+
+void Clip::sendToBack(MarkId id) {
+    std::ranges::stable_partition(marks, [id](const ClipMark& each) { return each.mark.id == id; });
+}
+
+void Clip::showMark(MarkId id, std::span<const FrameRange> ranges) {
+    std::vector<bool> isMeant(frames.size());
+    for (const FrameRange& range : ranges) {
+        checkRange(range);
+        std::fill_n(isMeant.begin() + static_cast<std::ptrdiff_t>(range.first), range.count, true);
+    }
+    // Frames that show the same go on sharing one list.
+    std::vector<std::pair<std::shared_ptr<const std::vector<MarkId>>, std::shared_ptr<const std::vector<MarkId>>>> changed;
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        ClipFrame& frame = frames[i];
+        if (shows(frame, id) == isMeant[i]) {
+            continue;
+        }
+        auto known = std::ranges::find(changed, frame.marks, &decltype(changed)::value_type::first);
+        if (known == changed.end()) {
+            std::vector<MarkId> ids = frame.marks ? *frame.marks : std::vector<MarkId>{};
+            if (std::erase(ids, id) == 0) {
+                ids.push_back(id);
+            }
+            known = changed.insert(changed.end(), {frame.marks, listOf(std::move(ids))});
+        }
+        frame.marks = known->second;
+    }
+}
+
+std::vector<FrameRange> Clip::framesWith(MarkId id) const {
+    std::vector<FrameRange> ranges;
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        if (!shows(frames[i], id)) {
+            continue;
+        }
+        if (!ranges.empty() && ranges.back().first + ranges.back().count == i) {
+            ++ranges.back().count;
+        } else {
+            ranges.push_back({.first = i});
+        }
+    }
+    return ranges;
+}
+
+MarkId Clip::lastMark() const noexcept {
+    MarkId last = 0;
+    for (const ClipMark& each : marks) {
+        last = std::max(last, each.mark.id);
+    }
+    for (const ClipFrame& frame : frames) {
+        for (std::size_t i = 0; frame.marks && i < frame.marks->size(); ++i) {
+            last = std::max(last, (*frame.marks)[i]);
+        }
+    }
+    return last;
 }
 
 }  // namespace snip::recorder

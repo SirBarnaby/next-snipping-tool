@@ -1,5 +1,6 @@
 #include "Check.h"
 #include "GifSamples.h"
+#include "MarkSamples.h"
 #include "core/Number.h"
 #include "core/RecordingNumber.h"
 #include "recorder/FrameRenderer.h"
@@ -16,6 +17,8 @@
 #include <set>
 #include <span>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 using namespace snip::test;
@@ -135,7 +138,28 @@ void freezeIn(HandedBack& editor, snip::recorder::Mask::Point from, snip::record
     editor.recording.edited = std::move(clip);
 }
 
-// Two frames are gone, a part is frozen, and it is smaller and slower.
+// One of each kind.
+void addMarks(Clip& clip) {
+    namespace marks = snip::marks;
+    const std::vector<marks::InkSpot> spots{{.x = 1.5f, .y = 2, .pressure = 0.25f, .tiltX = 3, .tiltY = 4, .time = 5}, {.x = 30, .y = 31}};
+    const std::variant<marks::Ink, marks::Shape, marks::Words, marks::Step> kinds[] = {
+        marks::Ink{.spots = std::make_shared<const std::vector<marks::InkSpot>>(spots),
+                   .pen = {.kind = marks::Pen::Kind::Highlighter, .isSquare = true, .width = 7, .height = 8, .tilt = {.across1 = 2}, .pencilOpacity = 0.5f},
+                   .shift = {.byX = 9}},
+        marks::Shape{.kind = marks::Shape::Kind::Arrow, .from = {-3, 5}, .to = {40, 50}},
+        marks::Words{.at = {20, 20}, .text = L"Click h\u00E4r", .room = 60, .taken = {.width = 40, .height = 12}}, marks::Step{.at = {60, 30}, .number = 12}};
+    marks::MarkId id = 0;
+    for (const auto& what : kinds) {
+        ++id;
+        snip::recorder::ClipMark mark = markAt(id, {static_cast<int>(id) * 12, 10, static_cast<int>(id) * 12 + 9, 30}, 0x80800000 + id * 9, id == 1 ? std::optional(0xFFFF00U) : std::nullopt);
+        mark.mark.style = {.color = id, .fill = id % 2 == 0 ? std::optional(id * 2) : std::nullopt, .opacity = 50, .width = 3, .corner = 2};
+        mark.mark.what = what;
+        const snip::recorder::FrameRange frames{.first = id % 2, .count = 2};
+        clip.addMark(std::move(mark), std::span(&frames, 1));
+    }
+}
+
+// Two frames are gone, a part is frozen, some things lie over it, and it is smaller and slower.
 HandedBack handBack(const Handed& handed) {
     HandedBack editor = openAgain(handed, nullptr);
     editor.recording.edited = editor.recording.clip;
@@ -143,6 +167,7 @@ HandedBack handBack(const Handed& handed) {
     editor.recording.edited->remove({.first = 3});
     freezeIn(editor, {10, 20}, {80, 60});
     editor.recording.edited->setDelay({.first = 0}, Hundredths{33});
+    addMarks(*editor.recording.edited);
     editor.recording.edited->view.scaleTo(50);
     editor.recording.edited->playsBackAndForth = false;
     editor.recording.edited->hides = false;
@@ -166,7 +191,7 @@ void arrivesAsItWas() {
         CHECK(sameColors(after.render(got.clip.frames[i]), before.render(sent.frames[i])));
     }
     CHECK(got.clip.frames[1].picture == got.clip.frames[0].picture);  // still shared
-    CHECK(handed.list.size() < 4000 + 25 * 6);  // pictures that hardly differ take hardly any room
+    CHECK(handed.list.size() < 4000 + 29 * 6);  // pictures that hardly differ take hardly any room
 
     // It can be edited there, and new pictures go into memory of its own.
     const Clip original = got.clip;
@@ -188,6 +213,11 @@ void editingGoesOnWhereItWasLeft() {
     CHECK((got.frameBytes == std::vector<std::uint64_t>{4000, 100, 200, 0}));
     CHECK(sameFrames(got.clip, handed.recording.clip) && sameFrames(*got.edited, left) && left.frames.size() == 4);
     CHECK(got.edited->view == left.view && !got.edited->playsBackAndForth && !got.edited->hides && &got.latest() == &*got.edited);
+    CHECK(got.edited->marks.size() == 4 && std::ranges::equal(std::span(got.edited->marks).subspan(1), std::span(left.marks).subspan(1)));
+    const auto inkOf = [](const Clip& clip) { return std::get<snip::marks::Ink>(clip.marks[0].mark.what); };
+    CHECK(inkOf(*got.edited).pen == inkOf(left).pen && inkOf(*got.edited).shift == inkOf(left).shift && inkOf(*got.edited).spots->size() == 2);
+    CHECK(inkOf(*got.edited).spots->front().time == 5 && inkOf(*got.edited).spots->front().pressure == 0.25f);
+    CHECK(got.edited->framesWith(3) == left.framesWith(3) && got.edited->framesWith(4) == left.framesWith(4));
     // What wasn't changed is the very same, so it takes no room, and undoing shows only what differs.
     CHECK(got.edited->store == got.clip.store && got.edited->frames[0].picture == got.clip.frames[0].picture);
     CHECK(got.edited->frames[0].pointer.shape == got.clip.frames[0].pointer.shape);
@@ -223,7 +253,7 @@ void undoneIsAsRecorded() {
     editor.list = packBack(editor.recording, handed.file, editor.file);
     const HandedBack next = openAgain(handed, &editor);
     CHECK(next.recording.edited && *next.recording.edited == next.recording.clip);
-    CHECK(editor.list.size() < 30 * 6 + 100 && next.recording.clip.store->bytesUsed() == 0);
+    CHECK(editor.list.size() < 34 * 6 + 100 && next.recording.clip.store->bytesUsed() == 0);
 }
 
 void draw(const Clip& clip) {

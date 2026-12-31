@@ -5,6 +5,8 @@
 #include "recorder/gif/GifFormat.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -12,18 +14,21 @@
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 namespace snip::recorder::editor {
 namespace {
 
 constexpr std::uint32_t Mark = 0x47494E53;  // "SNIG"
 constexpr std::uint32_t EditedMark = 0x45494E53;  // "SNIE"
-constexpr std::uint32_t Version = 4;
+constexpr std::uint32_t Version = 5;
 constexpr std::uint32_t NoShape = 0xFFFFFFFF;
+constexpr std::uint32_t NoMarks = 0xFFFFFFFF;
 
 // More than a day of a whole large screen. A list that asks for more is damaged.
 constexpr std::uint64_t MostTilePlaces = std::uint64_t{1} << 28;
 constexpr std::uint32_t LargestPointer = 4096;
+constexpr std::int32_t FarthestMark = 1 << 24;  // from the picture
 
 class Writer {
 public:
@@ -191,9 +196,198 @@ std::shared_ptr<const PointerShape> getShape(Reader& in) {
     return std::make_shared<const PointerShape>(PointerShape::fromPixels(width, std::move(pixels)));
 }
 
+// ---- Marks ----
+
+void putPlace(Writer& out, const Point& at) {
+    out.put(at.x);
+    out.put(at.y);
+}
+
+Point getPlace(Reader& in) {
+    const Point at{in.get<std::int32_t>(), in.get<std::int32_t>()};
+    require(std::max(std::abs(std::int64_t{at.x}), std::abs(std::int64_t{at.y})) <= FarthestMark, "A mark that is nowhere near the picture");
+    return at;
+}
+
+float getNumber(Reader& in) {
+    const auto number = in.get<float>();
+    require(std::isfinite(number), "A number that is none");
+    return number;
+}
+
+template <typename Kind>
+Kind getKind(Reader& in, Kind last) {
+    const auto kind = in.get<std::uint8_t>();
+    require(kind <= static_cast<std::uint8_t>(last), "A mark of no known kind");
+    return static_cast<Kind>(kind);
+}
+
+void put(Writer& out, const marks::Style& style) {
+    out.put(style.color);
+    out.put(static_cast<std::uint8_t>(style.fill.has_value()));
+    out.put(style.fill.value_or(0));
+    out.put(style.opacity);
+    out.put(style.width);
+    out.put(style.corner);
+}
+
+marks::Style getStyle(Reader& in) {
+    marks::Style style;
+    style.color = in.get<std::uint32_t>();
+    const bool isFilled = in.get<std::uint8_t>() != 0;
+    const auto fill = in.get<std::uint32_t>();
+    style.fill = isFilled ? std::optional(fill) : std::nullopt;
+    style.opacity = in.get<int>();
+    style.width = in.get<int>();
+    style.corner = in.get<int>();
+    constexpr int Widest = 10'000;
+    require(style.opacity >= 0 && style.opacity <= 100 && style.width > 0 && style.width <= Widest && style.corner >= 0 && style.corner <= Widest,
+            "A mark that can't look like this");
+    return style;
+}
+
+constexpr std::size_t BytesPerSpot = 5 * sizeof(float) + sizeof(std::uint64_t);
+
+struct PutMark {
+    void operator()(const marks::Ink& ink) const {
+        const auto& [kind, isSquare, width, height, tilt, isSmooth, ignoresPressure, ignoresTilt, pencilOpacity] = ink.pen;
+        out.put(static_cast<std::uint8_t>(kind));
+        for (const bool is : {isSquare, isSmooth, ignoresPressure, ignoresTilt}) {
+            out.put(static_cast<std::uint8_t>(is));
+        }
+        for (const float number : {width, height, tilt.across1, tilt.across2, tilt.down1, tilt.down2, pencilOpacity, ink.shift.acrossX, ink.shift.acrossY,
+                                   ink.shift.downX, ink.shift.downY, ink.shift.byX, ink.shift.byY}) {
+            out.put(number);
+        }
+        out.putCount(ink.spots ? ink.spots->size() : 0);
+        for (std::size_t i = 0; ink.spots && i < ink.spots->size(); ++i) {
+            const marks::InkSpot& spot = (*ink.spots)[i];
+            for (const float number : {spot.x, spot.y, spot.pressure, spot.tiltX, spot.tiltY}) {
+                out.put(number);
+            }
+            out.put(spot.time);
+        }
+    }
+    void operator()(const marks::Shape& shape) const {
+        out.put(static_cast<std::uint8_t>(shape.kind));
+        putPlace(out, shape.from);
+        putPlace(out, shape.to);
+    }
+    void operator()(const marks::Words& words) const {
+        putPlace(out, words.at);
+        out.put(words.text);
+        out.put(words.room);
+        out.put(words.taken.width);
+        out.put(words.taken.height);
+    }
+    void operator()(const marks::Step& step) const {
+        putPlace(out, step.at);
+        out.put(step.number);
+    }
+
+    Writer& out;
+};
+
+marks::Ink getInk(Reader& in) {
+    marks::Ink ink;
+    marks::Pen& pen = ink.pen;
+    pen.kind = getKind(in, marks::Pen::Kind::Highlighter);
+    for (bool* const is : {&pen.isSquare, &pen.isSmooth, &pen.ignoresPressure, &pen.ignoresTilt}) {
+        *is = in.get<std::uint8_t>() != 0;
+    }
+    for (float* const number : {&pen.width, &pen.height, &pen.tilt.across1, &pen.tilt.across2, &pen.tilt.down1, &pen.tilt.down2, &pen.pencilOpacity,
+                                &ink.shift.acrossX, &ink.shift.acrossY, &ink.shift.downX, &ink.shift.downY, &ink.shift.byX, &ink.shift.byY}) {
+        *number = getNumber(in);
+    }
+    std::vector<marks::InkSpot> spots(in.getCount(BytesPerSpot));
+    for (marks::InkSpot& spot : spots) {
+        for (float* const number : {&spot.x, &spot.y, &spot.pressure, &spot.tiltX, &spot.tiltY}) {
+            *number = getNumber(in);
+        }
+        spot.time = in.get<std::uint64_t>();
+    }
+    ink.spots = std::make_shared<const std::vector<marks::InkSpot>>(std::move(spots));
+    return ink;
+}
+
+marks::Words getWords(Reader& in) {
+    marks::Words words;
+    words.at = getPlace(in);
+    words.text = in.getWords();
+    words.room = in.get<int>();
+    words.taken.width = in.get<int>();
+    words.taken.height = in.get<int>();
+    require(std::min({words.room, words.taken.width, words.taken.height}) >= 0 && std::max({words.room, words.taken.width, words.taken.height}) <= FarthestMark,
+            "Words that take more room than there is");
+    return words;
+}
+
+void putMark(Writer& out, const ClipMark& mark) {
+    out.put(mark.mark.id);
+    put(out, mark.mark.style);
+    out.put(static_cast<std::uint8_t>(mark.mark.what.index()));
+    std::visit(PutMark{out}, mark.mark.what);
+
+    const marks::MarkPicture& picture = *mark.picture;
+    const Rect& place = picture.place();
+    putPlace(out, {place.left, place.top});
+    putPlace(out, {place.right, place.bottom});
+    out.put(static_cast<std::uint8_t>(picture.isHighlighter()));
+    out.putCount(picture.rows().size());
+    for (const std::uint32_t end : picture.rows()) {
+        out.put(end);
+    }
+    out.putCount(picture.runs().size());
+    for (const auto& [left, width, color] : picture.runs()) {
+        out.put(left);
+        out.put(width);
+        out.put(color);
+    }
+}
+
+ClipMark getMark(Reader& in) {
+    ClipMark mark;
+    mark.mark.id = in.get<marks::MarkId>();
+    mark.mark.style = getStyle(in);
+    switch (in.get<std::uint8_t>()) {
+        case 0: mark.mark.what = getInk(in); break;
+        case 1: {
+            const auto kind = getKind(in, marks::Shape::Kind::Ellipse);
+            const Point from = getPlace(in);
+            mark.mark.what = marks::Shape{.kind = kind, .from = from, .to = getPlace(in)};
+            break;
+        }
+        case 2: mark.mark.what = getWords(in); break;
+        case 3: {
+            const Point at = getPlace(in);
+            mark.mark.what = marks::Step{.at = at, .number = in.get<int>()};
+            break;
+        }
+        default: throw ListError("A mark of no known kind");
+    }
+
+    const Point upper = getPlace(in);
+    const Point lower = getPlace(in);
+    const bool isHighlighter = in.get<std::uint8_t>() != 0;
+    std::vector<std::uint32_t> rows(in.getCount(sizeof(std::uint32_t)));
+    std::ranges::generate(rows, [&in] { return in.get<std::uint32_t>(); });
+    std::vector<marks::MarkPicture::Run> runs(in.getCount(sizeof(marks::MarkPicture::Run)));
+    for (auto& [left, width, color] : runs) {
+        left = in.get<std::uint16_t>();
+        width = in.get<std::uint16_t>();
+        color = in.get<std::uint32_t>();
+    }
+    try {
+        mark.picture = std::make_shared<const marks::MarkPicture>(Rect{upper.x, upper.y, lower.x, lower.y}, isHighlighter, std::move(rows), std::move(runs));
+    } catch (const std::invalid_argument&) {
+        throw ListError("A mark that looks like nothing");
+    }
+    return mark;
+}
+
 // ---- Frames ----
 
-constexpr std::size_t BytesPerFrame = 2 * sizeof(std::uint32_t) + 3 * sizeof(std::int32_t);
+constexpr std::size_t BytesPerFrame = 3 * sizeof(std::uint32_t) + 3 * sizeof(std::int32_t);
 
 // Everything that several frames share gets a number, in the order it is first seen.
 template <typename Shared>
@@ -234,6 +428,7 @@ struct SharedParts {
 
     Numbers<StoredPicture> pictures;
     Numbers<PointerShape> shapes;
+    Numbers<std::vector<marks::MarkId>> marks;  // only those of the clip that is put
 };
 
 void putView(Writer& out, const View& view) {
@@ -267,6 +462,7 @@ void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& p
         frames.put(static_cast<std::int32_t>(frame.pointer.left));
         frames.put(static_cast<std::int32_t>(frame.pointer.top));
         frames.put(static_cast<std::int32_t>(frame.delay.count()));
+        frames.put(frame.marks ? known.marks.of(frame.marks) : NoMarks);
     }
 
     const std::size_t tiles = clip.store->grid().count();
@@ -279,6 +475,17 @@ void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& p
     out.putCount(shapes.size() - knownShapes);
     for (std::size_t i = knownShapes; i < shapes.size(); ++i) {
         putShape(out, *shapes[i]);
+    }
+    out.putCount(clip.marks.size());
+    for (const ClipMark& mark : clip.marks) {
+        putMark(out, mark);
+    }
+    out.putCount(known.marks.all().size());
+    for (const auto& ids : known.marks.all()) {
+        out.putCount(ids->size());
+        for (const marks::MarkId id : *ids) {
+            out.put(id);
+        }
     }
     out.putCount(clip.frames.size());
     out.put(frames);
@@ -335,6 +542,15 @@ Clip getClip(Reader& in, const std::shared_ptr<PictureStore>& store, const Share
 
     Clip clip;
     clip.store = store;
+    for (std::size_t left = in.getCount(sizeof(marks::MarkId)); left > 0; --left) {
+        clip.marks.push_back(getMark(in));
+    }
+    std::vector<std::shared_ptr<const std::vector<marks::MarkId>>> shown;
+    for (std::size_t left = in.getCount(sizeof(std::uint32_t)); left > 0; --left) {
+        std::vector<marks::MarkId> ids(in.getCount(sizeof(marks::MarkId)));
+        std::ranges::generate(ids, [&in] { return in.get<marks::MarkId>(); });
+        shown.push_back(std::make_shared<const std::vector<marks::MarkId>>(std::move(ids)));
+    }
     clip.frames.resize(in.getCount(BytesPerFrame));
     require(!clip.frames.empty(), "No frames");
     std::int64_t length = 0;
@@ -351,6 +567,9 @@ Clip getClip(Reader& in, const std::shared_ptr<PictureStore>& store, const Share
         // Twice, for playing back and forth.
         require(frame.delay >= ShortestDelay && length <= std::numeric_limits<int>::max() / 2,
                 "A frame that shows for a time that can't be");
+        const auto marks = in.get<std::uint32_t>();
+        require(marks == NoMarks || marks < shown.size(), "A frame without its marks");
+        frame.marks = marks == NoMarks ? nullptr : shown[marks];
     }
     clip.view = getView(in, *store);
     clip.playsBackAndForth = in.get<std::uint8_t>() != 0;

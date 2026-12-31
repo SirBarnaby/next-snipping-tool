@@ -1,0 +1,114 @@
+#pragma once
+
+#include "marks/Grip.h"
+#include "marks/Mark.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+namespace snip::marks {
+
+enum class Tool : std::uint8_t { Choose, Words, Pen, Highlighter, Line, Arrow, Box, Ellipse, Step };
+inline constexpr std::size_t Tools = 9;
+
+// The one that made it.
+[[nodiscard]] Tool toolOf(const Mark& mark) noexcept;
+// The same mark in another look. A line by hand gets a tip of another size.
+[[nodiscard]] Mark restyled(Mark mark, const Style& style);
+
+// What a person does with marks: makes them, chooses them, drags them, writes. A window shows it, and the
+// picture with its history belongs to somebody else again.
+class MarkHand {
+public:
+    struct Doors {
+        std::function<Rect()> picture;
+        std::function<Marks()> marks;  // those that lie on the picture now
+        // These are new, or take the place of those with their numbers. Several nudges in a row are one step.
+        std::function<void(Marks marks, bool isNudge)> put;
+        std::function<void(const std::vector<MarkId>& ids)> remove;
+        std::function<MarkId()> newId;
+        std::function<Mark(Mark mark)> measured;  // words, with the room that they take
+    };
+
+    explicit MarkHand(Doors doors);
+
+    [[nodiscard]] Tool tool() const noexcept { return tool_; }
+    // What is chosen stays so only with Choose.
+    void use(Tool tool);
+    // How the next one looks that this tool makes.
+    [[nodiscard]] const Style& style(Tool tool) const noexcept { return styles_[static_cast<std::size_t>(tool)]; }
+    void setStyle(Tool tool, const Style& style) noexcept { styles_[static_cast<std::size_t>(tool)] = style; }
+
+    // ---- The pointer, in pixels of the picture ----
+
+    // `pixel` is how large one of the window is there, and `reach` how far from it something still counts.
+    // With `extends` more are chosen than before, or fewer.
+    void press(const InkSpot& at, double pixel, double reach, bool extends);
+    void move(const InkSpot& at, bool isEven);
+    void release(bool counts);
+    [[nodiscard]] bool isBusy() const noexcept { return isDown_; }
+    // Twice at the same place: writes in the words that are there. False if there are none.
+    bool write(double x, double y, double reach);
+
+    // What is being made or dragged, as it is right now. The window shows these, and not what the picture
+    // has under their numbers. A number of 0 is for one that isn't there yet.
+    [[nodiscard]] const Marks& held() const noexcept { return held_; }
+    // What a press there would take hold of. Nothing if it would begin something new.
+    [[nodiscard]] std::optional<Grip> gripAt(double x, double y, double reach) const;
+
+    // ---- Words: whoever writes does it in a box of the window ----
+
+    // Null if nobody writes. The picture shows these no more.
+    [[nodiscard]] const Mark* writing() const noexcept { return writing_ ? &*writing_ : nullptr; }
+    [[nodiscard]] Mark written(std::wstring_view text) const;  // what it would become now
+    // Whether something would be lost or changed.
+    [[nodiscard]] bool isChanged(std::wstring_view text) const;
+    void endWriting(std::wstring_view text);
+    void restyleWriting(const Style& style);
+    void cancelWriting() noexcept { writing_.reset(); }
+
+    // ---- Those that are chosen ----
+
+    [[nodiscard]] std::vector<MarkId> chosen() const;  // only those that are there
+    [[nodiscard]] Marks chosenMarks() const;
+    void choose(std::vector<MarkId> ids);
+    void letGo() noexcept { chosen_.clear(); }
+    // The next one, or the one before, from back to front. False behind the last one.
+    bool chooseNext(bool isForward);
+    void nudge(int right, int down);
+    void removeChosen();
+    // Copies, which are chosen then. One that would lie exactly over the same thing goes a little aside.
+    void add(Marks marks);
+
+private:
+    [[nodiscard]] bool isChosen(MarkId id) const noexcept;
+    [[nodiscard]] std::optional<Grip> gripOf(const Marks& all, double x, double y, double reach) const;
+    void begin(const InkSpot& at);
+    void drag(int right, int down, bool isEven);
+    void finish(bool isClick);
+    [[nodiscard]] Point keptInside(int right, int down) const;
+
+    Doors doors_;
+    Tool tool_ = Tool::Choose;
+    std::array<Style, Tools> styles_;
+    std::vector<MarkId> chosen_;
+    std::optional<Mark> writing_;  // as it was, or empty words for new ones
+
+    bool isDown_ = false;
+    InkSpot from_;
+    InkSpot at_;
+    double pixel_ = 1;
+    double reach_ = 0;
+    bool extends_ = false;
+    std::optional<Grip> grip_;
+    Marks before_;  // those that are dragged
+    std::vector<InkSpot> spots_;
+    Marks held_;
+};
+
+}  // namespace snip::marks

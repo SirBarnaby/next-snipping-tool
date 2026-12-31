@@ -7,6 +7,7 @@
 #include "recorder/Hundredths.h"
 #include "recorder/Mask.h"
 #include "recorder/editor/EditorTools.h"
+#include "recorder/editor/MarkDesk.h"
 #include "recorder/editor/Player.h"
 
 #include <cstddef>
@@ -26,7 +27,9 @@ public:
 
     // The clip needs at least one frame. If it was edited and saved before, that is where this goes
     // on, and one step back is all that was recorded.
-    explicit EditorModel(const Clip& recorded, const std::optional<Clip>& edited = std::nullopt);
+    explicit EditorModel(const Clip& recorded, const std::optional<Clip>& edited = std::nullopt, MarkPaint paint = {});
+    EditorModel(const EditorModel&) = delete;
+    EditorModel& operator=(const EditorModel&) = delete;
 
     [[nodiscard]] const Clip& clip() const noexcept { return history_.now(); }
 
@@ -35,6 +38,9 @@ public:
     [[nodiscard]] CommandLook look(Command command) const;
     // Does nothing if the command is off, or up to the window.
     void run(Command command, Time now);
+    // Cut, Copy, Paste, Duplicate and Delete are about marks while some are chosen, or were copied last. Then
+    // this is the command for those, and otherwise the same one.
+    [[nodiscard]] Command meant(Command command) const;
 
     // ---- Settings ----
 
@@ -54,9 +60,9 @@ public:
     [[nodiscard]] Tool tool() const noexcept { return tool_; }
     [[nodiscard]] CommandLook look(Tool tool) const;
     void choose(Tool tool);
-    // For Fill.
-    [[nodiscard]] Rgb color() const noexcept { return color_; }
-    void setColor(Rgb color) noexcept { color_ = color; }
+    // With PickColor. If the tool before it paints in a color, it was for that one, which is chosen again
+    // then. False if it wasn't for any.
+    bool pickColor(Rgb color);
 
     // ---- Frames ----
 
@@ -107,6 +113,16 @@ public:
     [[nodiscard]] bool isDragging() const noexcept { return stroke_ || hidesFrom_; }
     [[nodiscard]] bool isPainting() const noexcept { return tool_ == Tool::Freeze || tool_ == Tool::Blur || tool_ == Tool::Fill; }
 
+    // ---- Marks: words, lines and shapes over the pictures. A window drives the hand by itself, apart from
+    //      where other things have to end first ----
+
+    [[nodiscard]] MarkDesk& marks() noexcept { return marks_; }
+    [[nodiscard]] const MarkDesk& marks() const noexcept { return marks_; }
+    // Whether a press on the picture is for the hand.
+    [[nodiscard]] bool isMarking() const noexcept { return marks_.canPaint() && MarkDesk::handTool(tool_).has_value(); }
+    void pressMarks(const snip::marks::InkSpot& at, double pixel, double reach, bool extends);
+    bool chooseNextMark(bool isForward);
+
     // ---- What shows ----
 
     [[nodiscard]] View shownView() const;
@@ -137,9 +153,11 @@ private:
     [[nodiscard]] bool isOn(Command command) const;
     [[nodiscard]] bool isOn(Tool tool) const noexcept;
     [[nodiscard]] bool isChecked(Command command) const;
+    [[nodiscard]] bool isForMarks(Setting setting) const;
     [[nodiscard]] FrameRange all() const noexcept { return {.first = 0, .count = clip().frames.size()}; }
     // The chosen frames if there are several, and otherwise all.
     [[nodiscard]] std::vector<FrameRange> severalOrAll() const;
+    [[nodiscard]] MarkDesk::Doors markDoors();
     [[nodiscard]] std::vector<ClipFrame> framesIn(const std::vector<FrameRange>& ranges) const;
 
     // `edit` changes a copy of the clip and of the choice, which become the next step.
@@ -182,10 +200,12 @@ private:
     KeptPicture keptPicture_ = KeptPicture::Before;
     bool isOneForAll_ = true;  // see isForAll()
     bool areSeveralForAll_ = false;
-    Rgb color_ = 0;
+    Rgb color_ = 0;  // for Fill
+    Tool before_ = Tool::Select;  // PickColor
     std::optional<Mask> stroke_;
     Mask::Point strokeAt_;
     std::optional<Mask::Point> hidesFrom_;  // to strokeAt_
+    MarkDesk marks_;
 };
 
 }  // namespace snip::recorder::editor

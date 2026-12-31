@@ -118,6 +118,13 @@ SettingWords wordsOf(Setting setting) noexcept {
         case Setting::CropLeft: return {Text::CropLeft, Text::CropLeftName};
         case Setting::CropTop: return {Text::CropTop, Text::CropTopName};
         case Setting::Brush: return {Text::Brush, Text::BrushSize};
+        case Setting::Color: return {Text::FillColor, Text::FillColor};
+        case Setting::Ground: return {Text::GroundColor, Text::GroundColorName};
+        case Setting::Thickness: return {Text::Thickness, Text::Thickness};
+        case Setting::TextSize: return {Text::TextSize, Text::TextSizeName};
+        case Setting::Opacity: return {Text::Opacity, Text::Opacity};
+        case Setting::Corner: return {Text::Corners, Text::CornersName};
+        case Setting::MarkPlace:
         case Setting::KeptPicture: break;
     }
     return {Text::KeepPictureOf, Text::KeepPictureOf};
@@ -138,12 +145,15 @@ std::wstring valueWords(Setting setting, std::int32_t value, wchar_t decimalPoin
         case Setting::Rate: return text(Text::RateValue, {number});
         case Setting::Speed:
         case Setting::Scale:
+        case Setting::Opacity:
         case Setting::DitheringAmount: return text(Text::PercentValue, {number});
         case Setting::Repeats:
             return value == 0 ? std::wstring(text(Text::Forever)) : value == 1 ? std::wstring(text(Text::Once)) : text(Text::TimesValue, {number});
         case Setting::Colors:
             return choiceWords({Text::QuantizeEach, Text::QuantizeAll, Text::FixedColors, Text::Grayscale, Text::Monochrome}, value);
         case Setting::Dithering: return choiceWords({Text::DitheringNone, Text::DitheringPattern, Text::DitheringDiffusion}, value);
+        case Setting::Color: return colorWords(static_cast<Rgb>(value));
+        case Setting::Ground: return value == NoColor ? std::wstring(text(Text::NoColor)) : colorWords(static_cast<Rgb>(value));
         case Setting::KeptPicture: return choiceWords({Text::FrameBeforeThem, Text::ThisFrame}, value);
         default: return number;
     }
@@ -184,6 +194,10 @@ std::span<const std::int32_t> usualValues(Setting setting) noexcept {
     static constexpr std::array<std::int32_t, ColorModes> Modes = {0, 1, 2, 3, 4};
     static constexpr std::array<std::int32_t, Ditherings> Dithers = {0, 1, 2};
     static constexpr std::array<std::int32_t, 2> Kept = {0, 1};
+    static constexpr std::array<std::int32_t, 10> Lines = {1, 2, 3, 4, 6, 8, 12, 16, 24, 32};
+    static constexpr std::array<std::int32_t, 10> Fonts = {10, 12, 14, 18, 24, 32, 40, 48, 64, 96};
+    static constexpr std::array<std::int32_t, 5> Opacities = {100, 80, 60, 40, 20};
+    static constexpr std::array<std::int32_t, 6> Corners = {0, 4, 8, 12, 20, 40};
     switch (setting) {
         case Setting::Delay: return Delays;
         case Setting::Rate: return Rates;
@@ -193,6 +207,10 @@ std::span<const std::int32_t> usualValues(Setting setting) noexcept {
         case Setting::Colors: return Modes;
         case Setting::Dithering: return Dithers;
         case Setting::KeptPicture: return Kept;
+        case Setting::Thickness: return Lines;
+        case Setting::TextSize: return Fonts;
+        case Setting::Opacity: return Opacities;
+        case Setting::Corner: return Corners;
         default: return {};
     }
 }
@@ -210,7 +228,7 @@ std::int32_t stepFrom(Setting setting, std::int32_t value, bool isUp) noexcept {
         }
         return next - value;
     }
-    const std::int32_t step = setting == Setting::Speed || setting == Setting::Scale ? 5 : 1;
+    const std::int32_t step = setting == Setting::Speed || setting == Setting::Scale || setting == Setting::Opacity ? 5 : 1;
     return isUp ? step : -step;
 }
 

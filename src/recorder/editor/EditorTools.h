@@ -18,6 +18,15 @@ enum class Tool : std::uint8_t {
     Freeze,
     Blur,
     Fill,
+    // These put something over the pictures, see MarkDesk
+    Words,
+    Pen,
+    Highlighter,
+    Line,
+    Arrow,
+    Box,
+    Ellipse,
+    Step,  // numbers
 };
 
 enum class Command : std::uint8_t {
@@ -48,6 +57,16 @@ enum class Command : std::uint8_t {
     ResetPicture,  // brightness and what goes with it
     ApplyCrop,
     CancelCrop,
+    // For the chosen marks
+    CutMarks,
+    CopyMarks,
+    PasteMarks,
+    DuplicateMarks,
+    DeleteMarks,
+    ToFront,
+    ToBack,
+    ShowInAll,     // frames
+    ShowInChosen,  // and in no others
     // Playing
     FirstFrame,
     PreviousFrame,
@@ -92,7 +111,16 @@ enum class Setting : std::uint8_t {
     CropHeight,
     Brush,
     KeptPicture,  // see the enum of that name
+    Color,  // these are for marks, and the first one is for Fill too. As 0xRRGGBB
+    Ground,  // what a box is filled with, or words stand on. NoColor for none
+    Thickness,
+    TextSize,
+    Opacity,
+    Corner,
+    MarkPlace,  // has no value. It makes one step of several nudges
 };
+
+inline constexpr std::int32_t NoColor = -1;
 
 // What Freeze keeps in the chosen frames.
 enum class KeptPicture : std::uint8_t {

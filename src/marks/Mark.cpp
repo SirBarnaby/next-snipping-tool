@@ -1,0 +1,137 @@
+#include "marks/Mark.h"
+
+#include "theme/AccentLine.h"
+#include "theme/Look.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <numbers>
+
+namespace snip::marks {
+namespace {
+
+std::vector<Spot> arrow(Point from, Point to, double width) {
+    const double across = to.x - from.x;
+    const double down = to.y - from.y;
+    const double length = std::hypot(across, down);
+    const double head = std::min(std::max(12.0, 5 * width), length * 0.6);
+    constexpr double Angle = std::numbers::pi / 6;
+    const double back = std::atan2(-down, -across);
+    const auto side = [&](double turn) {
+        return Spot{static_cast<float>(to.x + head * std::cos(back + turn)), static_cast<float>(to.y + head * std::sin(back + turn))};
+    };
+    const Spot tip{static_cast<float>(to.x), static_cast<float>(to.y)};
+    return {{static_cast<float>(from.x), static_cast<float>(from.y)}, tip, side(Angle), tip, side(-Angle)};
+}
+
+std::vector<Spot> box(Point from, Point to) {
+    if (from.x == to.x || from.y == to.y) {
+        return {};
+    }
+    const auto spot = [](int x, int y) { return Spot{static_cast<float>(x), static_cast<float>(y)}; };
+    return {spot(from.x, from.y), spot(to.x, from.y), spot(to.x, to.y), spot(from.x, to.y), spot(from.x, from.y)};
+}
+
+Rect frameOf(const Ink& ink) {
+    if (!ink.spots || ink.spots->empty()) {
+        return {};
+    }
+    constexpr float Far = std::numeric_limits<float>::max();
+    float left = Far;
+    float top = Far;
+    float right = -Far;
+    float bottom = -Far;
+    for (const InkSpot& each : *ink.spots) {
+        const Spot spot = shifted(each, ink.shift);
+        left = std::min(left, spot.x);
+        top = std::min(top, spot.y);
+        right = std::max(right, spot.x);
+        bottom = std::max(bottom, spot.y);
+    }
+    const auto edge = [](float place) { return static_cast<int>(place); };
+    return {edge(std::floor(left)), edge(std::floor(top)), edge(std::ceil(right)), edge(std::ceil(bottom))};
+}
+
+}  // namespace
+
+Spot shifted(const InkSpot& spot, const Shift& shift) noexcept {
+    return {spot.x * shift.acrossX + spot.y * shift.downX + shift.byX, spot.x * shift.acrossY + spot.y * shift.downY + shift.byY};
+}
+
+std::vector<Spot> lineOf(const Shape& shape, double width) {
+    if (shape.from == shape.to || shape.kind == Shape::Kind::Ellipse) {
+        return {};
+    }
+    switch (shape.kind) {
+        case Shape::Kind::Arrow: return arrow(shape.from, shape.to, width);
+        case Shape::Kind::Box: return box(shape.from, shape.to);
+        default:
+            return {{static_cast<float>(shape.from.x), static_cast<float>(shape.from.y)}, {static_cast<float>(shape.to.x), static_cast<float>(shape.to.y)}};
+    }
+}
+
+Point evenLine(Point from, Point to) noexcept {
+    const double across = to.x - from.x;
+    const double down = to.y - from.y;
+    constexpr double Eighth = std::numbers::pi / 4;
+    const double angle = std::round(std::atan2(down, across) / Eighth) * Eighth;
+    const double length = across * std::cos(angle) + down * std::sin(angle);
+    return {from.x + static_cast<int>(std::lround(length * std::cos(angle))), from.y + static_cast<int>(std::lround(length * std::sin(angle)))};
+}
+
+Point evenBox(Point from, Point to) noexcept {
+    const int side = std::max(std::abs(to.x - from.x), std::abs(to.y - from.y));
+    return {from.x + (to.x < from.x ? -side : side), from.y + (to.y < from.y ? -side : side)};
+}
+
+// Room for two digits.
+int reachOf(const Step&, const Style& style) noexcept { return std::max(4, style.width * 9 / 10); }
+
+std::uint32_t numberColor(const Style& style) noexcept {
+    constexpr look::Color White = look::rgb(0xFFFFFF);
+    constexpr double Readable = 3;  // for large letters
+    return look::contrast(White, look::rgb(style.color)) >= Readable ? 0xFFFFFF : 0x000000;
+}
+
+int numberFont(const Step& step, const Style& style) noexcept { return std::max(1, step.number < 100 ? style.width : style.width * 2 / 3); }
+
+float roundness(const Style& style, const Rect& place) noexcept {
+    return std::min(static_cast<float>(style.corner), static_cast<float>(std::min(place.width(), place.height())) / 2);
+}
+
+int besideWords(const Style& style) noexcept { return style.width / 4; }
+
+Rect frameOf(const Mark& mark) {
+    if (const auto* const ink = std::get_if<Ink>(&mark.what)) {
+        return frameOf(*ink);
+    }
+    if (const auto* const shape = std::get_if<Shape>(&mark.what)) {
+        return Rect::between(shape->from, shape->to);
+    }
+    if (const auto* const words = std::get_if<Words>(&mark.what)) {
+        return {words->at.x, words->at.y, words->at.x + words->taken.width, words->at.y + words->taken.height};
+    }
+    const Step& step = std::get<Step>(mark.what);
+    const int reach = reachOf(step, mark.style);
+    return {step.at.x - reach, step.at.y - reach, step.at.x + reach, step.at.y + reach};
+}
+
+Mark moved(Mark mark, int right, int down) {
+    const auto move = [&](Point& at) { at = {at.x + right, at.y + down}; };
+    if (auto* const ink = std::get_if<Ink>(&mark.what)) {
+        ink->shift.byX += static_cast<float>(right);
+        ink->shift.byY += static_cast<float>(down);
+    } else if (auto* const shape = std::get_if<Shape>(&mark.what)) {
+        move(shape->from);
+        move(shape->to);
+    } else if (auto* const words = std::get_if<Words>(&mark.what)) {
+        move(words->at);
+    } else {
+        move(std::get<Step>(mark.what).at);
+    }
+    return mark;
+}
+
+}  // namespace snip::marks

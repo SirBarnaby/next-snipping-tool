@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace snip::recorder {
 
@@ -28,17 +29,26 @@ public:
     [[nodiscard]] const Area& changed() const noexcept { return changed_; }
 
 private:
+    // Returns the area that is new with them.
+    [[nodiscard]] Area layMarks(const ClipFrame& frame, const Area& changed);
+
     std::shared_ptr<const PictureStore> store_;
     View view_;
     std::shared_ptr<const StoredPicture> read_;  // what is in recorded_
     Area pointer_;  // where a pointer covers it there
     Image recorded_;
+    std::vector<ClipMark> marks_;
+    std::shared_ptr<const std::vector<marks::MarkId>> laid_;  // those that lie on marked_
+    Image marked_;  // only if there are any
     std::optional<Resizer> resizer_;
     Image resized_;
     std::optional<Tone> tone_;
     Image toned_;
     Area changed_;
 };
+
+// To the same place in another picture of the same size.
+void copyArea(const Image& from, Image& to, const Area& area);
 
 // Paints over what is the same in both pictures, so what a frame adds stands out. `color` is
 // 0x00RRGGBB. `ignored` are the changes that count as none, see ColorChoice.

@@ -2,6 +2,7 @@
 
 #include "recorder/Color.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <utility>
 
@@ -10,7 +11,10 @@ namespace snip::recorder {
 FrameRenderer::FrameRenderer(const Clip& clip) : FrameRenderer(clip, {.width = clip.view.width(), .height = clip.view.height()}) {}
 
 FrameRenderer::FrameRenderer(const Clip& clip, Extent size)
-    : store_(clip.store), view_(clip.view), recorded_(view_.crop.width(), view_.crop.height()) {
+    : store_(clip.store), view_(clip.view), recorded_(view_.crop.width(), view_.crop.height()), marks_(clip.marks) {
+    if (!marks_.empty()) {
+        marked_ = Image(recorded_.width(), recorded_.height());
+    }
     if (const Extent whole{.width = recorded_.width(), .height = recorded_.height()}; size != whole) {
         resizer_.emplace(whole, size, view_.isSharp);
         resized_ = Image(size.width, size.height);
@@ -32,6 +36,10 @@ const Image& FrameRenderer::render(const ClipFrame& frame) {
         frame.pointer.shape->draw(recorded_, frame.pointer.left - static_cast<int>(view_.crop.left),
                                   frame.pointer.top - static_cast<int>(view_.crop.top));
     }
+    if (!marks_.empty()) {
+        changed = layMarks(frame, changed);
+    }
+    const Image& whole = marks_.empty() ? recorded_ : marked_;
     changed_ = {};
     if (!changed.empty()) {
         changed_ = {.left = changed.left - view_.crop.left,
@@ -40,14 +48,46 @@ const Image& FrameRenderer::render(const ClipFrame& frame) {
                     .bottom = changed.bottom - view_.crop.top};
     }
     if (resizer_ && !changed_.empty()) {
-        changed_ = resizer_->resize(recorded_, resized_, changed_.top, changed_.bottom);
+        changed_ = resizer_->resize(whole, resized_, changed_.top, changed_.bottom);
     }
-    const Image& asRecorded = resizer_ ? resized_ : recorded_;
+    const Image& sized = resizer_ ? resized_ : whole;
     if (!tone_) {
-        return asRecorded;
+        return sized;
     }
-    tone_->apply(asRecorded, toned_, changed_);
+    tone_->apply(sized, toned_, changed_);
     return toned_;
+}
+
+Area FrameRenderer::layMarks(const ClipFrame& frame, const Area& changed) {
+    const Rect crop = asRect(view_.crop);
+    Area area = changed;
+    if (frame.marks != laid_) {
+        const ClipFrame before{.marks = std::exchange(laid_, frame.marks)};
+        for (const ClipMark& each : marks_) {
+            if (Clip::shows(frame, each.mark.id) != Clip::shows(before, each.mark.id)) {
+                const Rect place = each.picture->place().intersected(crop);
+                area = place.empty() ? area : around(area, asArea(place));
+            }
+        }
+    }
+    if (area.empty()) {
+        return area;
+    }
+    const Rect part = asRect(area);
+    copyArea(recorded_, marked_, asArea(part.moved(-crop.left, -crop.top)));
+    for (const ClipMark& each : marks_) {
+        if (Clip::shows(frame, each.mark.id)) {
+            each.picture->draw(marked_, {crop.left, crop.top}, part);
+        }
+    }
+    return area;
+}
+
+void copyArea(const Image& from, Image& to, const Area& area) {
+    const std::size_t start = std::size_t{area.left} * Image::BytesPerPixel;
+    for (std::uint32_t y = area.top; y < area.bottom; ++y) {
+        std::ranges::copy(from.row(y).subspan(start, std::size_t{area.width()} * Image::BytesPerPixel), to.row(y).begin() + static_cast<std::ptrdiff_t>(start));
+    }
 }
 
 void hideUnchanged(Image& image, const Image& before, std::uint32_t color, std::uint32_t ignored) {

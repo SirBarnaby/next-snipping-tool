@@ -25,6 +25,7 @@ public:
     // How all of them look.
     struct Look {
         std::shared_ptr<PictureStore> store;
+        std::vector<ClipMark> marks;
         View view;
         Extent size;
         // Shows the colors as the GIF has them. Without it they are as recorded.

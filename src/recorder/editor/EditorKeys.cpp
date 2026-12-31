@@ -18,7 +18,8 @@ struct Keys {
     KeyPress press;
 };
 
-// The first one of a command is the one that is told.
+// The first one of a command is the one that is told, and of a key the one that it means. For marks see
+// EditorModel::meant().
 constexpr Keys<Command> Commands[] = {
     {Command::Undo, {.key = 'Z', .ctrl = true}},
     {Command::Redo, {.key = 'Y', .ctrl = true}},
@@ -33,6 +34,11 @@ constexpr Keys<Command> Commands[] = {
     {Command::SelectAll, {.key = 'A', .ctrl = true}},
     {Command::ApplyCrop, {.key = Key::Enter}},
     {Command::CancelCrop, {.key = Key::Escape}},
+    {Command::CutMarks, {.key = 'X', .ctrl = true}},
+    {Command::CopyMarks, {.key = 'C', .ctrl = true}},
+    {Command::PasteMarks, {.key = 'V', .ctrl = true}},
+    {Command::DuplicateMarks, {.key = 'D', .ctrl = true}},
+    {Command::DeleteMarks, {.key = Key::Delete}},
     {Command::FirstFrame, {.key = Key::Home}},
     {Command::PreviousFrame, {.key = Key::Left}},
     {Command::Play, {.key = Key::Space}},
@@ -47,6 +53,8 @@ constexpr Keys<Command> Commands[] = {
 constexpr Keys<Tool> Tools[] = {
     {Tool::Select, {.key = 'V'}}, {Tool::Hand, {.key = 'H'}},   {Tool::Zoom, {.key = 'Z'}}, {Tool::PickColor, {.key = 'I'}},
     {Tool::Crop, {.key = 'C'}},   {Tool::Freeze, {.key = 'F'}}, {Tool::Blur, {.key = 'B'}}, {Tool::Fill, {.key = 'G'}},
+    {Tool::Words, {.key = 'T'}},  {Tool::Pen, {.key = 'P'}},    {Tool::Highlighter, {.key = 'M'}}, {Tool::Line, {.key = 'L'}},
+    {Tool::Arrow, {.key = 'A'}},  {Tool::Box, {.key = 'R'}},    {Tool::Ellipse, {.key = 'O'}},     {Tool::Step, {.key = 'N'}},
 };
 
 template <typename What, std::size_t Count>

@@ -19,7 +19,7 @@ Image smallPicture(const Image& picture) {
     if (reduced.width() == picture.width() && reduced.height() == picture.height()) {
         return picture;
     }
-    recorder::Resizer(picture.width(), picture.height(), reduced.width(), reduced.height()).resize(picture, reduced, 0, picture.height());
+    recorder::Resizer({picture.width(), picture.height()}, {reduced.width(), reduced.height()}).resize(picture, reduced, 0, picture.height());
     return reduced;
 }
 
