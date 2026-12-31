@@ -35,16 +35,22 @@ bool waitUntil(Holds holds, int longestMs = 8000) {
     return true;
 }
 
-// A window of that kind that can be seen now. Null if there is none.
-inline HWND seenWindow(const wchar_t* kind) {
+// The windows of that kind that can be seen now.
+inline std::vector<HWND> seenWindows(const wchar_t* kind) {
+    std::vector<HWND> windows;
     for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, kind, nullptr)) != nullptr;) {
         DWORD cloaked = 0;
         DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
         if (IsWindowVisible(window) && cloaked == 0) {
-            return window;
+            windows.push_back(window);
         }
     }
-    return nullptr;
+    return windows;
+}
+// One of them. Null if there is none.
+inline HWND seenWindow(const wchar_t* kind) {
+    const std::vector<HWND> windows = seenWindows(kind);
+    return windows.empty() ? nullptr : windows.front();
 }
 inline snip::Rect placeOf(HWND window) {
     RECT place{};
@@ -66,12 +72,13 @@ public:
         std::wstring name;
         snip::Rect place;
         bool isOn = false;
+        bool isAway = false;
     };
 
     Reader() { snip::require(CoCreateInstance(CLSID_CUIAutomation8, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation_)), "UI Automation"); }
 
     // All of that kind, such as UIA_ButtonControlTypeId, whose name begins like this.
-    [[nodiscard]] std::vector<Part> all(HWND window, CONTROLTYPEID kind, const std::wstring& begins = {}) const {
+    [[nodiscard]] std::vector<Part> all(HWND window, CONTROLTYPEID kind, const std::wstring& begins = {}, bool alsoAway = false) const {
         std::vector<Part> parts;
         snip::ComPtr<IUIAutomationElement> root;
         snip::ComPtr<IUIAutomationCondition> isKind;
@@ -100,8 +107,9 @@ public:
             element->get_CurrentBoundingRectangle(&place);
             element->get_CurrentIsEnabled(&isOn);
             element->get_CurrentIsOffscreen(&isAway);
-            if (words.starts_with(begins) && !isAway && place.right > place.left) {
-                parts.push_back({.name = words, .place = snip::capture::toRect(place), .isOn = isOn != FALSE});
+            isAway = isAway || place.right <= place.left;
+            if (words.starts_with(begins) && (alsoAway || !isAway)) {
+                parts.push_back({.name = words, .place = snip::capture::toRect(place), .isOn = isOn != FALSE, .isAway = isAway != FALSE});
             }
         }
         return parts;
@@ -120,6 +128,14 @@ public:
             return false;
         }, longestMs);
         return result;
+    }
+    // The names of all of that kind, for when one that should be there isn't. Those out of view have a *.
+    [[nodiscard]] std::wstring names(HWND window, CONTROLTYPEID kind) const {
+        std::wstring names;
+        for (const Part& part : all(window, kind, {}, true)) {
+            names += L" [" + part.name + (part.isAway ? L"]*" : L"]");
+        }
+        return names;
     }
     // A line of any menu that is open, whose name begins like this.
     [[nodiscard]] std::optional<Part> lineOfMenu(const std::wstring& begins, int longestMs = 4000) const {

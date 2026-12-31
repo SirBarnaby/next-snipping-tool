@@ -260,12 +260,21 @@ struct Journey {
                 stopWithKeys();
             }
         }
-        if (HWND const editor = seenWindow(L"SnippingControls")) {
+        for (HWND const editor : seenWindows(L"SnippingControls")) {
             PostMessageW(editor, WM_CLOSE, 0, 0);
             if (const auto drop = reader.find(editor, UIA_ButtonControlTypeId, L"Don't save", true, 1500)) {
                 clickAt(middleOf(drop->place));
             }
-            waitUntil([] { return !seenWindow(L"SnippingControls"); }, 4000);
+            if (waitUntil([&] { return !IsWindow(editor); }, 4000)) {
+                continue;
+            }
+            DWORD process = 0;
+            GetWindowThreadProcessId(editor, &process);
+            if (const snip::Handle stuck(OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, process)); stuck) {
+                say("        an editor that doesn't close has to be ended\n");
+                TerminateProcess(stuck.get(), 1);
+                WaitForSingleObject(stuck.get(), 4000);
+            }
         }
         (void)newFile(L".gif", 1200);  // it belongs to none of the later ones
         putClip(HWND_TOPMOST);
@@ -492,8 +501,17 @@ struct Editor {
 
     // From the card of the GIF that was just saved.
     explicit Editor(Journey& of) : journey(of), window(nullptr) {
+        const std::vector<HWND> before = seenWindows(L"SnippingControls");  // left open by a step that failed
         journey.click(journey.window(L"SnippingPreview", "the card is gone"), L"Edit");
-        window = journey.window(L"SnippingControls", "the editor doesn't open", 15000);
+        const auto isNew = [&] {
+            const std::vector<HWND> now = seenWindows(L"SnippingControls");
+            const auto found = std::ranges::find_if(now, [&](HWND each) { return std::ranges::find(before, each) == before.end(); });
+            window = found == now.end() ? nullptr : *found;
+            return window != nullptr;
+        };
+        if (!waitUntil(isNew, 15000)) {
+            throw Missing("the editor doesn't open");
+        }
         journey.putClip(HWND_BOTTOM);
         waitUntil([this] { return count() > 0; });
         sleepFor(500);
@@ -744,9 +762,9 @@ void editsWithTheMouse(Journey& journey) {
     expect(turnsTo(L"Undo", true), "a stroke of the brush can be undone");
     journey.picture(L"after the stroke");
     tapWith({VK_LCONTROL}, 'Z');
-    expect(turnsTo(L"Undo", false), "Ctrl+Z takes it back");
+    expect(turnsTo(L"Redo", true), "Ctrl+Z takes it back");
     tapWith({VK_LCONTROL}, 'Y');
-    expect(turnsTo(L"Undo", true), "Ctrl+Y paints it again");
+    expect(turnsTo(L"Redo", false), "Ctrl+Y paints it again");
     editor.click(L"Choose");
 
     // Wherever somebody clicks, the keys stay with the frames.
@@ -835,7 +853,17 @@ void editsWithTheMouse(Journey& journey) {
     tap(VK_DELETE);
     expect(editor.counts(left - 1), "one more frame is deleted");
     tapWith({VK_LMENU}, VK_F4);
-    expect(editor.has(UIA_TextControlTypeId, L"Do you want to save changes to this GIF?"), "closing asks about the changes");
+    const Time asked = snip::now();
+    const bool isAsked = expect(editor.has(UIA_TextControlTypeId, L"Do you want to save changes to this GIF?"), "closing asks about the changes");
+    if (!isAsked) {
+        const HWND inside = FindWindowExW(editor.window, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
+        say("        looked for %lld ms\n", static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(snip::now() - asked).count()));
+        for (const HWND window : {editor.window, inside}) {
+            say("        words:%ls\n        buttons:%ls\n", journey.reader.names(window, UIA_TextControlTypeId).c_str(),
+                journey.reader.names(window, UIA_ButtonControlTypeId).c_str());
+        }
+        say("        the keyboard is at %ls\n", journey.reader.focused().c_str());
+    }
     journey.picture(L"question");
     // The one in the question, which lies in the middle, and not the one behind it.
     const auto answers = journey.reader.all(editor.window, UIA_ButtonControlTypeId, L"Save");
@@ -844,8 +872,10 @@ void editsWithTheMouse(Journey& journey) {
         const Point at = middleOf(part.place);
         return std::hypot(at.x - center.x, at.y - center.y);
     });
-    if (answer != answers.end()) {
+    if (isAsked && answer != answers.end()) {
         clickAt(middleOf(answer->place));
+    } else {
+        tap(VK_RETURN);
     }
     expect(waitUntil([&] { return !IsWindow(editor.window) || !IsWindowVisible(editor.window); }), "the window goes at once");
     expect(isSaved(left - 1), "and the GIF is saved");
@@ -1226,7 +1256,7 @@ void worksWithTheKeyboard(Journey& journey) {
     }
     say("\n");
     // Save is off as long as nothing has changed.
-    expect(places.contains(L"Crop") && places.contains(L"Copy GIF") && places.contains(L"Frame rate") && places.contains(L"Shown for (seconds)") && places.contains(L"Play"),
+    expect(places.contains(L"Choose") && places.contains(L"Copy GIF") && places.contains(L"Frame rate") && places.contains(L"Shown for (seconds)") && places.contains(L"Play"),
            "Tab gets to the commands, to the tools and to the settings");
     journey.picture(L"where the keyboard is");
     // Back to where the arrow keys go through the frames.

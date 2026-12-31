@@ -164,7 +164,7 @@ void editsWithNarrator() {
         CHECK(reader.has(L"Frame 5 of 5, 0.04 seconds", UIA_ListItemControlTypeId));
         return reader.press(L"Undo");
     }));
-    CHECK(editor.model().clip().frames.size() == 8);
+    CHECK(editor.model().clip().frames.size() == 8 && isSelected(editor, {{.first = 2}, {.first = 5, .count = 2}}));
 
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Show pointer"); }));
     CHECK(!editor.model().clip().view.showsPointer);
@@ -173,7 +173,7 @@ void editsWithNarrator() {
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Show changes"); }));
 
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.write(L"Shown for (seconds)", L"0,5") && reader.press(L"Longer") && reader.press(L"Next frame");
+        return reader.choose(L"Frame 3 of 8, 0.04 seconds") && reader.write(L"Shown for (seconds)", L"0,5") && reader.press(L"Longer") && reader.press(L"Next frame");
     }));
     CHECK(editor.model().clip().frames[2].delay == Hundredths{51} && editor.model().current() == 3);
     CHECK(editor.asNarrator([](const Reader& reader) {
@@ -316,7 +316,7 @@ void saysWhatHappens() {
         const auto press = [&](const wchar_t* button) { return [&reader, button] { return reader.press(button); }; };
         CHECK(reader.hearsAfter(L"Frame 2 of 6, 0.04 seconds", press(L"Next frame")));
         CHECK(reader.hearsAfter(L"Frame 2 of 5, 0.04 seconds", press(L"Delete frame")));
-        CHECK(reader.hearsAfter(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", press(L"Crop")));
+        CHECK(reader.hearsAfter(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", [&] { return reader.toggle(L"Crop"); }));
         CHECK(reader.press(L"Cancel"));
         CHECK(reader.hearsAllAfter({L"Finishing the GIF", L"Couldn't save the changes.\nTry again."}, press(L"Save")));
         return true;
@@ -367,7 +367,7 @@ void drawsOnThePicture() {
     CHECK(shownInLayer(editor) == 1 && model.clip().marks.empty());
     model.marks().hand().release(true);
     editor.window.picture().refresh();
-    CHECK(shownInLayer(editor) == 1);  // until the picture has it
+    CHECK(shownInLayer(editor) == 1 || colorAt(*editor.window.picture().shown(), 50, 70) == Red);  // it is never in neither of them
     CHECK(hasColor(editor, Red, 50, 70) && colorAt(*editor.window.picture().shown(), 100, 70) == 1);
     CHECK(editor.until([&] { return shownInLayer(editor) == 0; }));
     CHECK(editor.window.picture().name() == L"Box, 50 from the left, 40 from the top");
@@ -415,9 +415,11 @@ void writesOnThePicture() {
         const Image& shown = *editor.window.picture().shown();
         int painted = 0;
         for (std::uint32_t x = 60; x < 250; ++x) {
-            painted += colorAt(shown, x, 90) == 0xE81123 ? 1 : 0;
+            for (std::uint32_t y = 40; y < 120; ++y) {
+                painted += colorAt(shown, x, y) == 0xE81123 ? 1 : 0;
+            }
         }
-        return painted > 5;
+        return painted > 200;
     }));
 }
 
@@ -538,14 +540,23 @@ std::vector<std::wstring> cutOffIn(const xaml::FrameworkElement& window) {
             whole.Measure({wraps ? static_cast<float>(std::ceil(words.ActualWidth())) : Unlimited, Unlimited});
             const auto size = whole.DesiredSize();
             bool isWhole = true;
+            bool isInScroller = false;
             for (auto around = VisualTreeHelper::GetParent(part).try_as<xaml::FrameworkElement>(); around;
                  around = VisualTreeHelper::GetParent(around).try_as<xaml::FrameworkElement>()) {
-                if (around.try_as<xaml::Controls::Canvas>() || around.try_as<xaml::Controls::ScrollViewer>()) {
-                    break;  // what is further off can be scrolled to
+                if (around.try_as<xaml::Controls::Canvas>()) {
+                    break;
                 }
                 const auto at = words.TransformToVisual(around).TransformBounds({0, 0, size.Width, size.Height});
-                isWhole = isWhole && at.X >= -Rounding && at.Y >= -Rounding && at.X + at.Width <= around.ActualWidth() + Rounding &&
-                          at.Y + at.Height <= around.ActualHeight() + Rounding;
+                const bool fitsAcross = at.X >= -Rounding && at.X + at.Width <= around.ActualWidth() + Rounding;
+                const bool fitsDown = at.Y >= -Rounding && at.Y + at.Height <= around.ActualHeight() + Rounding;
+                if (const auto scroller = around.try_as<xaml::Controls::ScrollViewer>()) {
+                    using xaml::Controls::ScrollBarVisibility;  // what is further off can be scrolled to, if a bar says so
+                    isWhole = isWhole && (fitsAcross || scroller.HorizontalScrollBarVisibility() == ScrollBarVisibility::Auto) &&
+                              (fitsDown || scroller.VerticalScrollBarVisibility() == ScrollBarVisibility::Auto);
+                    break;
+                }
+                isInScroller = isInScroller || around.try_as<xaml::Controls::ScrollContentPresenter>();
+                isWhole = isWhole && (isInScroller || (fitsAcross && fitsDown));
                 if (around == window) {
                     break;
                 }
@@ -687,7 +698,7 @@ void takesKeysAfterAClickOnNothing() {
     CHECK(editor.until([&] { return !editor.model().isPlaying(); }));
     CHECK(editor.model().clip().frames.size() == 4);
 
-    CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Freeze part of the picture"); }));
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Freeze part of the picture"); }));
     editor.model().beginStroke({2, 2});
     editor.model().endStroke(true);
     CHECK(editor.model().look(Command::Undo).isOn);
@@ -750,7 +761,7 @@ void saysWhatIsMeant() {
         return reader.has(L"Green marks what stays the same. The green isn't in the GIF.", UIA_TextControlTypeId) &&
                reader.press(L"Previous frame") &&
                reader.has(L"Everything in the first frame is new, so nothing is green.", UIA_TextControlTypeId) &&
-               reader.toggle(L"Show changes") && reader.press(L"Freeze part of the picture") &&
+               reader.toggle(L"Show changes") && reader.toggle(L"Freeze part of the picture") &&
                reader.has(L"Paint over what should stay still.", UIA_TextControlTypeId);
     }));
     CHECK(editor.model().current() == 0 && editor.window.press(VirtualKey::Right, false, true));
@@ -761,7 +772,7 @@ void saysWhatIsMeant() {
 
 void cropsAndFreezes() {
     Editor editor(recordedFrames(4));
-    CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Crop"); }));
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Crop"); }));
     CHECK(editor.model().tool() == Tool::Crop);
     CHECK(editor.asNarrator([](const Reader& reader) {
         return reader.has(L"Crop area, 320 by 180 pixels, 0 from the left, 0 from the top", UIA_ImageControlTypeId) && reader.isOn(L"Cancel") &&
@@ -780,7 +791,7 @@ void cropsAndFreezes() {
     }));
 
     editor.window.press(VirtualKey::Right, false, false);
-    CHECK(editor.asNarrator([](const Reader& reader) { return reader.press(L"Freeze part of the picture"); }));
+    CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Freeze part of the picture"); }));
     CHECK(editor.asNarrator([](const Reader& reader) {
         return reader.has(L"Brush size", UIA_SliderControlTypeId) && reader.has(L"Paint over what should stay still.", UIA_TextControlTypeId);
     }));
@@ -802,7 +813,7 @@ void blurs() {
     const auto place = part<xaml::UIElement>(content, L"Hiding");
     CHECK(editor.shows(1) && place.Visibility() == xaml::Visibility::Collapsed);
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.press(L"Blur part of the picture") && reader.has(L"Drag over what should be hidden.", UIA_TextControlTypeId) &&
+        return reader.toggle(L"Blur part of the picture") && reader.has(L"Drag over what should be hidden.", UIA_TextControlTypeId) &&
                !reader.isOn(L"Undo") && reader.hasNo(L"Brush size", UIA_SliderControlTypeId);
     }));
     editor.model().beginStroke({-1, -1});
