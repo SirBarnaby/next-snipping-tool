@@ -71,6 +71,9 @@ private:
     std::vector<controls::xaml::FrameworkElement> handles_;
     controls::xaml::Controls::TextBox writing_{nullptr};
     controls::xaml::Controls::Border ground_{nullptr};  // what the words stand on
+    // Windows says a little later that words have changed. The box can be gone by then, or all of this.
+    controls::xaml::Controls::TextBox::TextChanged_revoker changed_;
+    controls::xaml::UIElement::PreviewKeyDown_revoker pressed_;
     controls::xaml::Media::SolidColorBrush color_;
 };
 

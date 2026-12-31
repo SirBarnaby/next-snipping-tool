@@ -291,6 +291,8 @@ void MarkLayer::showChosen(const Marks& marks) {
 void MarkLayer::write(const Mark* words) {
     if (!words) {
         if (writing_) {
+            changed_.revoke();
+            pressed_.revoke();
             // Otherwise Windows gives the keys to whatever comes first in the window.
             if (writing_.FocusState() != xaml::FocusState::Unfocused) {
                 doors_.left();
@@ -317,8 +319,8 @@ void MarkLayer::write(const Mark* words) {
         }
         writing_.Foreground(color_);
         writing_.Loaded([](const auto& loaded, const auto&) { loaded.template as<xaml::Controls::Control>().Focus(xaml::FocusState::Programmatic); });
-        writing_.TextChanged([this](const auto&, const auto&) { doors_.changed(); });
-        writing_.PreviewKeyDown([this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
+        changed_ = writing_.TextChanged(winrt::auto_revoke, [this](const auto&, const auto&) { doors_.changed(); });
+        pressed_ = writing_.PreviewKeyDown(winrt::auto_revoke, [this](const auto&, const xaml::Input::KeyRoutedEventArgs& key) {
             if (key.Key() == winrt::Windows::System::VirtualKey::Escape) {
                 key.Handled(true);
                 doors_.ended();

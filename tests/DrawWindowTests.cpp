@@ -374,6 +374,22 @@ void writesWords() {
     CHECK(SendMessageW(window.window().window(), WM_QUERYENDSESSION, 0, 0) == FALSE);  // Windows waits for these too
 }
 
+// Windows says a moment later that something was written, and the window can be gone by then.
+void closesWhileSomebodyWrites() {
+    Tested other;
+    {
+        Tested tested;
+        waitForTools(tested);
+        tested.window.choose(DrawWindow::Tool::Text);
+        tested.window.drag({50, 60}, {50, 60});
+        tested.window.type(L"Not saved");
+    }
+    for (int i = 0; i < 10; ++i) {
+        other.handle();
+    }
+    CHECK(other.window.window().step(0));
+}
+
 void changesWhatIsThere() {
     Tested tested(plain(400, 200, 0xFFFFFFFF));
     waitForTools(tested);
@@ -829,6 +845,7 @@ int main() {
         showsEveryToolInANarrowWindow();
         drawsArrowsAndBoxes();
         writesWords();
+        closesWhileSomebodyWrites();
         changesWhatIsThere();
         changesWithTheKeys();
         takesTheInkOver();
