@@ -13,7 +13,7 @@ namespace {
 constexpr UINT Redrawn = WM_APP;
 constexpr UINT_PTR Timer = 1;
 // While the screen is off nothing is put together, and whatever is on its way must arrive all the same.
-constexpr UINT AtLeastEvery = 50;
+constexpr std::chrono::milliseconds AtLeastEvery{50};
 
 }  // namespace
 
@@ -35,7 +35,8 @@ void Redraws::start() {
     if (!thread_) {
         thread_.emplace([this] { watch(); });
     }
-    SetTimer(window_, Timer, AtLeastEvery, nullptr);
+    last_ = now();
+    SetTimer(window_, Timer, static_cast<UINT>(AtLeastEvery.count()), nullptr);
     state_ = State::Running;
     state_.notify_one();
 }
@@ -52,7 +53,7 @@ void Redraws::watch() {
     state_.wait(State::Idle);
     while (state_ != State::Over) {
         if (FAILED(DwmFlush())) {
-            Sleep(AtLeastEvery);
+            Sleep(static_cast<DWORD>(AtLeastEvery.count()));
         } else if (!isOnItsWay_.exchange(true)) {
             PostMessageW(window_, Redrawn, 0, 0);
         }
@@ -66,6 +67,9 @@ LRESULT Redraws::handle(UINT message, WPARAM wide, LPARAM data) {
     }
     if (message == Redrawn) {
         isOnItsWay_ = false;
+        last_ = now();
+    } else if (now() - last_ < AtLeastEvery) {
+        return 0;  // or whoever counts the calls would take it for a redraw
     }
     // It may have been stopped while the message was on its way.
     if (isRunning()) {

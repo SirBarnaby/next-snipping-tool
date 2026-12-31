@@ -53,8 +53,11 @@ void add(std::vector<Piece>& pieces, double begins, double lasts, double from, c
         const double wide = along(curve.x1, curve.x2, next) * lasts - start;
         const double value = from + way * along(curve.y1, curve.y2, s);
         const double rise = way * (along(curve.y1, curve.y2, next) - along(curve.y1, curve.y2, s));
-        const double speed = speedAt(curve, s) * way / lasts;
-        const double nextSpeed = speedAt(curve, next) * way / lasts;
+        // Where the curve stands upright its speed has no end, and a piece as fast as that would shoot far beyond.
+        // Up to three times its own rise it stays between its two ends.
+        const double most = 3 * std::abs(rise / wide);
+        const double speed = std::clamp(speedAt(curve, s) * way / lasts, -most, most);
+        const double nextSpeed = std::clamp(speedAt(curve, next) * way / lasts, -most, most);
         // Goes through both ends, as fast there as the curve does.
         pieces.push_back({.begins = begins + start,
                           .factors = {value, speed, (3 * rise / wide - 2 * speed - nextSpeed) / wide,

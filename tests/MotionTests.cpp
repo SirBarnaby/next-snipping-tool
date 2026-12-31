@@ -1,6 +1,7 @@
 #include "Check.h"
 #include "theme/Motion.h"
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <iterator>
@@ -71,7 +72,11 @@ void goesOnFromWhereItIs() {
 // Windows' compositor goes the same way.
 void isTheSameInPieces() {
     for (const Path& path : {view::DimmingComes, view::ToolbarComes, view::ToolbarGoes, view::ToolbarFadesForArea, view::Flash, view::FlashEdge,
-                             view::ToolbarComes.times(-200), view::ToolbarGoes.startingAt(-0.7)}) {
+                             view::ToolbarComes.times(-200), view::ToolbarGoes.startingAt(-0.7), card::ClickedShrinks, card::ClickedFades,
+                             card::ClickedFades.startingAt(0.6), pin::Shrinks, pin::Fades}) {
+        // The last tenth of a millisecond of this one goes straight down, which no piece can.
+        const double most = path.first.curve == card::ClickedFades.first.curve ? 0.02 : 0.004;
+        const auto [low, high] = std::minmax({path.from, path.first.value, path.second.until > path.first.until ? path.second.value : path.from});
         const auto pieces = piecesOf(path);
         const double size = std::abs(path.from) + std::abs(path.first.value) + std::abs(path.second.value);
         CHECK(!pieces.empty() && pieces.front().begins == 0);
@@ -87,7 +92,9 @@ void isTheSameInPieces() {
             }
             const double t = time - piece->begins;
             const auto& [a, b, c, d] = piece->factors;
-            CHECK(isNear(a + t * (b + t * (c + t * d)), at(path, Since(time * 1000)), 0.004 * size));
+            const double value = a + t * (b + t * (c + t * d));
+            CHECK(isNear(value, at(path, Since(time * 1000)), most * size));
+            CHECK(value >= low - 1e-6 * size && value <= high + 1e-6 * size);
         }
     }
     // One that lasts no time at all has none.

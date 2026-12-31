@@ -42,6 +42,24 @@ void comesWithEveryRedraw() {
     CHECK(test::waitFor([&] { return calls >= 3; }, test::handleMessages));
 }
 
+// What waits until something is on the screen for certain counts the calls.
+void takesNoTimerForARedraw() {
+    int calls = 0;
+    Redraws redraws([&] { ++calls; });
+    HWND window = nullptr;
+    do {
+        window = FindWindowExW(HWND_MESSAGE, window, L"SnippingRedraws", nullptr);
+    } while (window && GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId());
+    CHECK(window != nullptr);
+    redraws.start();
+    CHECK(test::waitFor([&] { return calls == 1; }, test::handleMessages));
+    SendMessageW(window, WM_TIMER, 1, 0);
+    CHECK(calls == 1);
+    Sleep(60);  // but if none has come for so long, it does
+    SendMessageW(window, WM_TIMER, 1, 0);
+    CHECK(calls == 2);
+}
+
 // What moves is there at some point, and says so from inside a call.
 void canBeStoppedFromInside() {
     int calls = 0;
@@ -64,6 +82,7 @@ void canBeStoppedFromInside() {
 
 int main() {
     comesWithEveryRedraw();
+    takesNoTimerForARedraw();
     canBeStoppedFromInside();
     return test::checkResult();
 }

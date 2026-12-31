@@ -1,5 +1,7 @@
 #pragma once
 
+#include "win/Clock.h"
+
 #include <windows.h>
 
 #include <atomic>
@@ -11,7 +13,8 @@ namespace snip {
 
 // Calls back once each time that Windows puts the screen together, for as long as something of ours moves.
 // That is as often as the screen shows a new picture, at 60 Hz as well as at 240. Whoever moves something goes by
-// the clock and not by the number of calls, because on a busy PC some are left out.
+// the clock and not by the number of calls, because on a busy PC some are left out. While Windows puts nothing
+// together, as with the screen off, a call comes now and then all the same.
 //
 // What graphics::Composition shows needs none of this. Windows moves that by itself.
 class Redraws {
@@ -36,6 +39,7 @@ private:
     HWND window_ = nullptr;
     std::atomic<State> state_ = State::Idle;
     std::atomic<bool> isOnItsWay_ = false;  // a call that hasn't been dealt with yet
+    Time last_{};                           // when one came, or it was started
     std::optional<std::jthread> thread_;  // from the first start() on
 };
 
