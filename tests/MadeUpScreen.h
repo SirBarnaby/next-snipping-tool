@@ -29,7 +29,7 @@ public:
     static constexpr DWORD OneFrame = 60;
 
     [[nodiscard]] recorder::ScreenSource source() {
-        return {.screen = {.name = L"made up", .area = Whole, .redraw = 1ms, .turn = {}, .adapter = {}, .output = {}},
+        return {.screen = {.name = L"made up", .area = where, .redraw = 1ms, .turn = {}, .adapter = {}, .output = {}},
                 .follow = [this](capture::Follower& follower) -> std::shared_ptr<void> {
                     const std::lock_guard lock(mutex_);
                     follower_ = &follower;
@@ -60,7 +60,7 @@ public:
                 colors_[time] = color;
                 if (follower_) {
                     const auto picture = std::make_shared<const capture::ScreenPicture>(
-                        capture::ScreenPicture{.texture = nullptr, .screen = Whole, .appeared = time});
+                        capture::ScreenPicture{.texture = nullptr, .screen = where, .appeared = time});
                     const std::vector<Rect> changed{picture->whole()};
                     follower_->take({.picture = picture, .pictureChanged = true, .changed = changed, .pointer = {}});
                 }
@@ -78,6 +78,7 @@ public:
         return follower_ != nullptr;
     }
 
+    Rect where = Whole;
     bool isThere = true;
 
 private:
