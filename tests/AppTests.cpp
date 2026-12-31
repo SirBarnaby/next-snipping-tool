@@ -2040,6 +2040,132 @@ void namesFolders() {
     CHECK(folderName(L"D:\\") == L"D:\\" && folderName(L"\\\\server\\share") == L"share" && folderName(L"").empty());
 }
 
+// ---- for someone new
+
+void welcomesSomeoneNew() {
+    const Place place(L"welcome");
+    {
+        Tested known(place);  // the app was there before it had any hints
+        CHECK(!known.app.welcome());
+        known.snip();
+        CHECK(known.app.card()->atRest.empty());
+        known.app.pressed(Button::Pin);
+        CHECK(known.app.pins().count() == 1 && !known.app.pins().hint());
+    }
+    Tested tested(place);
+    tested.app.startHintsOver();
+    CHECK(tested.app.welcome());
+    CHECK(tested.shown() == L"Press Win+Shift+S to take a snip / It's on the clipboard right away. [Take a snip] [Settings]");
+    CHECK(tested.app.card()->isFromApp && tested.app.card()->staysOpen && !tested.app.preview().picture() && tested.sounds == 0);
+    CHECK(!tested.app.preview().layout().appIcon.empty() && IsWindowVisible(tested.app.preview().window()));
+    tested.app.pressed(Button::TakeSnip);
+    CHECK(tested.opened == std::vector<std::wstring>{L"snip"} && tested.shown() == L"nothing");
+    CHECK(!tested.app.welcome());  // once
+
+    tested.app.startHintsOver();  // installed again
+    CHECK(tested.app.welcome());
+    tested.app.pressed(Button::Settings);
+    CHECK(tested.opened.back() == L"settings" && tested.shown() == L"nothing");
+
+    tested.app.startHintsOver();
+    CHECK(tested.app.welcome());
+    tested.app.cardClosed();
+    CHECK(tested.opened.size() == 2 && tested.shown() == L"nothing");
+
+    // Whoever knows the keys already just takes one, and its own card comes.
+    tested.app.startHintsOver();
+    CHECK(tested.app.welcome());
+    tested.snip();
+    CHECK(tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");
+    tested.app.cardClosed();
+    CHECK(tested.shown() == L"nothing");
+
+    SettingsStore window(place.places().registry);
+    Settings off;
+    off.hints = false;
+    window.save(off, {});
+    CHECK(tested.waitFor([&] { return !tested.app.settings().hints; }));
+    tested.app.startHintsOver();
+    CHECK(!tested.app.welcome() && tested.shown() == L"nothing");
+}
+
+void saysMoreAboutTheFirstSnip() {
+    constexpr wchar_t More[] = L"Copied. Point here to save, pin or draw.";
+    const Place place(L"first");
+    const auto atRest = [](const Tested& tested) { return tested.app.card() ? tested.app.card()->atRest : L"nothing"; };
+    {
+        Tested tested(place);
+        tested.app.startHintsOver();
+        (void)tested.app.snipTaken(std::make_shared<const Image>(40, 30), {0, 0, 40, 30}, true);
+        CHECK(atRest(tested).empty());  // another matter
+        (void)tested.app.snipTaken(std::make_shared<const Image>(40, 30), {0, 0, 40, 30}, false, true);
+        CHECK(atRest(tested).empty());  // after a finger its buttons are there
+        tested.app.chooseFolder(place.at(L"Receipts"));
+        tested.snip();
+        CHECK(atRest(tested).empty());  // it says where that one went
+        tested.app.pressed(Button::StopSaving);
+        tested.snip();
+        CHECK(atRest(tested).empty() && tested.shown().starts_with(L"Copied. Saving is off."));
+        // Too quick to be read, a few times over
+        for (int i = 0; i < Hints::Glimpses; ++i) {
+            tested.app.cardClosed();
+            tested.snip();
+            CHECK(atRest(tested) == More && tested.shown().starts_with(L"Copied "));
+        }
+        tested.app.cardClosed();
+        tested.snip();
+        CHECK(atRest(tested).empty());
+    }
+    {
+        Tested later(place);  // remembered
+        later.snip();
+        CHECK(atRest(later).empty());
+        later.app.startHintsOver();
+        later.snip();
+        CHECK(atRest(later) == More);
+        later.app.pressed(Button::Pin);  // found
+        CHECK(atRest(later).empty() && later.app.pins().hint() && later.shown().starts_with(L"Copied "));
+        // That was the first pin as well, and the second one needs no words.
+        const HWND hint = later.app.pins().hint()->window();
+        later.snip();
+        CHECK(atRest(later).empty());
+        later.app.pressed(Button::Pin);
+        CHECK(later.app.pins().count() == 2 && later.app.pins().hint()->window() == hint);
+    }
+    Tested read(place);
+    read.app.startHintsOver();
+    read.snip();
+    CHECK(atRest(read) == More);
+    Sleep(3000);  // time to read it
+    read.app.cardClosed();
+    read.snip();
+    CHECK(atRest(read).empty());
+}
+
+void offersAFolderAfterAFew() {
+    const Place place(L"several");
+    Tested tested(place);  // news for those who had the app before, too
+    for (int i = 0; i < Hints::InARow; ++i) {
+        CHECK(!tested.app.seriesUntil());
+        tested.snip();
+    }
+    CHECK(tested.app.seriesUntil() > now());
+    tested.app.hintShown(Hint::Folder, false);
+    CHECK(tested.app.seriesUntil().has_value());
+    tested.app.hintShown(Hint::Folder, true);
+    CHECK(!tested.app.seriesUntil());
+
+    tested.app.startHintsOver();
+    CHECK(tested.app.seriesUntil().has_value());
+    tested.app.chooseFolder(place.at(L"Receipts"));
+    tested.app.trayChosen({.what = TrayItem::Do::ClipboardOnly});
+    CHECK(!tested.app.seriesUntil());  // whoever has chosen one knows about them
+    for (int i = 0; i < Hints::InARow; ++i) {
+        tested.snip();
+    }
+    CHECK(!tested.app.seriesUntil());
+}
+
 }  // namespace
 
 int main() {
@@ -2100,5 +2226,8 @@ int main() {
     forgetsNoVersion();
     copiesWords();
     followsFileExplorer();
+    welcomesSomeoneNew();
+    saysMoreAboutTheFirstSnip();
+    offersAFolderAfterAFew();
     return test::checkResult();
 }
