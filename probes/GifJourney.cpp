@@ -552,6 +552,10 @@ struct Editor {
     [[nodiscard]] Rect picturePlace() const {
         return needed(journey.reader.find(window, UIA_ImageControlTypeId, L"Frame ", false), "the picture isn't there").place;
     }
+    [[nodiscard]] int zoom() const {
+        const auto part = journey.reader.find(window, UIA_ButtonControlTypeId, L"Zoom, ", false);
+        return part ? numberIn(part->name, 0) : 0;
+    }
 };
 
 // The photo slides along everywhere else, also in `beside`, so there the frames differ a lot.
@@ -650,11 +654,7 @@ void usesTheMenuAndAList(const Editor& editor) {
 
 // With the wheel, and back.
 void looksCloser(const Editor& editor) {
-    const auto zoom = [&] {
-        const auto part = editor.journey.reader.find(editor.window, UIA_ButtonControlTypeId, L"Zoom, ", false);
-        return part ? numberIn(part->name, 0) : 0;
-    };
-    const int before = zoom();
+    const int before = editor.zoom();
     glideTo(middleOf(editor.picturePlace()));
     key(VK_LCONTROL, true);
     for (int i = 0; i < 3; ++i) {
@@ -662,10 +662,10 @@ void looksCloser(const Editor& editor) {
         sleepFor(100);
     }
     key(VK_LCONTROL, false);
-    expect(waitUntil([&] { return zoom() > before; }, 3000), "Ctrl and the wheel zoom in");
+    expect(waitUntil([&] { return editor.zoom() > before; }, 3000), "Ctrl and the wheel zoom in");
     editor.journey.picture(L"zoomed in");
     tapWith({VK_LCONTROL}, '0');
-    expect(waitUntil([&] { return zoom() == before; }, 3000), "Ctrl+0 shows all of it again");
+    expect(waitUntil([&] { return editor.zoom() == before; }, 3000), "Ctrl+0 shows all of it again");
 }
 
 // Beside the first file, which stays as it is.
@@ -1189,8 +1189,13 @@ void hidesThePointer(Journey& journey) {
     }
     Editor editor(journey);
     editor.click(L"Blur part of the picture");
-    const Rect place = editor.picturePlace();  // it can be too wide to show at its real size
-    drag({place.left - 8, place.top + hidden.top * place.height() / Height}, {place.right + 8, place.bottom + 8});
+    // Too wide to show at its real size, it is shown smaller. Its place is that of all the gray around it.
+    const Point middle = middleOf(editor.picturePlace());
+    const int shown = editor.zoom();
+    const auto on = [&](int x, int y) { return Point{middle.x + (x - ClipWidth / 2) * shown / 100, middle.y + (y - Height / 2) * shown / 100}; };
+    const Point corner = on(0, hidden.top);
+    const Point opposite = on(ClipWidth, Height);
+    drag({corner.x - 8, corner.y}, {opposite.x + 8, opposite.y + 8});
     editor.click(L"Choose");
     journey.picture(L"the pointer hidden");
     const std::uintmax_t before = fs::file_size(file);
