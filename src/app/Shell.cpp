@@ -196,7 +196,7 @@ void hangOnPointer(IDataObject& data, const Image& shown) {
     if (!bitmap.handle) {
         return;
     }
-    const Image picture = multipliedByAlpha(withEdge(shown, look::pin::GrayBorder.red));
+    const Image picture = withEdge(shown, look::pin::GrayBorder.red);  // Windows itself multiplies its alpha in
     std::memcpy(bitmap.pixels, picture.pixels().data(), picture.pixels().size());
     (void)helper->SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT);  // "Copy to Documents" beside it
     SHDRAGIMAGE how{.sizeDragImage = {width, height}, .ptOffset = {width / 2, height}, .hbmpDragImage = bitmap.handle.get(), .crColorKey = CLR_NONE};

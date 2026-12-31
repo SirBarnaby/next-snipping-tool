@@ -332,23 +332,41 @@ void leavesFromHowItLooks() {
 }
 
 void saysHowSoonItLeaves() {
-    Tested tested;
-    double slowest = 0;
-    double all = 0;
-    constexpr int Times = 10;
-    for (int i = 0; i < Times; ++i) {
-        tested.pins.add(White, Pins::Kind::Snip, std::make_shared<const Image>(plain(0xFFFFFF, 1600, 900)), {0, 0, 1600, 900}, L"Screenshot 1");
-        SendMessageW(tested.pins.find(White)->window(), WM_SETFOCUS, 0, 0);
-        test::handleMessages();
-        Sleep(100);  // the hand is slower than that
-        const Time before = now();
-        tested.pins.close(White);
-        const double ms = std::chrono::duration<double, std::milli>(now() - before).count();
-        all += ms;
-        slowest = std::max(slowest, ms);
-        CHECK(test::waitFor([&] { return tested.pins.leaving().count() == 0; }, test::handleMessages));
+    // One with a corner cut off, which its shadow follows
+    Image shaped = plain(0xFFFFFF, 1600, 900);
+    for (std::uint32_t y = 0; y < 300; ++y) {
+        std::ranges::fill(shaped.row(y).first(std::size_t{300 - y} * Image::BytesPerPixel), std::byte{0});
     }
-    std::printf("a pin of 1600 x 900 pixels begins to leave after %.1f ms, slowest %.1f\n", all / Times, slowest);
+    const auto solid = std::make_shared<const Image>(plain(0xFFFFFF, 1600, 900));
+    const auto freeform = std::make_shared<const Image>(std::move(shaped));
+    const auto time = [](const char* what, const std::shared_ptr<const Image>& picture, int zoomed) {
+        Tested tested;
+        double slowest = 0;
+        double all = 0;
+        constexpr int Times = 10;
+        for (int i = 0; i < Times; ++i) {
+            tested.pins.add(White, Pins::Kind::Snip, picture, {0, 0, 1600, 900}, L"Screenshot 1");
+            HWND const window = tested.pins.find(White)->window();
+            if (zoomed != 0) {
+                SendMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, zoomed * WHEEL_DELTA), 0);
+            }
+            SendMessageW(window, WM_SETFOCUS, 0, 0);
+            test::handleMessages();
+            Sleep(100);  // the hand is slower than that
+            const Time before = now();
+            tested.pins.close(White);
+            const double ms = std::chrono::duration<double, std::milli>(now() - before).count();
+            all += ms;
+            slowest = std::max(slowest, ms);
+            CHECK(test::waitFor([&] { return tested.pins.leaving().count() == 0; }, test::handleMessages));
+        }
+        std::printf("%s of 1600 x 900 pixels begins to leave after %.1f ms, slowest %.1f\n", what, all / Times, slowest);
+    };
+    time("a pin", solid, 0);
+    time("a larger one", solid, 2);
+    time("a smaller one", solid, -2);
+    time("a freeform one", freeform, 0);
+    time("a larger freeform one", freeform, 2);
 }
 
 }  // namespace

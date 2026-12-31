@@ -68,7 +68,7 @@ private:
         std::unique_ptr<ShownGif> gif;  // only for one, and it goes first
     };
 
-    void letLeave(Pin pin);
+    bool letLeave(Pin pin);  // false if nothing can move it, and then it is simply gone
 
     Doors doors_;
     bool isUnseen_;

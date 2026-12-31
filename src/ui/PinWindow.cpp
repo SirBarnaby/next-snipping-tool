@@ -8,6 +8,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <utility>
 #include <vector>
@@ -153,8 +154,11 @@ PinWindow::Seen PinWindow::seen() const {
     const Rect area = shape_.area();
     const Size size{area.width(), area.height()};
     auto picture = picture_;
-    if (!plays_ && size != Size{picture_->whole().width(), picture_->whole().height()}) {
-        // As it was drawn. The graphics chip would make another picture of it at this size.
+    constexpr std::int64_t MostToDraw = 2'000'000;  // pixels, about 30 ms
+    const bool isQuick = std::int64_t{size.width} * size.height <= MostToDraw;
+    if (!plays_ && isQuick && size != Size{picture_->whole().width(), picture_->whole().height()}) {
+        // As it was drawn. The graphics chip makes a slightly different picture of it at this size, which is still
+        // better than a large one that stands there for a while after it was closed.
         picture = std::make_shared<const Image>(drawImage(size, painter_.fonts(), [&](const Canvas& canvas, ID2D1RenderTarget& target) {
             paintPin(canvas, target, toBitmap(target, isWhole_ ? *picture_ : multipliedByAlpha(*picture_)).Get(), size, 0, {});
         }));

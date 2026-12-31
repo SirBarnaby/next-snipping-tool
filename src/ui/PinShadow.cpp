@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace snip::ui {
@@ -76,7 +77,7 @@ void PinShadow::draw(int width, int height, const std::shared_ptr<const Image>& 
         follow();
         return;
     }
-    const Image drawn = shadowOf(width, height, style, shape.get());
+    Image drawn = shadowOf(width, height, style, shape.get());
     SIZE size{static_cast<LONG>(drawn.width()), static_cast<LONG>(drawn.height())};
     const Bitmap bitmap(size.cx, size.cy);
     const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(nullptr));
@@ -95,6 +96,7 @@ void PinShadow::draw(int width, int height, const std::shared_ptr<const Image>& 
     style_ = style;
     drawn_ = {0, 0, width, height};
     shape_ = shape;
+    ofShape_ = shape ? std::move(drawn) : Image();
     follow();
 }
 

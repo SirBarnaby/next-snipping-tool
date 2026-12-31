@@ -42,13 +42,15 @@ void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture,
 
 void Pins::close(SnipNumber snip) {
     if (auto pin = pins_.extract(snip)) {
-        letLeave(std::move(pin.mapped()));
+        (void)letLeave(std::move(pin.mapped()));
     }
 }
 
 void Pins::closeAll() {
+    // Finding out that nothing can move one takes a moment, so the others don't try again and go with it.
+    bool canMove = true;
     for (auto& [snip, pin] : std::exchange(pins_, {})) {
-        letLeave(std::move(pin));
+        canMove = canMove && letLeave(std::move(pin));
     }
 }
 
@@ -57,14 +59,19 @@ void Pins::end() {
     leaving_.clear();
 }
 
-void Pins::letLeave(Pin pin) {
+bool Pins::letLeave(Pin pin) {
     pin.gif.reset();
-    if (look_.animations && !isOnAnotherDesktop(pin.window->window())) {
-        try {
-            leaving_.add(std::move(pin.window));
-        } catch (const std::exception&) {
-            // Nothing can move it, so it is simply gone.
-        }
+    if (!look_.animations) {
+        return false;
+    }
+    if (isOnAnotherDesktop(pin.window->window())) {
+        return true;
+    }
+    try {
+        leaving_.add(std::move(pin.window));
+        return true;
+    } catch (const std::exception&) {
+        return false;
     }
 }
 
