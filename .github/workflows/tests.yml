@@ -39,6 +39,9 @@ on:
       film:
         description: A commit whose card is filmed at the edge between two screens
         default: ""
+      looked:
+        description: The journeys for looks
+        default: '[{"program": "LooksJourney", "app": "SnippingInPictures", "probes": "probes/"}, {"program": "SnipJourney", "app": "Snipping", "probes": ""}]'
       trace:
         description: A commit of which one test runs under a debugger, with the place where it ends
         default: ""
@@ -416,9 +419,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {program: LooksJourney, app: SnippingInPictures, probes: 'probes\'}
-          - {program: SnipJourney, app: Snipping, probes: ''}
+        include: ${{ fromJSON(inputs.looked) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
