@@ -45,6 +45,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -467,14 +468,36 @@ int numberIn(const std::wstring& words, std::size_t which) {
     return which < numbers.size() ? numbers[which] : -1;
 }
 
+int pressAfterMs = 0;  // since the card came back, if that is to be tried
+
+// On Edit, that long after the card has come back.
+void pressInTime(const Journey& journey) {
+    HWND const card = journey.window(L"SnippingPreview", "the card is gone");
+    const Time came = snip::now();
+    const auto part = needed(journey.reader.find(card, UIA_ButtonControlTypeId, L"Edit"), "there is no Edit");
+    const Point at = middleOf(part.place);
+    while (snip::now() - came < std::chrono::milliseconds(pressAfterMs)) {
+        moveTo(at);
+        sleepFor(1);
+    }
+    snip::tryTrace("journey: presses after", pressAfterMs, std::chrono::duration_cast<std::chrono::milliseconds>(snip::now() - came).count());
+    sendMouse(MOUSEEVENTF_LEFTDOWN);
+    sleepFor(60);
+    sendMouse(MOUSEEVENTF_LEFTUP);
+}
+
 struct Editor {
     Journey& journey;
     HWND window;
 
     // From the card of the GIF that was just saved.
     explicit Editor(Journey& of) : journey(of), window(nullptr) {
-        journey.click(journey.window(L"SnippingPreview", "the card is gone"), L"Edit");
-        window = journey.window(L"SnippingControls", "the editor doesn't open", 15000);
+        if (pressAfterMs > 0) {
+            pressInTime(journey);
+        } else {
+            journey.click(journey.window(L"SnippingPreview", "the card is gone"), L"Edit");
+        }
+        window = journey.window(L"SnippingControls", "the editor doesn't open", pressAfterMs > 0 ? 4000 : 15000);
         journey.putClip(HWND_BOTTOM);
         waitUntil([this] { return count() > 0; });
         sleepFor(500);
@@ -1229,12 +1252,16 @@ void editsOverAndOver(Journey& journey) {
     int openings = 0;
     int failed = 0;
     const Time end = snip::now() + 17min;
-    while (snip::now() < end && failed < 12) {
+    std::map<int, std::pair<int, int>> byDelay;
+    int tries = 0;
+    while (snip::now() < end) {
         std::uint64_t closed = GetTickCount64();
         try {
             const fs::path file = journey.recordShortly({clip.left, clip.top, clip.left + 300, clip.top + 200});
             for (int i = 0; i < 12; ++i) {
                 snip::tryTrace("journey: wants the editor", i);
+                pressAfterMs = i == 0 ? 0 : 380 + (tries++ * 70) % 270;  // each of 27 delays in turn
+                ++byDelay[pressAfterMs].first;
                 const Editor editor(journey);
                 ++openings;
                 const int wanted = editor.count() + (i % 2 == 0 ? -1 : 1);
@@ -1266,9 +1293,11 @@ void editsOverAndOver(Journey& journey) {
             }
         } catch (const std::exception& error) {
             ++failed;
-            say("  AGAIN after %d openings: %s\n", openings, error.what());
-            const bool comesLate = waitUntil([] { return seenWindow(L"SnippingControls") != nullptr; }, 20000);
-            say("        within another 20 seconds it %s\n", comesLate ? "comes after all" : "doesn't come either");
+            ++byDelay[pressAfterMs].second;
+            say("  AGAIN with %d ms after %d openings: %s\n", pressAfterMs, openings, error.what());
+            pressAfterMs = 0;
+            const bool comesLate = waitUntil([] { return seenWindow(L"SnippingControls") != nullptr; }, 2000);
+            say("        within another 2 seconds it %s\n", comesLate ? "comes after all" : "doesn't come either");
             if (!comesLate) {
                 try {
                     const Editor second(journey);
@@ -1277,9 +1306,28 @@ void editsOverAndOver(Journey& journey) {
                     say("        and after a second click: %s\n", again.what());
                 }
             }
-            tellTrace(closed);
+            if (failed < 6) {
+                tellTrace(closed);
+            }
         }
         journey.step("the next one", [] {});
+    }
+    for (const auto& [delay, counted] : byDelay) {
+        say("  pressed after %d ms: %d times, lost %d\n", delay, counted.first, counted.second);
+    }
+    std::map<std::string, int> leaves;
+    {
+        wchar_t folder[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, folder);
+        std::ifstream file(fs::path(folder) / L"snip-trace.txt");
+        for (std::string line; std::getline(file, line);) {
+            if (const auto where = line.find("card left"); where != std::string::npos) {
+                ++leaves[line.substr(where)];
+            }
+        }
+    }
+    for (const auto& [line, times] : leaves) {
+        say("  %d times: %s\n", times, line.c_str());
     }
     say("%d openings, %d of them failed\n", openings, failed);
     expect(failed == 0, "the editor opens every time");
