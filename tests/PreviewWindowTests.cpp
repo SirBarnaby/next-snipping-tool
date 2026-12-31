@@ -721,6 +721,40 @@ void showsAGif() {
     CHECK(colorAt(middle) == 0x202020);
 }
 
+// Close and play show it too when they are pointed at and held down, not only the buttons with an icon.
+void whateverCanBePressedShowsIt() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    WindowsLook look = readWindowsLook();
+    look.highContrast = false;
+    look.windows = look::Dark;
+    window.setLook(look, false);
+    window.show(seriesCard(), plain(0xFF202020, 364, 200), Snipped);
+    window.setGif(L"GIF, 3 seconds", true);
+    tested.point();
+    const auto blueAt = [&](Point at) { return test::pixelOf(test::drawnIn(window.window()), at.x, at.y) & 0xFF; };
+    const auto answers = [&](const Rect& place) {
+        const Point corner{place.left + 4, place.top + 4};
+        const Point middle = Tested::middle(place);
+        tested.point();
+        tested.send(WM_MOUSEMOVE, {2, window.layout().above.bottom + 2});
+        const auto usual = blueAt(corner);
+        tested.send(WM_MOUSEMOVE, middle);
+        const auto pointed = blueAt(corner);
+        tested.send(WM_LBUTTONDOWN, middle);
+        const auto held = blueAt(corner);
+        tested.send(WM_MOUSEMOVE, {2, window.layout().above.bottom + 2});  // off it, so nothing comes of it
+        const bool isUsual = blueAt(corner) == usual;
+        tested.send(WM_LBUTTONUP, {2, window.layout().above.bottom + 2});
+        return usual < pointed && pointed < held && isUsual;
+    };
+    CHECK(answers(window.layout().close) && answers(window.layout().play) && answers(window.layout().buttons[0].place));
+    CHECK(tested.heard.empty() && window.isVisible());
+    tested.click(Tested::middle(window.layout().play));
+    tested.click(Tested::middle(window.layout().close));
+    CHECK((tested.heard == std::vector<std::wstring>{L"play", L"closed"}));
+}
+
 // Only the picture and its label, until something points at it.
 void opensUnderThePointer() {
     Tested tested;
@@ -812,6 +846,7 @@ int main() {
     staysBelowWhatOpensOverIt();
     keepsClearOfTheRecordingBar();
     showsAGif();
+    whateverCanBePressedShowsIt();
     isNoOrdinaryWindow();
     hearsEachButtonOnce();
     hearsAQuickClick();

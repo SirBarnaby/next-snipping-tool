@@ -48,6 +48,31 @@ void paint(const Canvas& canvas, const look::DoubleOutline& outline, look::Color
 
 namespace {
 
+// A button that lies on the picture, so it is black and white too. Returns the color for what stands on it.
+look::Color paintPointedOnPicture(const Canvas& canvas, const Rect& place, std::size_t button, int lineWidth, const Colors& colors,
+                                  const Pointed& pointed) {
+    const bool isHeld = pointed.button == button && pointed.pressed;
+    if (isHighContrast(colors.palette)) {
+        paintPointed(canvas, place, button, lineWidth, colors, pointed);
+        return inkOn(false, isHeld, colors.palette);
+    }
+    if (pointed.button == button) {
+        canvas.fill(place, isHeld ? look::preview::PressedOnStrip : look::preview::PointedOnStrip);
+    }
+    return look::preview::OnStrip;
+}
+
+void paintPlay(const Canvas& canvas, const PreviewLayout& layout, const Colors& colors, const Pointed& pointed) {
+    if (layout.play.empty()) {
+        return;
+    }
+    const std::size_t number = layout.numberOfPlay();
+    const Canvas::Held held(canvas, layout.play, pointed.button == number && pointed.pressed);
+    canvas.fill(layout.play, isHighContrast(colors.palette) ? colors.palette.surface : look::preview::BehindPlay);
+    const look::Color ink = paintPointedOnPicture(canvas, layout.play, number, 2 * layout.line, colors, pointed);
+    canvas.icon(layout.play, look::icon::Play, layout.playIconSize, ink);
+}
+
 // Everything lies on the picture, so it is black and white whatever Windows looks like. In high contrast it has the
 // colors of that, and nothing shows through.
 void paintOnPicture(const Canvas& canvas, const PreviewLayout& layout, const Colors& colors, ID2D1Bitmap* snip, const Pointed& pointed) {
@@ -67,24 +92,23 @@ void paintOnPicture(const Canvas& canvas, const PreviewLayout& layout, const Col
         canvas.words(line.place, line.words, layout.fontSize, line.quiet && !isContrast ? look::preview::QuietOnStrip : ink);
     }
     if (!layout.close.empty()) {
-        canvas.icon(layout.close, look::icon::Close, layout.closeIconSize, ink);
+        const std::size_t number = layout.numberOfClose();
+        const Canvas::Held held(canvas, layout.close, pointed.button == number && pointed.pressed);
+        const look::Color color = paintPointedOnPicture(canvas, layout.close, number, 2 * layout.line, colors, pointed);
+        canvas.icon(layout.close, look::icon::Close, layout.closeIconSize, color);
     }
     for (std::size_t i = 0; i < layout.buttons.size(); ++i) {
         const auto& button = layout.buttons[i];
-        const bool isHeld = pointed.button == i && pointed.pressed;
-        if (isContrast) {
-            paintEdge(canvas, button.place, layout.fontSize, colors);
-            paintPointed(canvas, button.place, i, 2 * layout.line, colors, pointed);
-        } else if (pointed.button == i) {
-            canvas.fill(button.place, isHeld ? look::preview::PressedOnStrip : look::preview::PointedOnStrip);
-        }
-        const look::Color color = isContrast ? inkOn(false, isHeld, palette) : ink;
+        const Canvas::Held held(canvas, button.place, pointed.button == i && pointed.pressed);
+        paintEdge(canvas, button.place, layout.fontSize, colors);
+        const look::Color color = paintPointedOnPicture(canvas, button.place, i, 2 * layout.line, colors, pointed);
         if (button.glyph != 0) {
             canvas.icon(button.icon, button.glyph, layout.buttonIconSize, color);
         } else {
             canvas.words(button.place, button.words, layout.fontSize, color, Align::Center);
         }
     }
+    paintPlay(canvas, layout, colors, pointed);
     // Or it would run into a wallpaper of the same color.
     canvas.frame(wholeOf(layout.size), layout.line, palette.panelEdge);
     paintEdge(canvas, wholeOf(layout.size), layout.fontSize, colors);
@@ -104,8 +128,11 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
     for (const PreviewLayout::Words& line : layout.lines) {
         canvas.words(line.place, line.words, layout.fontSize, line.quiet ? palette.quietText : palette.text);
     }
-    canvas.icon(layout.close, look::icon::Close, layout.closeIconSize, palette.quietText);
+    // This one only gets brighter, as on Windows' own notification.
+    canvas.icon(layout.close, look::icon::Close, layout.closeIconSize,
+                pointed.button == layout.numberOfClose() ? palette.text : palette.quietText);
     canvas.picture(layout.picture, snip);
+    paintPlay(canvas, layout, colors, pointed);
     for (std::size_t i = 0; i < layout.buttons.size(); ++i) {
         const auto& button = layout.buttons[i];
         const Canvas::Held held(canvas, button.place, pointed.button == i && pointed.pressed);

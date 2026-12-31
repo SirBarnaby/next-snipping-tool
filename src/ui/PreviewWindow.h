@@ -133,7 +133,7 @@ private:
     bool isPointedAt_ = false;
     bool isHeld_ = false;
     std::wstring gifName_;  // empty for a snip
-    Rect play_;             // empty if there is nothing to play
+    bool standsStill_ = false;  // and can be played
     unsigned dpi_ = 96;
     std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;
@@ -147,8 +147,6 @@ private:
     Redraws eachRedraw_;  // on that way
     SwayWindow sway_;
     Pointed pointed_;
-    bool isOnClose_ = false;
-    bool isOnPlay_ = false;
     std::optional<PreviewPress> press_;
     int pressedAt_ = 0;  // how far to the right of its place it was then
     std::optional<std::size_t> pressedButton_;
