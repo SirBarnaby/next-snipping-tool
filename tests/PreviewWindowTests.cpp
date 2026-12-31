@@ -555,17 +555,19 @@ void slidesInAndOut() {
         window.hide();
         handleMessages(50ms);
     }
-    // What changes on its way in shows too, also if nothing of it does yet, and it can turn back.
-    for (const auto wait : {0ms, 30ms}) {
+    // What changes on its way in shows too, also before any of it is to be seen.
+    for (const auto after : {0ms, 30ms}) {
         window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
-        if (wait > 0ms) {
-            handleMessages(wait);
+        if (after > 0ms) {
+            handleMessages(after);
         }
         window.setPicture(plain(0xFF20A040, 300, 200));
         CHECK(test::waitFor([&] { return left() == usual; }, test::handleMessages) && colorNow() == 0x20A040);
         window.hide();
-        handleMessages(50ms);
+        window.setSnipping(true);  // so that it goes at once
+        window.setSnipping(false);
     }
+    // And it can turn back.
     window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
     window.setSnipping(true);
     window.setSnipping(false);

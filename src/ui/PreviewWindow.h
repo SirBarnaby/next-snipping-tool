@@ -95,6 +95,7 @@ private:
     void setTips();
     void refresh();   // shows, hides and sets the timer as stay_ says
     void setTimer();  // no more than that
+    void drawAgain(const RECT* place = nullptr);  // soon, and only that part of it if given
     void paint();
     [[nodiscard]] bool draw(HDC device);
     void drawAtRest(float opacity);          // over all the rest
@@ -110,8 +111,6 @@ private:
     [[nodiscard]] bool isLeaving() const noexcept { return way_ && !stay_.isOpen(); }
     void moveTo(int offset);  // to the right of its place
     void cut(int offset);
-    [[nodiscard]] bool isCut() const noexcept;
-    void drawAnew(const RECT* part = nullptr);  // all of it, if none is given
     void fadeStrips();
     void endFade();  // wherever it was
     void close();
@@ -153,7 +152,7 @@ private:
     Rect place_;
     int edge_ = 0;  // of its screen at the right, or of the taskbar there
     Rect shown_;  // the part of it that isn't cut off
-    bool isStale_ = false;  // what is cut off looks as before, and has to be drawn when it shows
+    bool isStale_ = false;  // not all of it looks as it should, maybe only what is cut off
     Rect keepClearOf_;
 
     PreviewStay stay_;
