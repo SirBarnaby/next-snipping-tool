@@ -388,7 +388,12 @@ void savesOneElsewhere() {
     tested.picked = place.at(L"Client work");
     tested.app.pressed(Button::Move);
     CHECK(tested.waitFor([&] { return place.count(L"Client work") == 1 && place.count(L"Receipts") == 1; }));
-    CHECK(tested.waitForCard(L"Saved to Client work [Move to another folder] [Pin] [Draw]"));  // it knows a little later
+    tested.wanted = L"Open folder";
+    CHECK(tested.waitFor([&] {  // the app hears a little later where the file is now
+        tested.app.openMenu({});
+        return !tested.opened.empty() && tested.opened.back() == place.at(L"Client work").path;
+    }));
+    tested.wanted = L"Receipts";
     tested.app.pressed(Button::Move);  // back, out of the list
     CHECK(tested.waitFor([&] { return place.count(L"Client work") == 0 && place.count(L"Receipts") == 2; }));
     CHECK(!tested.app.card()->showsButtons);
