@@ -7,13 +7,15 @@ namespace snip {
 // Whether the mouse goes on to whatever lies behind a window, as if it weren't there. Between programs Windows does
 // that only for windows with both of these styles.
 inline void letMouseThrough(HWND window, bool isThrough) noexcept {
-    constexpr LONG_PTR Both = WS_EX_TRANSPARENT | WS_EX_LAYERED;
     const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
-    if (((style & Both) != 0) == isThrough) {
+    if (((style & WS_EX_TRANSPARENT) != 0) == isThrough) {
         return;
     }
-    SetWindowLongPtrW(window, GWL_EXSTYLE, isThrough ? style | Both : style & ~Both);
-    if (isThrough) {
+    // One for graphics::Composition has the second style only meanwhile. The others that need this have it for good.
+    const bool isBare = (style & WS_EX_NOREDIRECTIONBITMAP) != 0;
+    const LONG_PTR both = WS_EX_TRANSPARENT | (isBare ? WS_EX_LAYERED : 0);
+    SetWindowLongPtrW(window, GWL_EXSTYLE, isThrough ? style | both : style & ~both);
+    if (isThrough && isBare) {
         SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);  // a layered window isn't seen before that
     }
 }

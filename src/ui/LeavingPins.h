@@ -3,7 +3,6 @@
 #include "graphics/Composition.h"
 #include "ui/PinFace.h"
 #include "ui/PinWindow.h"
-#include "win/Clock.h"
 #include "win/Handle.h"
 #include "win/Redraws.h"
 
@@ -32,22 +31,24 @@ public:
 private:
     struct Leaving {
         Leaving(std::unique_ptr<PinWindow> closed, const graphics::Device& device, bool unseen);
+        void place();  // where the pin is
+        void go();
 
         std::unique_ptr<PinWindow> pin;  // until the picture is on the screen for certain
-        PinWindow::Seen seen;  // without the pictures, which are on the graphics chip then
+        PinWindow::Seen seen;            // without the pictures, which are on the graphics chip then
+        int margin;                      // around the pin's picture
         Owned<HWND, DestroyWindow> window;
         graphics::Composition all;
         graphics::Composition::Group group;
         graphics::Composition::Layer shadow;
-        graphics::Composition::Layer picture;
+        PinLayers layers;
         int redraws = 0;
-        Time goneAt{};
     };
     void redrawn();
-    static void go(Leaving& one);
 
     PinPainter& painter_;
     bool isUnseen_;
+    std::shared_ptr<graphics::DeviceAhead> chip_;  // while any of them is there
     std::vector<std::unique_ptr<Leaving>> leaving_;
     Redraws eachRedraw_;
 };

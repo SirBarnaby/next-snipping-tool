@@ -3,6 +3,8 @@
 #include <d3d11_4.h>
 
 #include <system_error>
+#include <thread>
+#include <utility>
 
 namespace snip::graphics {
 
@@ -17,28 +19,24 @@ Device createDevice(IDXGIAdapter* adapter) {
     return result;
 }
 
-void DeviceAhead::getReady() {
-    if (!device_ && !coming_.valid()) {
-        coming_ = std::async(std::launch::async, [] { return createDevice(); });
-    }
+void DeviceAhead::begin() {
+    std::packaged_task<Device()> making([] { return createDevice(); });
+    coming_ = making.get_future();
+    // On its own, so that nobody has to wait who no longer wants it.
+    std::thread(std::move(making)).detach();
 }
 
 const Device& DeviceAhead::get(std::optional<std::chrono::milliseconds> longest) {
-    getReady();
     if (!device_) {
+        if (!coming_.valid()) {
+            begin();  // it failed the last time
+        }
         if (longest && coming_.wait_for(*longest) != std::future_status::ready) {
             throw std::system_error(std::make_error_code(std::errc::timed_out));
         }
         device_ = coming_.get();
     }
     return *device_;
-}
-
-void DeviceAhead::forget() noexcept {
-    device_.reset();
-    if (coming_.valid() && coming_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        coming_ = {};
-    }
 }
 
 namespace {

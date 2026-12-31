@@ -49,6 +49,8 @@ struct Path {
         path.first.value = first.value == from && second.until > first.until ? value : first.value;
         return path;
     }
+    // Or there at once, if nothing is to move.
+    [[nodiscard]] constexpr Path onlyIf(bool moves) const noexcept { return moves ? *this : Path{to(), {Length{}, to()}}; }
     // In other units, such as pixels instead of parts of the way.
     [[nodiscard]] constexpr Path times(double factor) const noexcept {
         Path path = *this;
@@ -87,6 +89,9 @@ struct Piece {
     std::array<double, 4> factors{};
 };
 [[nodiscard]] std::vector<Piece> piecesOf(const Path& path);
+
+// Windows begins with its next redraw, so whatever it moves arrives a little later than its path says.
+inline constexpr Length UntilItBegins(50);
 
 inline constexpr Curve Slowing{0.1, 0.9, 0.2, 1};  // there almost at once, and then gently to its place
 inline constexpr Curve Gathering{1, 0, 0.45, 1};   // slow to start, for what leaves

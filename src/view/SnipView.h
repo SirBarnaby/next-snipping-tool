@@ -137,9 +137,9 @@ private:
     void prepare();
     void release();
     void start(Purpose purpose);
-    // What has become of it, which decides how it goes off the screen.
-    enum class End { GivenUp, Taken, TakenByHand, TakenWhole };
-    void hide(End end = End::GivenUp);
+    // How it goes off the screen, which depends on what was snipped.
+    enum class End { Usual, Area, WholeScreen };
+    void hide(End end = End::Usual);
     void leave(End end);
     void takeOff();
     void finish();
@@ -164,8 +164,6 @@ private:
     void pressed(std::size_t button);
     void sayWhereItIs() const;
     [[nodiscard]] ScreenLayers::Lines linesFor(unsigned dpi) const;
-    // The path, or only where it ends if nothing moves in Windows.
-    [[nodiscard]] motion::Path moving(const motion::Path& path) const { return known_.look.animations ? path : motion::staysAt(path.to()); }
     [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.apps, .accent = known_.look.accent, .shades = known_.look.shades}; }
 
     FindSights findSights_;

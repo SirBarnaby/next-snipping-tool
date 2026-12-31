@@ -90,7 +90,7 @@ void ScreenLayers::drawWindowsEdge(int percent) {
             }
         }
         layers_.setSmooth(windowsEdge_[i], false);
-        drawWhole(windowsEdge_[i], picture);
+        layers_.drawWhole(windowsEdge_[i], picture, false);
     }
 }
 
@@ -160,15 +160,6 @@ void ScreenLayers::setPicture(const capture::ScreenPicture* picture) {
     layers_.put(picture_, {});
 }
 
-void ScreenLayers::drawWhole(Layer& layer, const Image& picture) {
-    const int width = static_cast<int>(picture.width());
-    const int height = static_cast<int>(picture.height());
-    if (layer.width != width || layer.height != height) {
-        layers_.makeRoom(layer, width, height, false);
-    }
-    layers_.draw(layer, picture, {0, 0, width, height});
-}
-
 void ScreenLayers::place(Layer& layer, std::optional<Point> corner) {
     if (corner && !Rect{corner->x, corner->y, corner->x + layer.width, corner->y + layer.height}.intersected(screen_).empty()) {
         layers_.put(layer, {corner->x - screen_.left, corner->y - screen_.top});
@@ -180,7 +171,7 @@ void ScreenLayers::place(Layer& layer, std::optional<Point> corner) {
 void ScreenLayers::drawFreeform(const Image& part, Point corner) {
     if (!freeform_.shown) {
         // The line before is gone, and around the new one there is nothing.
-        drawWhole(freeform_, Image(static_cast<std::uint32_t>(screen_.width()), static_cast<std::uint32_t>(screen_.height())));
+        layers_.drawWhole(freeform_, Image(static_cast<std::uint32_t>(screen_.width()), static_cast<std::uint32_t>(screen_.height())), false);
         layers_.put(freeform_, {});
     }
     const Rect place{corner.x, corner.y, corner.x + static_cast<int>(part.width()), corner.y + static_cast<int>(part.height())};
@@ -194,7 +185,7 @@ void ScreenLayers::moveToolbar(const motion::Path& way, const motion::Path& opac
 
 void ScreenLayers::flash(const Rect& area, int width) {
     fill(flash_, flashColor_, area);
-    const auto edge = around(area, {area.left + width, area.top + width, area.right - width, area.bottom - width});
+    const auto edge = around(area, area.grown(-width));
     for (std::size_t i = 0; i < edge.size(); ++i) {
         fill(flashEdge_[i], flashColor_, edge[i]);
     }

@@ -1,6 +1,7 @@
 #include "ui/PinWindow.h"
 
 #include "theme/AccentLine.h"
+#include "ui/Sample.h"
 #include "win/HiddenWindow.h"
 
 #include <dwmapi.h>
@@ -150,9 +151,21 @@ void PinWindow::stopHearing() noexcept {
 
 PinWindow::Seen PinWindow::seen() const {
     const Rect area = shape_.area();
-    return {.place = area.grown(edge()),
-            .picture = drawnPin(painter_, *picture_, {area.width(), area.height()}, edge(), borderColor()),
+    const Size size{area.width(), area.height()};
+    auto picture = picture_;
+    if (!plays_ && size != Size{picture_->whole().width(), picture_->whole().height()}) {
+        // As it was drawn. The graphics chip would make another picture of it at this size.
+        picture = std::make_shared<const Image>(drawImage(size, painter_.fonts(), [&](const Canvas& canvas, ID2D1RenderTarget& target) {
+            paintPin(canvas, target, toBitmap(target, isWhole_ ? *picture_ : multipliedByAlpha(*picture_)).Get(), size, 0, {});
+        }));
+    } else if (!isWhole_) {
+        picture = std::make_shared<const Image>(multipliedByAlpha(*picture_));
+    }
+    return {.place = area,
+            .picture = std::move(picture),
             .shadow = shadow_ ? shadow_->picture() : Image{},
+            .edge = edge(),
+            .color = borderColor(),
             .aroundIt = shadow_ ? shadow_->margin() : 0,
             .opacity = shape_.opacity() / 100.0,
             .isSolid = isWhole_ && shape_.opacity() == 100};
@@ -266,10 +279,10 @@ LRESULT PinWindow::handle(UINT message, WPARAM wide, LPARAM data) {
     switch (message) {
         case WM_SETFOCUS:
             if (look_.animations) {
-                painter_.chip().getReady();  // whoever closes it does so with a click or a key
+                chip_ = painter_.chip();
             }
             return 0;
-        case WM_KILLFOCUS: painter_.chip().forget(); return 0;  // a pin may stay for days. Those that play have their own
+        case WM_KILLFOCUS: chip_.reset(); return 0;  // it may stay for days
         case WM_LBUTTONDOWN:
             SetFocus(window_);
             SetCapture(window_);

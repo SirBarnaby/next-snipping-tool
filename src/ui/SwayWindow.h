@@ -84,7 +84,7 @@ private:
 
     ShowCard showCard_;
     bool isUnseen_;
-    graphics::DeviceAhead device_;
+    std::optional<graphics::DeviceAhead> device_;  // while it may be pressed soon
     std::optional<Shown> shown_;
     CardSway sway_;
     Stage stage_ = Stage::Over;

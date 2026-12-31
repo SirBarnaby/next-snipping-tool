@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <set>
 #include <vector>
 
@@ -150,6 +152,20 @@ void staysStillIfWindowsDoes(const test::OwnFolder& folder) {
     CHECK(tested.shows(All));
 }
 
+// The line around it is one piece that lies under all of it.
+void showsNoLineThroughIt() {
+    Tested tested;
+    tested.pins.setFrame({.border = 3});
+    tested.pin();
+    const auto edge = [&] { return test::pixelOf(test::printed(tested.pins.find(Gif)->window()), 1, 20) & 0xFFFFFF; };
+    CHECK(tested.color() == 0x808080 && edge() == 0x0078D7);
+    SendMessageW(tested.pins.find(Gif)->window(), WM_MOUSEWHEEL, MAKEWPARAM(MK_CONTROL, static_cast<WORD>(-5 * WHEEL_DELTA)), 0);
+    const int opacity = tested.pins.find(Gif)->shape().opacity();
+    const std::uint32_t faded = tested.color();
+    CHECK(opacity < 100 && std::abs(static_cast<int>(faded & 0xFF) - 0x80 * opacity / 100) <= 1);
+    CHECK((faded & 0xFF) == (faded >> 8 & 0xFF) && (faded & 0xFF) == faded >> 16);
+}
+
 void saysWhatItCosts(const test::OwnFolder& folder) {
     const auto file = gifOf(folder / L"d.gif", {0x102030, 0x304050, 0x506070, 0x708090, 0x90A0B0}, 1920, 1080);
     Tested tested;
@@ -215,6 +231,7 @@ void leavesLikeAWindow() {
     CHECK(EqualRect(&place, &around));
     const auto style = GetWindowLongPtrW(picture, GWL_EXSTYLE);
     CHECK((style & WS_EX_TRANSPARENT) != 0 && (style & WS_EX_LAYERED) != 0 && (style & WS_EX_NOACTIVATE) != 0 && (style & WS_EX_TOOLWINDOW) != 0);
+    SetWindowLongPtrW(picture, GWL_EXSTYLE, style & ~static_cast<LONG_PTR>(WS_EX_LAYERED));  // or it can't be printed
     const Look first(picture);
     CHECK(first.light == 255 && first.width == 400);
     CHECK(test::waitFor([&] { return !IsWindow(window) && !IsWindow(shadow); }, test::handleMessages));
@@ -259,6 +276,46 @@ void leavesLikeAWindow() {
     CHECK(still.pins.leaving().count() == 0 && !IsWindow(gif));
 }
 
+// The picture that takes its place looks just like it, or there would be a jump.
+void leavesFromHowItLooks() {
+    Image page(200, 120);
+    for (std::uint32_t y = 0; y < page.height(); ++y) {
+        for (std::uint32_t x = 0; x < page.width(); ++x) {
+            const std::uint32_t pixel = 0xFF000000 | x << 16 | y * 2 << 8 | (x / 8 + y / 8) % 2 * 0xFF;
+            std::memcpy(&page.row(y)[std::size_t{x} * Image::BytesPerPixel], &pixel, sizeof pixel);
+        }
+    }
+    for (const int zoom : {0, 2, -2}) {
+        Tested tested;
+        tested.pins.setFrame({.border = 3});
+        tested.pins.add(White, Pins::Kind::Snip, std::make_shared<const Image>(page), {300, 200, 500, 320}, L"Screenshot 1");
+        HWND const window = tested.pins.find(White)->window();
+        SendMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(zoom * WHEEL_DELTA)), MAKELPARAM(400, 260));
+        CHECK(tested.pins.find(White)->shape().isRealSize() == (zoom == 0));
+        const Image before = test::printed(window);
+        RECT place{};
+        GetWindowRect(window, &place);
+        tested.pins.close(White);
+        HWND const picture = tested.pins.leaving().window(0);
+        SetWindowLongPtrW(picture, GWL_EXSTYLE, GetWindowLongPtrW(picture, GWL_EXSTYLE) & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+        const Image after = test::printed(picture);
+        RECT around{};
+        GetWindowRect(picture, &around);
+        int most = 0;
+        for (int y = 0; y < static_cast<int>(before.height()); ++y) {
+            for (int x = 0; x < static_cast<int>(before.width()); ++x) {
+                const std::uint32_t was = test::pixelOf(before, x, y);
+                const std::uint32_t is = test::pixelOf(after, x + place.left - around.left, y + place.top - around.top);
+                for (const int color : {0, 8, 16}) {
+                    most = std::max(most, std::abs(static_cast<int>(was >> color & 0xFF) - static_cast<int>(is >> color & 0xFF)));
+                }
+            }
+        }
+        std::printf("zoomed by %d, no color differs by more than %d as it starts to leave\n", zoom, most);
+        CHECK(most <= 3);
+    }
+}
+
 void saysHowSoonItLeaves() {
     Tested tested;
     double slowest = 0;
@@ -290,8 +347,10 @@ int main() {
         const test::OwnFolder folder;
         playsUntilItIsClicked(folder);
         staysStillIfWindowsDoes(folder);
+        showsNoLineThroughIt();
         saysWhatItCosts(folder);
         leavesLikeAWindow();
+        leavesFromHowItLooks();
         saysHowSoonItLeaves();
     }
     return test::checkResult();

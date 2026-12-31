@@ -39,10 +39,12 @@ public:
 
     // What there is to see of it, for whoever goes on showing it.
     struct Seen {
-        Rect place;  // on the desktop, with the line around it
-        Image picture;  // both with their alpha multiplied in
-        Image shadow;   // empty without one
-        int aroundIt = 0;  // the shadow, on each side
+        Rect place;  // on the desktop, without the line around it
+        std::shared_ptr<const Image> picture;  // both with their alpha multiplied in
+        Image shadow;                          // empty without one
+        int edge = 0;                          // the line, on each side
+        look::Color color;                     // of that
+        int aroundIt = 0;                      // the shadow, from the line on
         double opacity = 1;
         bool isSolid = true;  // nothing shows through it
     };
@@ -85,6 +87,7 @@ private:
     void placeWindow() const;
 
     PinPainter& painter_;
+    std::shared_ptr<graphics::DeviceAhead> chip_;  // while it has the keys, since it is closed with those or a click
     Events events_;
     std::shared_ptr<const Image> picture_;
     bool isWhole_ = true;  // nothing of it is see-through, so it gets a line around it

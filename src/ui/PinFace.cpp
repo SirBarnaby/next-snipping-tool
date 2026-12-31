@@ -9,8 +9,6 @@
 #include <d2d1_1.h>
 
 #include <algorithm>
-#include <cstring>
-#include <functional>
 #include <system_error>
 #include <utility>
 
@@ -27,9 +25,18 @@ ID2D1DCRenderTarget& PinPainter::target() {
     return *target_.Get();
 }
 
+std::shared_ptr<graphics::DeviceAhead> PinPainter::chip() {
+    auto chip = chip_.lock();
+    if (!chip) {
+        chip = std::make_shared<graphics::DeviceAhead>();
+        chip_ = chip;
+    }
+    return chip;
+}
+
 void PinPainter::makeAgain() noexcept {
     target_.Reset();
-    chip_.forget();
+    chip_.reset();
     ++round_;
 }
 
@@ -52,94 +59,69 @@ void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* pict
     }
 }
 
+void PinLayers::place(graphics::Composition& all, const Rect& inside, int edge, look::Color color) {
+    if (colorNow != color) {
+        surface = all.makeColor(color);
+        colorNow = color;
+    }
+    all.fill(line, surface.Get(), edge > 0 ? inside.grown(edge) : Rect{});
+    all.setSmooth(picture, inside.width() != picture.width);
+    all.put(picture, {inside.left, inside.top}, inside);
+}
+
+// ---- one that stays as it is
+
 namespace {
 
 BLENDFUNCTION blendOf(int opacity) {
     return {AC_SRC_OVER, 0, static_cast<BYTE>(opacity * 255 / 100), AC_SRC_ALPHA};
 }
 
-ComPtr<ID2D1Bitmap> forDrawing(PinPainter& painter, const Image& picture) {
-    return toBitmap(painter.target(), picture.isOpaque() ? picture : multipliedByAlpha(picture));
-}
-
-// A pin drawn into memory, from where Windows takes it for a layered window. `bring` is asked for the picture as
-// Direct2D has it.
-class InMemory {
-public:
-    InMemory(PinPainter& painter, Size size, int edge, look::Color color, const std::function<ID2D1Bitmap*()>& bring)
-        : size_{size.width + 2 * edge, size.height + 2 * edge}, bitmap_(size_.cx, size_.cy), device_(CreateCompatibleDC(nullptr)) {
-        if (!bitmap_.handle || !device_) {
-            throwLastError("memory for a pin");
-        }
-        before_ = SelectObject(device_.get(), bitmap_.handle.get());
-        const auto paint = [&] {
-            ID2D1Bitmap* const picture = bring();
-            ID2D1DCRenderTarget& target = painter.target();
-            const RECT whole{0, 0, size_.cx, size_.cy};
-            require(target.BindDC(device_.get(), &whole), "BindDC");
-            target.BeginDraw();
-            paintPin(Canvas(target, painter.fonts()), target, picture, size, edge, color);
-            require(target.EndDraw(), "EndDraw");
-        };
-        try {
-            paint();
-        } catch (const std::system_error&) {
-            painter.makeAgain();  // the graphics chip was reset meanwhile, which any of the steps can notice
-            paint();
-        }
-        GdiFlush();
-    }
-    ~InMemory() { SelectObject(device_.get(), before_); }
-    InMemory(const InMemory&) = delete;
-    InMemory& operator=(const InMemory&) = delete;
-
-    [[nodiscard]] HDC device() const noexcept { return device_.get(); }
-    [[nodiscard]] SIZE size() const noexcept { return size_; }
-    [[nodiscard]] const void* pixels() const noexcept { return bitmap_.pixels; }
-
-private:
-    SIZE size_;
-    Bitmap bitmap_;
-    Owned<HDC, DeleteDC> device_;
-    HGDIOBJ before_ = nullptr;
-};
-
 }  // namespace
-
-Image drawnPin(PinPainter& painter, const Image& picture, Size size, int edge, look::Color color) {
-    ComPtr<ID2D1Bitmap> bitmap;
-    const InMemory drawn(painter, size, edge, color, [&] {
-        bitmap = forDrawing(painter, picture);
-        return bitmap.Get();
-    });
-    Image result(static_cast<std::uint32_t>(drawn.size().cx), static_cast<std::uint32_t>(drawn.size().cy));
-    std::memcpy(result.pixels().data(), drawn.pixels(), result.pixels().size());
-    return result;
-}
-
-// ---- one that stays as it is
 
 void StillFace::setPicture(std::shared_ptr<const Image> picture) {
     picture_ = std::move(picture);
     bitmap_.Reset();
 }
 
-ID2D1Bitmap* StillFace::bringPicture() {
+void StillFace::bringPicture() {
     if (!bitmap_ || bitmapRound_ != painter_.round()) {
-        bitmap_ = forDrawing(painter_, *picture_);
+        bitmap_ = toBitmap(painter_.target(), picture_->isOpaque() ? *picture_ : multipliedByAlpha(*picture_));
         bitmapRound_ = painter_.round();
     }
-    return bitmap_.Get();
 }
 
 void StillFace::draw(const PinShape& shape, int edge, look::Color color) {
     const Rect area = shape.area();
-    const InMemory drawn(painter_, {area.width(), area.height()}, edge, color, [this] { return bringPicture(); });
+    SIZE size{area.width() + 2 * edge, area.height() + 2 * edge};
+    const Bitmap bitmap(size.cx, size.cy);
+    const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(nullptr));
+    if (!bitmap.handle || !memory) {
+        throwLastError("memory for a pin");
+    }
+    const HGDIOBJ before = SelectObject(memory.get(), bitmap.handle.get());
+    const auto paint = [&] {
+        bringPicture();
+        ID2D1DCRenderTarget& target = painter_.target();
+        const RECT whole{0, 0, size.cx, size.cy};
+        require(target.BindDC(memory.get(), &whole), "BindDC");
+        target.BeginDraw();
+        paintPin(Canvas(target, painter_.fonts()), target, bitmap_.Get(), {area.width(), area.height()}, edge, color);
+        require(target.EndDraw(), "EndDraw");
+    };
+    try {
+        paint();
+    } catch (const std::system_error&) {
+        painter_.makeAgain();  // the graphics chip was reset meanwhile, which any of the steps can notice
+        paint();
+    }
+    GdiFlush();
     POINT place{area.left - edge, area.top - edge};
-    SIZE size = drawn.size();
     POINT start{};
     BLENDFUNCTION blend = blendOf(shape.opacity());
-    if (!UpdateLayeredWindow(window_, nullptr, &place, &size, drawn.device(), &start, 0, &blend, ULW_ALPHA)) {
+    const BOOL worked = UpdateLayeredWindow(window_, nullptr, &place, &size, memory.get(), &start, 0, &blend, ULW_ALPHA);
+    SelectObject(memory.get(), before);
+    if (!worked) {
         throwLastError("UpdateLayeredWindow");
     }
 }
@@ -152,12 +134,8 @@ void StillFace::fade(const PinShape& shape) {
 
 // ---- one that plays
 
-PlayingFace::Layers::Layers(const graphics::Device& chip, HWND window)
-    : all(chip, window) {
-    all.add(picture);
-    for (auto& side : border) {
-        all.add(side);
-    }
+PlayingFace::Layers::Layers(std::shared_ptr<graphics::DeviceAhead> ahead, HWND window) : chip(std::move(ahead)), all(chip->get(), window) {
+    pin.addTo(all);
 }
 
 // The chip may have been reset, which any of the steps can notice. Then everything on it is made
@@ -170,7 +148,7 @@ void PlayingFace::onChip(Work work) {
         }
         if (!layers_ || round_ != painter_.round()) {
             layers_.reset();
-            layers_.emplace(painter_.chip().get(), window_);
+            layers_.emplace(painter_.chip(), window_);
             round_ = painter_.round();
             bringPicture();
             if (shape_) {
@@ -192,35 +170,16 @@ void PlayingFace::bringPicture() {
     if (!picture_) {
         return;
     }
-    const int width = static_cast<int>(picture_->width());
-    const int height = static_cast<int>(picture_->height());
-    auto& layer = layers_->picture;
-    if (layer.width != width || layer.height != height) {
+    if (picture_->whole() != Rect{0, 0, layers_->pin.picture.width, layers_->pin.picture.height}) {
         isOpaque_ = picture_->isOpaque();  // all pictures of a GIF are alike in that
-        layers_->all.makeRoom(layer, width, height, isOpaque_);
     }
-    if (isOpaque_) {
-        layers_->all.draw(layer, *picture_, {0, 0, width, height});
-    } else {
-        layers_->all.draw(layer, multipliedByAlpha(*picture_), {0, 0, width, height});
-    }
+    layers_->all.drawWhole(layers_->pin.picture, isOpaque_ ? *picture_ : multipliedByAlpha(*picture_), isOpaque_);
 }
 
 void PlayingFace::place() {
     const Rect area = shape_->area();
-    const Rect inside{edge_, edge_, edge_ + area.width(), edge_ + area.height()};
-    auto& all = layers_->all;
-    all.setSmooth(layers_->picture, area.width() != layers_->picture.width);
-    all.put(layers_->picture, {edge_, edge_}, inside);
-    if (layers_->colorNow != color_) {
-        layers_->color = all.makeColor(color_);
-        layers_->colorNow = color_;
-    }
-    const auto lines = edge_ > 0 ? look::outlineAround(inside, edge_) : look::Outline{};
-    for (std::size_t side = 0; side < lines.line.size(); ++side) {
-        all.fill(layers_->border[side], layers_->color.Get(), lines.line[side]);
-    }
-    all.setOpacity(shape_->opacity() / 100.0);
+    layers_->pin.place(layers_->all, {edge_, edge_, edge_ + area.width(), edge_ + area.height()}, edge_, color_);
+    layers_->all.setOpacity(shape_->opacity() / 100.0);
 }
 
 void PlayingFace::setPicture(std::shared_ptr<const Image> picture) {

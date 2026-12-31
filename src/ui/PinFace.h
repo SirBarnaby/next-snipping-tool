@@ -8,7 +8,6 @@
 
 #include <windows.h>
 
-#include <array>
 #include <memory>
 #include <optional>
 
@@ -19,7 +18,8 @@ class PinPainter {
 public:
     [[nodiscard]] ID2D1DCRenderTarget& target();
     [[nodiscard]] Fonts& fonts() noexcept { return fonts_; }
-    [[nodiscard]] graphics::DeviceAhead& chip() noexcept { return chip_; }  // for those that play, or leave
+    // For those that play, or may leave soon. They all have the same one, for as long as any of them holds it.
+    [[nodiscard]] std::shared_ptr<graphics::DeviceAhead> chip();
     // The graphics chip was reset, and everything on it is gone.
     void makeAgain() noexcept;
     // Changes with that. Pictures from before can't be used any more.
@@ -27,7 +27,7 @@ public:
 
 private:
     ComPtr<ID2D1DCRenderTarget> target_;
-    graphics::DeviceAhead chip_;
+    std::weak_ptr<graphics::DeviceAhead> chip_;
     Fonts fonts_;
     unsigned round_ = 1;
 };
@@ -62,7 +62,7 @@ public:
     void fade(const PinShape& shape) override;
 
 private:
-    [[nodiscard]] ID2D1Bitmap* bringPicture();
+    void bringPicture();
 
     PinPainter& painter_;
     HWND window_;
@@ -70,6 +70,23 @@ private:
     // The whole picture. It stays on the graphics chip, so that zooming only has to draw it.
     ComPtr<ID2D1Bitmap> bitmap_;
     unsigned bitmapRound_ = 0;
+};
+
+// A pin as the graphics chip puts it together: the picture, and what shows around it as a line.
+struct PinLayers {
+    // On top of what is there already, and maybe in a group.
+    template <typename... Group>
+    void addTo(graphics::Composition& all, const Group&... group) {
+        all.add(line, group...);
+        all.add(picture, group...);
+    }
+    // Once the picture is drawn
+    void place(graphics::Composition& all, const Rect& inside, int edge, look::Color color);
+
+    graphics::Composition::Layer line;
+    graphics::Composition::Layer picture;
+    graphics::Composition::Surface surface;  // for the line
+    std::optional<look::Color> colorNow;     // of that
 };
 
 // For one that changes many times a second. Only the new picture goes to the graphics chip, and
@@ -87,13 +104,11 @@ public:
 
 private:
     struct Layers {
-        Layers(const graphics::Device& chip, HWND window);
+        Layers(std::shared_ptr<graphics::DeviceAhead> ahead, HWND window);
 
+        std::shared_ptr<graphics::DeviceAhead> chip;
         graphics::Composition all;
-        graphics::Composition::Surface color;
-        std::optional<look::Color> colorNow;
-        graphics::Composition::Layer picture;
-        std::array<graphics::Composition::Layer, 4> border;
+        PinLayers pin;
     };
     template <typename Work>
     void onChip(Work work);
@@ -110,9 +125,6 @@ private:
     int edge_ = 0;
     look::Color color_;
 };
-
-// The same as any face shows it, in memory and with its alpha multiplied in. `edge` is part of its size.
-[[nodiscard]] Image drawnPin(PinPainter& painter, const Image& picture, Size size, int edge, look::Color color);
 
 // What a pin looks like: the picture at this size with the line around it, or nothing around a
 // freeform one.

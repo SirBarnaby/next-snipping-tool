@@ -73,7 +73,7 @@ snip_bring_checker(SnippingInPictures)
 snip_add_probe(SnipJourney snip_files snip_link snip_settings dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
 
 # Only while the motion is being built.
-snip_add_probe(MotionFilm snip_files snip_link snip_settings d3d11 dwmapi dxgi gdi32 ole32 oleaut32 shell32 uiautomationcore uxtheme windowscodecs)
+snip_add_probe(MotionFilm snip_files snip_link snip_settings snip_ui d3d11 dcomp dwmapi dxgi gdi32 ole32 oleaut32 shell32 uiautomationcore uxtheme windowscodecs)
 
 # A series into a folder, with everything that can come between.
 snip_add_probe(SeriesJourney snip_files snip_link dwmapi gdi32 ole32 oleaut32 shell32 uiautomationcore windowscodecs)
