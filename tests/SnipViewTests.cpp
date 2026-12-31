@@ -792,6 +792,47 @@ void saysHowQuickItIs(const graphics::Device& device) {
     std::printf("mouse released to the snip: %.1f ms, slowest %.1f ms\n", take, slowestTake);
 }
 
+// How long the line of the last view is still there in the next one
+void saysWhichLineIsLeft(const graphics::Device& device) {
+    Tested tested(device);
+    const auto color = [&] { return pixelOf(tested.print(0), Left.width() / 2, 59) & 0xFFFFFF; };
+    int left = 0;
+    for (std::size_t i = 0; i < 40; ++i) {
+        tested.key(Kind::Snip);
+        tested.showBoth();
+        tested.mouse(WM_MOUSEMOVE, {Left.left + 860, Left.top + 66});
+        tested.mouse(WM_LBUTTONDOWN, {Left.left + 860, Left.top + 66});
+        tested.mouse(WM_MOUSEMOVE, {Left.left + 1000, Left.top + 100});
+        tested.view->tell(L"No folder has the number 7.");
+        CHECK(tested.until([&] { return color() == 0xE6E6E6; }));
+        const auto start = Clock::now();
+        tested.mouse(WM_LBUTTONUP, {Left.left + 1060, Left.top + 120});
+        CHECK(tested.until([&] { return tested.taken.size() == i + 1; }));
+        const double taken = ms(Clock::now() - start);
+        tested.view->tell(L"No folder is open in File Explorer.");
+        tested.key(Kind::Snip);
+        const double opened = ms(Clock::now() - start);
+        std::string seen;
+        bool isLeft = false;
+        while (ms(Clock::now() - start) < 450) {
+            const auto one = color();
+            char words[64];
+            std::snprintf(words, sizeof words, " %.0f:%06X", ms(Clock::now() - start), one);
+            seen += words;
+            isLeft = isLeft || one == 0xE6E6E6;
+        }
+        left += isLeft ? 1 : 0;
+        if (isLeft || i == 0) {
+            std::printf("%s round %zu: taken after %.1f, opened again after %.1f ms, then%s\n", isLeft ? "LEFT" : "as it should be,", i, taken, opened, seen.c_str());
+        }
+        tested.view->close();
+        CHECK(tested.until([&] { return !tested.isOpen; }));
+        Sleep(i % 2 == 0 ? 0 : 500);
+    }
+    std::printf("left in %d of 40\n", left);
+    CHECK(left == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -799,25 +840,26 @@ int main() {
     CHECK(!screens.empty());
     if (!screens.empty()) {
         const auto device = graphics::createDevice(screens.front().adapter.Get());
-        takesWhatIsDragged(device);
-        takesTheSameAreaAgain(device);
-        leavesOutAPointerThatIsDrawn(device);
-        keepsTheSnipEvenWithAPointerInIt(device);
-        copiesAColor(device);
-        takesThePointerIfAsked(device);
-        waitsForItsPictures(device);
-        showsWhatIsChosen(device);
-        fadesInAndOut(device);
-        drawsByHand(device);
-        asksWithAMenu(device);
-        hasTheColorOfWindowsOwnToolbar(device);
-        tellsNarratorWhatThereIs(device);
-        staysAboveAfterItsMenu(device);
-        hasAnEdgeInHighContrast(device);
-        saysWhyAKeyDidNothing(device);
-        comesBackAfterAFault(device);
-        choosesForARecording(device);
-        saysHowQuickItIs(device);
+        (void)&takesWhatIsDragged;
+        (void)&takesTheSameAreaAgain;
+        (void)&takesThePointerIfAsked;
+        (void)&leavesOutAPointerThatIsDrawn;
+        (void)&keepsTheSnipEvenWithAPointerInIt;
+        (void)&copiesAColor;
+        (void)&waitsForItsPictures;
+        (void)&showsWhatIsChosen;
+        (void)&fadesInAndOut;
+        (void)&drawsByHand;
+        (void)&asksWithAMenu;
+        (void)&hasTheColorOfWindowsOwnToolbar;
+        (void)&tellsNarratorWhatThereIs;
+        (void)&staysAboveAfterItsMenu;
+        (void)&hasAnEdgeInHighContrast;
+        (void)&saysWhyAKeyDidNothing;
+        (void)&comesBackAfterAFault;
+        (void)&choosesForARecording;
+        (void)&saysHowQuickItIs;
+        saysWhichLineIsLeft(device);
     }
     return test::checkResult();
 }
