@@ -1,12 +1,12 @@
-# State on 28 December 2026
+# State on 30 December 2026
 
-"The Next Snipping Tool" is out, and this is version 1.0.2. `.\Build.ps1` builds it and runs 94 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+"The Next Snipping Tool" is out, and this is version 1.1.0. `.\Build.ps1` builds it and runs 94 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
 A snip from Win+Shift+S to the file, with its preview, clipboard, folders, drawing and pins, and a GIF from Win+Shift+G to its editor. The settings window, start at sign-in and "Save snips here" in File Explorer. All of it was tested without anything on the screen. The journeys in `probes` do all of it with a real mouse and keyboard on a machine of GitHub's. Nobody has used it by hand yet.
 
-Since 1.0.2, and in no version yet:
+New in 1.1.0:
 
 - A folder that is picked in a menu gets a number and stays there after "Clipboard only".
 - The toolbar is 48 pixels high in every look and has a button for the settings. While snips are only copied, its button for folders is just the icon.
