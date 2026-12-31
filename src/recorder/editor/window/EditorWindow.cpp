@@ -1,5 +1,6 @@
 #include "recorder/editor/window/EditorWindow.h"
 
+#include "controls/ArrowKeys.h"
 #include "core/FileNames.h"
 #include "recorder/Background.h"
 #include "recorder/DecimalPoint.h"
@@ -33,31 +34,12 @@ constexpr std::size_t MostThreads = 8;
 constexpr auto BeforeProgress = 500ms;  // nobody has to read about what is over at once
 constexpr auto CopiedShows = 2s;
 constexpr double KeyMoves = 48;  // the picture, with an arrow key
-constexpr int FarNudge = 10;     // of what was put on it, with Shift
 
 // The parts of the window that F6 goes through.
 constexpr const wchar_t* Regions[] = {L"CommandRow", L"OptionsRow", L"ToolsPlace", L"PicturePlace", L"Panel", L"PlayingRow", L"StripRow", L"StatusRow"};
 
 winrt::Windows::Foundation::TimeSpan asTimeSpan(std::chrono::nanoseconds time) {
     return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(time);
-}
-
-bool isArrow(VirtualKey key) { return key >= VirtualKey::Left && key <= VirtualKey::Down; }
-
-struct Direction {
-    int right = 0;
-    int down = 0;
-};
-
-// Nowhere for any other key.
-Direction directionOf(VirtualKey key) {
-    switch (key) {
-        case VirtualKey::Left: return {.right = -1};
-        case VirtualKey::Right: return {.right = 1};
-        case VirtualKey::Up: return {.down = -1};
-        case VirtualKey::Down: return {.down = 1};
-        default: return {};
-    }
 }
 
 }  // namespace
@@ -405,7 +387,7 @@ bool EditorWindow::press(VirtualKey key, bool ctrl, bool shift) {
         if (key == VirtualKey::Enter || key == VirtualKey::Escape) {
             return endWhatIsBegun(key == VirtualKey::Enter);
         }
-        if (isArrow(key)) {
+        if (controls::isArrow(key)) {
             return !at.try_as<xaml::Controls::Primitives::ButtonBase>() && pressArrow(key, shift);  // else to the next button
         }
         if (shift && (key == VirtualKey::Home || key == VirtualKey::End)) {
@@ -453,11 +435,11 @@ bool EditorWindow::pressForMarks(VirtualKey key, bool shift) {
         change([&] { hand.writeInChosen(); });
         return hand.writing() != nullptr;
     }
-    if (!isArrow(key)) {
+    if (!controls::isArrow(key)) {
         return false;
     }
-    const auto [right, down] = directionOf(key);
-    const int by = shift ? FarNudge : 1;
+    const auto [right, down] = controls::directionOf(key);
+    const int by = shift ? marks::FarNudge : 1;
     change([&] { hand.nudge(right * by, down * by); });
     return true;
 }
@@ -498,7 +480,7 @@ bool EditorWindow::endWhatIsBegun(bool counts) {
 
 // The end of the strip that has the focus, the frame for cropping, the picture, or on to the next frame.
 bool EditorWindow::pressArrow(VirtualKey key, bool shift) {
-    const auto [right, down] = directionOf(key);
+    const auto [right, down] = controls::directionOf(key);
     if (right != 0 && strip_.moveEnd(right)) {
         return true;
     }

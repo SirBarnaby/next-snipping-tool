@@ -22,6 +22,8 @@ inline constexpr std::size_t Tools = 9;
 // The same mark in another look. A line by hand gets a tip of another size.
 [[nodiscard]] Mark restyled(Mark mark, const Style& style);
 
+inline constexpr int FarNudge = 10;  // with an arrow key and Shift, instead of one pixel
+
 // What a person does with marks: makes them, chooses them, drags them, writes. A window shows it, and the
 // picture with its history belongs to somebody else again.
 class MarkHand {

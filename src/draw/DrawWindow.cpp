@@ -1,5 +1,6 @@
 #include "draw/DrawWindow.h"
 
+#include "controls/ArrowKeys.h"
 #include "controls/Parts.h"
 #include "core/FileNames.h"
 #include "draw/Markup.h"
@@ -37,7 +38,6 @@ using xaml::Controls::InkToolbarTool;
 constexpr double GripReach = 12;  // on the screen, whatever the zoom
 constexpr double Margin = 24;    // around the snip
 constexpr int WordsAtFirst = 24;  // their size, at 100%
-constexpr int FarNudge = 10;     // with Shift
 // So many redraws later the picture is sure to be on the screen.
 constexpr int RedrawsToDry = 3;
 
@@ -345,20 +345,16 @@ bool DrawWindow::press(VirtualKey key, bool ctrl, bool shift) {
     if (!cropping_) {
         return pressForMarks(key, shift);
     }
-    // The arrow keys move the frame, and with Shift its lower right corner.
-    const auto drag = [&](int right, int down) {
+    if (key == VirtualKey::Enter || key == VirtualKey::Escape) {
+        run(key == VirtualKey::Enter ? Command::Done : Command::Cancel);
+        return true;
+    }
+    if (controls::isArrow(key)) {  // they move the frame, and with Shift its lower right corner
+        const auto [right, down] = controls::directionOf(key);
         dragCrop(shift ? CropGrip::BottomRight : CropGrip::Whole, right, down);
         return true;
-    };
-    switch (key) {
-        case VirtualKey::Enter: run(Command::Done); return true;
-        case VirtualKey::Escape: run(Command::Cancel); return true;
-        case VirtualKey::Left: return drag(-1, 0);
-        case VirtualKey::Right: return drag(1, 0);
-        case VirtualKey::Up: return drag(0, -1);
-        case VirtualKey::Down: return drag(0, 1);
-        default: return false;
     }
+    return false;
 }
 
 bool DrawWindow::pressForMarks(VirtualKey key, bool shift) {
@@ -391,24 +387,17 @@ bool DrawWindow::pressForMarks(VirtualKey key, bool shift) {
     if (hand_.chosen().empty()) {
         return false;
     }
-    const auto nudge = [&](int right, int down) {
-        const int by = shift ? FarNudge : 1;
+    if (key == VirtualKey::Enter && hand_.writeInChosen()) {
+        beginWriting();
+        return true;
+    }
+    if (controls::isArrow(key)) {
+        const auto [right, down] = controls::directionOf(key);
+        const int by = shift ? marks::FarNudge : 1;
         hand_.nudge(right * by, down * by);
         return true;
-    };
-    switch (key) {
-        case VirtualKey::Left: return nudge(-1, 0);
-        case VirtualKey::Right: return nudge(1, 0);
-        case VirtualKey::Up: return nudge(0, -1);
-        case VirtualKey::Down: return nudge(0, 1);
-        case VirtualKey::Enter:
-            if (!hand_.writeInChosen()) {
-                return false;
-            }
-            beginWriting();
-            return true;
-        default: return false;
     }
+    return false;
 }
 
 void DrawWindow::step(const std::function<void()>& change) {
