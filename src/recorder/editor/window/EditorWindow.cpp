@@ -74,7 +74,8 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
                          goOn();
                      });
                  },
-             .offer = setup.offer},
+             .offer = setup.offer,
+             .hasFolder = setup.doors.hasFolder},
             gif_, app, *this),
       // Not from inside the question, since Windows' own window for files can open now.
       question_(window_, std::wstring(text(Text::SaveChangesQuestion)),
@@ -293,7 +294,7 @@ void EditorWindow::save(Command command) {
         goOn();
     };
     // Not from inside the click or the key, if Windows' own window for files can open now.
-    const bool asks = command == Command::SaveAs || (command == Command::Save && life_.place().empty());
+    const bool asks = command == Command::SaveAs || (command == Command::Save && life_.asksForPlace());
     if (asks && !window_.isUnseen()) {
         inbox_.add(act);
     } else {

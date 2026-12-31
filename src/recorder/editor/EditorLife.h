@@ -74,6 +74,8 @@ public:
     // Whether there is anything to save that isn't saved already, or on its way.
     [[nodiscard]] bool canSave() const;
     [[nodiscard]] bool isAsking() const noexcept { return state_ == State::Asking; }
+    // Whether save() has to ask where.
+    [[nodiscard]] bool asksForPlace() const { return !desk_.hasPlace(); }
     // Where the app has the GIF.
     [[nodiscard]] const std::wstring& place() const noexcept { return desk_.saved().place; }
 

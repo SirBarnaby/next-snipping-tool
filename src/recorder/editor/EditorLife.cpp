@@ -27,12 +27,12 @@ bool EditorLife::isSafe() const { return desk_.isSaving() ? desk_.isSaving(model
 bool EditorLife::canSave() const { return !isSafe() || (place().empty() && !desk_.isSaving()); }
 
 void EditorLife::save() {
-    if (desk_.hasPlace()) {
-        desk_.ask(Task::Save, model_.clip());
-        window_.tellAboutSaving();
-    } else {
+    if (asksForPlace()) {
         saveAs();
+        return;
     }
+    desk_.ask(Task::Save, model_.clip());
+    window_.tellAboutSaving();
 }
 
 void EditorLife::saveAs() { (void)saveSomewhere(); }
@@ -74,7 +74,7 @@ void EditorLife::answered(Answer answer) {
         return;
     }
     state_ = State::Shown;
-    if (answer == Answer::Cancel || (answer == Answer::Save && !desk_.hasPlace() && !saveSomewhere())) {
+    if (answer == Answer::Cancel || (answer == Answer::Save && asksForPlace() && !saveSomewhere())) {
         windowsWaits_ = false;
         return;
     }

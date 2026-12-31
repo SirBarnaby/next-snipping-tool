@@ -35,6 +35,7 @@ class EditorWindow final : private EditorLife::Window {
 public:
     // What it can't do by itself. `place` is where the GIF is, or empty.
     struct Doors {
+        std::function<bool()> hasFolder = {};  // for everything, see SaveDesk
         // Lets the person choose a file, over this window. Nothing if they thought better of it.
         std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place)> choosePlace;
         // Saves one frame as a picture where they want it, and says where that is.

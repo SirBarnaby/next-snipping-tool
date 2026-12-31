@@ -66,6 +66,9 @@ public:
         std::function<void(std::function<void()>)> later;
         // What the app gets with a GIF, so that Edit goes on from this clip the next time.
         std::function<Offer(const Clip& clip, std::uint64_t gifBytes, const std::vector<std::uint64_t>& frameBytes)> offer = {};
+        // Whether everything goes into a folder. A GIF without a file is only on its way there then, and the
+        // app knows where.
+        std::function<bool()> hasFolder = {};
     };
 
     // `tell` hears how it went. A save that failed can still succeed afterwards, when the app has
@@ -85,8 +88,8 @@ public:
 
     // Where the app has the GIF.
     [[nodiscard]] const link::Message::Saved& saved() const noexcept { return setup_.saved; }
-    // It has a file, or will have the one that was chosen.
-    [[nodiscard]] bool hasPlace() const noexcept { return !target_.empty() || !setup_.saved.place.empty(); }
+    // It has a file, or will have one without anybody being asked.
+    [[nodiscard]] bool hasPlace() const { return !target_.empty() || !setup_.saved.place.empty() || (setup_.hasFolder && setup_.hasFolder()); }
     [[nodiscard]] bool isBusy() const noexcept { return !jobs_.empty(); }
     // Whether that clip is on its way, and nothing newer that would be saved over it.
     [[nodiscard]] bool isSaving(const Clip& clip) const;

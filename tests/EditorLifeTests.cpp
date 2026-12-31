@@ -51,13 +51,14 @@ public:
 };
 
 struct Editor {
-    explicit Editor(const std::wstring& place = L"first.gif")
+    explicit Editor(const std::wstring& place = L"first.gif", bool hasFolder = false)
         : gif(clip, 777, [this] { return std::make_shared<Files::File>(files, ++files->made); }, threads, [] {}, 1ms),
           life(model,
                {.recording = 42,
                 .recorded = clip,
                 .saved = {.place = place, .stamp = 1},
-                .later = clock.later()},
+                .later = clock.later(),
+                .hasFolder = [hasFolder] { return hasFolder; }},
                gif, app, window) {}
 
     template <typename Holds>
@@ -139,6 +140,14 @@ void asksForAPlace() {
     CHECK(closed.untilSent(1) && closed.app.sent[0].target == L"chosen.gif");
     closed.hear(What::GifSaved);
     CHECK(closed.window.hasEnded && closed.app.sent.size() == 1);
+
+    // With a folder for everything it is still on its way there, and the app knows where.
+    Editor early(L"", true);
+    early.edit();
+    early.closeAndSave();
+    CHECK(early.window.placesBefore.empty() && early.untilSent(1) && early.app.sent[0].target.empty());
+    early.hear(What::GifSaved);
+    CHECK(early.window.hasEnded);
 }
 
 void savesHiddenAndEnds() {

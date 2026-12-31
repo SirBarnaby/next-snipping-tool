@@ -71,7 +71,8 @@ void savePicture(const std::wstring& file, const Image& picture) {
 }
 
 EditorWindow::Doors doorsOf(const app::Setup& setup) {
-    return {.choosePlace = [&setup](HWND owner, const std::wstring& place) { return choosePlace(setup, owner, FileKind::Gif, place, stemFor(place)); },
+    return {.hasFolder = [&setup] { return !SettingsStore(setup.places.registry).loadFolders().chosen.empty(); },
+            .choosePlace = [&setup](HWND owner, const std::wstring& place) { return choosePlace(setup, owner, FileKind::Gif, place, stemFor(place)); },
             .saveFrame = [&setup](HWND owner, const std::wstring& place, std::size_t frame, const Image& picture) {
                 const std::wstring stem = text(Text::FrameFile, {stemFor(place), std::to_wstring(frame + 1)});
                 std::optional<std::wstring> file = choosePlace(setup, owner, FileKind::Snip, place, stem);
