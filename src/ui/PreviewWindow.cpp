@@ -344,8 +344,13 @@ void PreviewWindow::setAway(bool away) {
 }
 
 void PreviewWindow::keepClearOf(const Rect& other) {
-    if (std::exchange(keepClearOf_, other) != other && stay_.isOpen()) {
-        layOut();
+    if (std::exchange(keepClearOf_, other) == other || !stay_.isOpen()) {
+        return;
+    }
+    const Rect before = place_;
+    const bool wasOpen = isOpen_;
+    layOut();
+    if (place_ != before || isOpen_ != wasOpen) {  // it hears of each step of that window, and mostly nothing changes here
         refresh();
     }
 }

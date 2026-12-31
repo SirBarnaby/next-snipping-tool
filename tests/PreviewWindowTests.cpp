@@ -805,6 +805,17 @@ void keepsClearOfTheRecordingBar() {
     CHECK(place().bottom < bar.top);
     tested.window.keepClearOf({});
     CHECK(place() == usual);
+
+    // The bar is dragged somewhere else while the card comes up, which doesn't hold it back.
+    tested.window.setSnipping(true);
+    tested.window.setSnipping(false);
+    BYTE alpha = 0;
+    for (int i = 0; i < 100 && alpha != 255; ++i) {
+        tested.window.keepClearOf({10 + i, 10, 200 + i, 50});
+        handleMessages(10ms);
+        GetLayeredWindowAttributes(tested.window.window(), nullptr, &alpha, nullptr);
+    }
+    CHECK(alpha == 255 && place() == usual);
 }
 
 void showsAGif() {
