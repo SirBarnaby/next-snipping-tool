@@ -118,14 +118,15 @@ void Canvas::icon(const Rect& place, wchar_t icon, int size, look::Color color) 
 }
 
 Canvas::Held::Held(const Canvas& canvas, const Rect& button, bool isHeld) : target_(canvas.target_) {
+    target_.GetTransform(&before_);
     if (isHeld) {
         const auto middle = D2D1::Point2F(static_cast<float>(button.left + button.right) / 2, static_cast<float>(button.top + button.bottom) / 2);
-        target_.SetTransform(D2D1::Matrix3x2F::Scale(look::HeldButton, look::HeldButton, middle));
+        target_.SetTransform(D2D1::Matrix3x2F::Scale(look::HeldButton, look::HeldButton, middle) * *D2D1::Matrix3x2F::ReinterpretBaseType(&before_));
     }
 }
 
 Canvas::Held::~Held() {
-    target_.SetTransform(D2D1::Matrix3x2F::Identity());
+    target_.SetTransform(before_);
 }
 
 void Canvas::write(const Rect& place, std::wstring_view words, IDWriteTextFormat* format, look::Color color) const {

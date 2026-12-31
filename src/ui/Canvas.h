@@ -62,6 +62,7 @@ public:
 
     private:
         ID2D1RenderTarget& target_;
+        D2D1_MATRIX_3X2_F before_{};
     };
 
 private:
