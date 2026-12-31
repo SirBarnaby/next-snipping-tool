@@ -10,6 +10,8 @@ namespace snip {
 // The window must have WS_EX_LAYERED, and SetLayeredWindowAttributes comes first. Others lose the
 // mark when they are hidden and leave a black area from then on, also when marked again (measured
 // on build 19045, see docs/stage0.md).
+//
+// Throws std::system_error if Windows still refuses after a fifth of a second.
 void keepOutOfPictures(HWND window);
 
 // The same for a window whose whole picture comes from the graphics chip. It needs no such style, and
