@@ -33,12 +33,14 @@ class Listener : public Follower {
 public:
     void take(const Frame& frame) noexcept override {
         const std::scoped_lock lock(mutex_);
+        const bool isWhole = frame.pictureChanged && std::ranges::any_of(frame.changed, [&](const Rect& area) {
+            return area == frame.picture->whole();
+        });
         if (!first_) {
             first_ = frame.picture;
-            firstIsWhole_ = frame.pictureChanged && std::ranges::any_of(frame.changed, [&](const Rect& area) {
-                return area == frame.picture->whole();
-            });
+            firstIsWhole_ = isWhole;
         }
+        wholes_ += isWhole ? 1 : 0;
         ++frames_;
         changed_.notify_all();
     }
@@ -61,6 +63,15 @@ public:
         const std::scoped_lock lock(mutex_);
         return firstIsWhole_;
     }
+    // How often all of the picture was called new.
+    [[nodiscard]] int wholes() {
+        const std::scoped_lock lock(mutex_);
+        return wholes_;
+    }
+    [[nodiscard]] bool waitForWhole(int before) {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, 5s, [&] { return wholes_ > before; });
+    }
     [[nodiscard]] int losses() {
         const std::scoped_lock lock(mutex_);
         return losses_;
@@ -72,6 +83,7 @@ private:
     std::shared_ptr<const ScreenPicture> first_;
     bool firstIsWhole_ = false;
     int frames_ = 0;
+    int wholes_ = 0;
     int losses_ = 0;
 };
 
@@ -103,6 +115,28 @@ void sharesOneScreen(ScreenCapture& capture, const snip::graphics::Device& devic
     CHECK(opaque);
     const Rect outside{0, 0, capture.screen().area.width() + 1, 10};
     CHECK(snip::test::throws<std::invalid_argument>([&] { (void)reader.read(*snip.first(), outside); }));
+}
+
+// Although nothing may move on the screen, and without telling anybody else.
+void showsItAllOnceMore(ScreenCapture& capture) {
+    Listener recording;
+    Listener snip;
+    const auto recordingFollows = capture.follow(recording);
+    const auto snipFollows = capture.follow(snip);
+    CHECK(recording.waitForNews() && snip.waitForNews());
+    if (!recording.first()) {
+        return;  // it said so before
+    }
+    int others = 0;
+    for (int i = 0; i < 5; ++i) {
+        const int before = recording.wholes();
+        const int beside = snip.wholes();
+        capture.lookAgain(recording);
+        CHECK(recording.waitForWhole(before));
+        others += snip.wholes() - beside;
+    }
+    CHECK(others < 5);  // Windows itself doesn't always say where something has changed
+    capture.lookAgain(Listener());  // that isn't there
 }
 
 // Two screens side by side, the left one at negative coordinates. The PC has only one, where a
@@ -190,6 +224,7 @@ int main() {
     const auto device = snip::graphics::createDevice(screen.adapter.Get());
     ScreenCapture capture(device, screen);
     sharesOneScreen(capture, device);
+    showsItAllOnceMore(capture);
     followersComeAndGo(capture);
     return snip::test::checkResult();
 }

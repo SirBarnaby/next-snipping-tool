@@ -69,6 +69,17 @@ ScreenCapture::Following ScreenCapture::follow(Follower& follower) {
     return {this, &entry};
 }
 
+void ScreenCapture::lookAgain(const Follower& follower) {
+    const std::scoped_lock lock(mutex_);
+    const auto found = std::ranges::find(followers_, &follower, &Entry::follower);
+    if (found != followers_.end()) {
+        found->pictureChanged = true;
+        found->changed.add(wholeScreen());
+        followersChanged_ = true;
+        changed_.notify_all();
+    }
+}
+
 void ScreenCapture::leave(const Entry* entry) noexcept {
     const std::scoped_lock lock(mutex_);
     followers_.remove_if([entry](const Entry& known) { return &known == entry; });

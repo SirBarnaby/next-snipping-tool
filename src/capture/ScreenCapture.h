@@ -93,6 +93,11 @@ public:
     // Whoever comes while others follow gets the current picture at once.
     [[nodiscard]] Following follow(Follower& follower);
 
+    // It gets the picture that shows once more, all of it, although nothing on the screen may have changed.
+    // For one that looks at another part of it from now on. Comes when it is due, however often this is
+    // called. Not from inside its own calls.
+    void lookAgain(const Follower& follower);
+
     // As it was when last looked at. It can change while the PC runs.
     [[nodiscard]] Screen screen() const;
 
