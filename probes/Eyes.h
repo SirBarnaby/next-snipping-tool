@@ -220,10 +220,23 @@ inline snip::Image pictureOfTheScreen() {
     return image;
 }
 
+// Where that is once it no longer moves. The card slides in, and so do menus, unless Windows' animations are off.
+template <typename Find>
+std::optional<Reader::Part> atRest(Find find) {
+    std::optional<Reader::Part> part = find();
+    waitUntil([&] {
+        const std::optional<Reader::Part> before = part;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        part = find();
+        return !part || (before && part->place == before->place);
+    }, 3000);
+    return part;
+}
+
 // A line in a list or a menu of Windows' controls, which can have a window of its own.
 inline std::optional<Reader::Part> inAnyList(const Reader& reader, HWND window, const std::wstring& begins) {
-    std::optional<Reader::Part> found;
-    waitUntil([&] {
+    const auto look = [&] {
+        std::optional<Reader::Part> found;
         std::vector<HWND> windows{window};
         for (HWND list = nullptr; (list = FindWindowExW(nullptr, list, L"Xaml_WindowedPopupClass", nullptr)) != nullptr;) {
             windows.push_back(list);
@@ -235,9 +248,9 @@ inline std::optional<Reader::Part> inAnyList(const Reader& reader, HWND window, 
                 }
             }
         }
-        return found.has_value();
-    }, 4000);
-    return found;
+        return found;
+    };
+    return waitUntil([&] { return look().has_value(); }, 4000) ? atRest(look) : std::nullopt;
 }
 
 }  // namespace probe

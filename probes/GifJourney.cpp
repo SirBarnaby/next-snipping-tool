@@ -189,7 +189,7 @@ struct Journey {
         return found;
     }
     void click(HWND where, const wchar_t* button) const {
-        const auto part = reader.find(where, UIA_ButtonControlTypeId, button);
+        const auto part = atRest([&] { return reader.find(where, UIA_ButtonControlTypeId, button); });
         if (!part) {
             say("        there is no button \"%ls\", but these: ", button);
             for (const auto& each : reader.all(where, UIA_ButtonControlTypeId)) {
