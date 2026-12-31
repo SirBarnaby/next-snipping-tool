@@ -1,5 +1,7 @@
 #include "app/Pins.h"
 
+#include "win/Desktops.h"
+
 #include <exception>
 #include <utility>
 
@@ -57,7 +59,7 @@ void Pins::end() {
 
 void Pins::letLeave(Pin pin) {
     pin.gif.reset();
-    if (look_.animations) {
+    if (look_.animations && !isOnAnotherDesktop(pin.window->window())) {
         try {
             leaving_.add(std::move(pin.window));
         } catch (const std::exception&) {

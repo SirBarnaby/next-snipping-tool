@@ -115,6 +115,10 @@ namespace card {
 inline constexpr Path Comes{1, {Length(430), 0, Slowing}};
 inline constexpr Path Goes{0, {Length(1000), 1, Slowing}};
 
+// The strips with everything that can be pressed. 1 is all of them, and 0 the picture alone with its label.
+inline constexpr Path StripsCome{0, {Length(167), 1}};
+inline constexpr Path StripsGo{1, {Length(167), 0}};
+
 // When it is pressed and clicked. It turns around its middle, in degrees.
 inline constexpr Length Sways(200);      // there, and as long back again, both evenly
 inline constexpr Length LeastPress(120);  // ours: a quick tap is answered too, and goes on so long before it turns back

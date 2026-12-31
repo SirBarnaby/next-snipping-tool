@@ -459,6 +459,7 @@ void isDrawnAtOnce() {
 void hasAnEdge() {
     Tested tested;
     WindowsLook contrast;
+    contrast.animations = false;
     contrast.highContrast = true;
     contrast.windows.surface = contrast.windows.button = look::rgb(0x000000);
     contrast.windows.edge = look::rgb(0xFFFF00);
@@ -472,7 +473,9 @@ void hasAnEdge() {
     const Rect button = tested.window.layout().buttons.front().place;
     CHECK(at(button.left, button.top) == 0xFFFF00 && at(button.left - 3, button.top) == 0);
     // Otherwise it is as quiet as the panel's, and the buttons have none.
-    tested.window.setLook(WindowsLook{}, true);
+    WindowsLook quiet;
+    quiet.animations = false;
+    tested.window.setLook(quiet, true);
     const Image usual = test::drawnIn(tested.window.window());
     const auto usualAt = [&](int x, int y) { return test::pixelOf(usual, x, y) & 0xFFFFFF; };
     CHECK(usualAt(0, 0) == 0x484848 && usualAt(right, bottom) == 0x484848 && usualAt(1, 1) == 0x1F1F1F && usualAt(right - 1, bottom - 1) == 0x1F1F1F);
@@ -512,6 +515,9 @@ void slidesInAndOut() {
     int steps = 0;
     const auto isThere = [&] {
         const int now = left();
+        if (now > before || shown() != std::clamp(edge - now, 0, width)) {
+            std::printf("it is at %d after %d, and %d of %d show up to %d\n", now, before, shown(), width, edge);
+        }
         CHECK(now <= before && shown() == std::clamp(edge - now, 0, width));
         steps += now < before ? 1 : 0;
         before = now;
@@ -799,6 +805,7 @@ void opensUnderThePointer() {
 
     // In high contrast nothing shows through the strips.
     WindowsLook contrast;
+    contrast.animations = false;
     contrast.highContrast = true;
     contrast.windows.surface = look::rgb(0x000000);
     contrast.windows.text = contrast.windows.panelEdge = look::rgb(0xFFFFFF);
@@ -807,6 +814,84 @@ void opensUnderThePointer() {
     tested.point();
     CHECK((test::pixelOf(test::drawnIn(window.window()), 200, 60) & 0xFFFFFF) == 0x3060A0);
     CHECK((test::pixelOf(test::drawnIn(window.window()), 8, 34) & 0xFFFFFF) == 0x000000);
+}
+
+// They come and go gently, and still everything on them can be pressed from the first moment.
+void fadesItsStrips() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    window.show(seriesCard(), plain(0xFFC0C0C0, 364, 220), Snipped);
+    tested.setMoving(true);
+    const int middle = window.layout().size.width / 2;
+    const auto light = [&] { return static_cast<int>(test::pixelOf(test::drawnIn(window.window()), middle, 2) & 0xFF); };
+    constexpr int Rest = 0xC0;
+    constexpr int Open = 0xC0 * 34 / 100;
+    // Every light on the way there, which never goes back
+    const auto watch = [&](int to) {
+        std::vector<int> seen{light()};
+        const bool isThere = test::waitFor(
+            [&] {
+                if (const int now = light(); now != seen.back()) {
+                    CHECK((now < seen.back()) == (to < seen.front()));
+                    seen.push_back(now);
+                }
+                return std::abs(seen.back() - to) <= 1;
+            },
+            test::handleMessages);
+        std::printf("the strips take %zu steps from %d to %d\n", seen.size() - 1, seen.front(), seen.back());
+        CHECK(isThere && seen.size() > 2);
+    };
+    CHECK(light() == Rest);
+    tested.point();
+    CHECK(window.layout().buttons.size() == 4 && light() > (Rest + Open) / 2);
+    tested.click(Tested::middle(window.layout().buttons[2].place));
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
+    watch(Open);
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(light() < (Rest + Open) / 2);
+    watch(Rest);
+    CHECK(test::waitFor([&] { return window.layout().buttons.empty(); }, test::handleMessages) && light() == Rest);
+
+    // It comes back before they are gone, and they go on from there.
+    tested.point();
+    watch(Open);
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(test::waitFor([&] { return light() > Open + 20; }, test::handleMessages));
+    const int before = light();
+    tested.point();
+    test::handleMessages();
+    CHECK(light() <= before + 1 && !window.layout().buttons.empty());
+    handleMessages(400ms);
+    CHECK(std::abs(light() - Open) <= 1);
+
+    // A low one grows as they come.
+    window.show(seriesCard(), plain(0xFFC0C0C0, 364, 100), Snipped);
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    handleMessages(400ms);
+    const auto height = [&] {
+        RECT box{};
+        return GetWindowRgnBox(window.window(), &box) == ERROR ? window.layout().size.height : static_cast<int>(box.bottom - box.top);
+    };
+    const int low = height();
+    tested.point();
+    CHECK(window.layout().size.height > low && height() < (low + window.layout().size.height) / 2);
+    int least = height();
+    CHECK(test::waitFor(
+        [&] {
+            CHECK(height() >= least);
+            least = height();
+            return least == window.layout().size.height;
+        },
+        test::handleMessages));
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(test::waitFor([&] { return window.layout().size.height == low && height() == low; }, test::handleMessages));
+
+    // Closed while they fade, it goes as it looks.
+    tested.point();
+    window.hide();
+    CHECK(test::waitFor([&] { return !IsWindowVisible(window.window()); }, test::handleMessages));
+    window.show(seriesCard(), plain(0xFFC0C0C0, 364, 220), Snipped);
+    CHECK(window.layout().buttons.empty() && light() == Rest);
 }
 
 // The first one in a process, while Windows still loads what it draws with.
@@ -841,6 +926,7 @@ int main() {
     isDrawnAtOnce();
     hasAnEdge();
     opensUnderThePointer();
+    fadesItsStrips();
     slidesInAndOut();
     swaysWhenPressed();
     staysBelowWhatOpensOverIt();

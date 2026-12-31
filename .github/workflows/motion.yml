@@ -26,7 +26,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "MotionTests|RedrawsTests|ScreenLayersTests|SnipViewTests|PreviewWindowTests|PreviewStayTests|CardSwayTests|SwayWindowTests|PinWindowTests|PinsTests|AppTests"
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^(MotionTests|RedrawsTests|ScreenLayersTests|SnipViewTests|PreviewWindowTests|PreviewStayTests|CardSwayTests|SwayWindowTests|PinWindowTests|PinsTests|AppTests)$"
 
       - name: What the tests said
         if: ${{ !cancelled() }}

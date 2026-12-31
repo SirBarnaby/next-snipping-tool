@@ -47,7 +47,7 @@ PreviewWindow::PreviewWindow(Events events, const Options& options)
     : events_(std::move(events)),
       options_(options),
       look_(readWindowsLook()),
-      eachRedraw_([this] { slide(); }),
+      eachRedraw_([this] { redrawn(); }),
       sway_([this](bool isSeen) { see(isSeen); }, options.unseen) {
     WNDCLASSW description{};
     description.style = CS_DBLCLKS;
@@ -200,14 +200,26 @@ void PreviewWindow::letReturn() {
 }
 
 void PreviewWindow::go(const motion::Path& offset) {
-    way_.go(offset, snip::now());
+    (way_ ? *way_ : way_.emplace()).go(offset, snip::now());
     eachRedraw_.start();
+}
+
+void PreviewWindow::redrawn() {
+    if (way_) {
+        slide();
+    }
+    if (strips_) {
+        fadeStrips();
+    }
+    if (!way_ && !strips_) {
+        eachRedraw_.stop();
+    }
 }
 
 void PreviewWindow::slide() {
     const Time time = snip::now();
-    if (way_.isMoving(time)) {
-        moveTo(static_cast<int>(std::lround(way_.at(time))));
+    if (way_->isMoving(time)) {
+        moveTo(static_cast<int>(std::lround(way_->at(time))));
     } else if (isLeaving_) {
         goAtOnce();
     } else {
@@ -217,8 +229,40 @@ void PreviewWindow::slide() {
 }
 
 void PreviewWindow::halt() {
-    eachRedraw_.stop();
-    way_ = {};
+    way_.reset();
+}
+
+void PreviewWindow::openOrClose() {
+    if (hasToBeOpen() == isOpen_) {
+        return;
+    }
+    if (look_.animations && stay_.isVisible()) {
+        (strips_ ? *strips_ : strips_.emplace()).go(isOpen_ ? motion::card::StripsGo : motion::card::StripsCome, snip::now());
+        eachRedraw_.start();
+        isOpen_ = !isOpen_;
+    }
+    layOut();
+    refresh();
+}
+
+double PreviewWindow::openness() const {
+    return strips_ ? strips_->at(snip::now()) : isOpen_ ? 1 : 0;
+}
+
+void PreviewWindow::fadeStrips() {
+    if (!strips_->isMoving(snip::now()) && !isLeaving_) {  // or it goes as it looks now
+        endFade();
+        refresh();
+        return;
+    }
+    cut(offset());
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
+void PreviewWindow::endFade() {
+    if (std::exchange(strips_, std::nullopt) && !isOpen_) {
+        layOut();  // and with the strips the room that they had
+    }
 }
 
 void PreviewWindow::stopSliding() {
@@ -312,8 +356,13 @@ void PreviewWindow::layOut() {
         return layOutPreview(card_, size, settings,
                              [this](std::wstring_view words, int fontSize, int width) { return fonts_.measure(words, fontSize, width); });
     };
+    if (hasToBeOpen() != isOpen_) {  // for another reason than openOrClose() knows
+        isOpen_ = !isOpen_;
+        strips_.reset();
+    }
     open_ = layOutAs(true);
-    layout_ = isOpen() ? open_ : layOutAs(false);
+    atRest_ = layOutAs(false);
+    layout_ = isOpen_ || strips_ ? open_ : atRest_;
     dpi_ = dpi;
     tellNarrator();
     setTips();
@@ -368,15 +417,17 @@ void PreviewWindow::refresh() {
         // It goes above everything only as it comes up. Later it would cover a menu that is open over it.
         const bool comesUp = !IsWindowVisible(window_);
         const bool slidesIn = comesUp && look_.animations;
-        const bool isOnItsWay = eachRedraw_.isRunning() || GetCapture() == window_;
+        const bool isAway = !comesUp && (way_ || GetCapture() == window_);  // from its place, and stays there for now
+        const int right = isAway ? offset() : 0;
         if (comesUp) {
-            cutFrom(0);  // all of it has to be drawn
+            endFade();
         }
+        cut(right);  // if it comes up, all of it has to be drawn
         if (slidesIn) {
             SetLayeredWindowAttributes(window_, 0, 0, LWA_ALPHA);  // until it is where it begins
         }
         // Drawn before it shows, so nothing old is ever seen.
-        SetWindowPos(window_, HWND_TOPMOST, isOnItsWay ? place_.left + offset() : place_.left, place_.top, place_.width(),
+        SetWindowPos(window_, HWND_TOPMOST, place_.left + right, place_.top, place_.width(),
                      place_.height(), SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
         RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_NOERASE);
         if (comesUp) {
@@ -391,6 +442,7 @@ void PreviewWindow::refresh() {
         sway_.moveTo(place_.moved(offset(), 0));
     } else if (!isLeaving_ && !sway_.isLeaving()) {
         halt();
+        endFade();
         ShowWindow(window_, SW_HIDE);
     }
     if (const auto left = stay_.left(now())) {
@@ -409,6 +461,7 @@ void PreviewWindow::paint() {
         (void)draw(device);
     }
     EndPaint(window_, &about);
+    isStale_ = shown_ != Rect{0, 0, place_.width(), place_.height()};
     if (sway_.isShown()) {
         sway_.setPicture(drawn().picture);
     }
@@ -463,6 +516,9 @@ bool PreviewWindow::draw(HDC device) {
         target_->BeginDraw();
         const Canvas canvas(*target_.Get(), fonts_);
         ui::paint(canvas, layout_, {.palette = look_.windows, .accent = look_.accent}, bitmap_.Get(), pointed_);
+        if (strips_) {
+            drawAtRest(canvas, static_cast<float>(1 - openness()));
+        }
         require(target_->EndDraw(), "EndDraw");
         return true;
     } catch (const std::system_error&) {
@@ -472,22 +528,45 @@ bool PreviewWindow::draw(HDC device) {
     }
 }
 
-// What lies beyond the edge of its screen doesn't show, since there can be another one.
-void PreviewWindow::cutFrom(int offset) {
-    const int width = std::clamp(edge_ - place_.left - offset, 0, place_.width());
-    if (const bool isCut = width < place_.width(); isCut || std::exchange(isCut_, isCut)) {
-        isCut_ = isCut;
-        SetWindowRgn(window_, isCut ? CreateRectRgn(0, 0, width, place_.height()) : nullptr, !isCut);
+// The two are alike but for what lies on the picture, so only that seems to fade.
+void PreviewWindow::drawAtRest(const Canvas& canvas, float opacity) {
+    const Rect place{0, layout_.size.height - atRest_.size.height, atRest_.size.width, layout_.size.height};
+    target_->PushAxisAlignedClip(toF(place), D2D1_ANTIALIAS_MODE_ALIASED);
+    target_->PushLayer(D2D1::LayerParameters(toF(place), nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), opacity, nullptr,
+                                               D2D1_LAYER_OPTIONS_INITIALIZE_FOR_CLEARTYPE),
+                       nullptr);
+    target_->SetTransform(D2D1::Matrix3x2F::Translation(0, static_cast<float>(place.top)));
+    ui::paint(canvas, atRest_, {.palette = look_.windows, .accent = look_.accent}, bitmap_.Get(), {});
+    target_->SetTransform(D2D1::Matrix3x2F::Identity());
+    target_->PopLayer();
+    target_->PopAxisAlignedClip();
+}
+
+// What lies beyond the edge of its screen doesn't show, since there can be another one. Nor does the room above that
+// only the strips need, as far as they aren't there.
+void PreviewWindow::cut(int offset) {
+    const Rect whole{0, 0, place_.width(), place_.height()};
+    Rect part = whole;
+    part.right = std::clamp(edge_ - place_.left - offset, 0, whole.right);
+    if (strips_) {
+        part.top = static_cast<int>(std::lround((layout_.size.height - atRest_.size.height) * (1 - openness())));
+    }
+    if (std::exchange(shown_, part) == part) {
+        return;
+    }
+    SetWindowRgn(window_, part == whole ? nullptr : CreateRectRgn(part.left, part.top, part.right, part.bottom), FALSE);
+    if (isStale_) {
+        InvalidateRect(window_, nullptr, FALSE);
     }
 }
 
 void PreviewWindow::moveTo(int offset) {
-    cutFrom(offset);
+    cut(offset);
     SetWindowPos(window_, nullptr, place_.left + offset, place_.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     sway_.moveTo(place_.moved(offset, 0));
 }
 
-bool PreviewWindow::isOpen() const noexcept {
+bool PreviewWindow::hasToBeOpen() const noexcept {
     BOOL isReaderThere = FALSE;  // Narrator, which can't point at anything
     SystemParametersInfoW(SPI_GETSCREENREADER, 0, &isReaderThere, 0);
     return likeWindows_ || isPointedAt_ || isHeld_ || card_.showsButtons || isForItsButtons(card_) || isReaderThere;
@@ -499,11 +578,7 @@ Point PreviewWindow::setPointedAt(bool on, Point at) {
         return at;
     }
     const int before = place_.top;
-    const bool wasOpen = !layout_.close.empty();
-    if (wasOpen != isOpen()) {
-        layOut();
-        refresh();
-    }
+    openOrClose();
     return {at.x, at.y + before - place_.top};
 }
 
@@ -511,7 +586,7 @@ void PreviewWindow::hold(bool on) {
     isHeld_ = on;
     stay_.setPointedAt(now(), on || isPointedAt_);
     if (stay_.isOpen()) {
-        layOut();
+        openOrClose();
         refresh();
     }
 }

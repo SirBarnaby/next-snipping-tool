@@ -85,7 +85,9 @@ public:
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
 
-    [[nodiscard]] bool isOpen() const noexcept;  // or only the picture with its label
+    [[nodiscard]] bool hasToBeOpen() const noexcept;  // or only the picture with its label
+    void openOrClose();                               // as that says, not at once but with a fade
+    [[nodiscard]] double openness() const;            // from 0 to 1
     void layOut();
     // The pointer is on it, or not any more. Returns the same place in the window as it is now.
     Point setPointedAt(bool on, Point at = {});
@@ -96,10 +98,14 @@ private:
     [[nodiscard]] bool draw(HDC device);
     [[nodiscard]] SwayWindow::Card drawn();  // as it looks now, and where
     void see(bool isSeen);                   // or it is out of sight, but still there to be pressed
+    void drawAtRest(const Canvas& canvas, float opacity);  // over all the rest
+    void redrawn();                          // one step of everything that moves
     void moveTo(int offset);                 // to the right of its place
-    void cutFrom(int offset);
+    void cut(int offset);
     void go(const motion::Path& offset);
-    void slide();      // one step of that
+    void slide();
+    void fadeStrips();
+    void endFade();    // wherever it was
     void halt();       // where it is
     void letReturn();  // from there, to its place
     void stopSliding();
@@ -128,8 +134,11 @@ private:
     Rect snipped_;
     WindowsLook look_;
     bool likeWindows_ = false;
-    PreviewLayout layout_;
-    PreviewLayout open_;  // with everything that can be pressed, which Narrator always hears of
+    PreviewLayout layout_;  // one of these two
+    PreviewLayout open_;    // with everything that can be pressed, which Narrator always hears of
+    PreviewLayout atRest_;
+    bool isOpen_ = false;
+    std::optional<motion::Moving> strips_;  // while they come or go
     bool isPointedAt_ = false;
     bool isHeld_ = false;
     std::wstring gifName_;  // empty for a snip
@@ -138,13 +147,14 @@ private:
     std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;
     int edge_ = 0;  // of its screen at the right, or of the taskbar there
-    bool isCut_ = false;  // by that
+    Rect shown_;  // the part of it that isn't cut off
+    bool isStale_ = false;  // it was drawn while a part was cut off, which looks as before
     Rect keepClearOf_;
 
     PreviewStay stay_;
-    motion::Moving way_;  // on its way in, out or back to its place, in pixels to the right of that
+    std::optional<motion::Moving> way_;  // in, out or back to its place, in pixels to the right of that
     bool isLeaving_ = false;
-    Redraws eachRedraw_;  // on that way
+    Redraws eachRedraw_;  // while anything moves
     SwayWindow sway_;
     Pointed pointed_;
     std::optional<PreviewPress> press_;

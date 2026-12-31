@@ -3,6 +3,7 @@
 #include "theme/Look.h"
 #include "win/Bitmap.h"
 #include "win/Com.h"
+#include "win/Desktops.h"
 
 #include <dwmapi.h>
 
@@ -22,13 +23,6 @@ BLENDFUNCTION blendOf(int opacity) {
 
 // Windows gives its callback nothing to find them by.
 thread_local std::vector<const PinShadow*> shadows;
-
-// Windows cloaks what stays on a desktop while another one shows.
-bool isOnAnotherDesktop(HWND window) {
-    DWORD cloak = 0;
-    DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof cloak);
-    return (cloak & DWM_CLOAKED_SHELL) != 0;
-}
 
 }  // namespace
 
