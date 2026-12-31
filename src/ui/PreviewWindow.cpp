@@ -135,7 +135,7 @@ void PreviewWindow::setGif(std::wstring name, bool standsStill) {
     gifName_ = std::move(name);
     standsStill_ = standsStill;
     layOut();
-    InvalidateRect(window_, nullptr, FALSE);
+    drawAgain();
 }
 
 void PreviewWindow::setPicture(std::shared_ptr<const Image> picture) {
@@ -156,7 +156,7 @@ void PreviewWindow::setPicture(std::shared_ptr<const Image> picture) {
         bitmap_.Reset();
     }
     const RECT place{layout().picture.left, layout().picture.top, layout().picture.right, layout().picture.bottom};
-    InvalidateRect(window_, &place, FALSE);
+    drawAgain(&place);
 }
 
 void PreviewWindow::goAtOnce() {
@@ -252,7 +252,7 @@ double PreviewWindow::openness() const {
 void PreviewWindow::fadeStrips() {
     if (strips_->isMoving(snip::now())) {
         cut(offset());
-        InvalidateRect(window_, nullptr, FALSE);
+        drawAgain();
     } else if (!isLeaving()) {  // or it goes as it looks now
         endFade();
         refresh();
@@ -430,7 +430,7 @@ void PreviewWindow::refresh() {
         // Drawn before it shows, so nothing old is ever seen.
         SetWindowPos(window_, HWND_TOPMOST, place_.left + right, place_.top, place_.width(),
                      place_.height(), SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
-        RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_NOERASE);
+        drawAgain();
         if (comesUp) {
             ShowWindow(window_, SW_SHOWNOACTIVATE);
         }
@@ -454,6 +454,12 @@ void PreviewWindow::setTimer() {
     } else {
         KillTimer(window_, TimeUp);
     }
+}
+
+// Windows doesn't note it down for what is cut off just now, so this does.
+void PreviewWindow::drawAgain(const RECT* place) {
+    isStale_ = true;
+    InvalidateRect(window_, place, FALSE);
 }
 
 void PreviewWindow::paint() {
@@ -564,7 +570,7 @@ void PreviewWindow::cut(int offset) {
     const bool isToBeDrawn = (isStale_ && showsMore) || GetUpdateRect(window_, nullptr, FALSE);
     SetWindowRgn(window_, part == whole ? nullptr : CreateRectRgn(part.left, part.top, part.right, part.bottom), FALSE);
     if (isToBeDrawn) {
-        InvalidateRect(window_, nullptr, FALSE);
+        drawAgain();
     }
 }
 
@@ -639,7 +645,7 @@ void PreviewWindow::pointerMoved(Point at) {
                        .pressed = pressedButton_.has_value() && button == pressedButton_};
     if (next.button != pointed_.button || next.pressed != pointed_.pressed) {
         pointed_ = next;
-        InvalidateRect(window_, nullptr, FALSE);
+        drawAgain();
     }
 }
 
@@ -689,7 +695,7 @@ void PreviewWindow::pointerReleased(Point at) {
     const auto button = std::exchange(pressedButton_, std::nullopt);
     ReleaseCapture();
     pointed_ = {.button = layout().pressableAt(at), .pressed = false};
-    InvalidateRect(window_, nullptr, FALSE);
+    drawAgain();
 
     // Where the second click of two lands is chance: on the Undo that has taken the place of "Stop saving", or on
     // the card itself, which opens the snip.
@@ -741,7 +747,7 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
         }
         case WM_MOUSELEAVE:
             pointed_ = {};
-            InvalidateRect(window_, nullptr, FALSE);
+            drawAgain();
             (void)setPointedAt(false);
             setTimer();
             return 0;

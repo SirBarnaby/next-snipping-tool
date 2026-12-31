@@ -388,6 +388,7 @@ void savesOneElsewhere() {
     tested.picked = place.at(L"Client work");
     tested.app.pressed(Button::Move);
     CHECK(tested.waitFor([&] { return place.count(L"Client work") == 1 && place.count(L"Receipts") == 1; }));
+    (void)tested.waitFor([] { return false; }, 100);  // the file is there a moment before the app hears of it
     tested.app.pressed(Button::Move);  // back, out of the list
     CHECK(tested.waitFor([&] { return place.count(L"Client work") == 0 && place.count(L"Receipts") == 2; }));
     CHECK(!tested.app.card()->showsButtons);
