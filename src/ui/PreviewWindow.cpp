@@ -611,6 +611,7 @@ Point PreviewWindow::setPointedAt(bool on, Point at) {
     }
     const int before = place_.top;
     openOrClose();
+    tryTrace("card is pointed at, moved by", on, before - place_.top);
     return {at.x, at.y + before - place_.top};
 }
 
@@ -693,6 +694,7 @@ bool PreviewWindow::wasAlreadyThere(Point at) const {
 }
 
 void PreviewWindow::pointerPressed(Point at) {
+    tryTrace("card pressed at", at.x, at.y);
     at = setPointedAt(true, at);
     SetCapture(window_);
     halt();  // what is under the pointer stays there until it is let go
@@ -711,6 +713,7 @@ void PreviewWindow::pointerPressed(Point at) {
 }
 
 void PreviewWindow::pointerReleased(Point at) {
+    tryTrace("card let go at", at.x, at.y);
     const auto press = std::exchange(press_, std::nullopt);
     const auto button = std::exchange(pressedButton_, std::nullopt);
     tryTrace("card released: button, now over", button ? static_cast<long long>(*button) : -1, layout().pressableAt(at) ? static_cast<long long>(*layout().pressableAt(at)) : -1);
@@ -766,7 +769,21 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             events_.menuWanted({there.x, there.y});
             return 0;
         }
-        case WM_MOUSELEAVE:
+        case WM_MOUSELEAVE: {
+            POINT here{};
+            GetCursorPos(&here);
+            HWND const under = WindowFromPoint(here);
+            RECT there{};
+            GetWindowRect(window_, &there);
+            char kind[64]{};
+            GetClassNameA(under, kind, 64);
+            tryTrace("card left: captured, really under the pointer", GetCapture() == window_, under == window_);
+            tryTrace(kind, here.x - there.left, here.y - there.top);
+            tryTrace("card left: height, is open", there.bottom - there.top, isOpen_);
+            RECT region{};
+            const int isRegion = GetWindowRgnBox(window_, &region);
+            tryTrace("card left: region top, bottom", isRegion == 0 ? -1 : region.top, region.bottom);
+        }
             pointed_ = {};
             drawAgain();
             (void)setPointedAt(false);
