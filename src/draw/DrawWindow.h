@@ -57,6 +57,7 @@ public:
         std::function<bool(const link::Message& message)> send;
         std::function<void()> startApp;
         std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place)> choosePlace;
+        std::function<bool()> hasFolder = {};
     };
 
     explicit DrawWindow(Setup setup);

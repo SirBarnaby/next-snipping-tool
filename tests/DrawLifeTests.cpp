@@ -41,7 +41,8 @@ struct Tested {
                         return chosen;
                     },
                 .askToSave = [this] { ++questions; },
-                .end = [this] { ++ends; }}) {}
+                .end = [this] { ++ends; },
+                .hasFolder = [this] { return hasFolder; }}) {}
 
     void stroke() { drawing.put({{.id = drawing.newId(), .what = marks::Shape{.to = {10, 10}}}}); }
     void answer(What what, SaveFailure why = {}, bool isCopy = false, bool isLost = false) {
@@ -52,6 +53,7 @@ struct Tested {
     Drawing drawing{Rect{0, 0, 100, 100}};
     std::optional<SaveFailure> cannotWrite;
     bool isThere = true;
+    bool hasFolder = false;
     bool takes = true;
     int files = 0;
     int starts = 0;
@@ -361,6 +363,16 @@ void copies() {
     Tested never(L"");
     never.life.save(0ms);
     CHECK(never.sent.size() == 1);  // no changes, but no file either
+
+    // It is still on its way into the chosen folder, so nobody is asked for a place.
+    Tested onItsWay(L"");
+    onItsWay.hasFolder = true;
+    onItsWay.stroke();
+    onItsWay.life.save(0ms);
+    CHECK(onItsWay.askedWith.empty() && onItsWay.sent.size() == 1 && onItsWay.sent[0].target.empty());
+    onItsWay.answer(What::GifSaved);
+    onItsWay.life.saveAs(0ms);  // this one always asks
+    CHECK(onItsWay.askedWith.size() == 1 && onItsWay.sent.size() == 2 && onItsWay.sent[1].target == L"D:\\Work\\b.png");
 }
 
 }  // namespace

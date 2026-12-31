@@ -46,6 +46,9 @@ public:
         std::function<std::optional<std::wstring>(const std::wstring& place)> choosePlace;
         std::function<void()> askToSave;  // the answer goes to answered()
         std::function<void()> end;
+        // Whether everything goes into a folder. A snip without a file is only on its way there then, and the
+        // app knows where.
+        std::function<bool()> hasFolder = {};
     };
 
     // `snip` is the number that the app gave, `saved` the file that the snip has, if any.
@@ -92,7 +95,7 @@ private:
 
     // Takes out the oldest of this kind, and what the app has passed over before it.
     [[nodiscard]] std::optional<Sheet> answeredSheet(What what);
-    [[nodiscard]] bool hasPlace() const noexcept { return !target_.empty() || !saved_.place.empty(); }
+    [[nodiscard]] bool hasPlace() const { return !target_.empty() || !saved_.place.empty() || (doors_.hasFolder && doors_.hasFolder()); }
     // False if the person thought better of it.
     [[nodiscard]] bool choosePlace();
     void ask(What what, Time now);

@@ -495,7 +495,8 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
             const std::wstring stem = std::filesystem::path(place.empty() ? snip.file : place).stem().wstring();
             // In a test nobody is there who could choose.
             return setup.places.isTest ? folder + L"\\" + stem + L".png" : pickPlace(owner, FileKind::Snip, folder, stem);
-        }});
+        },
+        .hasFolder = [&setup] { return !SettingsStore(setup.places.registry).loadFolders().chosen.empty(); }});
     window->run();
     controls::Controls::endProcess(0);
 }

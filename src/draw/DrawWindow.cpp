@@ -95,7 +95,8 @@ DrawWindow::DrawWindow(Setup setup)
                      }
                  },
              // Not at once, because this may come from inside a click in the window.
-             .end = [this] { isEnding_ = true; PostMessageW(window_.window(), WM_NULL, 0, 0); }}),
+             .end = [this] { isEnding_ = true; PostMessageW(window_.window(), WM_NULL, 0, 0); },
+             .hasFolder = setup_.hasFolder}),
       painter_(setup_.picture),
       hand_(handDoors()),
       layer_(part<xaml::Controls::Canvas>(content_, L"Marks"),
