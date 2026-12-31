@@ -234,7 +234,7 @@ void leavesLikeAWindow() {
     SetWindowLongPtrW(picture, GWL_EXSTYLE, style & ~static_cast<LONG_PTR>(WS_EX_LAYERED));  // or it can't be printed
     const Look first(picture);
     CHECK(first.light == 255 && first.width == 400);
-    CHECK(test::waitFor([&] { return !IsWindow(window) && !IsWindow(shadow); }, test::handleMessages));
+    CHECK(test::waitFor([&] { return !IsWindow(window) && !IsWindow(shadow); }, test::handleMessages) && IsWindow(picture));
     std::vector<Look> looks;
     while (IsWindow(picture) && looks.size() < 100) {
         if (const Look now(picture); now.light > 0) {
@@ -262,6 +262,21 @@ void leavesLikeAWindow() {
     tested.pins.closeAll();
     CHECK(tested.pins.count() == 0 && tested.pins.leaving().count() == 4);
     CHECK(test::waitFor([&] { return tested.pins.leaving().count() == 0 && !IsWindow(again); }, test::handleMessages));
+
+    // Over another one, which has the keys next and comes to the front with them
+    HWND const under = pin(4);
+    HWND const over = pin(White);
+    SetActiveWindow(over);
+    tested.pins.close(White);
+    HWND const leaves = tested.pins.leaving().window(0);
+    CHECK(test::waitFor([&] { return !IsWindow(over); }, test::handleMessages) && IsWindow(leaves));
+    HWND next = leaves;
+    while (next && next != under) {
+        next = GetWindow(next, GW_HWNDNEXT);
+    }
+    std::printf("the other pin has %s the keys\n", GetActiveWindow() == under ? "got" : "not got");
+    CHECK(next == under);
+    tested.pins.close(4);
 
     // As the program ends
     HWND const last = pin(White);

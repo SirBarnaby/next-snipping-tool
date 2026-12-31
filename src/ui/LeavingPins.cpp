@@ -11,6 +11,20 @@
 
 namespace snip::ui {
 
+namespace {
+
+// The window right above another one, or the top if there is none that anything can be put behind.
+HWND above(HWND window) {
+    HWND const next = GetWindow(window, GW_HWNDPREV);
+    return next && (GetWindowLongPtrW(next, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 ? next : HWND_TOPMOST;
+}
+
+void putBehind(HWND window, HWND other) {
+    SetWindowPos(window, other, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+}  // namespace
+
 LeavingPins::Leaving::Leaving(std::unique_ptr<PinWindow> closed, const graphics::Device& device, bool unseen)
     : pin(std::move(closed)),
       seen(pin->seen()),
@@ -30,11 +44,12 @@ LeavingPins::Leaving::Leaving(std::unique_ptr<PinWindow> closed, const graphics:
         place();
     }
     all.show();
-    // Not above anything that lies over the pin
-    HWND const above = GetWindow(pin->window(), GW_HWNDPREV);
-    const bool isTopmost = above && (GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-    SetWindowPos(window.get(), isTopmost ? above : HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    letMouseThrough(window.get(), true);  // only now, or Windows never shows it
+    letMouseThrough(window.get(), true);
+    // Not above anything that lies over the pin. Mostly that is only this new window itself, and then it is right.
+    if (HWND const next = above(pin->window()); next != window.get()) {
+        putBehind(window.get(), next);
+    }
+    ShowWindow(window.get(), SW_SHOWNOACTIVATE);
 }
 
 void LeavingPins::Leaving::place() {
@@ -53,7 +68,9 @@ void LeavingPins::Leaving::go() {
     constexpr double Straight = 1000;  // it doesn't turn, so it is all the same from how far it is seen
     all.turn(group, motion, layers.picture.place, Straight);
     all.show();
+    HWND const next = above(window.get());
     pin.reset();
+    putBehind(window.get(), next);  // another pin has come to the front if Windows has given it the keys now
 }
 
 LeavingPins::LeavingPins(PinPainter& painter, bool unseen) : painter_(painter), isUnseen_(unseen), eachRedraw_([this] { redrawn(); }) {}
