@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <set>
@@ -392,6 +393,89 @@ void closeDrawing() {
         WaitForSingleObject(process.get(), 5000);
     }
     sleepFor(1000);
+}
+
+// From the click on Draw in the card until its window is there, shows its first picture, and changes no more.
+void timesTheDrawing(const Journey& journey) {
+    const snip::SettingsStore store(L"Software\\Snipping");
+    const WithoutPaper withoutPaper;  // what is behind stands still
+    for (const bool isPro : {false, true}) {
+        const Settings before = store.load();
+        Settings mode = before;
+        mode.proDrawing = isPro;
+        store.save(mode, before);
+        std::vector<std::array<double, 3>> all;
+        for (int i = 0; i < 9; ++i) {
+            journey.take({300, 300, 900, 700});
+            HWND const card = journey.window(L"SnippingPreview", "the preview doesn't come");
+            sleepFor(1500);
+            Journey::pointAtTheCard();
+            const auto draw = needed(journey.reader.find(card, UIA_ButtonControlTypeId, L"Draw"), "there is no Draw");
+            glideTo(middleOf(draw.place));
+            sleepFor(500);
+            HDC const screen = GetDC(nullptr);
+            // Beside the card, where the window opens.
+            std::vector<POINT> places;
+            for (int y = 40; y < 640; y += 24) {
+                for (int x = 60; x < 1400; x += 60) {
+                    places.push_back({x, y});
+                }
+            }
+            HDC const kept = CreateCompatibleDC(screen);
+            HBITMAP const bitmap = CreateCompatibleBitmap(screen, 1920, 680);
+            HGDIOBJ const old = SelectObject(kept, bitmap);
+            const auto look = [&] {
+                BitBlt(kept, 0, 0, 1920, 680, screen, 0, 0, SRCCOPY);
+                std::vector<COLORREF> colors;
+                for (const POINT& at : places) {
+                    colors.push_back(GetPixel(kept, at.x, at.y));
+                }
+                return colors;
+            };
+            std::vector<COLORREF> last = look();
+            press();
+            const snip::Time began = snip::now();
+            letGo();
+            const auto since = [&] { return std::chrono::duration<double, std::milli>(snip::now() - began).count(); };
+            std::array<double, 3> times{};
+            HWND window = nullptr;
+            while (since() < 6000 && (times[2] == 0 || since() < times[2] + 1500)) {
+                if (!window && (window = seenWindow(L"SnippingControls")) != nullptr) {
+                    times[0] = since();
+                }
+                DwmFlush();
+                std::vector<COLORREF> now = look();
+                if (now != last) {
+                    times[1] = times[1] == 0 ? since() : times[1];
+                    times[2] = since();
+                    last = std::move(now);
+                }
+            }
+            SelectObject(kept, old);
+            DeleteObject(bitmap);
+            DeleteDC(kept);
+            ReleaseDC(nullptr, screen);
+            say("        %s: window %.0f ms, first picture %.0f ms, last change %.0f ms\n", isPro ? "pro" : "easy", times[0], times[1], times[2]);
+            all.push_back(times);
+            if (!window) {
+                throw Missing("the window for drawing doesn't come");
+            }
+            PostMessageW(window, WM_CLOSE, 0, 0);
+            waitUntil([] { return seenWindow(L"SnippingControls") == nullptr; }, 5000);
+            sleepFor(1500);
+            closeDrawing();
+        }
+        std::ranges::sort(all, {}, [](const auto& each) { return each[2]; });
+        const auto middle = [&](std::size_t which) {
+            std::vector<double> values;
+            for (const auto& each : all) {
+                values.push_back(each[which]);
+            }
+            std::ranges::sort(values);
+            return values[values.size() / 2];
+        };
+        say("SPEED %s: window %.0f ms, first picture %.0f ms, last change %.0f ms\n", isPro ? "pro" : "easy", middle(0), middle(1), middle(2));
+    }
 }
 
 // What only Windows' own ink could get in the way of, with a pen in hand: the wheel, the right button, and Shift.
@@ -904,6 +988,7 @@ int wmain(int argc, wchar_t** argv) {
                       }
                       closeDrawing();
                   }},
+                 {"How long the window for drawing takes", timesTheDrawing},
                  {"What is written on a snip", readsOne},
                  {"The pointer", takesThePointer},
                  {"The card and the next snip", leavesOutTheCard},
