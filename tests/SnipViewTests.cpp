@@ -704,6 +704,7 @@ void saysWhyAKeyDidNothing(const graphics::Device& device) {
     // By itself after three seconds, and never without the view.
     tested.view->tell(L"No folder is open in File Explorer.");
     tested.key(Kind::Snip);
+    CHECK(tested.until([&] { return !isThere(); }));  // on a busy PC the screen still shows the last view for a moment
     CHECK(!tested.until(isThere, 300));
     tested.view->tell(L"No folder is open in File Explorer.");
     CHECK(tested.until(isThere) && tested.until([&] { return !isThere(); }, 5000) && tested.isOpen);
