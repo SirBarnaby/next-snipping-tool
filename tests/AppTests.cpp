@@ -1053,6 +1053,13 @@ void makesRoomForARecording() {
     Tested tested(place);
     tested.snip();
     CHECK(tested.app.card().has_value());
+    // The next snip comes before the view says that it is closed, so the card never shows the last one again.
+    tested.app.setSnipping(true);
+    const auto last = tested.app.preview().picture();
+    tested.snip();
+    CHECK(!tested.app.preview().isVisible() && last && tested.app.preview().picture() != last);
+    tested.app.setSnipping(false);
+    CHECK(tested.app.preview().isVisible());
     tested.app.setSnipping(true);
     tested.app.recordingComes();
     tested.app.setSnipping(false);

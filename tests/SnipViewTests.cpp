@@ -59,6 +59,7 @@ struct Tested {
                                          [this](SnipView::Snip snip) {
                                              note([&] {
                                                  taken.push_back(std::move(snip));
+                                                 wasOpenThen = isOpen;
                                                  takenAt = std::chrono::steady_clock::now();
                                              });
                                          },
@@ -174,6 +175,7 @@ struct Tested {
     std::chrono::steady_clock::time_point openedAt;
     std::vector<Rect> recorded;
     bool wasOpenBefore = false;  // when it was told that a recording comes
+    bool wasOpenThen = false;    // when the last snip came
     std::vector<SnipScene::Wish> wishes;
     std::vector<Point> moved;
     std::function<void()> inMenu;
@@ -233,7 +235,8 @@ void takesWhatIsDragged(const graphics::Device& device) {
     CHECK(tested.isOpen && tested.isHearing);
     CHECK(tested.until([&] { return tested.following() == 0; }));  // each has its picture
     tested.drag({6100, 200}, {6400, 350});
-    CHECK(tested.until([&] { return tested.taken.size() == 1; }) && !tested.isOpen && !tested.isHearing);
+    CHECK(tested.until([&] { return tested.taken.size() == 1 && !tested.isOpen; }) && !tested.isHearing);
+    CHECK(tested.wasOpenThen);  // the snip goes first, or the card with the last one would be back for a moment
     CHECK((tested.taken[0].where == Rect{6100, 200, 6400, 350}) && isCutFrom(tested.taken[0]));
 
     // The keys are still held, so the next one is prepared already.
@@ -260,7 +263,7 @@ void takesTheSameAreaAgain(const graphics::Device& device) {
     tested.key(Kind::Snip);
     tested.showBoth();
     tested.key(Kind::Again);
-    CHECK(tested.until([&] { return tested.taken.size() == 2; }) && !tested.isOpen);
+    CHECK(tested.until([&] { return tested.taken.size() == 2 && !tested.isOpen; }) && tested.wasOpenThen);
     CHECK((tested.taken[1].where == Rect{6100, 200, 6400, 350}) && isCutFrom(tested.taken[1]));
 }
 
@@ -391,17 +394,17 @@ void waitsForItsPictures(const graphics::Device& device) {
     const Image live = tested.print(0);
     CHECK(pixelOf(live, 900, 700) == 0x99000000 || (pixelOf(live, 900, 700) & 0xFFFFFF) == 0);  // only dimmed, with nothing frozen
     tested.drag({7850, 200}, {8000, 300});
-    CHECK(!tested.isOpen && tested.taken.empty());
+    CHECK(!tested.isHearing && tested.isOpen && tested.taken.empty());  // the card waits for the snip too
     tested.show(1);
     CHECK(!tested.until([&] { return !tested.taken.empty(); }, 200));  // one of two
     tested.show(0);
-    CHECK(tested.until([&] { return tested.taken.size() == 1; }) && isCutFrom(tested.taken[0]));
+    CHECK(tested.until([&] { return tested.taken.size() == 1 && !tested.isOpen; }) && isCutFrom(tested.taken[0]));
     CHECK(tested.until([&] { return tested.following() == 0; }));
 
     // Pictures that never come are given up, and nothing is taken.
     tested.key(Kind::Snip);
     tested.drag({6100, 200}, {6200, 300});
-    CHECK(tested.until([&] { return tested.following() == 0; }) && tested.taken.size() == 1);
+    CHECK(tested.until([&] { return tested.following() == 0 && !tested.isOpen; }) && tested.taken.size() == 1);
 }
 
 void showsWhatIsChosen(const graphics::Device& device) {
@@ -462,7 +465,7 @@ void fadesInAndOut(const graphics::Device& device) {
     tested.showBoth();
     tested.key(Kind::Snip);
     tested.drag({6100, 200}, {6400, 350});
-    CHECK(!tested.isOpen && isThrough(0));
+    CHECK(!tested.isHearing && isThrough(0));
     CHECK(tested.until([&] { return tested.taken.size() == 1; }) && isCutFrom(tested.taken[0]));
 
     // The next one while that still fades
@@ -482,7 +485,7 @@ void fadesInAndOut(const graphics::Device& device) {
         tested.key(Kind::Right);
     }
     tested.key(Kind::Choose);
-    CHECK(!tested.isOpen && isThrough(0));
+    CHECK(!tested.isHearing && isThrough(0));
     CHECK(tested.until([&] { return tested.taken.size() == 3; }) && isCutFrom(tested.taken[2]));
     CHECK(tested.until([&] { return !isThrough(0); }) && isEmpty(tested.print(0)));
 

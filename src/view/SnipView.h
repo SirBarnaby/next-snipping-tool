@@ -139,7 +139,7 @@ private:
     void start(Purpose purpose);
     // How it goes off the screen, which depends on what was snipped.
     enum class End { Usual, Area, WholeScreen };
-    void hide(End end = End::Usual);
+    void hide(End end = End::Usual, bool snipComes = false);
     void leave(End end);
     void takeOff();
     void finish();
@@ -186,6 +186,7 @@ private:
     std::optional<Open> open_;
     HWND inFrontBefore_ = nullptr;  // the program that gets the front back, if the view had to take it
     std::vector<Pending> pending_;
+    bool owesClosed_ = false;  // nobody has heard yet that it is closed, since the snip goes first
     std::optional<TakenArea> last_;
     std::optional<Time> opensAt_;
     Purpose opensFor_ = Purpose::Snip;
