@@ -375,8 +375,9 @@ void takesASnipMeanwhile(Journey& journey) {
 // moves it belongs into the GIF. The clip's clock and a part of its strip are in the area before and after.
 void movesTheArea(Journey& journey) {
     const Rect clip = journey.clipPlace();
-    const Rect area{clip.left - 160, clip.top - 80, clip.left + 640, clip.top + PhotoHeight + 100};
-    constexpr Point By{-100, 40};
+    // Both places are on the screen as a whole and have the clip's clock in them.
+    const Rect area{clip.left, clip.top, clip.left + 640, clip.top + PhotoHeight + 100};
+    constexpr Point By{-12, -80};
     const Rect moved = area.moved(By.x, By.y);
     journey.beginRecording(area);
     const HWND bar = journey.window(L"SnipRecordingBar", "the bar is gone");

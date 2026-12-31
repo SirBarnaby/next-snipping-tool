@@ -313,13 +313,11 @@ void movesItsArea(const std::filesystem::path& folder) {
 
     // Unless somebody can record the other one.
     MadeUpScreen other;
-    const Rect first{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    other.where = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
     std::vector<Rect> asked;
     app.screenOf = [&](const Rect& area) {
         asked.push_back(area);
-        auto source = other.source();
-        source.screen.area = first;
-        return std::optional(std::move(source));
+        return std::optional(other.source());
     };
     CHECK(app.start(screen));
     screen.show({Red});
