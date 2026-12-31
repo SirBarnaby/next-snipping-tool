@@ -122,6 +122,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 - Whatever Windows wants back has an owner: `Handle`, or `Owned<HMENU, DestroyMenu>` for the rest (`src/win/Handle.h`). A hidden window is made with `makeHiddenWindow()` and gets its messages through `windowProcOf<>`, which lets nothing leave a window procedure. The last steps of a destructor go through `evenIfItFails()` (`src/win/EvenIfItFails.h`) if they can throw, as everything of Windows' controls can.
 - Tests on Windows find patience, folders and registry places of their own in `tests/OnWindows.h`.
+- Icons are letters of Windows' icon font, and what it doesn't have is drawn. `IconFontTests` looks up every icon that is in the source.
 - C++20. Namespace `snip`, the recorder in `snip::recorder`.
 - Types, constants and file names in PascalCase, functions and variables in camelCase, private members with a trailing underscore. Include paths start at `src/`.
 - Every handle and COM object has an owner that releases it. Exceptions are for failures the caller cannot continue from, and never leave a window procedure, a hook or a COM call.

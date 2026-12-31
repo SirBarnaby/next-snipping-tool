@@ -29,6 +29,12 @@ void paintButton(const ui::Canvas& canvas, const BarLayout& layout, const BarLay
     } else if (isPointedAt && (isStop || !isHeld)) {
         canvas.frame(button.place, 2 * layout.edge, isFilled ? onAccent : palette.chosen);
     }
+    if (button.button == BarButton::MoveArea) {
+        for (const Rect& part : arrowsOn(button.place, layout.iconSize, layout.edge)) {
+            canvas.fill(part, palette.text);
+        }
+        return;
+    }
     canvas.icon(button.place, button.glyph, layout.iconSize, isFilled ? onAccent : palette.text);
 }
 

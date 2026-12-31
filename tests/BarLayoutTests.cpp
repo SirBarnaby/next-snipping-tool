@@ -129,6 +129,34 @@ void fitsASmallScreen() {
     CHECK(sameFirstRow(paused, narrow) && wordsIn(paused) == Words({L"13.6 KB", L"Paused"}));
 }
 
+// The arrows are drawn from areas on whole pixels: a cross with a head at each end, the same from all four sides.
+void drawsArrowsToAllSides() {
+    for (const unsigned dpi : {96U, 120U, 144U, 192U, 288U}) {
+        const BarLayout layout = layOutBar({}, {.dpi = dpi}, measure);
+        const Rect button = layout.buttons.front().place;
+        const std::vector<Rect> parts = arrowsOn(button, layout.iconSize, layout.edge);
+        const auto isFilled = [&](Point at) { return std::ranges::any_of(parts, [&](const Rect& part) { return part.contains(at); }); };
+        const Rect across = parts.front();
+        const int reach = (across.width() - across.height()) / 2;
+        const Rect whole{across.left, across.top - reach, across.right, across.bottom + reach};
+        CHECK(whole.intersected(button) == whole && across.width() <= layout.iconSize && across.width() >= layout.iconSize - 1);
+        int filled = 0;
+        for (int y = 0; y < whole.height(); ++y) {
+            for (int x = 0; x < whole.width(); ++x) {
+                const bool here = isFilled({whole.left + x, whole.top + y});
+                filled += here ? 1 : 0;
+                CHECK(here == isFilled({whole.right - 1 - x, whole.top + y}) && here == isFilled({whole.left + y, whole.top + x}));
+            }
+        }
+        // More than the cross alone, and the heads don't close to a square.
+        CHECK(filled > 2 * whole.width() * layout.edge);
+        CHECK(!isFilled({whole.left + whole.width() / 4, whole.top + whole.height() / 4}));
+        for (const Rect& part : parts) {
+            CHECK(!part.empty() && part.intersected(whole) == part);
+        }
+    }
+}
+
 // An area that fills the screen has nowhere to go, so there are no arrows.
 void hasArrowsOnlyForAnAreaThatCanMove() {
     const BarLayout usual = layOutBar({}, {}, measure);
@@ -264,6 +292,7 @@ int main() {
     neverJumps();
     saysHowItGoes();
     fitsASmallScreen();
+    drawsArrowsToAllSides();
     hasArrowsOnlyForAnAreaThatCanMove();
     hasRoomForEverything();
     liesBesideTheArea();

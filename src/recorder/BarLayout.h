@@ -39,7 +39,7 @@ struct BarLayout {
     struct ButtonPlace {
         BarButton button{};
         Rect place;
-        wchar_t glyph = 0;
+        wchar_t glyph = 0;  // none for the arrows, which are drawn
     };
     // A number, or that it is paused.
     struct Fact {
@@ -66,6 +66,10 @@ struct BarLayout {
 
 [[nodiscard]] BarLayout layOutBar(const BarFacts& facts, const BarSettings& settings,
                                   const ui::MeasureWords& measure);
+
+// Four arrows from the middle of a button outward, `size` from tip to tip. The icon font has none, so these
+// are the areas to fill for them. They lie on whole pixels, which keeps the lines sharp at any scaling.
+[[nodiscard]] std::vector<Rect> arrowsOn(const Rect& button, int size, int line);
 
 // Minutes and seconds, such as 0:03 and 75:12.
 [[nodiscard]] std::wstring timeWords(Hundredths length);

@@ -26,7 +26,6 @@ constexpr int AboveWords = 6;  // at least, and below them
 constexpr int Separator = 16;  // its height
 constexpr int FromArea = 8;
 
-constexpr wchar_t MoveGlyph = 0xE7C2;
 constexpr wchar_t PauseGlyph = 0xE769;
 constexpr wchar_t ResumeGlyph = 0xE768;
 constexpr wchar_t StopGlyph = 0xE71A;
@@ -122,7 +121,7 @@ BarLayout layOutBar(const BarFacts& facts, const BarSettings& settings, const ui
         x = slot.fact.place.right;
         layout.facts.push_back(std::move(slot.fact));
     }
-    const std::array<BarLayout::ButtonPlace, 4> all = {{{.button = BarButton::MoveArea, .glyph = MoveGlyph},
+    const std::array<BarLayout::ButtonPlace, 4> all = {{{.button = BarButton::MoveArea},
                                                         {.button = BarButton::PauseOrResume, .glyph = facts.paused ? ResumeGlyph : PauseGlyph},
                                                         {.button = BarButton::Stop, .glyph = StopGlyph},
                                                         {.button = BarButton::Cancel, .glyph = CancelGlyph}}};
@@ -159,6 +158,24 @@ BarLayout layOutBar(const BarFacts& facts, const BarSettings& settings, const ui
         }
     }
     return layout;
+}
+
+std::vector<Rect> arrowsOn(const Rect& button, int size, int line) {
+    const int middle = button.left + (button.width() - line) / 2;
+    const int center = button.top + (button.height() - line) / 2;
+    const int reach = (size - line) / 2;
+    std::vector<Rect> parts{{middle - reach, center, middle + reach + line, center + line},
+                            {middle, center - reach, middle + line, center + reach + line}};
+    // From each tip back to both sides, a pixel at a time.
+    const int head = (size + 4) / 8;
+    for (int back = 1; back <= head; ++back) {
+        const int along = reach - back;
+        for (const Point& step : {Point{along, back}, Point{along, -back}, Point{-along, back}, Point{-along, -back},
+                                  Point{back, along}, Point{-back, along}, Point{back, -along}, Point{-back, -along}}) {
+            parts.push_back(Rect{middle, center, middle + line, center + line}.moved(step.x, step.y));
+        }
+    }
+    return parts;
 }
 
 BarSide sideOfBar(const Rect& area, int tallest, const Rect& workArea, unsigned dpi) noexcept {

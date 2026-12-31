@@ -83,6 +83,12 @@ if(MSVC)
   snip_add_test(SeenWatchTests snip_screen)
   snip_add_test(RedrawsTests snip_screen)
 
+  add_executable(IconFontTests IconFontTests.cpp QuietFailures.cpp)
+  target_link_libraries(IconFontTests PRIVATE snip_core gdi32 user32)
+  snip_bring_checker(IconFontTests)
+  add_test(NAME IconFontTests COMMAND IconFontTests ${PROJECT_SOURCE_DIR}/src)
+  set_tests_properties(IconFontTests PROPERTIES TIMEOUT 60)
+
   add_executable(SetupTests SetupTests.cpp QuietFailures.cpp)
   target_link_libraries(SetupTests PRIVATE snip_files msi ole32 setupapi shell32)
   add_test(NAME SetupTests COMMAND SetupTests "$<TARGET_FILE_DIR:Snipping>/${SNIP_APP_NAME} Setup.msi" $<TARGET_FILE:Snipping>)
