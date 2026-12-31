@@ -573,6 +573,27 @@ jobs:
           $env:SNIP_ROUNDS = '1'
           build\probes\Release\GifJourney.exe journey build\Release\Snipping.exe
           exit $LASTEXITCODE
+      # A step of a journey by its name: only SnipJourney:Drawing|A pin
+      - name: Some steps of a journey
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'only ') }}
+        timeout-minutes: 40
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          $program, $env:SNIP_ONLY = $env:PART.Substring(5) -split ':', 2
+          $app = if ($program -eq 'LooksJourney') { 'probes\Release\SnippingInPictures.exe' } else { 'Release\Snipping.exe' }
+          & "build\probes\Release\$program.exe" journey "build\$app"
+          exit $LASTEXITCODE
+      - name: Draw the window for drawing
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'draw' }}
+        timeout-minutes: 12
+        run: |
+          mkdir -Force journey | Out-Null
+          foreach ($more in '', 'dark', 'large') {
+            $one = Start-Process build\probes\Release\Showroom.exe -ArgumentList "journey draw unseen $more" -PassThru -NoNewWindow
+            if (!$one.WaitForExit(170000)) { $one.Kill(); "draw $more didn't end" } else { "draw $more ended with $($one.ExitCode)" }
+          }
+          exit 0
       - name: Rest on the card, many times
         if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'rests') }}
         timeout-minutes: 30
