@@ -716,7 +716,8 @@ void namesEverythingWithF1(const graphics::Device& device) {
     Tested tested(device);
     tested.key(Kind::Snip);
     tested.showBoth();
-    // Nothing else is white below the toolbar.
+    tested.mouse(WM_MOUSEMOVE, {Left.left + 1700, Left.top + 900});  // with the lines and the panel out of the way
+    // Nothing else is white below the toolbar then.
     const auto letters = [&] {
         const Image screen = tested.print(0);
         int white = 0;
@@ -730,10 +731,20 @@ void namesEverythingWithF1(const graphics::Device& device) {
     CHECK(tested.until([&] { return (pixelOf(tested.print(0), 100, 500) & 0xFFFFFF) != 0; }) && letters() == 0);
     tested.key(Kind::Help);
     CHECK(tested.until([&] { return letters() > 300; }));
-    tested.key(Kind::Color);  // which it lists, so it still copies one
-    CHECK(tested.until([&] { return letters() == 0; }) && tested.until([&] { return tested.wishes.size() == 1; }));
-    CHECK(tested.wishes[0].what == Do::CopyColor && tested.isOpen);
+    tested.key(Kind::Help);
+    CHECK(tested.until([&] { return letters() == 0; }) && tested.isOpen);
+    // It lists the key for the color, and that works while it is there. The first one takes it away.
+    CHECK(test::waitFor(
+        [&] {
+            tested.key(Kind::Help);
+            tested.key(Kind::Color);
+            return !tested.isOpen;
+        },
+        test::sleepBriefly));
+    CHECK(tested.wishes.size() == 1 && tested.wishes[0].what == Do::CopyColor);
     // It is in the way of nobody.
+    tested.key(Kind::Snip);
+    tested.showBoth();
     tested.key(Kind::Help);
     tested.drag({6500, 160}, {6900, 300});
     CHECK(tested.until([&] { return tested.taken.size() == 1; }) && pixelOf(*tested.taken[0].picture, 100, 50) == colorAt(6600, 210));

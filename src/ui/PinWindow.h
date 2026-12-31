@@ -28,7 +28,7 @@ public:
         std::function<void(POINT at)> menuWanted;  // where on the desktop
         std::function<void()> copyWanted;
         std::function<void()> clicked;  // without moving it, or the space bar
-        std::function<void()> used;     // somebody has just begun to do any of that, or to move or zoom it
+        std::function<void()> used = [] {};  // somebody has just begun to do any of that, or to move or zoom it
     };
     struct Options {
         std::wstring name;  // for Narrator
