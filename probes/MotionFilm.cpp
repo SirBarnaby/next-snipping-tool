@@ -9,6 +9,8 @@
 #include "win/Bitmap.h"
 #include "win/Handle.h"
 
+#include <uxtheme.h>
+
 #include <cstdint>
 #include <format>
 #include <functional>
@@ -138,6 +140,50 @@ void letWindowsMove(const Journey&) {
     sleepFor(3000);
 }
 
+// ---- What Windows says itself about how things fade
+
+void saysItsOwn(const Journey&) {
+    HTHEME const animations = OpenThemeData(nullptr, L"Animations");
+    HTHEME const timing = OpenThemeData(nullptr, L"TimingFunction");
+    say("        themes %s %s\n", animations ? "there" : "missing", timing ? "there" : "missing");
+    for (int story = 1; story <= 50; ++story) {
+        for (int target = 1; target <= 6; ++target) {
+            DWORD count = 0;
+            DWORD size = 0;
+            if (FAILED(GetThemeAnimationProperty(animations, story, target, TAP_TRANSFORMCOUNT, &count, sizeof count, &size))) {
+                continue;
+            }
+            for (DWORD i = 0; i < count; ++i) {
+                std::vector<std::byte> room(256);
+                auto* const transform = reinterpret_cast<TA_TRANSFORM*>(room.data());
+                if (FAILED(GetThemeAnimationTransform(animations, story, target, i, transform, static_cast<DWORD>(room.size()), &size))) {
+                    continue;
+                }
+                std::string values;
+                if (transform->eTransformType == TATT_OPACITY) {
+                    const auto& opacity = *reinterpret_cast<const TA_TRANSFORM_OPACITY*>(transform);
+                    values = std::format("opacity {} to {}", opacity.rX, opacity.rInitialX);
+                } else {
+                    const auto& two = *reinterpret_cast<const TA_TRANSFORM_2D*>(transform);
+                    values = std::format("{} {} {} from {} {}", transform->eTransformType == TATT_SCALE_2D ? "scale" : "move or clip", two.rX, two.rY, two.rInitialX, two.rInitialY);
+                }
+                std::vector<std::byte> curve(256);
+                auto* const function = reinterpret_cast<TA_TIMINGFUNCTION*>(curve.data());
+                std::string shape = "straight";
+                if (SUCCEEDED(GetThemeTimingFunction(timing, static_cast<int>(transform->dwTimingFunctionId), function, static_cast<DWORD>(curve.size()), &size)) &&
+                    function->eTimingFunctionType == TTFT_CUBIC_BEZIER) {
+                    const auto& bezier = *reinterpret_cast<const TA_CUBIC_BEZIER*>(function);
+                    shape = std::format("{} {} {} {}", bezier.rX0, bezier.rY0, bezier.rX1, bezier.rY1);
+                }
+                say("        story %d, target %d: from %lu ms for %lu ms, %s, curve %s\n", story, target, transform->dwStartTime, transform->dwDurationTime,
+                    values.c_str(), shape.c_str());
+            }
+        }
+    }
+    CloseThemeData(animations);
+    CloseThemeData(timing);
+}
+
 // ---- The snipping bar
 
 constexpr Rect Upper{0, 0, 1920, 520};
@@ -244,5 +290,5 @@ void beside(const Journey& journey) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    return play(argc, argv, {{"Animations on", letWindowsMove}, {"Ours and Windows' own", beside}}, 0);
+    return play(argc, argv, {{"What Windows says", saysItsOwn}, {"Animations on", letWindowsMove}, {"Ours and Windows' own", beside}}, 0);
 }
