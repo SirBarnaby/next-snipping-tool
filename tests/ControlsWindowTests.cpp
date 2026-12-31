@@ -4,6 +4,7 @@
 #include "KeysAndPresses.h"
 #include "OnWindows.h"
 #include "controls/ControlsWindow.h"
+#include "theme/Look.h"
 #include "win/Handle.h"
 
 #include "../probes/Desktop.h"
@@ -63,6 +64,77 @@ void holdsControls() {
 
     window.setContent(xaml::Controls::Button());  // takes the place of the first
     CHECK(window.root().Children().Size() == 1);
+}
+
+// As in Windows' own apps, where the title is a part of the content.
+void hasTheTitleInItsContent() {
+    ControlsWindow window(unseen());
+    window.setContent(xaml::Controls::Button());
+    window.setTitleInContent(true);
+    window.setTitle(L"A title");
+    window.show();
+    const HWND itself = window.window();
+    const HWND cover = FindWindowExW(itself, nullptr, L"SnippingTitle", nullptr);
+    CHECK(cover != nullptr && GetTopWindow(itself) == cover);
+    CHECK(window.root().Children().Size() == 2);
+    const auto above = [&] {  // the content, in pixels
+        RECT whole{};
+        POINT corner{};
+        CHECK(GetWindowRect(itself, &whole) && ClientToScreen(itself, &corner));
+        return corner.y - whole.top;
+    };
+    const auto spot = [&](int fromRight, int down) {
+        RECT area{};
+        GetWindowRect(cover, &area);
+        const auto scaled = [&](int size) { return look::scaled(size, GetDpiForWindow(itself)); };
+        return SendMessageW(cover, WM_NCHITTEST, 0, MAKELPARAM(area.right - scaled(fromRight), area.top + scaled(down)));
+    };
+    CHECK(above() == 0);
+    CHECK(spot(20, 16) == HTCLOSE && spot(60, 16) == HTMAXBUTTON && spot(110, 16) == HTMINBUTTON);
+    CHECK(spot(200, 16) == HTCAPTION && spot(200, 2) == HTTOP);
+
+    const auto click = [&](LRESULT down, LRESULT up) {
+        SendMessageW(cover, WM_NCMOUSEMOVE, static_cast<WPARAM>(down), 0);
+        SendMessageW(cover, WM_NCLBUTTONDOWN, static_cast<WPARAM>(down), 0);
+        if (up != down) {
+            SendMessageW(cover, WM_NCMOUSEMOVE, static_cast<WPARAM>(up), 0);
+        }
+        SendMessageW(cover, WM_NCLBUTTONUP, static_cast<WPARAM>(up), 0);
+    };
+    click(HTMAXBUTTON, HTMAXBUTTON);
+    CHECK(waitFor(window, [&] { return IsZoomed(itself) != 0; }));
+    CHECK(spot(200, 2) == HTCAPTION && window.place() && window.place()->isMaximized);
+    click(HTMAXBUTTON, HTMAXBUTTON);
+    CHECK(waitFor(window, [&] { return IsZoomed(itself) == 0; }));
+    CHECK(!window.place()->isMaximized);
+
+    int closed = 0;
+    window.onClosing([&] {
+        ++closed;
+        return false;
+    });
+    click(HTCLOSE, HTMINBUTTON);  // let go beside it
+    click(HTCLOSE, HTCLOSE);
+    CHECK(waitFor(window, [&] { return closed > 0; }));
+    CHECK(closed == 1 && !IsIconic(itself));
+
+    window.setTitleInContent(false);
+    CHECK(above() > 20 && !IsWindowVisible(cover));
+}
+
+void opensWhereTheLastOneWas() {
+    ControlsWindow window(unseen());
+    window.setContent(xaml::Controls::Button());
+    window.show();
+    CHECK(!window.place());  // nobody has moved it
+    const UINT dpi = GetDpiForWindow(window.window());
+    SetWindowPos(window.window(), nullptr, 40, 50, look::scaled(700, dpi), look::scaled(560, dpi), SWP_NOZORDER | SWP_NOACTIVATE);
+    CHECK(window.place() && window.place()->corner.x == 40 && window.place()->corner.y == 50);
+    CHECK(window.place()->size.width == 700 && window.place()->size.height == 560 && !window.place()->isMaximized);
+    window.setLeast({800, 300});
+    CHECK(window.place()->size.width == 800 && window.place()->size.height == 560);
+    window.setLeast({300, 300});
+    CHECK(window.place()->size.width == 800);
 }
 
 // Windows lets another program's message in while the window comes up, and whoever hears that may handle all
@@ -227,6 +299,8 @@ int main() {
     try {
         const Controls controls;
         holdsControls();
+        hasTheTitleInItsContent();
+        opensWhereTheLastOneWas();
         comesUpWhileSomebodyTakesItsMessages();
         hearsKeysThatNoControlGets();
         keepsDrawing();

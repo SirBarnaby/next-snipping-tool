@@ -1,10 +1,13 @@
 #pragma once
 
+#include "controls/TitleStrip.h"
 #include "controls/Xaml.h"
 #include "ui/Measure.h"
 #include "win/WindowsLook.h"
 
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 
 namespace snip::controls {
@@ -35,11 +38,18 @@ private:
 // process ends, and a fault in them can't touch the snips then.
 class ControlsWindow {
 public:
+    // Where a window is while it is neither minimized nor maximized, for the next one to open there.
+    struct Place {
+        POINT corner{};   // on the desktop
+        ui::Size size{};  // at 100% scaling
+        bool isMaximized = false;
+    };
     struct Options {
         std::wstring title;
         // At 100% scaling
         ui::Size size{1120, 740};
         ui::Size least{500, 500};
+        std::optional<Place> place = {};  // instead of that size, and of where Windows would put it
         bool unseen = false;  // for tests: works like any other window but never reaches the screen
     };
 
@@ -50,6 +60,13 @@ public:
 
     void setContent(const xaml::UIElement& content);
     void setTitle(const std::wstring& title) const;
+    // The content reaches up to the top edge, below the title and its buttons, which have no ground of their own.
+    // They take TitleStrip::Height there.
+    void setTitleInContent(bool isInContent);
+    // It gets larger at once if it has to.
+    void setLeast(ui::Size least);
+    // Where the person has left it. Nothing if it is still where it came up.
+    [[nodiscard]] const std::optional<Place>& place() const noexcept { return place_; }
     // What shows while the mouse rests on a control. Not while unseen, because it has a window of
     // its own.
     void setTip(const xaml::DependencyObject& control, const std::wstring& words) const;
@@ -76,7 +93,7 @@ public:
         eventHappened_ = std::move(happened);
     }
 
-    void show() const;
+    void show();
     // False once it is closed. Its process can take a moment longer, and must not say that it has come.
     bool bringForward() const;
     void close() const;  // without asking
@@ -97,7 +114,11 @@ private:
     static LRESULT CALLBACK onMessage(HWND window, UINT message, WPARAM wide, LPARAM data) noexcept;
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
     void dispatch(MSG& message) const;
-    void placeOnScreen() const;
+    void placeOnScreen();
+    void restorePlace(const Place& place);
+    void keepOnScreen(ui::Size size) const;
+    void notePlace();
+    [[nodiscard]] ui::Size unscaled(const RECT& area) const;
     void fitContent() const;
     void lookAgain();
     void applyLook() const;
@@ -116,6 +137,11 @@ private:
     HWND island_ = nullptr;
     xaml::Hosting::DesktopWindowXamlSource source_{nullptr};
     xaml::Controls::Grid root_{nullptr};
+    std::unique_ptr<TitleStrip> strip_;  // once the content has the title
+    std::optional<Place> place_;
+    Place beforeZoom_;
+    bool opensMaximized_ = false;
+    bool isUp_ = false;
 };
 
 }  // namespace snip::controls

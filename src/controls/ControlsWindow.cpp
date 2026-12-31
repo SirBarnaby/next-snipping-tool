@@ -126,10 +126,41 @@ ControlsWindow::~ControlsWindow() {
 void ControlsWindow::setContent(const xaml::UIElement& content) {
     root_.Children().Clear();
     root_.Children().Append(content);
+    if (strip_) {
+        root_.Children().Append(strip_->content());
+    }
 }
 
 void ControlsWindow::setTitle(const std::wstring& title) const {
     SetWindowTextW(window_, title.c_str());
+    if (strip_) {
+        strip_->setTitle(title);
+    }
+}
+
+void ControlsWindow::setTitleInContent(bool isInContent) {
+    if (!strip_ && isInContent) {
+        strip_ = std::make_unique<TitleStrip>(window_);
+        std::wstring title(static_cast<std::size_t>(GetWindowTextLengthW(window_)) + 1, L'\0');
+        title.resize(static_cast<std::size_t>(GetWindowTextW(window_, title.data(), static_cast<int>(title.size()))));
+        strip_->setTitle(title);
+        root_.Children().Append(strip_->content());
+    }
+    if (strip_) {
+        strip_->show(isInContent);
+        fitContent();
+    }
+}
+
+void ControlsWindow::setLeast(ui::Size least) {
+    options_.least = least;
+    RECT place{};
+    if (!IsZoomed(window_) && GetWindowRect(window_, &place)) {
+        const ui::Size now = unscaled(place);
+        if (now.width < least.width || now.height < least.height) {
+            keepOnScreen({std::max(now.width, least.width), std::max(now.height, least.height)});
+        }
+    }
 }
 
 void ControlsWindow::setTip(const xaml::DependencyObject& control, const std::wstring& words) const {
@@ -138,9 +169,10 @@ void ControlsWindow::setTip(const xaml::DependencyObject& control, const std::ws
     }
 }
 
-void ControlsWindow::show() const {
+void ControlsWindow::show() {
     fitContent();
-    ShowWindow(window_, options_.unseen ? SW_SHOWNOACTIVATE : SW_SHOW);
+    ShowWindow(window_, options_.unseen ? SW_SHOWNOACTIVATE : opensMaximized_ ? SW_SHOWMAXIMIZED : SW_SHOW);
+    isUp_ = true;
     endBusyPointer();
 }
 
@@ -215,13 +247,18 @@ LRESULT CALLBACK ControlsWindow::onMessage(HWND window, UINT message, WPARAM wid
 
 LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
     HWND window = window_;
+    if (const auto result = strip_ ? strip_->handle(message, wide, data) : std::nullopt) {
+        return *result;
+    }
     switch (message) {
         case WM_SIZE:
             closeOpenMenus();
             fitContent();
+            notePlace();
             return 0;
         case WM_MOVE:
             closeOpenMenus();
+            notePlace();
             break;
         case WM_SETFOCUS:
             SetFocus(island_);
@@ -273,8 +310,57 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
     return DefWindowProcW(window, message, wide, data);
 }
 
-// As large as it wants to be, but whole on the screen, which is small if everything on it is large.
-void ControlsWindow::placeOnScreen() const {
+void ControlsWindow::placeOnScreen() {
+    options_.place && !options_.unseen ? restorePlace(*options_.place) : keepOnScreen(options_.size);
+    RECT area{};
+    GetWindowRect(window_, &area);
+    beforeZoom_ = {.corner = {area.left, area.top}, .size = unscaled(area)};
+}
+
+// Where the one before was, unless that screen has gone. A window that is still there would be hidden below this one, so
+// this one stands a little beside it, as Windows places new windows.
+void ControlsWindow::restorePlace(const Place& place) {
+    POINT corner = place.corner;
+    if (!MonitorFromPoint(corner, MONITOR_DEFAULTTONULL)) {
+        keepOnScreen(place.size);
+        return;
+    }
+    SetWindowPos(window_, nullptr, corner.x, corner.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);  // for its scaling
+    const int step = scaledFor(window_, TitleStrip::Height);
+    HWND other = nullptr;
+    while ((other = FindWindowExW(nullptr, other, WindowClass, nullptr)) != nullptr) {
+        RECT area{};
+        if (other != window_ && IsWindowVisible(other) && !IsIconic(other) && GetWindowRect(other, &area) && area.left == corner.x && area.top == corner.y) {
+            corner = {corner.x + step, corner.y + step};
+            other = nullptr;  // there may be one in that place too
+        }
+    }
+    SetWindowPos(window_, nullptr, corner.x, corner.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    keepOnScreen(place.size);
+    opensMaximized_ = place.isMaximized;
+}
+
+void ControlsWindow::notePlace() {
+    RECT area{};
+    if (!isUp_ || IsIconic(window_) || !GetWindowRect(window_, &area)) {
+        return;
+    }
+    if (!IsZoomed(window_)) {
+        beforeZoom_ = {.corner = {area.left, area.top}, .size = unscaled(area)};
+    }
+    place_ = beforeZoom_;
+    place_->isMaximized = IsZoomed(window_) != 0;
+}
+
+// At 100% scaling
+ui::Size ControlsWindow::unscaled(const RECT& area) const {
+    const auto dpi = static_cast<int>(GetDpiForWindow(window_));
+    return {MulDiv(static_cast<int>(area.right - area.left), USER_DEFAULT_SCREEN_DPI, dpi),
+            MulDiv(static_cast<int>(area.bottom - area.top), USER_DEFAULT_SCREEN_DPI, dpi)};
+}
+
+// As large as this, but whole on the screen, which is small if everything on it is large.
+void ControlsWindow::keepOnScreen(ui::Size size) const {
     MONITORINFO monitor{.cbSize = sizeof monitor};
     RECT place{};
     if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor) || !GetWindowRect(window_, &place)) {
@@ -282,8 +368,8 @@ void ControlsWindow::placeOnScreen() const {
     }
     // What a test finds in its window must not depend on the screen that it isn't on.
     const RECT room = options_.unseen ? RECT{0, 0, SHRT_MAX, SHRT_MAX} : monitor.rcWork;
-    const LONG width = std::min<LONG>(scaledFor(window_, options_.size.width), room.right - room.left);
-    const LONG height = std::min<LONG>(scaledFor(window_, options_.size.height), room.bottom - room.top);
+    const LONG width = std::min<LONG>(scaledFor(window_, size.width), room.right - room.left);
+    const LONG height = std::min<LONG>(scaledFor(window_, size.height), room.bottom - room.top);
     SetWindowPos(window_, nullptr, std::clamp(place.left, room.left, room.right - width),
                  std::clamp(place.top, room.top, room.bottom - height), width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -292,7 +378,11 @@ void ControlsWindow::fitContent() const {
     if (island_) {
         RECT area{};
         GetClientRect(window_, &area);
-        SetWindowPos(island_, nullptr, 0, 0, area.right, area.bottom, SWP_SHOWWINDOW | SWP_NOZORDER | SWP_NOACTIVATE);
+        const int top = strip_ ? strip_->edge() : 0;
+        SetWindowPos(island_, nullptr, 0, top, area.right, area.bottom - top, SWP_SHOWWINDOW | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (strip_) {
+            strip_->fit();
+        }
     }
 }
 

@@ -181,8 +181,9 @@ if(MSVC)
   add_library(snip_controls STATIC
     src/controls/ControlsWindow.cpp
     src/controls/CropFrameView.cpp
-    src/controls/SaveQuestion.cpp)
-  target_link_libraries(snip_controls PUBLIC snip_settings dwmapi shcore user32 windowsapp)
+    src/controls/SaveQuestion.cpp
+    src/controls/TitleStrip.cpp)
+  target_link_libraries(snip_controls PUBLIC snip_settings dwmapi shcore shell32 user32 windowsapp)
   # These headers take most of the build otherwise.
   target_precompile_headers(snip_controls PRIVATE src/controls/Xaml.h)
   function(snip_use_controls target)
