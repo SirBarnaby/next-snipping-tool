@@ -27,6 +27,9 @@ on:
       editor:
         description: A commit whose GIF editor is built, tested, drawn and gone through
         default: ""
+      crash:
+        description: A commit whose GIF editor is drawn under the address checker and under a debugger
+        default: ""
       stays:
         description: A commit whose WholeAppTests has to find a handle that stays
         default: ""
@@ -163,7 +166,7 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
   undo:
-    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && !inputs.desktops
+    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && inputs.crash == '' && !inputs.desktops
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -465,6 +468,44 @@ jobs:
           Compress-Archive -Path journey\* -DestinationPath journey.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\journey.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+
+  crash:
+    if: inputs.crash != ''
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.crash }}
+      - name: Build with symbols
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O1 /Ob1 /DNDEBUG /Z7" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/debug /incremental:no"
+          cmake --build build --config Release --parallel --target EditGif EditorWindowTests
+          exit $LASTEXITCODE
+      - name: Under the debugger
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          "debugger: $(Test-Path $cdb)"
+          mkdir pictures | Out-Null
+          $env:_NT_SYMBOL_PATH = "$PWD\build\probes\Release;srv*$PWD\symbols*https://msdl.microsoft.com/download/symbols"
+          & $cdb -o -g -G -lines -c "kn 60; .ecxr; kn 60; q" build\probes\Release\EditGif.exe pictures pictures light 2>&1 | Select-Object -Last 220
+          "---- a test"
+          & $cdb -o -g -G -lines -c "kn 60; q" build\tests\Release\EditorWindowTests.exe playsTheClip 2>&1 | Select-Object -Last 120
+          exit 0
+      - name: Under the address checker
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          cmake -S . -B checked -G "Visual Studio 17 2022" -A x64 -DSNIP_CHECK_ADDRESSES=ON | Out-Null
+          cmake --build checked --config Release --parallel --target EditGif EditorWindowTests | Select-Object -Last 5
+          mkdir -Force more | Out-Null
+          checked\probes\Release\EditGif.exe pictures more light
+          "ended with $LASTEXITCODE"
+          checked\tests\Release\EditorWindowTests.exe playsTheClip
+          "ended with $LASTEXITCODE"
+          exit 0
 
   stays:
     if: inputs.stays != ''
