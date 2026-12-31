@@ -27,10 +27,9 @@ on:
       editor:
         description: A commit whose GIF editor is built, tested, drawn and gone through
         default: ""
-      drawing:
-        description: Of the editor, only the pictures
-        type: boolean
-        default: false
+      parts:
+        description: What of the editor, each on a machine of its own
+        default: '["tests","all","journey","pictures","drawing"]'
       crash:
         description: A commit whose GIF editor is drawn under the address checker and under a debugger
         default: ""
@@ -421,6 +420,10 @@ jobs:
     if: inputs.editor != ''
     runs-on: windows-2022
     timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -438,42 +441,59 @@ jobs:
           }
           exit 0
       - name: Those of the editor
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.drawing }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'tests' }}
         run: |
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'EditorWindowTests|EditorProgramTests|WholeAppTests|MarkPainterTests'
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'EditorLifeTests|SaveDeskTests|EditorWindowTests|EditorProgramTests|WholeAppTests|MarkPainterTests'
           exit $LASTEXITCODE
       - name: All tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.drawing }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'all' }}
         run: |
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
       - name: Draw the editor
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'drawing' }}
         timeout-minutes: 12
         run: |
-          foreach ($each in @('light', 100, 100), @('dark', 100, 100), @('light', 150, 100), @('dark', 100, 150)) {
-            $look, $scale, $text = $each
-            $folder = "journey\editor $look $scale text $text"
+          Add-Type -TypeDefinition @'
+          using System; using System.Runtime.InteropServices;
+          public static class Look {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Contrast { public int Size; public int Flags; public string Scheme; }
+            [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SystemParametersInfoW(int what, int number, ref Contrast with, int how);
+            public static bool Set(bool on) { var c = new Contrast { Size = Marshal.SizeOf(typeof(Contrast)), Flags = 2 | (on ? 1 : 0), Scheme = "High Contrast Black" }; return SystemParametersInfoW(0x43, c.Size, ref c, 3); }
+          }
+          '@
+          foreach ($each in @('light', 100, 100, ''), @('dark', 100, 100, ''), @('light', 150, 100, ''), @('dark', 100, 150, ''), @('light', 100, 100, 'contrast ')) {
+            $look, $scale, $text, $contrast = $each
+            if ($contrast) { "high contrast: $([Look]::Set($true))"; Start-Sleep 5 }
+            $folder = "journey\editor $contrast$look $scale text $text"
             mkdir -Force $folder | Out-Null
             $one = Start-Process build\probes\Release\EditGif.exe -ArgumentList 'pictures', "`"$folder`"", $look, ($scale / 100).ToString([Globalization.CultureInfo]::InvariantCulture), $text -PassThru -NoNewWindow
             if (!$one.WaitForExit(170000)) { $one.Kill(); "$folder didn't end" } else { "$folder ended with $($one.ExitCode)" }
           }
           exit 0
       - name: Make a GIF
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.drawing }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'journey' }}
         timeout-minutes: 10
         run: |
           build\probes\Release\GifJourney.exe journey build\Release\Snipping.exe
           exit $LASTEXITCODE
       - name: Make a GIF and take pictures on the way
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.drawing }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'pictures' }}
         timeout-minutes: 25
         run: |
           build\probes\Release\GifJourney.exe journey build\probes\Release\SnippingInPictures.exe pictures
           exit $LASTEXITCODE
+      - name: Cancel and take it back, many times
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'rounds' }}
+        timeout-minutes: 25
+        run: |
+          $env:SNIP_ROUNDS = '1'
+          build\probes\Release\GifJourney.exe journey build\Release\Snipping.exe
+          exit $LASTEXITCODE
       - name: The same as text
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
+          if (!(Test-Path journey)) { exit 0 }
           Compress-Archive -Path journey\* -DestinationPath journey.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\journey.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
