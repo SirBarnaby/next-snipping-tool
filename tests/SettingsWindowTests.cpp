@@ -290,10 +290,13 @@ void changesShortcuts(Tested& tested) {
 
 void theRest(Tested& tested) {
     tested.window.showPage(SettingsPage::Gif);
-    tested.window.lists()[0].SelectedIndex(3);
-    CHECK(tested.other.load().gifFramesPerSecond == 50);
+    CHECK(tested.window.lists().size() == 2);
+    tested.window.lists()[0].SelectedIndex(5);
+    tested.window.lists()[1].SelectedIndex(2);
+    CHECK(tested.other.load().gifFramesPerSecond == 50 && tested.other.load().gifUpdatesPerSecond == 5);
     tested.reset();
-    CHECK(tested.other.load().gifFramesPerSecond == 20 && tested.window.lists()[0].SelectedIndex() == 1);
+    CHECK(tested.other.load().gifFramesPerSecond == 20 && tested.window.lists()[0].SelectedIndex() == 2);
+    CHECK(tested.other.load().gifUpdatesPerSecond == 1 && tested.window.lists()[1].SelectedIndex() == 0);
 
     tested.window.showPage(SettingsPage::Pins);
     tested.handle();

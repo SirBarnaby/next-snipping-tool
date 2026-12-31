@@ -69,6 +69,7 @@ constexpr PageRow Pins[] = {
 constexpr PageRow Gif[] = {
     {Kind::Switch, Text::GifPointer, &Settings::gifPointer, Text::GifPointerHelp},
     {.kind = Kind::GifRate, .label = Text::GifRate, .help = Text::GifRateHelp},
+    {.kind = Kind::GifUpdateRate, .label = Text::GifUpdateRate, .help = Text::GifUpdateRateHelp},
 };
 constexpr PageRow Shortcuts[] = {
     {Kind::Help, Text::ShortcutsHelp},

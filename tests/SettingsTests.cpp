@@ -102,12 +102,13 @@ void writesOnlyWhatChangedAndReadsItBack() {
     everything.gifKeys = {.key = key::F1, .win = true, .isOn = false};
     everything.panelInCorner = true;
     everything.gifFramesPerSecond = 50;
+    everything.gifUpdatesPerSecond = 10;
     CHECK(loadFrom(saved(everything, {})) == everything);
 }
 
 void readsWhatOtherVersionsWrote() {
     CHECK(loadFrom({{L"SomethingNew", 7}}) == Settings{});
-    CHECK(loadFrom({{L"Panel", 2}, {L"GifFramesPerSecond", 60}, {L"GuideLines", 0xFFFFFFFF}, {L"PinKeys", 7}}) == Settings{});
+    CHECK(loadFrom({{L"Panel", 2}, {L"GifFramesPerSecond", 60}, {L"GifUpdatesPerSecond", 3}, {L"GuideLines", 0xFFFFFFFF}, {L"PinKeys", 7}}) == Settings{});
 }
 
 void staysLikeWindowsWithLaterExtras() {

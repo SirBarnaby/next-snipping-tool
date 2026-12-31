@@ -226,7 +226,8 @@ void record(const Rect& area, std::optional<recorder::ScreenSource> screen, App&
     (void)recordings.start({.area = area,
                             .showsPointer = settings.gifPointer,
                             .framesPerSecond = settings.gifFramesPerSecond,
-                            .stopShortcut = settings.gifKeys.isOn ? keysOf(settings.gifKeys) : std::wstring{}},
+                            .stopShortcut = settings.gifKeys.isOn ? keysOf(settings.gifKeys) : std::wstring{},
+                            .updatesPerSecond = settings.gifUpdatesPerSecond},
                            *std::move(screen));
 }
 

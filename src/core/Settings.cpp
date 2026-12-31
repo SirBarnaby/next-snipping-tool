@@ -51,13 +51,15 @@ constexpr SettingSwitch Switches[] = {
 };
 
 // GIF counts time in hundredths of a second, and only these rates fit it evenly.
-constexpr int GifRates[] = {10, 20, 33, 50};
+constexpr int GifRates[] = {5, 10, 20, 25, 33, 50};
+constexpr int GifUpdateRates[] = {1, 2, 5, 10};
 constexpr int PinBorders[] = {0, 1, 3};
 constexpr int PinBorderColors[] = {0, 1};
 constexpr Choice Choices[] = {
     {L"PinBorder", &Settings::pinBorder, Page::Pins, PinBorders},
     {L"PinBorderColor", &Settings::pinBorderColor, Page::Pins, PinBorderColors},
     {L"GifFramesPerSecond", &Settings::gifFramesPerSecond, Page::Gif, GifRates},
+    {L"GifUpdatesPerSecond", &Settings::gifUpdatesPerSecond, Page::Gif, GifUpdateRates},
 };
 
 constexpr ShortcutSetting Shortcuts[] = {
@@ -103,6 +105,10 @@ std::span<const int> pinBorderColors() noexcept {
 
 std::span<const int> gifRates() noexcept {
     return GifRates;
+}
+
+std::span<const int> gifUpdateRates() noexcept {
+    return GifUpdateRates;
 }
 
 Look lookOf(const Settings& settings) noexcept {

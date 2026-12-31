@@ -63,6 +63,7 @@ struct Settings {
 
     bool gifPointer = true;
     int gifFramesPerSecond = 20;
+    int gifUpdatesPerSecond = 1;  // of the numbers on the recording bar
 
     friend bool operator==(const Settings&, const Settings&) = default;
 };
@@ -91,6 +92,8 @@ struct ShortcutSetting {
 
 // The rates that fit GIF's hundredths of a second evenly.
 [[nodiscard]] std::span<const int> gifRates() noexcept;
+// How often in a second the numbers on the recording bar can change.
+[[nodiscard]] std::span<const int> gifUpdateRates() noexcept;
 
 enum class Look { LikeWindows, WithExtras, Custom };
 // Everything that a look is about, and nothing else.

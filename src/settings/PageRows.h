@@ -19,6 +19,7 @@ struct PageRow {
         TwoChoices,   // `value`: off is `label`, on is `other`
         Look,
         GifRate,
+        GifUpdateRate,
         PinBorder,
         PinBorderColor,
         StartAtSignIn,

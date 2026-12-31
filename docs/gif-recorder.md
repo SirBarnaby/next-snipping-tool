@@ -107,9 +107,10 @@ The app has one `Recordings`, on its main thread. It keeps the recordings by num
 | Setting | Choices | Starts as | Stored as |
 |---|---|---|---|
 | Show pointer | on, off | on | `GifPointer` |
-| Frames per second | 10, 20, 33, 50 | 20 | `GifFramesPerSecond` |
+| Frames per second | 5, 10, 20, 25, 33, 50 | 20 | `GifFramesPerSecond` |
+| Updates per second, of the numbers on the bar | 1, 2, 5, 10 | 1 | `GifUpdatesPerSecond` |
 
-These rates are the ones a GIF can store evenly. An unknown stored value means the starting one, and is left as it is. Colors, dithering and repeating are chosen in the editor, for the GIF that is open.
+These frame rates are the ones a GIF can store evenly. An unknown stored value means the starting one, and is left as it is. Colors, dithering and repeating are chosen in the editor, for the GIF that is open.
 
 The page is the app's own, in the settings window, and the recorder needs none besides it. A change reaches the running app at once and counts from the next recording.
 
@@ -272,7 +273,7 @@ The pictures that `EditGif` makes are looked at after each larger change, in lig
 - The pointer turns into the cross with four arrows wherever something can be dragged.
 - The mouse pointer isn't recorded either while it is on the bar or the line, or drags one of them. The bar and the line stay out of the recording through the app's shared helper. They are layered windows, or DirectComposition windows that stay shown and are only cloaked. They are never hidden with `SW_HIDE`: measured on the test PC, an ordinary window leaves a black area after that, also when it is marked with `WDA_EXCLUDEFROMCAPTURE` again each time it is shown. See [stage0.md](stage0.md).
 - Nothing in the bar moves while its numbers grow or when it is paused: "Paused" takes the place of the frames in the last second, or of the only number. Only at 100 minutes and at 10,000 frames the numbers after them move once, and the buttons never.
-- The numbers change once a second. The app can ask for up to 20 times. Windows that don't allow recording are looked for once a second all the same.
+- The numbers change once a second, or up to 10 times if the person wants that. Windows that don't allow recording are looked for once a second all the same.
 - The line is four thin windows. One window over the whole area would lie on what is recorded, and games and videos could run slower under it. Not measured yet.
 - In a full-screen recording the bar goes after 2 seconds, but not under the pointer. It comes back while paused, and for 5 seconds when a window doesn't allow recording.
 - The bar follows the color mode for apps, as Windows' own snip bar does (measured on the test PC) and the app's toolbar too. So do the editor and the settings page. The line has only the accent color, with its two edges.

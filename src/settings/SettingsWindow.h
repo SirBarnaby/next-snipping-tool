@@ -73,6 +73,7 @@ private:
     void addSwitch(const Panel& page, const PageRow& row);
     void addTwoChoices(const Panel& page, const PageRow& row);
     void addLooks(const Panel& page);
+    void addNumbers(const Panel& page, const PageRow& row, int Settings::* value, std::span<const int> allowed);
     void addChoice(const Panel& page, const PageRow& row, int Settings::* value, std::span<const int> allowed,
                    const std::vector<std::wstring>& names);
     void addShortcut(const Panel& page, const PageRow& row);

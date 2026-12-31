@@ -339,12 +339,8 @@ void SettingsWindow::add(const Panel& page, const PageRow& row) {
         case Kind::Switch: addSwitch(page, row); break;
         case Kind::TwoChoices: addTwoChoices(page, row); break;
         case Kind::Look: addLooks(page); break;
-        case Kind::GifRate: {
-            std::vector<std::wstring> names;
-            std::ranges::transform(gifRates(), std::back_inserter(names), [](int rate) { return std::to_wstring(rate); });
-            addChoice(page, row, &Settings::gifFramesPerSecond, gifRates(), names);
-            break;
-        }
+        case Kind::GifRate: addNumbers(page, row, &Settings::gifFramesPerSecond, gifRates()); break;
+        case Kind::GifUpdateRate: addNumbers(page, row, &Settings::gifUpdatesPerSecond, gifUpdateRates()); break;
         case Kind::PinBorder: {
             std::vector<std::wstring> names;
             std::ranges::transform(pinBorders(), std::back_inserter(names), borderName);
@@ -450,6 +446,12 @@ void SettingsWindow::chooseLook(Look look) {
         return;
     }
     change([&](Settings& settings) { applyLook(settings, look); });
+}
+
+void SettingsWindow::addNumbers(const Panel& page, const PageRow& row, int Settings::* value, std::span<const int> allowed) {
+    std::vector<std::wstring> names;
+    std::ranges::transform(allowed, std::back_inserter(names), [](int number) { return std::to_wstring(number); });
+    addChoice(page, row, value, allowed, names);
 }
 
 void SettingsWindow::addChoice(const Panel& page, const PageRow& row, int Settings::* value, std::span<const int> allowed,
