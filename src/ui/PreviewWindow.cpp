@@ -1,5 +1,7 @@
 #include "ui/PreviewWindow.h"
 
+#include "win/TryTrace.h"
+
 #include "text/Text.h"
 #include "theme/Look.h"
 #include "ui/PictureWindow.h"
@@ -837,6 +839,7 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             return 0;
         }
         case WM_MOUSELEAVE:
+            tryTrace(GetCapture() == window_ ? "card left while it was pressed" : isInFrontAt(pointer().at) ? "card left, but the pointer is there" : "card left");
             if (GetCapture() == window_) {
                 return 0;  // not while it is pressed, or the button would be gone before it is let go
             }

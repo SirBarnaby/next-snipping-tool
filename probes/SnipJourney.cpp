@@ -18,6 +18,8 @@
 
 #include <algorithm>
 #include <array>
+#include <fstream>
+#include <map>
 #include <functional>
 #include <optional>
 #include <set>
@@ -814,9 +816,264 @@ void timesBoth() {
     expect(own.dimmed > 0 && own.dimmed < theirs.dimmed, "ours is quicker than Windows' own");
 }
 
+// ---- Trying one thing for long ----
+
+// How often each of these came up.
+struct Count {
+    int tried = 0;
+    int failed = 0;
+    void add(bool isRight) {
+        ++tried;
+        failed += isRight ? 0 : 1;
+    }
+};
+
+void tapWithAFinger(Point at) {
+    POINTER_TOUCH_INFO touch{};
+    touch.pointerInfo.pointerType = PT_TOUCH;
+    touch.pointerInfo.pointerId = 0;
+    touch.pointerInfo.ptPixelLocation = {at.x, at.y};
+    touch.pointerInfo.pointerFlags = POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
+    touch.touchMask = TOUCH_MASK_CONTACTAREA;
+    touch.rcContact = {at.x - 2, at.y - 2, at.x + 2, at.y + 2};
+    const BOOL down = InjectTouchInput(1, &touch);
+    sleepFor(60);
+    touch.pointerInfo.pointerFlags = POINTER_FLAG_UP;
+    const BOOL up = InjectTouchInput(1, &touch);
+    if (!down || !up) {
+        say("        a finger can't be played here: %lu\n", GetLastError());
+    }
+}
+
+// Something small that moves all the time, far from the card.
+class MovingWindow {
+public:
+    MovingWindow() : thread_([this] {
+        HWND const window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP | WS_VISIBLE, 100, 800, 60, 40, nullptr,
+                                            nullptr, GetModuleHandleW(nullptr), nullptr);
+        for (int i = 0; !isOver_; ++i) {
+            SetWindowPos(window, nullptr, 100 + i % 200, 800, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            for (MSG message; PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE);) {
+                DispatchMessageW(&message);
+            }
+            sleepFor(15);
+        }
+        DestroyWindow(window);
+    }) {}
+    ~MovingWindow() {
+        isOver_ = true;
+        thread_.join();
+    }
+    MovingWindow(const MovingWindow&) = delete;
+    MovingWindow& operator=(const MovingWindow&) = delete;
+
+private:
+    std::atomic<bool> isOver_ = false;
+    std::thread thread_;
+};
+
+void restsOnTheCard(const Journey& journey) {
+    const Rect area{400, 350, 800, 420};  // so low that the card grows as its buttons come
+    const auto card = [] { return seenWindow(L"SnippingPreview"); };
+    const auto height = [&] { return card() ? placeOf(card()).height() : 0; };
+    const bool hasTouch = InitializeTouchInjection(1, TOUCH_FEEDBACK_NONE) != FALSE;
+
+    Count clicks;       // Pin does what it says
+    Count rests;        // a second later the buttons are still there
+    Count restsAfter;   // the same when Windows' message was sent once more
+    Count leaves;       // the pointer goes beside the card
+    Count covers;       // or a window comes over the card, with the pointer where it is
+    Count opensAgain;   // that window goes, and the pointer moves
+    Count goes;         // the card goes after its time
+    Count goesCovered;  // also below such a window
+    Count fingers;      // and after a finger
+    Count fingersElsewhere;
+    Count taps;           // Pin does what it says
+    Count staysForMore;   // half a second later the buttons are still there
+    Count mouseAfter;     // the mouse right after the finger
+    std::map<int, Count> byDelay;
+
+    BOOL moves = FALSE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
+    say("  Windows' animations are %s\n", moves ? "on" : "off");
+    const Time end = snip::now() + std::chrono::minutes(14);
+    for (int round = 0; snip::now() < end; ++round) {
+        try {
+            glideTo({700, 600}, 50);
+            journey.take(area, 100);
+            (void)journey.window(L"SnippingPreview", "the card doesn't come");
+            sleepFor(1500);
+            const int rest = height();
+            const auto isOpen = [&] { return height() > rest; };
+            glideTo(middleOf(placeOf(card())), 60);
+            if (!waitUntil(isOpen, 3000)) {
+                throw Missing("the card doesn't open");
+            }
+            const auto pin = journey.reader.find(card(), UIA_ButtonControlTypeId, L"Pin");
+            if (!pin) {
+                throw Missing("there is no Pin");
+            }
+            const Point at = middleOf(pin->place);
+            glideTo({700, 600}, 50);
+            for (int i = 0; i < 6; ++i) {
+                // The view comes and goes, and the card is back.
+                tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+                (void)journey.window(L"SnippingView", "the view doesn't come");
+                tap(VK_ESCAPE);
+                HWND const window = journey.window(L"SnippingPreview", "the card doesn't come back");
+                const Time came = snip::now();
+                const int delay = (moves ? 1200 : 520) + (round * 6 + i) * 70 % 300;
+                moveTo(middleOf(placeOf(window)));
+                while (snip::now() - came < std::chrono::milliseconds(delay)) {
+                    sleepFor(1);
+                    moveTo(at);
+                }
+                press();
+                sleepFor(60);
+                letGo();
+                const bool isSent = i % 2 == 1;
+                if (isSent) {
+                    sleepFor(100);
+                    PostMessageW(window, WM_MOUSELEAVE, 0, 0);
+                }
+                const bool isPinned = waitUntil([] { return seenWindow(L"SnippingPin") != nullptr; }, 1500);
+                clicks.add(isPinned);
+                byDelay[delay].add(isPinned);
+                sleepFor(1000);
+                (isSent ? restsAfter : rests).add(isOpen());
+                if (!isOpen()) {
+                    say("  round %d.%d, %d ms: the buttons are gone, %s, %s\n", round, i, delay, isSent ? "sent" : "not sent", isPinned ? "pinned" : "NOT pinned");
+                }
+                if (HWND const pinned = seenWindow(L"SnippingPin")) {
+                    PostMessageW(pinned, WM_CLOSE, 0, 0);
+                    waitUntil([] { return seenWindow(L"SnippingPin") == nullptr; }, 3000);
+                }
+                const bool isLast = i >= 4;
+                if (i % 4 < 2) {
+                    glideTo({at.x - 700, at.y - 200}, 80);
+                    leaves.add(waitUntil([&] { return !isOpen(); }, 1500));
+                    if (isLast && isSent) {
+                        goes.add(waitUntil([&] { return card() == nullptr; }, 15000));
+                    }
+                } else {
+                    const Paper over(placeOf(window));
+                    covers.add(waitUntil([&] { return !isOpen(); }, 1500));
+                }
+                if (i % 4 >= 2) {
+                    // The paper below came forward as the one over the card went.
+                    SetWindowPos(FindWindowW(L"ProbePaper", nullptr), window, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    sleepFor(100);
+                    moveTo({at.x + 1, at.y});
+                    sleepFor(20);
+                    moveTo(at);
+                    opensAgain.add(waitUntil(isOpen, 1500));
+                    if (round % 2 == 0 && i == 3) {
+                        // Below another window it goes too, with the pointer where it is. The next snip brings a new one.
+                        PostMessageW(window, WM_MOUSELEAVE, 0, 0);
+                        sleepFor(300);
+                        const Paper over(placeOf(window));
+                        goesCovered.add(waitUntil([&] { return card() == nullptr; }, 15000));
+                        break;
+                    }
+                    glideTo({at.x - 700, at.y - 200}, 80);
+                    waitUntil([&] { return !isOpen(); }, 1500);
+                }
+                if (isLast && !isSent && round % 2 == 1 && round % 8 != 7 && hasTouch) {
+                    glideTo(at, 80);  // so that it is open, and the finger is on Pin
+                    waitUntil(isOpen, 1500);
+                    glideTo({at.x - 700, at.y - 200}, 80);
+                    sleepFor(100);
+                    tapWithAFinger(at);
+                    if (seenWindow(L"SnippingPin") == nullptr && !waitUntil([] { return seenWindow(L"SnippingPin") != nullptr; }, 1000)) {
+                        tapWithAFinger(at);  // the first one may only have opened the card
+                    }
+                    taps.add(waitUntil([] { return seenWindow(L"SnippingPin") != nullptr; }, 1500));
+                    sleepFor(500);
+                    staysForMore.add(isOpen());
+                    if (HWND const pinned = seenWindow(L"SnippingPin")) {
+                        PostMessageW(pinned, WM_CLOSE, 0, 0);
+                        waitUntil([] { return seenWindow(L"SnippingPin") == nullptr; }, 3000);
+                    }
+                    if (round % 4 == 1) {
+                        glideTo({at.x - 60, at.y - 20}, 80);
+                        glideTo(at, 80);
+                        press();
+                        letGo();
+                        mouseAfter.add(waitUntil([] { return seenWindow(L"SnippingPin") != nullptr; }, 1500));
+                        sleepFor(1000);
+                        rests.add(isOpen());
+                        if (HWND const pinned = seenWindow(L"SnippingPin")) {
+                            PostMessageW(pinned, WM_CLOSE, 0, 0);
+                            waitUntil([] { return seenWindow(L"SnippingPin") == nullptr; }, 3000);
+                        }
+                        glideTo({at.x - 700, at.y - 200}, 80);
+                        leaves.add(waitUntil([&] { return !isOpen(); }, 1500));
+                        break;
+                    }
+                    std::optional<MovingWindow> moving;
+                    if (round % 16 == 3) {
+                        moving.emplace();
+                    }
+                    const bool isGone = waitUntil([&] { return card() == nullptr; }, 15000);
+                    fingers.add(isGone);
+                    if (!isGone) {
+                        say("        after a finger it is %s\n", isOpen() ? "open" : "closed");
+                        tapWithAFinger({600, 700});
+                        fingersElsewhere.add(waitUntil([&] { return card() == nullptr; }, 15000));
+                    }
+                    break;
+                }
+            }
+        } catch (const std::exception& error) {
+            expect(false, error.what());
+            letGo();
+            tap(VK_ESCAPE, 2);
+            if (HWND const pinned = seenWindow(L"SnippingPin")) {
+                PostMessageW(pinned, WM_CLOSE, 0, 0);
+            }
+            sleepFor(1000);
+        }
+    }
+    for (const auto& [delay, count] : byDelay) {
+        say("  pressed after %d ms: %d times, lost %d\n", delay, count.tried, count.failed);
+    }
+    wchar_t folder[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, folder);
+    std::map<std::string, int> said;
+    std::ifstream file(fs::path(folder) / L"snip-trace.txt");
+    for (std::string line; std::getline(file, line);) {
+        if (const auto where = line.find("card left"); where != std::string::npos) {
+            ++said[line.substr(where)];
+        }
+    }
+    for (const auto& [line, times] : said) {
+        say("  %d times: %s\n", times, line.c_str());
+    }
+    const auto tell = [](const Count& count, const char* what) {
+        say("  RESULT %d of %d: %s\n", count.tried - count.failed, count.tried, what);
+        expect(count.failed == 0, what);
+    };
+    tell(clicks, "Pin does what it says");
+    tell(rests, "the buttons are there a second after the click");
+    tell(restsAfter, "also if Windows says that the pointer has gone");
+    tell(leaves, "they go when the pointer goes beside the card");
+    tell(covers, "and when a window comes over the card");
+    tell(opensAgain, "they come again when that is away and the pointer moves");
+    tell(goes, "the card goes after its time");
+    tell(goesCovered, "also below another window with the pointer on it");
+    tell(taps, "a finger on Pin pins it");
+    tell(staysForMore, "and the buttons stay for another tap");
+    tell(mouseAfter, "and for the mouse");
+    tell(fingers, "and after a finger the card goes after its time");
+    tell(fingersElsewhere, "at least once a finger has touched something else");
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (!environment(L"SNIP_ROUNDS").empty()) {
+        return play(argc, argv, {{"The pointer rests on the card", restsOnTheCard}}, 0);
+    }
     return play(argc, argv,
                 {{"One snip", takesOne},
                  {"A quick series into a folder", savesASeries},
