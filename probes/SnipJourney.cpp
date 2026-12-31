@@ -472,6 +472,13 @@ void drawsOnOne(const Journey& journey) {
     const auto moved = save();
     expect(moved && redIn(*moved, {250, 30, 286, 150}) == 0 && std::abs(redIn(*moved, {280, 50, 460, 150}) - box) < 100,
            "with Choose the box is dragged, and goes on with Shift and an arrow key");
+    drag(on(450, 140), on(612, 140));  // its corner, out of the snip
+    sleepFor(300);
+    drag(on(612, 140), on(430, 140));  // where it can still be taken
+    sleepFor(300);
+    const auto resized = save();
+    expect(resized && redIn(*resized, {440, 50, 600, 150}) == 0 && redIn(*resized, {280, 50, 440, 150}) > 1500,
+           "a corner that is dragged out of the snip can be taken there and brought back");
     glideTo(on(90, 200));
     sendMouse(MOUSEEVENTF_RIGHTDOWN);
     sleepFor(60);
@@ -503,7 +510,7 @@ void drawsOnOne(const Journey& journey) {
     sleepFor(500);
     const auto rubbed = save();
     expect(rubbed && redIn(*rubbed, {280, 50, 460, 150}) == 0, "rubbing over the box takes it too");
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 20; ++i) {
         tapWith({VK_LCONTROL}, 'Z');
         sleepFor(120);
     }

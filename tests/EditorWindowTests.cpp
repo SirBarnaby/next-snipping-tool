@@ -75,7 +75,10 @@ struct Editor {
                   .textPercent = textPercent},
                  app) {
         window.window().show();
-        CHECK(until([this] { return window.picture().shown() != nullptr; }));
+        // The first picture can be there before the window has any size.
+        CHECK(until([this] {
+            return window.picture().shown() != nullptr && content().IsLoaded() && content().ActualWidth() > 0 && window.picture().percent() > 0;
+        }));
     }
 
     // Lets the window go on until something holds. False if it doesn't in time, or the window has
