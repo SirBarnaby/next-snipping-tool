@@ -24,6 +24,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include <string>
+#include <cstdio>
 
 // Whether a GIF of the moving clip shows what was there: the clip in its place, at its speed and without
 // a gap, and the pointer where the mouse was.
@@ -194,6 +196,7 @@ inline bool checkClip(const GifFacts& gif, const Rect& area, double wantedMs, do
     double longest = 0;
     double shortest = 0;
     double clock = 0;
+    std::vector<std::string> long_;
     std::size_t before = 1;  // the latest whose clock can be read
     for (std::size_t i = 2; i < gif.frames.size(); ++i) {  // the first one shows for as long as it takes
         if (!gif.frames[i].clock) {
@@ -203,12 +206,21 @@ inline bool checkClip(const GifFacts& gif, const Rect& area, double wantedMs, do
         if (step < 0) {
             explainStepBack(gif, i, marks);
         }
+        if (step > 150) {
+            char line[200];
+            (void)std::snprintf(line, sizeof line, "frame %zu of %zu, %.0f ms after the start of the GIF, comes %.0f ms after the one before it", i + 1,
+                                gif.frames.size(), msOf(gif.frames[i].start), step);
+            long_.emplace_back(line);
+        }
         longest = std::max(longest, step);
         shortest = std::min(shortest, step);
         clock += step;
     }
     const double shown = msOf(gif.frames.back().start - gif.frames[1].start);
     say("        the clip's clock went on by %.0f ms, the GIF by %.0f ms, and the largest step was %.0f ms\n", clock, shown, longest);
+    for (const std::string& each : long_) {
+        say("        LONG STEP: %s\n", each.c_str());
+    }
     isRight &= expect(shortest >= 0, "no frame goes back in time");
     isRight &= expect(std::abs(clock - pausedMs - shown) < 150 + shown * 0.01, "it plays at the speed of the clip");
     if (pausedMs > 0) {
