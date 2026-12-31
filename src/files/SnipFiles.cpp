@@ -2,6 +2,7 @@
 
 #include "core/RecordingNumber.h"
 #include "core/WaitingNote.h"
+#include "files/GivenCopies.h"
 #include "files/Png.h"
 #include "win/Com.h"
 #include "win/Handle.h"
@@ -653,6 +654,7 @@ void SnipFiles::forgetSaved(SnipNumber snip) {
 
 void SnipFiles::cleanUp(bool all, std::vector<std::wstring> needed) {
     hand([this, all, needed = std::move(needed)] {
+        cleanGiven(ownFolder_, all ? Minute : Day);
         const std::uint64_t now = Moment::now().fileTime;
         const std::vector<std::wstring> names = filesIn(ownFolder_);
         for (const std::wstring& name : names) {

@@ -385,6 +385,9 @@ SNIP_TEXT(DontSave, L"Don't save")
 // Windows shows this one while it waits to shut down
 SNIP_TEXT(DrawingNotSaved, L"Your drawing isn't saved yet.")
 SNIP_TEXT(CouldNotCopySnip, L"Couldn't copy the snip.")
+SNIP_TEXT(CouldNotShare, L"Couldn't share the picture.")
+SNIP_TEXT(CouldNotPrint, L"Couldn't print the picture.")
+SNIP_TEXT(CouldNotOpenWith, L"Couldn't open the picture in another app.")
 SNIP_TEXT(TryAgain, L"Try again.")
 
 // Settings: pages
