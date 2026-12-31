@@ -591,7 +591,7 @@ jobs:
           build\probes\Release\GifJourney.exe journey build\probes\Release\SnippingInPictures.exe pictures
           exit $LASTEXITCODE
       - name: Cancel and take it back, many times
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'rounds' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'rounds') }}
         timeout-minutes: 25
         run: |
           $env:SNIP_ROUNDS = '1'
