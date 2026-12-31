@@ -263,6 +263,21 @@ void leavesLikeAWindow() {
     CHECK(tested.pins.count() == 0 && tested.pins.leaving().count() == 4);
     CHECK(test::waitFor([&] { return tested.pins.leaving().count() == 0 && !IsWindow(again); }, test::handleMessages));
 
+    // Over another one, which has the keys next and comes to the front with them
+    HWND const under = pin(4);
+    HWND const over = pin(White);
+    SetActiveWindow(over);
+    tested.pins.close(White);
+    HWND const leaves = tested.pins.leaving().window(0);
+    CHECK(test::waitFor([&] { return !IsWindow(over); }, test::handleMessages) && IsWindow(leaves));
+    HWND next = leaves;
+    while (next && next != under) {
+        next = GetWindow(next, GW_HWNDNEXT);
+    }
+    std::printf("the other pin has %s the keys\n", GetActiveWindow() == under ? "got" : "not got");
+    CHECK(next == under);
+    tested.pins.close(4);
+
     // As the program ends
     HWND const last = pin(White);
     tested.pins.close(White);
