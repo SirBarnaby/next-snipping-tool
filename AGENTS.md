@@ -41,9 +41,9 @@ One product, two lines of work:
 - `src/theme/Motion.h` has every length and every curve, most of them Windows' own, read from its files or from film. A new motion gets its numbers there. `motion::Moving` says where something is now, and one that turns round halfway goes on from there.
 - Nothing waits for a motion. A press, a key or a drag counts from the first moment, and what is closed is gone for everything but the eye: the mouse goes through it, and the next snip doesn't have it.
 - If `WindowsLook::animations` is off, nothing moves at all.
-- `graphics::Composition` (`src/graphics/Composition.h`) hands a motion to Windows, which then moves the picture by itself on the graphics chip. It moves, fades and turns groups of layers. The snip view, the card that sways and a pin that leaves use it.
+- `graphics::Composition` (`src/graphics/Composition.h`) hands a motion to Windows, which then moves the picture by itself on the graphics chip. It moves, fades and turns groups of layers, and `restsAt()` says when all of that is over. The snip view, the card that sways and a pin that leaves use it. Making the graphics chip ready takes 25 ms, so whoever may have to move something soon holds a `graphics::DeviceAhead`.
 - `Redraws` (`src/win/Redraws.h`) calls back once for each new picture of the screen, for a window that has to be moved or drawn by us. Go by the clock and not by the number of calls.
-- A window that can't be moved like that itself gets a picture over it with `ui::makePictureWindow()`. Take the window away only after `UntilSeen` redraws, or it flickers.
+- A window that can't be moved like that itself gets a picture over it with `ui::makePictureWindow()`. Take the window away only after `UntilSeen` redraws, or it flickers. With `letMouseThrough()` (`src/win/ClickThrough.h`) clicks go on to other programs, once it is shown.
 - A button that is held down goes back a little, as Windows' own do. Whoever draws a button makes a `Canvas::Held` for it first.
 
 ### Windows with Windows' own controls

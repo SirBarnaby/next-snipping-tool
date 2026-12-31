@@ -493,9 +493,11 @@ void slidesInAndOut() {
     // How much of it shows, from its left
     const auto shown = [&] {
         RECT box{};
-        return GetWindowRgnBox(window.window(), &box) == ERROR ? window.layout().size.width : static_cast<int>(box.right);
+        const int kind = GetWindowRgnBox(window.window(), &box);
+        return kind == ERROR ? window.layout().size.width : kind == NULLREGION ? 0 : static_cast<int>(box.right);
     };
     const auto colorNow = [&] {
+        UpdateWindow(window.window());  // if the last step showed more of it, that may still have to be drawn
         const Image seen = test::drawnIn(window.window());
         const Point at = Tested::middle(window.layout().picture);
         return test::pixelOf(seen, at.x, at.y) & 0xFFFFFF;

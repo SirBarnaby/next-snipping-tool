@@ -45,15 +45,14 @@ void givesWayWhereItIsPressed() {
 
 void comesBackFromWhereItIs() {
     CardSway sway;
-    CHECK(sway.pose(Start) == CardPose{} && sway.left(Start) == 0ms);
-    sway.press({0, 0}, Width, Height, Start);
-    CHECK(sway.pose(Start) == CardPose{} && sway.left(Start) == 200ms);
+    CHECK(sway.pose(Start) == CardPose{});
+    CHECK(sway.press({0, 0}, Width, Height, Start).lasts() == 200ms && sway.pose(Start) == CardPose{});
     CHECK(isNear(sway.pose(Start + 100ms).tilt, -4.5) && isNear(sway.pose(Start + 100ms).turn, 3));
     // Let go before it has got there
     const CardMotion back = sway.letGo(Start + 150ms);
     CHECK(isNear(back.tilt.from, -6.75) && back.lasts() == 200ms);
-    CHECK(isNear(sway.pose(Start + 250ms).tilt, -3.375) && sway.left(Start + 250ms) == 100ms);
-    CHECK(sway.pose(Start + 350ms) == CardPose{} && sway.left(Start + 5s) == 0ms);
+    CHECK(isNear(sway.pose(Start + 250ms).tilt, -3.375));
+    CHECK(sway.pose(Start + 350ms) == CardPose{} && sway.pose(Start + 5s) == CardPose{});
     // Pressed again on its way back
     sway.press({0, 0}, Width, Height, Start + 1s);
     sway.letGo(Start + 2s);

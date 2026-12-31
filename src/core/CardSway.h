@@ -42,8 +42,6 @@ public:
     const CardMotion& leave(Time now) noexcept;
 
     [[nodiscard]] CardPose pose(Time now) const noexcept { return motion_.at(now - since_); }
-    // Until it lies still.
-    [[nodiscard]] motion::Since left(Time now) const noexcept;
 
 private:
     CardMotion motion_;

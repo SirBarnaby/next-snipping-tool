@@ -19,15 +19,17 @@ struct Device {
 // Without an adapter, the one that Windows prefers.
 [[nodiscard]] Device createDevice(IDXGIAdapter* adapter = nullptr);
 
-// One that is made on another thread, for what moves as soon as somebody presses it. Making one takes about 25 ms.
+// One that is made on another thread, for what moves as soon as somebody presses it. Making one takes about 25 ms, and
+// it takes memory. So whoever may need it soon keeps one of these for as long as that is so.
 class DeviceAhead {
 public:
-    void getReady();  // it may be needed soon
+    DeviceAhead() { begin(); }
     // Waits for it if it isn't there yet, maybe only so long. Throws std::system_error if there is none then.
     [[nodiscard]] const Device& get(std::optional<std::chrono::milliseconds> longest = std::nullopt);
-    void forget() noexcept;  // it takes memory, or the chip was reset
 
 private:
+    void begin();
+
     std::future<Device> coming_;
     std::optional<Device> device_;
 };

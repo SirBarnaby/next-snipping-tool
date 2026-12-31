@@ -6,6 +6,7 @@
 #include "graphics/Device.h"
 #include "theme/Look.h"
 #include "theme/Motion.h"
+#include "win/Clock.h"
 
 #include <windows.h>
 #include <dcomp.h>
@@ -64,6 +65,7 @@ public:
     // Only this part is new. `part` has the size of `place`, or is larger and only its start counts.
     void draw(Layer& layer, const Image& part, const Rect& place);
     void draw(Layer& layer, ID3D11Texture2D* picture, const Rect& place);
+    void drawWhole(Layer& layer, const Image& picture, bool isOpaque);  // makes room for it, if it hasn't as much
     // `corner` is where its corner goes, and as many pixels wide and high as `shownAs`, if given.
     void put(Layer& layer, Point corner, std::optional<Rect> shownAs = std::nullopt);
     // Only this part of its picture shows from now on, or all of it.
@@ -75,6 +77,8 @@ public:
     // that is still on its way goes on from where it is.
     void fade(Group& group, const motion::Path& opacity);
     void slide(Group& group, const motion::Path& down);  // in pixels
+    // When all of it lies still again
+    [[nodiscard]] Time restsAt() const noexcept { return restsAt_; }
     // As a card at this place, which somebody sees from `distance` pixels away. CardMotion knows where it is.
     void turn(Group& group, const CardMotion& motion, const Rect& card, double distance);
 
@@ -101,6 +105,7 @@ private:
     ComPtr<IDCompositionVisual> root_;
     ComPtr<IDCompositionEffectGroup> effect_;
     bool isNew_ = false;
+    Time restsAt_{};
 };
 
 }  // namespace snip::graphics

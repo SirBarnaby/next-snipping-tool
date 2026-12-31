@@ -517,7 +517,7 @@ void SnipView::start(Purpose purpose) {
         }
         const auto lines = linesFor(sights_[i].dpi);
         layers.setLines(lines);
-        layers.fadeDimming(moving(motion::view::DimmingComes));
+        layers.fadeDimming(motion::view::DimmingComes.onlyIf(known_.look.animations));
         layers.fadeEdge(motion::staysAt(1));
         panes_[i]->ownCross = panes_[i]->cross.get(lines.line, sights_[i].dpi);
     }
@@ -575,12 +575,12 @@ void SnipView::leave(End end) {
     if (!known_.look.animations) {
         return;
     }
-    if (end != End::TakenWhole) {
+    if (end != End::WholeScreen) {
         showArea();  // as it was in the end
         showLine();
     }
-    const auto& dimming = end == End::TakenWhole ? view::DimmingGoesForFullScreen : view::DimmingGoes;
-    const auto& edge = end == End::Taken ? view::EdgeGoes : dimming;
+    const auto& dimming = end == End::WholeScreen ? view::DimmingGoesForFullScreen : view::DimmingGoes;
+    const auto& edge = end == End::Area ? view::EdgeGoes : dimming;
     for (std::size_t i = 0; i < panes_.size(); ++i) {
         ScreenLayers& layers = *panes_[i]->layers;
         layers.clearStill();
@@ -589,18 +589,17 @@ void SnipView::leave(End end) {
         if (isToolbarIn_) {
             layers.moveToolbar(view::ToolbarGoes, view::ToolbarFades);
         }
-        if (end == End::TakenWhole) {
+        if (end == End::WholeScreen) {
             layers.flash(*open_->scene.area(), look::scaled(look::FlashEdge, sights_[i].dpi));
         }
         layers.show();
+        goneAt_ = std::max(goneAt_.value_or(Time{}), layers.restsAt());
         letMouseThrough(panes_[i]->window(), true);
         panes_[i]->automation->update({});  // nor is there anything left for Narrator
         if (panes_[i]->tips) {
             panes_[i]->tips->hide();
         }
     }
-    // The longest of them and a moment more, since Windows begins with its next redraw.
-    goneAt_ = now() + view::Flash.lasts() + 50ms;
 }
 
 // It stays shown, only cloaked, see Pane.
@@ -634,7 +633,7 @@ void SnipView::finish() {
     if (isRecording && !area.empty()) {
         doors_.recordingComes();
     }
-    hide(area.empty() ? End::GivenUp : isFullScreen ? End::TakenWhole : isByHand ? End::TakenByHand : End::Taken);
+    hide(area.empty() || isByHand ? End::Usual : isFullScreen ? End::WholeScreen : End::Area);
     if (area.empty()) {
         return;
     }
@@ -845,7 +844,8 @@ void SnipView::showToolbar() {
         if (isIn != wasIn) {
             // Clicks count where it will be, from the first moment.
             using namespace motion::view;
-            pane->layers->moveToolbar(moving(isIn ? ToolbarComes : ToolbarGoes), moving(isIn ? ToolbarIsSolid : ToolbarFadesForArea));
+            const bool moves = known_.look.animations;
+            pane->layers->moveToolbar((isIn ? ToolbarComes : ToolbarGoes).onlyIf(moves), (isIn ? ToolbarIsSolid : ToolbarFadesForArea).onlyIf(moves));
         }
     }
 }

@@ -1,6 +1,6 @@
 #include "ui/PictureWindow.h"
 
-#include "win/ClickThrough.h"
+#include "win/OutOfPictures.h"
 
 #include <dwmapi.h>
 
@@ -16,7 +16,7 @@ LRESULT CALLBACK handle(HWND window, UINT message, WPARAM wide, LPARAM data) noe
 
 }  // namespace
 
-Owned<HWND, DestroyWindow> makePictureWindow(const Rect& place, Clicks clicks, bool unseen) {
+Owned<HWND, DestroyWindow> makePictureWindow(const Rect& place, bool unseen) {
     WNDCLASSW description{};
     description.lpfnWndProc = handle;
     description.hInstance = GetModuleHandleW(nullptr);
@@ -31,11 +31,12 @@ Owned<HWND, DestroyWindow> makePictureWindow(const Rect& place, Clicks clicks, b
     if (!window) {
         throwLastError("a window for a picture");
     }
-    letMouseThrough(window.get(), clicks == Clicks::GoToAnyone);
     const BOOL yes = TRUE;
     DwmSetWindowAttribute(window.get(), DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof yes);
     if (unseen) {
         DwmSetWindowAttribute(window.get(), DWMWA_CLOAK, &yes, sizeof yes);
+    } else {
+        markOutOfPictures(window.get());
     }
     return window;
 }

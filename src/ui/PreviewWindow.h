@@ -75,7 +75,7 @@ public:
     void keepClearOf(const Rect& other);
 
     [[nodiscard]] HWND window() const noexcept { return window_; }
-    [[nodiscard]] const PreviewLayout& layout() const noexcept { return layout_; }
+    [[nodiscard]] const PreviewLayout& layout() const noexcept { return isOpen_ || strips_ ? open_ : atRest_; }
     // On the desktop, once it can be pressed. Empty if there is none.
     [[nodiscard]] Rect placeOf(Card::Button button) const;
     [[nodiscard]] bool isVisible() const noexcept { return stay_.isVisible(); }
@@ -93,22 +93,25 @@ private:
     Point setPointedAt(bool on, Point at = {});
     void tellNarrator();
     void setTips();
-    void refresh();  // shows, hides and sets the timer as stay_ says
+    void refresh();   // shows, hides and sets the timer as stay_ says
+    void setTimer();  // no more than that
     void paint();
     [[nodiscard]] bool draw(HDC device);
+    void drawAtRest(float opacity);          // over all the rest
     [[nodiscard]] SwayWindow::Card drawn();  // as it looks now, and where
     void see(bool isSeen);                   // or it is out of sight, but still there to be pressed
-    void drawAtRest(const Canvas& canvas, float opacity);  // over all the rest
-    void redrawn();                          // one step of everything that moves
-    void moveTo(int offset);                 // to the right of its place
-    void cut(int offset);
+
+    void redrawn();  // one step of everything that moves
     void go(const motion::Path& offset);
     void slide();
-    void fadeStrips();
-    void endFade();    // wherever it was
     void halt();       // where it is
     void letReturn();  // from there, to its place
     void stopSliding();
+    [[nodiscard]] bool isLeaving() const noexcept { return way_ && !stay_.isOpen(); }
+    void moveTo(int offset);  // to the right of its place
+    void cut(int offset);
+    void fadeStrips();
+    void endFade();  // wherever it was
     void close();
     void goAtOnce();
     [[nodiscard]] int offset() const;  // to the right of its place, where it is now
@@ -134,9 +137,9 @@ private:
     Rect snipped_;
     WindowsLook look_;
     bool likeWindows_ = false;
-    PreviewLayout layout_;  // one of these two
-    PreviewLayout open_;    // with everything that can be pressed, which Narrator always hears of
+    PreviewLayout open_;  // with everything that can be pressed, which Narrator always hears of
     PreviewLayout atRest_;
+    ComPtr<ID2D1Bitmap> faceAtRest_;  // as that looks, while the strips come or go
     bool isOpen_ = false;
     std::optional<motion::Moving> strips_;  // while they come or go
     bool isPointedAt_ = false;
@@ -153,7 +156,6 @@ private:
 
     PreviewStay stay_;
     std::optional<motion::Moving> way_;  // in, out or back to its place, in pixels to the right of that
-    bool isLeaving_ = false;
     Redraws eachRedraw_;  // while anything moves
     SwayWindow sway_;
     Pointed pointed_;

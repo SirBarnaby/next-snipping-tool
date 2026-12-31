@@ -71,8 +71,4 @@ const CardMotion& CardSway::leave(Time now) noexcept {
     return motion_;
 }
 
-motion::Since CardSway::left(Time now) const noexcept {
-    return std::max<motion::Since>(motion_.lasts() - (now - since_), {});
-}
-
 }  // namespace snip

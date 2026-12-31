@@ -1,7 +1,5 @@
 #include "graphics/Composition.h"
 
-#include "win/Clock.h"
-
 #include <dxgi1_2.h>
 
 #include <algorithm>
@@ -138,6 +136,14 @@ void Composition::draw(Layer& layer, ID3D11Texture2D* picture, const Rect& place
     isNew_ = true;
 }
 
+void Composition::drawWhole(Layer& layer, const Image& picture, bool isOpaque) {
+    const Rect whole = picture.whole();
+    if (layer.width != whole.width() || layer.height != whole.height()) {
+        makeRoom(layer, whole.width(), whole.height(), isOpaque);
+    }
+    draw(layer, picture, whole);
+}
+
 void Composition::put(Layer& layer, Point corner, std::optional<Rect> shownAs) {
     const int width = shownAs ? shownAs->width() : layer.width;
     const int height = shownAs ? shownAs->height() : layer.height;
@@ -176,6 +182,7 @@ void Composition::send(const motion::Path& path, Set&& set) {
         require(set(static_cast<float>(path.to())), "a number for a property");
         return;
     }
+    restsAt_ = std::max<Time>(restsAt_, now() + path.lasts() + motion::UntilItBegins);
     ComPtr<IDCompositionAnimation> animation;
     require(composition_->CreateAnimation(&animation), "CreateAnimation");
     for (const auto& [begins, factors] : motion::piecesOf(path)) {

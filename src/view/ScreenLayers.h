@@ -37,11 +37,11 @@ public:
     void dim(const std::optional<Rect>& area, bool isOutlined, bool isWindow = false);
     void guide(const std::optional<Point>& crossing);
     // Goes over everything so far. Drawn once, it can be moved. The picture stays until another.
-    void drawToolbar(const Image& picture) { drawWhole(toolbar_, picture); }
+    void drawToolbar(const Image& picture) { layers_.drawWhole(toolbar_, picture, false); }
     void placeToolbar(std::optional<Point> corner) { place(toolbar_, corner); }
-    void drawPanel(const Image& picture) { drawWhole(panel_, picture); }
+    void drawPanel(const Image& picture) { layers_.drawWhole(panel_, picture, false); }
     void placePanel(std::optional<Point> corner) { place(panel_, corner); }
-    void drawNote(const Image& picture) { drawWhole(note_, picture); }
+    void drawNote(const Image& picture) { layers_.drawWhole(note_, picture, false); }
     void placeNote(std::optional<Point> corner) { place(note_, corner); }
     // Part of a line that is drawn by hand, see-through around it. It replaces what was there and
     // leaves the rest as it is.
@@ -60,6 +60,7 @@ public:
     void moveToolbar(const motion::Path& way, const motion::Path& opacity);
     // Lights up the area for a moment, with an edge that is `width` pixels wide.
     void flash(const Rect& area, int width);
+    [[nodiscard]] Time restsAt() const noexcept { return layers_.restsAt(); }  // when all of it is over
     // Takes off what never fades, so that all the rest can go by itself: the picture, the guide lines, the panel
     // and the note.
     void clearStill();
@@ -72,7 +73,6 @@ private:
     // The part of it on this screen, in pixels of the window.
     [[nodiscard]] Rect here(const Rect& place) const noexcept;
     void fill(Layer& layer, const graphics::Composition::Surface& color, const Rect& place);
-    void drawWhole(Layer& layer, const Image& picture);
     void place(Layer& layer, std::optional<Point> corner);
     void outline(const std::optional<Rect>& area);
     void drawWindowsEdge(int percent);

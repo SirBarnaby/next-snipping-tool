@@ -3,7 +3,6 @@
 #include "theme/Look.h"
 #include "ui/PictureWindow.h"
 #include "win/Clock.h"
-#include "win/OutOfPictures.h"
 
 #include <system_error>
 #include <utility>
@@ -20,11 +19,8 @@ SwayWindow::Shown::Shown(const graphics::Device& device, const Card& card, bool 
     : place(card.place),
       room(look::scaled(Room, card.dpi)),
       distance(look::scaled(static_cast<int>(motion::card::SeenFrom), card.dpi)),
-      window(makePictureWindow(card.place.grown(room), Clicks::GoToOurs, unseen)),
+      window(makePictureWindow(card.place.grown(room), unseen)),
       all(device, window.get()) {
-    if (!unseen) {
-        markOutOfPictures(window.get());
-    }
     all.add(turned);
     all.add(picture, turned);
     all.setSmooth(picture, true);
@@ -36,7 +32,9 @@ SwayWindow::SwayWindow(ShowCard showCard, bool unseen)
 SwayWindow::~SwayWindow() = default;
 
 void SwayWindow::getReady() {
-    device_.getReady();
+    if (!device_) {
+        device_.emplace();
+    }
 }
 
 template <typename Work>
@@ -58,7 +56,8 @@ bool SwayWindow::comeUp(const Card& card) {
         return true;
     }
     return tryTo([&] {
-        const graphics::Device& device = device_.get(LongestWaitForChip);
+        getReady();
+        const graphics::Device& device = device_->get(LongestWaitForChip);
         enter(Stage::Over);
         shown_.emplace(device, card, isUnseen_);
         draw(card.picture);
@@ -69,13 +68,8 @@ bool SwayWindow::comeUp(const Card& card) {
 }
 
 void SwayWindow::draw(const Image& picture) {
-    graphics::Composition::Layer& layer = shown_->picture;
-    const Rect whole = picture.whole();
-    if (whole.width() != layer.width || whole.height() != layer.height) {
-        shown_->all.makeRoom(layer, whole.width(), whole.height(), true);
-    }
-    shown_->all.draw(layer, picture, whole);
-    shown_->all.put(layer, {shown_->room, shown_->room});
+    shown_->all.drawWhole(shown_->picture, picture, true);
+    shown_->all.put(shown_->picture, {shown_->room, shown_->room});
 }
 
 void SwayWindow::go(const CardMotion& motion) {
@@ -124,7 +118,7 @@ void SwayWindow::end() {
         showCard_(true);
     }
     goAway();
-    device_.forget();
+    device_.reset();
 }
 
 void SwayWindow::goAway() {
@@ -167,11 +161,11 @@ void SwayWindow::redrawn() {
         case Stage::Alone:
             if (shown_->all.isLost()) {
                 end();  // nobody would see either of the two
-            } else if (sway_.left(now()) > motion::Since{}) {
+            } else if (now() < shown_->all.restsAt()) {
                 return;
             } else if (isLeaving_) {
                 goAway();
-                device_.forget();
+                device_.reset();
             } else if (isHeld_) {
                 eachRedraw_.stop();  // nothing moves until it is let go
             } else {
