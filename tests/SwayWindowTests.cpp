@@ -17,7 +17,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-// As large as the notification of Windows' own that was filmed, see probes/WindowsPress.cpp
+// As large as the notification of Windows' own that was filmed
 constexpr int Width = 364;
 constexpr int Height = 270;
 constexpr Rect Place{4000, 100, 4000 + Width, 100 + Height};  // where no screen is
