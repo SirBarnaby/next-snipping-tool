@@ -72,6 +72,7 @@ if(MSVC)
   # The editor's window. A program with it also needs snip_use_controls().
   add_library(snip_editor STATIC
     editor/window/ColorBox.cpp
+    editor/window/Common.cpp
     editor/window/Dense.cpp
     editor/window/EditorWindow.cpp
     editor/window/FrameMenu.cpp

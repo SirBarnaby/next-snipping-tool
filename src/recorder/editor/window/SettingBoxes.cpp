@@ -2,6 +2,7 @@
 
 #include "recorder/DecimalPoint.h"
 #include "recorder/editor/EditorWords.h"
+#include "recorder/editor/window/Common.h"
 #include "recorder/editor/window/Dense.h"
 #include "text/Text.h"
 
@@ -58,13 +59,8 @@ SettingBoxes::SettingBoxes(const xaml::FrameworkElement& content, const controls
     bindSteps();
 }
 
-void SettingBoxes::name(const xaml::FrameworkElement& control, const std::wstring& words) const {
-    AutomationProperties::SetName(control, words);
-    window_.setTip(control, words);
-}
-
 void SettingBoxes::bindBox(Setting setting, const xaml::Controls::TextBox& box) {
-    name(box, std::wstring(text(wordsOf(setting).name)));
+    setName(window_, box, std::wstring(text(wordsOf(setting).name)));
     box.GotFocus([this, setting, box](const auto&, const auto&) {
         if (setting == Setting::Delay && model_.isPlaying()) {
             change_([this] { model_.select(model_.current()); });  // or it would be for whichever frame shows at that moment
@@ -87,7 +83,7 @@ void SettingBoxes::bindBox(Setting setting, const xaml::Controls::TextBox& box) 
 }
 
 void SettingBoxes::bindSlider(Setting setting, const xaml::Controls::Slider& slider) {
-    name(slider, std::wstring(text(wordsOf(setting).name)));
+    setName(window_, slider, std::wstring(text(wordsOf(setting).name)));
     const Limits limits = model_.limits(setting);
     slider.Minimum(limits.least);
     slider.Maximum(limits.most);
@@ -111,7 +107,7 @@ void SettingBoxes::bindSlider(Setting setting, const xaml::Controls::Slider& sli
 }
 
 void SettingBoxes::bindList(Setting setting, const xaml::Controls::ComboBox& list) {
-    name(list, std::wstring(text(wordsOf(setting).name)));
+    setName(window_, list, std::wstring(text(wordsOf(setting).name)));
     for (const std::int32_t value : usualValues(setting)) {
         list.Items().Append(winrt::box_value(winrt::hstring(valueWords(setting, value, decimalPoint()))));
     }
@@ -152,7 +148,7 @@ void SettingBoxes::bindGroups() {
 void SettingBoxes::bindSteps() {
     for (const auto& [button, words, isUp] : {std::tuple(L"Longer", Text::Longer, true), std::tuple(L"Shorter", Text::Shorter, false)}) {
         const auto step = part<xaml::Controls::Primitives::RepeatButton>(content_, button);
-        name(step, std::wstring(text(words)));
+        setName(window_, step, std::wstring(text(words)));
         step.Click([this, isUp](const auto&, const auto&) { nudge(Setting::Delay, isUp); });
     }
 }
@@ -306,19 +302,13 @@ void SettingBoxes::openUsual(Setting setting) {
     Row& row = rowOf(setting);
     take(row);
     const std::optional<std::int32_t> now = model_.value(setting);
-    usual_ = xaml::Controls::MenuFlyout();
-    usual_.ShouldConstrainToRootBounds(window_.isUnseen());  // otherwise it has a window of its own
+    usual_ = newMenu(window_.isUnseen());
     usual_.Placement(xaml::Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedLeft);
     for (const std::int32_t value : usualValues(setting)) {
-        const xaml::Controls::ToggleMenuFlyoutItem item;
-        item.Text(valueWords(setting, value, decimalPoint()));
-        item.IsChecked(now == value);
-        item.Click([this, setting, value](const auto&, const auto&) {
+        addChoice(usual_.Items(), valueWords(setting, value, decimalPoint()), now == value, [this, setting, value] {
             set(setting, value);
             model_.settle();
         });
-        makeDense(item);
-        usual_.Items().Append(item);
     }
     usual_.ShowAt(row.box);
 }

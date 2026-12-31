@@ -2,6 +2,7 @@
 
 #include "recorder/DecimalPoint.h"
 #include "recorder/editor/EditorWords.h"
+#include "recorder/editor/window/Common.h"
 #include "recorder/editor/window/Icons.h"
 #include "text/Text.h"
 
@@ -49,9 +50,7 @@ ColorBox::ColorBox(const xaml::FrameworkElement& content, const controls::Contro
     part<xaml::Controls::TextBlock>(content, name + L"Label").Text(text(words.label));
     const winrt::hstring full(text(words.name));
     AutomationProperties::SetName(box_, full);
-    const std::wstring choose(text(setting == Setting::Ground ? Text::ChooseGround : Text::ChooseColor));
-    AutomationProperties::SetName(button_, choose);
-    window_.setTip(button_, choose);
+    setName(window_, button_, std::wstring(text(setting == Setting::Ground ? Text::ChooseGround : Text::ChooseColor)));
     button_.Click([this](const auto&, const auto&) { open(); });
     box_.GotFocus([this](const auto&, const auto&) { box_.SelectAll(); });
     box_.LostFocus([this](const auto&, const auto&) { settle(); });

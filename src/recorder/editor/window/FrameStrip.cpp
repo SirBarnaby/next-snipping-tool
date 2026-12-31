@@ -136,7 +136,7 @@ void FrameStrip::bindMenu() {
         (void)request.TryGetPosition(item, place);
         const auto frame = static_cast<std::size_t>(index);
         const bool isChosen = std::ranges::any_of(model_.selection(), [frame](const FrameRange& range) {
-            return frame >= range.first && frame < range.first + range.count;
+            return frame >= range.first && frame < range.end();
         });
         if (!isChosen || model_.isPlaying()) {
             change_([&] { model_.select(frame); });
@@ -208,7 +208,6 @@ void FrameStrip::fit(int textPercent) {
     row_.Height(measures_.height + ScrollBar);
     start_.Height(measures_.height);
     end_.Height(measures_.height);
-    shown_.clear();
     refresh();
 }
 
@@ -318,9 +317,10 @@ void FrameStrip::fillSize(const xaml::Controls::Grid& parts, std::size_t frame) 
 
 void FrameStrip::showPicture(const Item& item, std::size_t frame) {
     const PictureMaker::Picture picture = maker_.find(wantedFor(frame));
-    PictureMaker::Picture& shown = shown_[winrt::get_abi(item)];
-    if (picture && picture == shown) {
-        return;
+    Shown& shown = shown_[winrt::get_abi(item)];
+    const auto& recorded = model_.clip().frames[frame].picture;
+    if (picture ? picture == shown.picture : recorded == shown.recorded) {
+        return;  // it only gets a new look in a moment
     }
     const auto image = item.ContentTemplateRoot().as<xaml::Controls::Grid>().Children().GetAt(1).as<xaml::Controls::Image>();
     if (picture) {
@@ -330,11 +330,11 @@ void FrameStrip::showPicture(const Item& item, std::size_t frame) {
     } else {
         image.Source(nullptr);  // rather none than a wrong one
     }
-    shown = picture;
+    shown = {.picture = picture, .recorded = picture ? recorded : nullptr};
 }
 
 std::size_t FrameStrip::picturesShown() const noexcept {
-    return static_cast<std::size_t>(std::ranges::count_if(shown_, [](const auto& each) { return each.second != nullptr; }));
+    return static_cast<std::size_t>(std::ranges::count_if(shown_, [](const auto& each) { return each.second.picture != nullptr; }));
 }
 
 PictureMaker::Wanted FrameStrip::wantedFor(std::size_t frame) const {
@@ -354,7 +354,8 @@ void FrameStrip::wantPictures() {
     if (!items || !list_.XamlRoot()) {
         return;
     }
-    const View& view = model_.clip().view;
+    View view = model_.clip().view;
+    view.colors = view.colors.toneOnly();  // nobody sees the rest of them in one so small
     const double pixel = 1 / list_.XamlRoot().RasterizationScale();
     std::vector<PictureMaker::Wanted> wanted;
     const int count = static_cast<int>(model_.clip().frames.size());
@@ -493,7 +494,7 @@ void FrameStrip::showEnds() {
     const FrameRange kept = model_.kept();
     const bool isTrimming = model_.isTrimming() || drag_;
     const double from = strip.leftOf(kept.first);
-    const double to = strip.leftOf(kept.first + kept.count);
+    const double to = strip.leftOf(kept.end());
     const auto cover = [&](const xaml::Shapes::Rectangle& cut, double left, double right) {
         left = std::max(left, 0.0);
         right = std::min(right, strip.width);
@@ -523,7 +524,7 @@ void FrameStrip::showEnds() {
 
 std::size_t FrameStrip::frameAt(TrimEnd end) const noexcept {
     const FrameRange kept = model_.kept();
-    return end == TrimEnd::Start ? kept.first : kept.first + kept.count - 1;
+    return end == TrimEnd::Start ? kept.first : kept.end() - 1;
 }
 
 void FrameStrip::beginDrag(TrimEnd end, const xaml::Input::PointerRoutedEventArgs& pointer) {

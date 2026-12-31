@@ -2,14 +2,13 @@
 
 #include "recorder/editor/EditorKeys.h"
 #include "recorder/editor/EditorWords.h"
+#include "recorder/editor/window/Common.h"
 #include "recorder/editor/window/Dense.h"
 #include "recorder/editor/window/Icons.h"
 #include "recorder/editor/window/Markup.h"
 #include "text/Text.h"
 
 #include <limits>
-#include <tuple>
-#include <utility>
 
 namespace snip::recorder::editor {
 
@@ -29,11 +28,9 @@ ToolOptions::ToolOptions(const xaml::FrameworkElement& content, const controls::
 void ToolOptions::bindTools() {
     for (const auto& [tool, name] : toolParts()) {
         const auto button = part<xaml::Controls::Primitives::ToggleButton>(content_, name);
-        const std::wstring words = model_.look(tool).name;
         const std::wstring keys = keyWords(tool);
-        AutomationProperties::SetName(button, words);
+        setName(window_, button, model_.look(tool).name, keys);
         AutomationProperties::SetAcceleratorKey(button, keys);
-        window_.setTip(button, tipWords(words, keys));
         button.Click([this, which = tool](const auto&, const auto&) { choose(which); });
     }
 }
@@ -41,8 +38,7 @@ void ToolOptions::bindTools() {
 void ToolOptions::bindZoom() {
     const auto bind = [this](const wchar_t* name, const std::wstring& words, const std::wstring& key, auto act) {
         const auto button = part<xaml::Controls::Button>(content_, name);
-        AutomationProperties::SetName(button, words);
-        window_.setTip(button, tipWords(words, key.empty() ? key : text(Text::CtrlKey, {key})));
+        setName(window_, button, words, key.empty() ? key : text(Text::CtrlKey, {key}));
         button.Click([act](const auto&, const auto&) { act(); });
     };
     part<xaml::Controls::TextBlock>(content_, L"ZoomFitWords").Text(text(Text::ZoomFit));
@@ -137,22 +133,15 @@ void ToolOptions::showZoom() {
     const std::wstring name = text(Text::ZoomValueName, {percent});
     if (AutomationProperties::GetName(button) != name) {
         button.Content(winrt::box_value(winrt::hstring(text(Text::PercentValue, {percent}))));
-        AutomationProperties::SetName(button, name);
-        window_.setTip(button, name);
+        setName(window_, button, name);
     }
 }
 
 void ToolOptions::openZooms(const xaml::FrameworkElement& at) {
-    zooms_ = xaml::Controls::MenuFlyout();
-    zooms_.ShouldConstrainToRootBounds(window_.isUnseen());  // otherwise it has a window of its own
+    zooms_ = newMenu(window_.isUnseen());
     zooms_.Placement(xaml::Controls::Primitives::FlyoutPlacementMode::TopEdgeAlignedRight);
     const auto add = [this](const std::wstring& words, std::uint32_t percent) {
-        const xaml::Controls::ToggleMenuFlyoutItem item;
-        item.Text(words);
-        item.IsChecked(picture_.zoom().percent == percent);
-        item.Click([this, percent](const auto&, const auto&) { picture_.zoomTo(percent); });
-        makeDense(item);
-        zooms_.Items().Append(item);
+        addChoice(zooms_.Items(), words, picture_.zoom().percent == percent, [this, percent] { picture_.zoomTo(percent); });
     };
     add(std::wstring(text(Text::ZoomFit)), Zoom::Fit);
     for (const std::uint32_t percent : Zoom::Steps) {

@@ -112,6 +112,7 @@ private:
     void bindWindow();
     [[nodiscard]] PictureView::Doors pictureDoors();
     [[nodiscard]] MarkPaint markPaint();
+    [[nodiscard]] marks::MarkPainter& painter();
     [[nodiscard]] Later later();
 
     // Every change of the model goes through here: does it, and shows what is so now.
@@ -126,6 +127,7 @@ private:
     void showButtons();
     void showNote();
     void showTimes();
+    void hearFinished();
     void showFinished();
     void showPointed();
     void showProblem();

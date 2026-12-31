@@ -7,7 +7,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -48,7 +47,6 @@ private:
     void bindList(Setting setting, const xaml::Controls::ComboBox& list);
     void bindGroups();
     void bindSteps();
-    void name(const xaml::FrameworkElement& control, const std::wstring& words) const;
 
     [[nodiscard]] Row& rowOf(Setting setting) noexcept;
     void show(Row& row);

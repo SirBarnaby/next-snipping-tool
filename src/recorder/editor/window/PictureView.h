@@ -98,6 +98,7 @@ private:
     void showPointed(std::optional<Point> at);
     void show(const Zoom& zoom);
 
+    [[nodiscard]] bool isBusy() const;  // with something that began when the button went down
     void press(const PointerEvent& pointer);
     void useTool(Point at, const PointerEvent& pointer);
     void pressMarks(const PointerEvent& pointer);
@@ -124,8 +125,7 @@ private:
     std::array<xaml::Shapes::Ellipse, 2> brush_;
     marks::MarkLayer layer_;
     controls::CropFrameView cropFrame_;
-    bool isCropping_ = false;
-    Tool tool_ = Tool::Select;  // that the pointer looks like
+    Tool tool_ = Tool::Select;  // that shows now
     look::Color accent_;        // of the cross for choosing a place
 
     Zoom zoom_;

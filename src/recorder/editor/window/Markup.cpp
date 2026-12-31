@@ -106,8 +106,8 @@ Words command(Command which, Shows shows = Shows::Icon, View kind = L"Button", V
 const Words Line = L"<Rectangle Width=\"1\" Height=\"18\" Margin=\"4,0\" Fill=\"{ThemeResource SystemControlForegroundBaseLowBrush}\"/>";
 
 // Goes through its buttons with the arrow keys, and is one stop for Tab.
-Words bar(View name, View inside, View more = {}) {
-    return L"<StackPanel" + named(name) + L" Orientation=\"Horizontal\" XYFocusKeyboardNavigation=\"Enabled\" TabFocusNavigation=\"Once\"" + Words(more) + L">" +
+Words bar(View inside, View more = {}) {
+    return L"<StackPanel Orientation=\"Horizontal\" XYFocusKeyboardNavigation=\"Enabled\" TabFocusNavigation=\"Once\"" + Words(more) + L">" +
            Words(inside) + L"</StackPanel>";
 }
 
@@ -508,7 +508,7 @@ Words commandRow() {
                        L" FocusVisualMargin=\"0\" AllowFocusOnInteraction=\"False\"><StackPanel Orientation=\"Horizontal\" Spacing=\"6\">" +
                        markupOf(iconOf(Save)) + L"<TextBlock" + named(L"SaveWords") + L" VerticalAlignment=\"Center\"/></StackPanel></Button>";
     return L"<Grid" + named(L"CommandRow") + L" Padding=\"4,2\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"Auto\"/><ColumnDefinition/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions>" +
-           bar(L"Commands", left) + bar(L"Results", command(CopyGif, Shows::IconAndWords) + command(SaveAs, Shows::IconAndWords) + save, L" Grid.Column=\"2\"") + L"</Grid>";
+           bar(left) + bar(command(CopyGif, Shows::IconAndWords) + command(SaveAs, Shows::IconAndWords) + save, L" Grid.Column=\"2\"") + L"</Grid>";
 }
 
 // A small window or large text can leave too little room, and then the row scrolls.
@@ -545,7 +545,7 @@ Words playingRow() {
     return L"<Grid" + named(L"PlayingRow") +
            L" Grid.Row=\"4\" MinHeight=\"32\" Padding=\"4,1\" BorderThickness=\"0,1,0,0\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseLowBrush}\">"
            L"<Grid.ColumnDefinitions><ColumnDefinition Width=\"Auto\"/><ColumnDefinition/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions>" +
-           bar(L"PlayingBar", buttons) + words + bar(L"StripBar", right, L" Grid.Column=\"2\"") + L"</Grid>";
+           bar(buttons) + words + bar(right, L" Grid.Column=\"2\"") + L"</Grid>";
 }
 
 Words statusRow() {

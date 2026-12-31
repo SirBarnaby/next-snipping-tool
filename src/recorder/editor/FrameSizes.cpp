@@ -47,7 +47,7 @@ std::optional<std::uint64_t> FrameSizes::of(std::size_t frame) const noexcept {
 std::optional<std::uint64_t> FrameSizes::of(const std::vector<FrameRange>& frames) const noexcept {
     std::uint64_t sum = 0;
     for (const FrameRange& range : frames) {
-        for (std::size_t i = range.first; i < range.first + range.count; ++i) {
+        for (std::size_t i = range.first; i < range.end(); ++i) {
             const std::optional<std::uint64_t> bytes = of(i);
             if (!bytes) {
                 return std::nullopt;

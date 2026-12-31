@@ -3,6 +3,7 @@
 #include "recorder/DecimalPoint.h"
 #include "recorder/editor/EditorKeys.h"
 #include "recorder/editor/EditorWords.h"
+#include "recorder/editor/window/Common.h"
 #include "recorder/editor/window/Dense.h"
 #include "recorder/editor/window/Icons.h"
 #include "text/Text.h"
@@ -19,16 +20,11 @@ constexpr Icon Stopwatch{.letter = 0xE916};
 FrameMenu::FrameMenu(EditorModel& model, bool isInside, Change change, std::function<void(Command)> run)
     : model_(model), isInside_(isInside), change_(std::move(change)), run_(std::move(run)) {}
 
-void FrameMenu::begin() {
-    menu_ = xaml::Controls::MenuFlyout();
-    menu_.ShouldConstrainToRootBounds(isInside_);
-}
-
 void FrameMenu::addLine() { menu_.Items().Append(xaml::Controls::MenuFlyoutSeparator()); }
 
 void FrameMenu::openForMarks(const xaml::UIElement& on, winrt::Windows::Foundation::Point at) {
     using enum Command;
-    begin();
+    menu_ = newMenu(isInside_);
     for (const Command command : {CutMarks, CopyMarks, PasteMarks, DuplicateMarks, DeleteMarks}) {
         add(command);
     }
@@ -45,7 +41,7 @@ void FrameMenu::openForMarks(const xaml::UIElement& on, winrt::Windows::Foundati
 
 void FrameMenu::open(const xaml::UIElement& on, winrt::Windows::Foundation::Point at) {
     using enum Command;
-    begin();
+    menu_ = newMenu(isInside_);
     for (const Command command : {Cut, Copy, Paste, Duplicate, Delete}) {
         add(command);
     }
@@ -89,15 +85,10 @@ void FrameMenu::addTimes() {
     makeDense(times);
     const std::optional<std::int32_t> now = model_.value(Setting::Delay);
     for (const std::int32_t delay : usualValues(Setting::Delay)) {
-        const xaml::Controls::ToggleMenuFlyoutItem item;
-        item.Text(valueWords(Setting::Delay, delay, decimalPoint()));
-        item.IsChecked(now == delay);
-        item.Click([this, delay](const auto&, const auto&) {
+        addChoice(times.Items(), valueWords(Setting::Delay, delay, decimalPoint()), now == delay, [this, delay] {
             change_([&] { model_.set(Setting::Delay, delay); });
             model_.settle();
         });
-        makeDense(item);
-        times.Items().Append(item);
     }
     menu_.Items().Append(times);
 }

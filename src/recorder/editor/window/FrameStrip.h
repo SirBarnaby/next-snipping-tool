@@ -132,7 +132,11 @@ private:
     xaml::Shapes::Rectangle current_;
 
     winrt::Windows::Foundation::Collections::IObservableVector<winrt::Windows::Foundation::IInspectable> items_{nullptr};
-    std::unordered_map<void*, PictureMaker::Picture> shown_;  // by the list's item
+    struct Shown {
+        PictureMaker::Picture picture;                  // null if it has none
+        std::shared_ptr<const StoredPicture> recorded;  // that it is made from
+    };
+    std::unordered_map<void*, Shown> shown_;  // by the list's item
     bool isAsking_ = false;             // wantPictures() is on its way
     std::atomic<bool> isTold_ = false;  // so is fillAll(), after new pictures
     bool isSelecting_ = false;          // so what the list says about it is no news

@@ -22,6 +22,8 @@ namespace snip::marks {
 // one thread, on which COM must be initialized.
 class MarkPainter {
 public:
+    // Else the first mark waits for it.
+    void getReady();
     // With the room that its words take.
     [[nodiscard]] Mark measured(Mark mark);
     // What it looks like in a picture of this size. What lies outside is left out, since nobody ever sees it.
@@ -30,7 +32,6 @@ public:
 private:
     using Draw = std::function<void()>;
 
-    void getReady();
     // The colors are multiplied by their alpha.
     [[nodiscard]] Image painted(const Rect& part, const Draw& draw);
     [[nodiscard]] MarkPicture paintInk(const Ink& ink, const Style& style, const Rect& picture);

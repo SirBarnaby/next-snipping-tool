@@ -39,20 +39,11 @@ Rect rectOf(const Box& box) {
             static_cast<float>(box.height)};
 }
 
-// The usual pointer for a grip is the one for the same place of the crop frame.
+// The usual pointer for a grip is the one for the same place of the crop frame. The ends of a line have none.
 void showGripCursor(marks::Grip grip) {
-    using marks::Grip;
-    switch (grip) {
-        case Grip::Left: controls::showCropCursor(CropGrip::Left); break;
-        case Grip::Right: controls::showCropCursor(CropGrip::Right); break;
-        case Grip::Top: controls::showCropCursor(CropGrip::Top); break;
-        case Grip::Bottom: controls::showCropCursor(CropGrip::Bottom); break;
-        case Grip::TopLeft: controls::showCropCursor(CropGrip::TopLeft); break;
-        case Grip::TopRight: controls::showCropCursor(CropGrip::TopRight); break;
-        case Grip::BottomLeft: controls::showCropCursor(CropGrip::BottomLeft); break;
-        case Grip::BottomRight: controls::showCropCursor(CropGrip::BottomRight); break;
-        default: controls::showCropCursor(CropGrip::Whole); break;
-    }
+    static_assert(static_cast<int>(marks::Grip::Whole) == static_cast<int>(CropGrip::Whole) &&
+                  static_cast<int>(marks::Grip::BottomRight) == static_cast<int>(CropGrip::BottomRight));
+    controls::showCropCursor(grip > marks::Grip::BottomRight ? CropGrip::Whole : static_cast<CropGrip>(grip));
 }
 
 bool isHeld(winrt::Windows::System::VirtualKeyModifiers keys, winrt::Windows::System::VirtualKeyModifiers key) { return (keys & key) == key; }
@@ -148,7 +139,7 @@ void PictureView::bindPointer() {
     ground_.PointerExited([this](const auto&, const auto&) {
         showBrush(std::nullopt);
         showPointed(std::nullopt);
-        if (!cropDrag_ && !move_ && !model_.isDragging() && !model_.marks().hand().isBusy()) {
+        if (!isBusy()) {
             controls::showCropCursor(std::nullopt);
         }
     });
@@ -163,7 +154,7 @@ void PictureView::bindPointer() {
         Point at{static_cast<float>(ground_.ActualWidth() / 2), static_cast<float>(ground_.ActualHeight() / 2)};  // with a key
         const bool isPointer = request.TryGetPosition(ground_, at);
         request.Handled(true);
-        if (!model_.isDragging() && !cropDrag_ && !model_.marks().hand().isBusy()) {
+        if (!isBusy()) {
             endWriting();
             if (isPointer) {
                 chooseUnder(ground_.TransformToVisual(room_).TransformPoint(at));
@@ -241,9 +232,13 @@ void PictureView::refresh() {
     const auto& frames = model_.clip().frames;
     const std::optional<std::size_t> before = model_.comparedWith();
     wanted_ = {.frame = withoutHeld(frames[model_.current()], model_.marks().hand()), .before = before ? std::optional(frames[*before]) : std::nullopt};
+    View look = view;
+    if (!before) {
+        look.colors = look.colors.toneOnly();  // the palette has the rest of them
+    }
     maker_.want({.store = model_.clip().store,
                  .marks = model_.clip().marks,
-                 .view = view,
+                 .view = look,
                  .size = place_->made(),
                  .palette = before ? nullptr : palette()},
                 {wanted_});
@@ -266,7 +261,7 @@ void PictureView::refresh() {
 // The colors that the GIF can have, unless they are close enough to those that were recorded.
 std::shared_ptr<const gif::Palette> PictureView::palette() {
     const ColorChoice& colors = model_.clip().view.colors;
-    if (colors.mode == ColorMode::EachFrame && colors.most == ColorChoice::MostColors) {
+    if (colors.keepsColors()) {
         return nullptr;
     }
     // One table for all frames is only known once all of them have been looked at.
@@ -326,9 +321,8 @@ void PictureView::draw() {
 
 void PictureView::showCropFrame() {
     if (model_.tool() == Tool::Crop) {
-        isCropping_ = true;
         cropFrame_.show(rectOf(place_->box()), rectOf(place_->ofRecorded(model_.cropFrame())));
-    } else if (std::exchange(isCropping_, false)) {
+    } else if (tool_ == Tool::Crop) {  // until now
         cropDrag_.reset();
         cropFrame_.hide();
     }
@@ -444,8 +438,7 @@ std::optional<PictureView::Pointed> PictureView::under(Point at) const {
     const auto place = [](double share, std::uint32_t length) { return static_cast<std::uint32_t>(share * length); };
     const std::uint32_t x = place(across, shown_->width());
     const auto row = shown_->row(place(along, shown_->height()));
-    const auto channel = [&](std::size_t i) { return std::to_integer<int>(row[x * Image::BytesPerPixel + i]); };
-    return Pointed{.x = place(across, placedView_.width()), .y = place(along, placedView_.height()), .color = makeRgb(channel(2), channel(1), channel(0))};
+    return Pointed{.x = place(across, placedView_.width()), .y = place(along, placedView_.height()), .color = loadColor(&row[x * Image::BytesPerPixel])};
 }
 
 void PictureView::showPointed(std::optional<Point> at) {
@@ -458,18 +451,20 @@ void PictureView::showPointed(std::optional<Point> at) {
 
 // ---- What the person does with the mouse, a finger or a pen ----
 
+bool PictureView::isBusy() const { return move_ || cropDrag_ || model_.isDragging() || model_.marks().hand().isBusy(); }
+
 std::optional<CropGrip> PictureView::gripUnder(Point at, bool isFinger) const {
     const Box frame = place_->ofRecorded(model_.cropFrame());
     const auto whole = [](double place) { return static_cast<int>(std::lround(place)); };
     return gripAt({whole(frame.left), whole(frame.top), whole(frame.left + frame.width), whole(frame.top + frame.height)},
-                  {whole(at.X), whole(at.Y)}, isFinger ? TouchReach : MouseReach);
+                  controls::toPoint(at), isFinger ? TouchReach : MouseReach);
 }
 
 void PictureView::press(const PointerEvent& pointer) {
     whole_.Focus(xaml::FocusState::Pointer);
     pointer.Handled(true);  // or whatever is around it would want the focus too
     const auto point = pointer.GetCurrentPoint(room_);
-    if (!place_ || point.Properties().IsRightButtonPressed() || move_ || cropDrag_ || model_.isDragging() || model_.marks().hand().isBusy()) {
+    if (!place_ || point.Properties().IsRightButtonPressed() || isBusy()) {
         return;
     }
     const Point at = point.Position();
@@ -525,10 +520,15 @@ void PictureView::dragMarks(const PointerEvent& pointer) {
     const bool heldAny = !hand.held().empty();
     const auto points = pointer.GetIntermediatePoints(room_);
     const bool isByHand = hand.tool() == marks::Tool::Pen || hand.tool() == marks::Tool::Highlighter;
-    // Of a line by hand every place counts, and of everything else only where the pointer is now.
+    // Of a line by hand every place counts, and of everything else only where the pointer is now. The newest comes first.
+    std::vector<marks::InkSpot> spots;
     for (std::uint32_t i = isByHand && !isEven ? points.Size() : std::min(points.Size(), 1u); i-- > 0;) {
-        hand.move(spotOf(points.GetAt(i)), isEven);
+        spots.push_back(spotOf(points.GetAt(i)));
     }
+    if (spots.empty()) {
+        return;
+    }
+    hand.move(spots, isEven);
     if (hand.held().empty() == heldAny) {
         refresh();  // the picture has to lose what is in the hand
     } else {
@@ -558,8 +558,7 @@ void PictureView::useTool(Point at, const PointerEvent& pointer) {
     const Mask::Point recorded = place_->toRecorded(at.X, at.Y);
     switch (model_.tool()) {
         case Tool::Zoom: {
-            const bool isLarger = (pointer.KeyModifiers() & VirtualKeyModifiers::Shift) == VirtualKeyModifiers::None;
-            show(place_->zoomedAt(at.X, at.Y, place_->nextPercent(isLarger)));
+            show(place_->zoomedAt(at.X, at.Y, place_->nextPercent(!isHeld(pointer.KeyModifiers(), VirtualKeyModifiers::Shift))));
             return;
         }
         case Tool::PickColor:
@@ -638,17 +637,16 @@ void PictureView::turnWheel(const PointerEvent& pointer) {
     using winrt::Windows::System::VirtualKeyModifiers;
     const auto point = pointer.GetCurrentPoint(room_);
     const int turned = point.Properties().MouseWheelDelta();
-    const auto isDown = [&](VirtualKeyModifiers key) { return (pointer.KeyModifiers() & key) == key; };
-    if (!place_ || turned == 0 || move_ || cropDrag_ || model_.isDragging() || model_.marks().hand().isBusy()) {
+    if (!place_ || turned == 0 || isBusy()) {
         return;
     }
     pointer.Handled(true);
-    if (isDown(VirtualKeyModifiers::Control)) {
+    if (isHeld(pointer.KeyModifiers(), VirtualKeyModifiers::Control)) {
         show(place_->zoomedAt(point.Position().X, point.Position().Y, place_->nextPercent(turned > 0)));
     } else {
         const double by = turned * WheelStep / WHEEL_DELTA;
         const bool isAcross = point.Properties().IsHorizontalMouseWheel();
-        const bool isMeantAcross = isAcross || isDown(VirtualKeyModifiers::Shift);
+        const bool isMeantAcross = isAcross || isHeld(pointer.KeyModifiers(), VirtualKeyModifiers::Shift);
         (void)move(isMeantAcross ? (isAcross ? -by : by) : 0, isMeantAcross ? 0 : by);
     }
     showPointed(point.Position());

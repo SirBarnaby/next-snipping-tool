@@ -24,7 +24,6 @@ public:
     [[nodiscard]] const xaml::Controls::MenuFlyout& menu() const noexcept { return menu_; }
 
 private:
-    void begin();
     void add(Command command);
     void addLine();
     void addTimes();

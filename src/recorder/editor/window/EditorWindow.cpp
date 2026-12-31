@@ -6,6 +6,7 @@
 #include "recorder/FrameRenderer.h"
 #include "recorder/KnownFailure.h"
 #include "recorder/editor/EditorKeys.h"
+#include "recorder/editor/window/Common.h"
 #include "recorder/editor/window/Dense.h"
 #include "recorder/editor/window/Markup.h"
 #include "text/Text.h"
@@ -43,6 +44,22 @@ winrt::Windows::Foundation::TimeSpan asTimeSpan(std::chrono::nanoseconds time) {
 
 bool isArrow(VirtualKey key) { return key >= VirtualKey::Left && key <= VirtualKey::Down; }
 
+struct Direction {
+    int right = 0;
+    int down = 0;
+};
+
+// Nowhere for any other key.
+Direction directionOf(VirtualKey key) {
+    switch (key) {
+        case VirtualKey::Left: return {.right = -1};
+        case VirtualKey::Right: return {.right = 1};
+        case VirtualKey::Up: return {.down = -1};
+        case VirtualKey::Down: return {.down = 1};
+        default: return {};
+    }
+}
+
 }  // namespace
 
 controls::ControlsWindow::Options EditorWindow::options(const std::wstring& place, bool unseen) {
@@ -60,7 +77,7 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
       threads_(std::min(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), MostThreads),
                [this] { background_.join(); }),
       gif_(setup.recording.latest(), setup.recording.gifBytes, setup.newFile, threads_,
-           [this] { inbox_.add([this] { showFinished(); }); }, FinishedGif::ShortestWait, [this] { background_.join(); },
+           [this] { inbox_.add([this] { hearFinished(); }); }, FinishedGif::ShortestWait, [this] { background_.join(); },
            setup.file, setup.recording.frameBytes),
       life_(model_,
             {.recording = setup.recording.number,
@@ -148,15 +165,13 @@ PictureView::Doors EditorWindow::pictureDoors() {
 }
 
 MarkPaint EditorWindow::markPaint() {
-    const auto painter = [this]() -> marks::MarkPainter& { return painter_ ? *painter_ : painter_.emplace(); };
-    return {.measured = [painter](marks::Mark mark) { return painter().measured(std::move(mark)); },
-            .picture =
-                [this, painter](const marks::Mark& mark) {
-                    const Area whole = model_.clip().store->area();
-                    return std::make_shared<const marks::MarkPicture>(
-                        painter().paint(mark, {0, 0, static_cast<std::int32_t>(whole.width()), static_cast<std::int32_t>(whole.height())}));
-                }};
+    return {.measured = [this](marks::Mark mark) { return painter().measured(std::move(mark)); },
+            .picture = [this](const marks::Mark& mark) {
+                return std::make_shared<const marks::MarkPicture>(painter().paint(mark, asRect(model_.clip().store->area())));
+            }};
 }
+
+marks::MarkPainter& EditorWindow::painter() { return painter_ ? *painter_ : painter_.emplace(); }
 
 void EditorWindow::change(const std::function<void()>& how) {
     ownProblem_.reset();
@@ -206,12 +221,8 @@ void EditorWindow::bindStrip() {
     constexpr int Step = 20;
     strip_.onClickBeside([this] { leave(); });
     strip_.onMenu([this](const xaml::UIElement& on, winrt::Windows::Foundation::Point at) { menu_.open(on, at); });
-    const auto name = [this](const xaml::FrameworkElement& control, Text words) {
-        AutomationProperties::SetName(control, text(words));
-        window_.setTip(control, std::wstring(text(words)));
-    };
     const auto slider = part<xaml::Controls::Slider>(content_, L"StripSize");
-    name(slider, Text::StripSize);
+    setName(window_, slider, std::wstring(text(Text::StripSize)));
     slider.Minimum(FrameStrip::SmallestSize);
     slider.Maximum(FrameStrip::LargestSize);
     slider.StepFrequency(Step);
@@ -222,7 +233,7 @@ void EditorWindow::bindStrip() {
     makeDense(slider);
     for (const auto& [part, words, by] : {std::tuple(L"SmallerFrames", Text::SmallerFrames, -Step), std::tuple(L"LargerFrames", Text::LargerFrames, Step)}) {
         const auto button = editor::part<xaml::Controls::Button>(content_, part);
-        name(button, words);
+        setName(window_, button, std::wstring(text(words)));
         button.Click([this, slider, by](const auto&, const auto&) { slider.Value(strip_.size() + by); });
     }
 }
@@ -230,8 +241,7 @@ void EditorWindow::bindStrip() {
 // What never changes.
 void EditorWindow::bindWords() {
     const auto close = part<xaml::Controls::Button>(content_, L"CloseProblem");
-    AutomationProperties::SetName(close, text(Text::Close));
-    window_.setTip(close, std::wstring(text(Text::Close)));
+    setName(window_, close, std::wstring(text(Text::Close)));
     close.Click([this](const auto&, const auto&) {
         ownProblem_.reset();
         life_.forgetProblem();
@@ -445,10 +455,9 @@ bool EditorWindow::pressForMarks(VirtualKey key, bool shift) {
     if (!isArrow(key)) {
         return false;
     }
+    const auto [right, down] = directionOf(key);
     const int by = shift ? FarNudge : 1;
-    const int right = (key == VirtualKey::Right ? by : 0) - (key == VirtualKey::Left ? by : 0);
-    const int down = (key == VirtualKey::Down ? by : 0) - (key == VirtualKey::Up ? by : 0);
-    change([&] { hand.nudge(right, down); });
+    change([&] { hand.nudge(right * by, down * by); });
     return true;
 }
 
@@ -488,8 +497,7 @@ bool EditorWindow::endWhatIsBegun(bool counts) {
 
 // The end of the strip that has the focus, the frame for cropping, the picture, or on to the next frame.
 bool EditorWindow::pressArrow(VirtualKey key, bool shift) {
-    const int right = (key == VirtualKey::Right ? 1 : 0) - (key == VirtualKey::Left ? 1 : 0);
-    const int down = (key == VirtualKey::Down ? 1 : 0) - (key == VirtualKey::Up ? 1 : 0);
+    const auto [right, down] = directionOf(key);
     if (right != 0 && strip_.moveEnd(right)) {
         return true;
     }
@@ -536,6 +544,7 @@ void EditorWindow::moveOn(bool back) {
 
 void EditorWindow::refresh() {
     gif_.follow(model_.clip());
+    (void)sizes_.follow(model_.clip(), gif_.known());
     showButtons();
     boxes_.refresh();
     options_.refresh();
@@ -547,6 +556,9 @@ void EditorWindow::refresh() {
     showProblem();
     setPlaying();
     sayWhereItIs();
+    if (!painter_ && model_.isMarking() && model_.tool() != Tool::Select) {  // or the first mark would have to wait for it
+        inbox_.add([this] { evenIfItFails([this] { painter().getReady(); }); });
+    }
 }
 
 void EditorWindow::showButtons() {
@@ -561,8 +573,7 @@ void EditorWindow::showButtons() {
             button.words.Text(look.words);
         }
         if (AutomationProperties::GetName(control) != look.name) {
-            AutomationProperties::SetName(control, look.name);
-            window_.setTip(control, tipWords(look.name, keyWords(button.command)));
+            setName(window_, control, look.name, keyWords(button.command));
         }
     }
     part<xaml::Controls::Button>(content_, L"Play").Content().as<xaml::Controls::FontIcon>().Glyph(model_.isPlaying() ? L"\uE769" : L"\uE768");
@@ -591,13 +602,17 @@ void EditorWindow::showTimes() {
     setWords(L"Chosen", model_.isPlaying() ? std::wstring{} : chosenWords(model_.selectedCount(), sizes_.of(model_.selection()), decimalPoint()));
 }
 
-// Also when the GIF was written, and more is known about it.
-void EditorWindow::showFinished() {
-    constexpr double Pale = 0.4;  // until the new one is known
+// The GIF was written, or couldn't be.
+void EditorWindow::hearFinished() {
     if (sizes_.follow(model_.clip(), gif_.known())) {
         strip_.showSizes();
         picture_.refresh();  // its colors are known now too
     }
+    showFinished();
+}
+
+void EditorWindow::showFinished() {
+    constexpr double Pale = 0.4;  // until the new one is known
     const FinishedGif::Size size = gif_.size();
     const GifWords words = gifWords(model_.clip(), size.bytes, decimalPoint());
     setWords(L"PixelsOfGif", words.pixels);
