@@ -18,6 +18,7 @@
 #include <windows.h>
 
 #include <ole2.h>
+#include <shellapi.h>
 #include <shlguid.h>
 #include <shlobj.h>
 #include <shobjidl.h>
