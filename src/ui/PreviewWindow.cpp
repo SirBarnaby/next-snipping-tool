@@ -628,10 +628,7 @@ Rect PreviewWindow::placeOf(Card::Button button) const {
 void PreviewWindow::pointerMoved(Point at) {
     at = setPointedAt(true, at);
     KillTimer(window_, TimeUp);
-    if (!options_.pointer) {  // or Windows would find that the real one isn't here
-        TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = window_, .dwHoverTime = 0};
-        TrackMouseEvent(&leave);
-    }
+    waitUntilLeft();
     if (look_.animations) {
         sway_.getReady();
     }
@@ -661,6 +658,13 @@ void PreviewWindow::pointerMoved(Point at) {
     if (next.button != pointed_.button || next.pressed != pointed_.pressed) {
         pointed_ = next;
         drawAgain();
+    }
+}
+
+void PreviewWindow::waitUntilLeft() {
+    if (!options_.pointer) {  // or Windows would find that the real one isn't here
+        TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = window_, .dwHoverTime = 0};
+        TrackMouseEvent(&leave);
     }
 }
 
@@ -761,6 +765,9 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             return 0;
         }
         case WM_MOUSELEAVE:
+            if (GetCapture() == window_) {
+                return 0;  // not while it is pressed, or the button would be gone before it is let go
+            }
             pointed_ = {};
             drawAgain();
             (void)setPointedAt(false);
@@ -772,6 +779,7 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             // If another window has taken the pointer, nothing comes of the press.
             press_.reset();
             pressedButton_.reset();
+            waitUntilLeft();  // Windows says at once if the pointer isn't here any more
             return 0;
         case WM_TIMER:
             KillTimer(window_, TimeUp);

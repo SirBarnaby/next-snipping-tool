@@ -859,6 +859,13 @@ void opensUnderThePointer() {
     // A press where a button comes up is for that button.
     tested.clickOnDesktop({pin.left + open.left + 5, pin.top + open.top + 5});
     CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
+    // Windows sometimes says in the middle of a press that the pointer has gone, and the press counts all the same.
+    tested.heard.clear();
+    tested.send(WM_LBUTTONDOWN, Tested::middle(pin));
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(place() == open);
+    tested.send(WM_LBUTTONUP, Tested::middle(pin));
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
     // It stays open for its menu, although the pointer is somewhere else.
     window.hold(true);
     SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);

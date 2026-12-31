@@ -122,6 +122,7 @@ private:
     void pointerMoved(Point at);
     void pointerPressed(Point at);
     void pointerReleased(Point at);
+    void waitUntilLeft();  // to hear of it when the pointer goes
     void noteWhereThePointerIs();
     [[nodiscard]] bool wasAlreadyThere(Point at) const;
 
