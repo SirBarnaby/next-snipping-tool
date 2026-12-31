@@ -39,6 +39,7 @@ struct Settings {
     bool panelMinimal = false;   // only where the pointer is, in two lines without a box
 
     bool pointerInSnips = false;
+    bool hints = true;      // what the app says by itself to someone new, see core/Hints.h
     bool drawTools = true;  // arrow, box, text and blur in the window for drawing
 
     bool previewPin = true;

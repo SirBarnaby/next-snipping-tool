@@ -179,6 +179,8 @@ void takesItsKeysWhileChoosing() {
     }
     CHECK(keyboard.press(Tab).take);
     keyboard.release(Tab);
+    CHECK(keyboard.press(snip::key::F1).take);  // and not Windows' own help, while Win is still held
+    keyboard.release(snip::key::F1);
     keyboard.release(LeftShift);
     keyboard.release(LeftWin);
     const auto alone = keyboard.press('3');  // also without Win
@@ -192,6 +194,7 @@ void takesItsKeysWhileChoosing() {
                                                       {Kind::Again},
                                                       {Kind::Color},
                                                       {Kind::Panel},
+                                                      {Kind::Help},
                                                       {Kind::Release},  // Win and Shift, not the view
                                                       {Kind::Folder, 3}}));
 }

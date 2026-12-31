@@ -70,6 +70,7 @@ std::optional<KeyAction> meaning(const KeyEvent& event, const SnipKeys::View& vi
             case 'C': return KeyAction{.kind = Kind::Color};
             case key::Tab: return KeyAction{.kind = Kind::Panel};
             case key::F6: return KeyAction{.kind = Kind::Toolbar};
+            case key::F1: return KeyAction{.kind = Kind::Help};
             case key::Escape: return KeyAction{.kind = Kind::Close};
             case key::Enter:
             case key::Space: return KeyAction{.kind = Kind::Choose};

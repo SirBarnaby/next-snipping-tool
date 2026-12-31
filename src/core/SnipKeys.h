@@ -21,6 +21,7 @@ struct KeyAction {
         Color,           // C, for the one under the pointer
         Panel,           // Tab
         Toolbar,         // F6
+        Help,            // F1, for the names of the buttons and all of these keys
         Close,           // Esc
         Choose,          // Enter or Space
         Left,

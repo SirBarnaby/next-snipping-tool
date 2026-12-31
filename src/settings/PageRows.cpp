@@ -23,6 +23,7 @@ constexpr PageRow General[] = {
     {Kind::Switch, Text::Settings, &Settings::settingsButton},
     {Kind::Heading, Text::SnipsGroup},
     {Kind::Switch, Text::PointerInSnips, &Settings::pointerInSnips},
+    {Kind::Switch, Text::ShowHints, &Settings::hints, Text::ShowHintsHelp},
     {Kind::Heading, Text::DrawingGroup},
     {Kind::Switch, Text::DrawTools, &Settings::drawTools},
     {Kind::Heading, Text::TrayGroup},

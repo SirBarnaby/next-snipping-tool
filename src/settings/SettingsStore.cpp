@@ -10,6 +10,7 @@ constexpr wchar_t Chosen[] = L"Chosen";
 constexpr wchar_t LastUsed[] = L"LastUsed";
 constexpr wchar_t Other[] = L"Other";
 constexpr wchar_t Custom[] = L"Custom";
+constexpr wchar_t HintsSeen[] = L"HintsSeen";
 
 RegistryKey open(HKEY parent, const std::wstring& place) {
     HKEY key = nullptr;
@@ -55,6 +56,14 @@ Settings SettingsStore::loadLastCustom() const {
 void SettingsStore::keepLastCustom(const Settings& settings) const {
     const RegistryKey custom = open(settings_.get(), Custom);
     saveTo(custom.get(), settings, loadFrom(custom.get()));
+}
+
+std::optional<std::uint32_t> SettingsStore::loadHints() const {
+    return readNumber(settings_.get(), nullptr, HintsSeen);
+}
+
+void SettingsStore::saveHints(std::uint32_t seen) const {
+    writeNumber(settings_.get(), nullptr, HintsSeen, seen);
 }
 
 void SettingsStore::noteShortcut(Shortcut Settings::* which, bool isOurs) const {

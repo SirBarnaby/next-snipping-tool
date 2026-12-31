@@ -67,6 +67,13 @@ void tellsOfChanges(const std::wstring& place) {
         CHECK(app.load().showPanel == on);
         CHECK(WaitForSingleObject(changed, 50) == WAIT_TIMEOUT);  // listening again is no change
     }
+    CHECK(!app.loadHints());
+    app.saveHints(0);
+    CHECK(window.loadHints() == 0u);
+    app.saveHints(5);
+    CHECK(window.loadHints() == 5u);
+    CHECK(WaitForSingleObject(changed, 2000) == WAIT_OBJECT_0);
+    app.watch().listenAgain();
     const FolderSettings before = window.loadFolders();
     FolderSettings after = before;
     after.chosen = L"E:\\";

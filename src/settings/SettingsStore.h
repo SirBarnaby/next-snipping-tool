@@ -3,6 +3,8 @@
 #include "core/Settings.h"
 #include "win/Registry.h"
 
+#include <cstdint>
+#include <optional>
 #include <string>
 
 namespace snip {
@@ -23,6 +25,10 @@ public:
     // What Custom was before another look was chosen.
     [[nodiscard]] Settings loadLastCustom() const;
     void keepLastCustom(const Settings& settings) const;
+
+    // Which hints somebody has seen, as Hints has it. Nothing if that was never stored.
+    [[nodiscard]] std::optional<std::uint32_t> loadHints() const;
+    void saveHints(std::uint32_t seen) const;
 
     // The app tells the settings window whether another one has a shortcut that it wants.
     void noteShortcut(Shortcut Settings::* which, bool isOurs) const;

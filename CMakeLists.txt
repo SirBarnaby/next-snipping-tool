@@ -70,6 +70,7 @@ add_library(snip_core STATIC
   src/core/CropFrame.cpp
   src/core/FileNames.cpp
   src/core/Freeform.cpp
+  src/core/Hints.cpp
   src/core/Image.cpp
   src/core/KeptRecordings.cpp
   src/core/Panel.cpp
