@@ -1,11 +1,11 @@
-#include "recorder/editor/window/Common.h"
+#include "editing/window/Common.h"
 
-#include "recorder/editor/EditorKeys.h"
-#include "recorder/editor/window/Dense.h"
+#include "editing/Keys.h"
+#include "editing/window/Dense.h"
 
 #include <utility>
 
-namespace snip::recorder::editor {
+namespace snip::editing {
 
 void setName(const controls::ControlsWindow& window, const xaml::FrameworkElement& control, const std::wstring& name, const std::wstring& keys) {
     AutomationProperties::SetName(control, name);
@@ -27,4 +27,4 @@ void addChoice(const MenuItems& items, const std::wstring& words, bool isNow, st
     items.Append(item);
 }
 
-}  // namespace snip::recorder::editor
+}  // namespace snip::editing

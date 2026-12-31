@@ -5,9 +5,9 @@
 
 #include <cstdint>
 
-namespace snip::recorder::editor {
+namespace snip::editing {
 
 // A part of a picture, this many times as large. Every pixel becomes a square.
-[[nodiscard]] Image magnified(const Image& picture, const Area& part, std::uint32_t times);
+[[nodiscard]] Image magnified(const Image& picture, const recorder::Area& part, std::uint32_t times);
 
-}  // namespace snip::recorder::editor
+}  // namespace snip::editing

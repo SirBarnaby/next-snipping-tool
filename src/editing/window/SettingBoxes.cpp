@@ -1,18 +1,18 @@
-#include "recorder/editor/window/SettingBoxes.h"
+#include "editing/window/SettingBoxes.h"
 
+#include "editing/window/Common.h"
+#include "editing/window/Dense.h"
 #include "recorder/DecimalPoint.h"
-#include "recorder/editor/EditorWords.h"
-#include "recorder/editor/window/Common.h"
-#include "recorder/editor/window/Dense.h"
 #include "text/Text.h"
 
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
-namespace snip::recorder::editor {
+namespace snip::editing {
 namespace {
 
+using recorder::decimalPoint;
 using winrt::Windows::System::VirtualKey;
 
 constexpr double PanelWidth = 268;
@@ -20,17 +20,13 @@ constexpr double LabelWidth = 88;
 constexpr double WordSize = 12;
 constexpr double MostBeside = 1.2;  // with larger words than this many times the usual, a label stands above its box
 
-// The rows beside the picture that have more than one box, or none.
-constexpr const wchar_t* OtherRows[] = {L"Pixels", L"Sharp"};
-
 bool hasFocus(const xaml::Controls::Control& control) { return control.FocusState() != xaml::FocusState::Unfocused; }
 
 }  // namespace
 
-SettingBoxes::SettingBoxes(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, EditorModel& model, Change change,
-                           std::function<void()> leave)
-    : content_(content), window_(window), model_(model), change_(std::move(change)), leave_(std::move(leave)) {
-    for (const SettingPart& part : settingParts()) {
+SettingBoxes::SettingBoxes(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, Settings& model, const Parts& parts, Doors doors)
+    : content_(content), window_(window), model_(model), parts_(parts), doors_(std::move(doors)) {
+    for (const SettingPart& part : parts_.settings) {
         const std::wstring name = part.name;
         const SettingWords words = wordsOf(part.setting);
         if (const auto label = content_.FindName(name + L"Label").try_as<xaml::Controls::TextBlock>()) {  // width and height share one
@@ -38,32 +34,31 @@ SettingBoxes::SettingBoxes(const xaml::FrameworkElement& content, const controls
         }
         Row row{.part = &part};
         if (part.kind == SettingKind::List) {
-            row.list = editor::part<xaml::Controls::ComboBox>(content_, name);
+            row.list = editing::part<xaml::Controls::ComboBox>(content_, name);
             bindList(part.setting, row.list);
         } else {
-            row.box = editor::part<xaml::Controls::TextBox>(content_, name);
+            row.box = editing::part<xaml::Controls::TextBox>(content_, name);
             bindBox(part.setting, row.box);
         }
         if (part.kind == SettingKind::Slider) {
-            row.slider = editor::part<xaml::Controls::Slider>(content_, name + L"Slider");
+            row.slider = editing::part<xaml::Controls::Slider>(content_, name + L"Slider");
             bindSlider(part.setting, row.slider);
         }
         if (part.kind == SettingKind::BoxWithList) {
-            editor::part<xaml::Controls::Button>(content_, name + L"List").Click([this, setting = part.setting](const auto&, const auto&) {
+            editing::part<xaml::Controls::Button>(content_, name + L"List").Click([this, setting = part.setting](const auto&, const auto&) {
                 openUsual(setting);
             });
         }
         rows_.push_back(std::move(row));
     }
     bindGroups();
-    bindSteps();
 }
 
 void SettingBoxes::bindBox(Setting setting, const xaml::Controls::TextBox& box) {
     setName(window_, box, std::wstring(text(wordsOf(setting).name)));
     box.GotFocus([this, setting, box](const auto&, const auto&) {
-        if (setting == Setting::Delay && model_.isPlaying()) {
-            change_([this] { model_.select(model_.current()); });  // or it would be for whichever frame shows at that moment
+        if (doors_.typing) {
+            doors_.typing(setting);
         }
         box.SelectAll();
     });
@@ -98,7 +93,7 @@ void SettingBoxes::bindSlider(Setting setting, const xaml::Controls::Slider& sli
                       winrt::box_value(xaml::Input::PointerEventHandler([this, slider](const auto&, const auto&) {
                           model_.settle();
                           if (slider.FocusState() == xaml::FocusState::Pointer) {
-                              leave_();
+                              doors_.leave();
                           }
                       })),
                       true);
@@ -119,38 +114,37 @@ void SettingBoxes::bindList(Setting setting, const xaml::Controls::ComboBox& lis
     list.DropDownClosed([this, list](const auto&, const auto&) {
         model_.settle();
         if (list.FocusState() != xaml::FocusState::Keyboard) {
-            leave_();
+            doors_.leave();
         }
     });
     makeDense(list);
 }
 
 void SettingBoxes::bindGroups() {
-    constexpr Text Titles[] = {Text::TimeGroup, Text::SizeGroup, Text::ColorsGroup, Text::PictureGroup};
-    for (std::size_t i = 0; i < std::size(Groups); ++i) {
-        const std::wstring group = Groups[i];
-        const auto header = part<xaml::Controls::Primitives::ToggleButton>(content_, group + L"Header");
-        const auto arrow = part<xaml::Controls::FontIcon>(content_, group + L"Arrow");
-        const auto rows = part<xaml::UIElement>(content_, group + L"Rows");
-        part<xaml::Controls::TextBlock>(content_, group + L"Words").Text(text(Titles[i]));
-        AutomationProperties::SetName(header, text(Titles[i]));
-        const auto open = [header, arrow, rows](bool isOpen) {
-            header.IsChecked(isOpen);
-            arrow.Glyph(isOpen ? L"\uE70D" : L"\uE76C");
-            rows.Visibility(visibleIf(isOpen));
-        };
-        open(true);
-        header.Click([open, rows](const auto&, const auto&) { open(rows.Visibility() == xaml::Visibility::Collapsed); });
+    for (const Group& group : parts_.groups) {
+        const std::wstring name = group.name;
+        const auto header = part<xaml::Controls::Primitives::ToggleButton>(content_, name + L"Header");
+        part<xaml::Controls::TextBlock>(content_, name + L"Words").Text(text(group.title));
+        AutomationProperties::SetName(header, text(group.title));
+        open(group, true);
+        header.Click([this, group](const auto&, const auto&) {
+            open(group, !isOpen(group));
+            if (doors_.folded) {
+                doors_.folded();
+            }
+        });
     }
-    part<xaml::Controls::TextBlock>(content_, L"PixelsLabel").Text(text(Text::Pixels));
 }
 
-void SettingBoxes::bindSteps() {
-    for (const auto& [button, words, isUp] : {std::tuple(L"Longer", Text::Longer, true), std::tuple(L"Shorter", Text::Shorter, false)}) {
-        const auto step = part<xaml::Controls::Primitives::RepeatButton>(content_, button);
-        setName(window_, step, std::wstring(text(words)));
-        step.Click([this, isUp](const auto&, const auto&) { nudge(Setting::Delay, isUp); });
-    }
+void SettingBoxes::open(const Group& group, bool isOpen) const {
+    const std::wstring name = group.name;
+    part<xaml::Controls::Primitives::ToggleButton>(content_, name + L"Header").IsChecked(isOpen);
+    part<xaml::Controls::FontIcon>(content_, name + L"Arrow").Glyph(isOpen ? L"\uE70D" : L"\uE76C");
+    part<xaml::UIElement>(content_, name + L"Rows").Visibility(visibleIf(isOpen));
+}
+
+bool SettingBoxes::isOpen(const Group& group) const {
+    return part<xaml::UIElement>(content_, std::wstring(group.name) + L"Rows").Visibility() == xaml::Visibility::Visible;
 }
 
 SettingBoxes::Row& SettingBoxes::rowOf(Setting setting) noexcept {
@@ -165,15 +159,6 @@ void SettingBoxes::refresh() {
         show(row);
     }
     isShowing_ = false;
-    for (const wchar_t* const step : {L"Longer", L"Shorter"}) {
-        part<xaml::Controls::Control>(content_, step).IsEnabled(model_.isOn(Setting::Delay));
-    }
-    // How long each frame shows, if that is the same for all of them.
-    const Clip& clip = model_.clip();
-    const Hundredths first = clip.frames.front().delay;
-    const bool isSame = std::ranges::all_of(clip.frames, [first](const ClipFrame& frame) { return frame.delay == first; });
-    part<xaml::Controls::TextBlock>(content_, L"TimeOfEach").Text(isSame ? text(Text::TimeOfEach, {secondsWords(first, decimalPoint())}) : std::wstring{});
-    part<xaml::Controls::TextBlock>(content_, L"TimeOfAll").Text(text(Text::TimeOfAll, {secondsWords(clip.length(), decimalPoint())}));
 }
 
 void SettingBoxes::show(Row& row) {
@@ -232,10 +217,9 @@ void SettingBoxes::fit(int textPercent) {
     for (const Row& row : rows_) {
         fitRow(row.part->name);
     }
-    for (const wchar_t* const name : OtherRows) {
+    for (const wchar_t* const name : parts_.otherRows) {
         fitRow(name);
     }
-    fitWords(part<xaml::Controls::CheckBox>(content_, L"Sharp"), textPercent);
     part<xaml::FrameworkElement>(content_, L"Panel").Width(panelWidthFor(textPercent));
 }
 
@@ -249,12 +233,12 @@ double SettingBoxes::panelWidthFor(int textPercent) noexcept {
 // ---- What the person does ----
 
 void SettingBoxes::set(Setting setting, std::int32_t value) {
-    change_([&] { model_.set(setting, value); });
+    doors_.change([&] { model_.set(setting, value); });
 }
 
 void SettingBoxes::nudge(Setting setting, bool isUp) {
     take(rowOf(setting));
-    change_([&] { model_.nudge(setting, stepFrom(setting, model_.value(setting).value_or(0), isUp)); });
+    doors_.change([&] { model_.nudge(setting, stepFrom(setting, model_.value(setting).value_or(0), isUp)); });
 }
 
 void SettingBoxes::take(Row& row) {
@@ -265,7 +249,7 @@ void SettingBoxes::take(Row& row) {
     const std::optional<std::int32_t> typed = readValue(setting, row.box.Text());
     row.shown = L"-";  // so that a number that isn't possible is shown as what became of it
     model_.settle();
-    change_([&] {
+    doors_.change([&] {
         if (typed) {
             model_.set(setting, *typed);
             model_.settle();
@@ -286,11 +270,11 @@ bool SettingBoxes::press(Setting setting, VirtualKey key) {
     switch (key) {
         case VirtualKey::Enter:
             take(row);
-            leave_();  // or Delete would be for the box, and not for the frame
+            doors_.leave();  // or Delete would be for the box, and not for what is in the picture
             return true;
         case VirtualKey::Escape:
             row.box.Text(row.shown);
-            leave_();
+            doors_.leave();
             return true;
         case VirtualKey::Up:
         case VirtualKey::Down: nudge(setting, key == VirtualKey::Up); return true;
@@ -313,4 +297,4 @@ void SettingBoxes::openUsual(Setting setting) {
     usual_.ShowAt(row.box);
 }
 
-}  // namespace snip::recorder::editor
+}  // namespace snip::editing

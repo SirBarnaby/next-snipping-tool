@@ -3,8 +3,6 @@
 #include "recorder/DecimalPoint.h"
 #include "recorder/editor/EditorKeys.h"
 #include "recorder/editor/EditorWords.h"
-#include "recorder/editor/window/Common.h"
-#include "recorder/editor/window/Dense.h"
 #include "recorder/editor/window/Icons.h"
 #include "text/Text.h"
 

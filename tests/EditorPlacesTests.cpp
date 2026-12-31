@@ -4,7 +4,7 @@
 #include "recorder/editor/EditorKeys.h"
 #include "recorder/editor/EditorWords.h"
 #include "recorder/editor/FrameSizes.h"
-#include "recorder/editor/Magnified.h"
+#include "editing/Magnified.h"
 #include "recorder/editor/Places.h"
 
 #include <cmath>
@@ -87,7 +87,7 @@ void zoomsAndMoves() {
 void magnifiesAPart() {
     snip::test::Random random(5);
     const snip::Image picture = paint(20, 10, [&](auto, auto) { return random.color(); });
-    const snip::Image large = magnified(picture, {.left = 3, .top = 2, .right = 9, .bottom = 7}, 4);
+    const snip::Image large = snip::editing::magnified(picture, {.left = 3, .top = 2, .right = 9, .bottom = 7}, 4);
     CHECK(large.width() == 24 && large.height() == 20);
     for (std::uint32_t y = 0; y < 20; ++y) {
         for (std::uint32_t x = 0; x < 24; ++x) {

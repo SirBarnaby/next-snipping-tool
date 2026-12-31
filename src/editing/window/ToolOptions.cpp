@@ -1,32 +1,29 @@
-#include "recorder/editor/window/ToolOptions.h"
+#include "editing/window/ToolOptions.h"
 
-#include "recorder/editor/EditorKeys.h"
-#include "recorder/editor/EditorWords.h"
-#include "recorder/editor/window/Common.h"
-#include "recorder/editor/window/Dense.h"
-#include "recorder/editor/window/Icons.h"
-#include "recorder/editor/window/Markup.h"
+#include "editing/window/Common.h"
 #include "text/Text.h"
 
 #include <limits>
+#include <utility>
 
-namespace snip::recorder::editor {
+namespace snip::editing {
 
-ToolOptions::ToolOptions(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, EditorModel& model, PictureView& picture,
-                         const Doors& doors)
+ToolOptions::ToolOptions(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, Model& model, PictureRoom& picture,
+                         std::span<const ToolPart> tools, Doors doors)
     : content_(content),
       window_(window),
       model_(model),
       picture_(picture),
-      doors_(doors),
-      color_(content, window, model, Setting::Color, L"Color", {.change = doors.change, .leave = doors.leave, .pick = [this] { choose(Tool::PickColor); }}),
-      ground_(content, window, model, Setting::Ground, L"Fill", {.change = doors.change, .leave = doors.leave, .pick = nullptr}) {
+      tools_(tools),
+      doors_(std::move(doors)),
+      color_(content, window, model, Setting::Color, L"Color", {.change = doors_.change, .leave = doors_.leave, .pick = [this] { choose(Tool::PickColor); }}),
+      ground_(content, window, model, Setting::Ground, L"Fill", {.change = doors_.change, .leave = doors_.leave, .pick = nullptr}) {
     bindTools();
     bindZoom();
 }
 
 void ToolOptions::bindTools() {
-    for (const auto& [tool, name] : toolParts()) {
+    for (const auto& [tool, name] : tools_) {
         const auto button = part<xaml::Controls::Primitives::ToggleButton>(content_, name);
         const std::wstring keys = keyWords(tool);
         setName(window_, button, model_.look(tool).name, keys);
@@ -64,67 +61,46 @@ void ToolOptions::settle() {
 // ---- What shows ----
 
 void ToolOptions::refresh() {
-    const Tool tool = model_.tool();
-    for (const auto& [each, name] : toolParts()) {
-        const CommandLook look = model_.look(each);
+    for (const auto& [tool, name] : tools_) {
+        const CommandLook look = model_.look(tool);
         const auto button = part<xaml::Controls::Primitives::ToggleButton>(content_, name);
         button.IsChecked(look.isChecked);
         button.IsEnabled(look.isOn);
     }
     // Of a mark that is chosen, the one that made it.
-    if (const Tool shown = model_.marks().shownTool().value_or(tool); shown_ != shown) {
+    if (const Tool shown = model_.shownTool().value_or(model_.tool()); shown_ != shown) {
         showTool(shown);
     }
     groups_ = 0;
-    const auto show = [this](const wchar_t* group, bool shows) {
-        part<xaml::UIElement>(content_, group).Visibility(visibleIf(shows));
-        groups_ = groups_ * 2 + (shows ? 1 : 0);
-    };
-    show(L"ZoomOptions", tool == Tool::Zoom || tool == Tool::Hand);
+    show(L"ZoomOptions", model_.tool() == Tool::Zoom || model_.tool() == Tool::Hand);
     for (const wchar_t* const group : {L"CropPlaceOptions", L"CropSizeOptions", L"CropOptions"}) {
-        show(group, tool == Tool::Crop);
+        show(group, model_.tool() == Tool::Crop);
     }
-    show(L"BrushOptions", tool == Tool::Freeze);
-    show(L"KeptOptions", tool == Tool::Freeze && model_.isOn(Setting::KeptPicture));
-    show(L"ColorOptions", tool == Tool::Fill || tool == Tool::PickColor || model_.marks().looks().isOn(Setting::Color));
+    show(L"ColorOptions", showsColor());
     show(L"GroundOptions", model_.isOn(Setting::Ground));
     show(L"ThicknessOptions", model_.isOn(Setting::Thickness));
     show(L"TextSizeOptions", model_.isOn(Setting::TextSize));
     show(L"OpacityOptions", model_.isOn(Setting::Opacity));
     show(L"CornerOptions", model_.isOn(Setting::Corner));
-    show(L"ChosenOptions", model_.look(Command::OnlyChosen).isOn);
-    part<xaml::Controls::TextBlock>(content_, L"ToolHelp").Text(helpWords());
+    showOthers();
+    part<xaml::Controls::TextBlock>(content_, L"ToolHelp").Text(text(help()));
     color_.refresh();
     ground_.refresh();
+}
+
+void ToolOptions::show(const wchar_t* group, bool shows) {
+    part<xaml::UIElement>(content_, group).Visibility(visibleIf(shows));
+    groups_ = groups_ * 2 + (shows ? 1 : 0);
+}
+
+Text ToolOptions::help() const {
+    return model_.tool() == Tool::Select && !model_.hand().chosen().empty() ? Text::ChosenHelp : helpOf(model_.tool());
 }
 
 void ToolOptions::showTool(Tool tool) {
     shown_ = tool;
     part<xaml::Controls::ContentControl>(content_, L"ToolIcon").Content(elementOf(iconOf(tool)));
     part<xaml::Controls::TextBlock>(content_, L"ToolWords").Text(model_.look(tool).words);
-}
-
-std::wstring ToolOptions::helpWords() const {
-    const auto words = [](Text what) { return std::wstring(text(what)); };
-    switch (model_.tool()) {
-        case Tool::Select: return words(model_.marks().hasChosen() ? Text::ChosenHelp : Text::SelectHelp);
-        case Tool::Hand: return words(Text::HandHelp);
-        case Tool::Zoom: return words(Text::ZoomHelp);
-        case Tool::PickColor: return words(Text::PickColorHelp);
-        case Tool::Freeze: return words(Text::FreezeHelp);
-        case Tool::Blur:
-        case Tool::Fill: return words(Text::HideHelp);
-        case Tool::Words: return words(Text::TextHelp);
-        case Tool::Pen:
-        case Tool::Highlighter: return words(Text::PenHelp);
-        case Tool::Line:
-        case Tool::Arrow: return words(Text::LineHelp);
-        case Tool::Box:
-        case Tool::Ellipse: return words(Text::BoxHelp);
-        case Tool::Step: return words(Text::NumbersHelp);
-        case Tool::Crop: break;
-    }
-    return words(Text::CropHelp);
 }
 
 void ToolOptions::showZoom() {
@@ -153,7 +129,6 @@ void ToolOptions::openZooms(const xaml::FrameworkElement& at) {
 void ToolOptions::fit(int textPercent) const {
     color_.fit(textPercent);
     ground_.fit(textPercent);
-    fitWords(part<xaml::Controls::CheckBox>(content_, L"OnlyChosen"), textPercent);
 }
 
 // By their margins, since a part that was taken out and put back somewhere else would lose the keys.
@@ -192,4 +167,4 @@ void ToolOptions::standIn(double room) const {
     all.Margin({0, around, 0, around});
 }
 
-}  // namespace snip::recorder::editor
+}  // namespace snip::editing

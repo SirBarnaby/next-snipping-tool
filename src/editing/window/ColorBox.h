@@ -1,14 +1,14 @@
 #pragma once
 
 #include "controls/ControlsWindow.h"
-#include "recorder/editor/EditorModel.h"
-#include "recorder/editor/window/Xaml.h"
+#include "editing/Settings.h"
+#include "editing/window/Xaml.h"
 
 #include <cstdint>
 #include <functional>
 #include <string>
 
-namespace snip::recorder::editor {
+namespace snip::editing {
 
 // A color above the picture: a button that offers the usual ones, and a box to type any other.
 class ColorBox {
@@ -20,7 +20,7 @@ public:
     };
 
     // Works on the parts of the window that have this name, see Markup.cpp.
-    ColorBox(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, EditorModel& model, Setting setting, const std::wstring& name,
+    ColorBox(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, Settings& model, Setting setting, const std::wstring& name,
              Doors doors);
     ColorBox(const ColorBox&) = delete;
     ColorBox& operator=(const ColorBox&) = delete;
@@ -42,7 +42,7 @@ private:
     [[nodiscard]] xaml::UIElement usualOnes();
 
     const controls::ControlsWindow& window_;
-    EditorModel& model_;
+    Settings& model_;
     Setting setting_;
     Doors doors_;
     xaml::Style style_;  // of a button without anything around it
@@ -55,4 +55,4 @@ private:
     xaml::Controls::Flyout choices_{nullptr};  // open now, or the last one that was
 };
 
-}  // namespace snip::recorder::editor
+}  // namespace snip::editing

@@ -1,10 +1,10 @@
-#include "recorder/editor/window/Dense.h"
+#include "editing/window/Dense.h"
 
 #include <algorithm>
 #include <cmath>
 #include <string_view>
 
-namespace snip::recorder::editor {
+namespace snip::editing {
 namespace {
 
 using winrt::Windows::Foundation::IInspectable;
@@ -82,4 +82,4 @@ void fitWords(const xaml::Controls::CheckBox& box, int textPercent) {
     box.Margin({0, around, 0, around});
 }
 
-}  // namespace snip::recorder::editor
+}  // namespace snip::editing

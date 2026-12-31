@@ -3,6 +3,7 @@
 #include "app/Inbox.h"
 #include "controls/ControlsWindow.h"
 #include "controls/SaveQuestion.h"
+#include "editing/window/Rows.h"
 #include "marks/MarkPainter.h"
 #include "recorder/Background.h"
 #include "recorder/editor/EditorLife.h"
@@ -13,9 +14,8 @@
 #include "recorder/editor/HandOver.h"
 #include "recorder/editor/window/FrameMenu.h"
 #include "recorder/editor/window/FrameStrip.h"
+#include "recorder/editor/window/GifOptions.h"
 #include "recorder/editor/window/PictureView.h"
-#include "recorder/editor/window/SettingBoxes.h"
-#include "recorder/editor/window/ToolOptions.h"
 #include "recorder/editor/window/WantedAgain.h"
 #include "recorder/gif/EncodingThreads.h"
 
@@ -82,8 +82,8 @@ public:
     [[nodiscard]] const EditorLife& life() const noexcept { return life_; }
     [[nodiscard]] PictureView& picture() noexcept { return picture_; }
     [[nodiscard]] FrameStrip& strip() noexcept { return strip_; }
-    [[nodiscard]] SettingBoxes& boxes() noexcept { return boxes_; }
-    [[nodiscard]] ToolOptions& toolOptions() noexcept { return options_; }
+    [[nodiscard]] GifBoxes& boxes() noexcept { return boxes_; }
+    [[nodiscard]] GifOptions& toolOptions() noexcept { return options_; }
     [[nodiscard]] FrameMenu& menu() noexcept { return menu_; }
     // Also when the text has become larger or smaller.
     void fitText();
@@ -129,16 +129,12 @@ private:
     void showTimes();
     void hearFinished();
     void showFinished();
-    void showPointed();
     void showProblem();
     void showProgress();
     void showDone(std::wstring_view words);
     void sayWhereItIs();
-    void setWords(const wchar_t* name, const std::wstring& words);
     void fitLook();
     void fitRows();
-    void keepHeightOfOptions();
-    void leaveOut(const wchar_t* row, std::span<const wchar_t* const> leastFirst);
 
     void play();
     void setPlaying();
@@ -147,19 +143,16 @@ private:
     void hearKey(const xaml::Input::KeyRoutedEventArgs& key);
     // What it means at the moment: for the frames while the keys are for them, and else for marks if there are any.
     [[nodiscard]] Command meant(Command command) const;
-    bool pressForMarks(winrt::Windows::System::VirtualKey key, bool shift);
     bool pressArrow(winrt::Windows::System::VirtualKey key, bool shift);
-    bool pressToZoom(winrt::Windows::System::VirtualKey key);
     bool endWhatIsBegun(bool counts);
-    void moveOn(bool back);
     void save(Command command);
     void saveFrame();
     void takeColor(Rgb color);
-    [[nodiscard]] xaml::DependencyObject focused() const;
 
     std::unique_ptr<controls::ControlsWindow> ownWindow_;
     controls::ControlsWindow& window_;
     xaml::Controls::Grid content_;
+    editing::Rows rows_;
     app::Inbox inbox_;
     Doors doors_;
     std::uint64_t recordedBytes_;
@@ -179,14 +172,13 @@ private:
     controls::SaveQuestion question_;
     WantedAgain wantedAgain_;
     std::wstring said_;            // what Narrator heard last about where it is
-    double optionsFitIn_ = 0;        // the width of the window for which their row has kept its height
     std::size_t lettersInRows_ = 0;  // of what can get longer in the rows below the picture
     int textPercent_;               // see Setup
 
     PictureView picture_;
     FrameStrip strip_;
-    SettingBoxes boxes_;
-    ToolOptions options_;
+    GifBoxes boxes_;
+    GifOptions options_;
     FrameMenu menu_;
 };
 

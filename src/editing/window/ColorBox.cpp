@@ -1,9 +1,8 @@
-#include "recorder/editor/window/ColorBox.h"
+#include "editing/window/ColorBox.h"
 
+#include "editing/window/Common.h"
+#include "editing/window/Icons.h"
 #include "recorder/DecimalPoint.h"
-#include "recorder/editor/EditorWords.h"
-#include "recorder/editor/window/Common.h"
-#include "recorder/editor/window/Icons.h"
 #include "text/Text.h"
 
 #include <utility>
@@ -11,9 +10,10 @@
 #include <winrt/Windows.UI.Xaml.Interop.h>
 #include <winrt/Windows.UI.h>
 
-namespace snip::recorder::editor {
+namespace snip::editing {
 namespace {
 
+using recorder::decimalPoint;
 using winrt::Windows::System::VirtualKey;
 
 constexpr double BoxWidth = 74;
@@ -34,7 +34,7 @@ xaml::Media::Brush themed(const wchar_t* name) {
 
 }  // namespace
 
-ColorBox::ColorBox(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, EditorModel& model, Setting setting,
+ColorBox::ColorBox(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, Settings& model, Setting setting,
                    const std::wstring& name, Doors doors)
     : window_(window),
       model_(model),
@@ -189,4 +189,4 @@ xaml::UIElement ColorBox::usualOnes() {
     return all;
 }
 
-}  // namespace snip::recorder::editor
+}  // namespace snip::editing

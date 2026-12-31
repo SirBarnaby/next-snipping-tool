@@ -439,7 +439,7 @@ void choosesColors() {
     Editor editor(recordedFrames(3));
     EditorModel& model = editor.model();
     editor.use(Tool::Arrow);
-    ColorBox& color = editor.window.toolOptions().color();
+    snip::editing::ColorBox& color = editor.window.toolOptions().color();
     color.open();
     CHECK(editor.until([&] { return color.choices().IsOpen(); }));
     const auto rows = color.choices().Content().as<xaml::Controls::StackPanel>().Children();

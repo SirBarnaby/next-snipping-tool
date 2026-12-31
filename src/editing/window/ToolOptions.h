@@ -1,19 +1,21 @@
 #pragma once
 
 #include "controls/ControlsWindow.h"
-#include "recorder/editor/EditorModel.h"
-#include "recorder/editor/window/ColorBox.h"
-#include "recorder/editor/window/PictureView.h"
-#include "recorder/editor/window/Xaml.h"
+#include "editing/Model.h"
+#include "editing/window/ColorBox.h"
+#include "editing/window/Markup.h"
+#include "editing/window/PictureRoom.h"
+#include "editing/window/Xaml.h"
 
+#include <cstddef>
 #include <functional>
 #include <optional>
-#include <string>
+#include <span>
 
-namespace snip::recorder::editor {
+namespace snip::editing {
 
 // The tools beside the picture, and the row above it with what belongs to the one that is chosen. Its boxes for
-// numbers are among the SettingBoxes.
+// numbers are among the SettingBoxes. Each editor adds what only its own tools have.
 class ToolOptions {
 public:
     struct Doors {
@@ -23,8 +25,9 @@ public:
     };
 
     // Works on the parts of the window named in Markup.h.
-    ToolOptions(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, EditorModel& model, PictureView& picture,
-                const Doors& doors);
+    ToolOptions(const xaml::FrameworkElement& content, const controls::ControlsWindow& window, Model& model, PictureRoom& picture,
+                std::span<const ToolPart> tools, Doors doors);
+    virtual ~ToolOptions() = default;
     ToolOptions(const ToolOptions&) = delete;
     ToolOptions& operator=(const ToolOptions&) = delete;
 
@@ -36,7 +39,7 @@ public:
     // A color that was typed but not confirmed counts too.
     void settle();
     // How large Windows shows text, in percent.
-    void fit(int textPercent) const;
+    virtual void fit(int textPercent) const;
     // As many groups beside each other as there is room for, and the others below them.
     void standIn(double room) const;
     // Another number when others show.
@@ -44,17 +47,25 @@ public:
 
     [[nodiscard]] ColorBox& color() noexcept { return color_; }
 
+protected:
+    void show(const wchar_t* group, bool shows);
+    [[nodiscard]] const xaml::FrameworkElement& content() const noexcept { return content_; }
+
 private:
+    virtual void showOthers() {}  // groups that only this editor has
+    [[nodiscard]] virtual bool showsColor() const { return model_.isOn(Setting::Color); }
+    [[nodiscard]] virtual Text help() const;
+
     void bindTools();
     void bindZoom();
     void showTool(Tool tool);
     void openZooms(const xaml::FrameworkElement& at);
-    [[nodiscard]] std::wstring helpWords() const;
 
     xaml::FrameworkElement content_;
     const controls::ControlsWindow& window_;
-    EditorModel& model_;
-    PictureView& picture_;
+    Model& model_;
+    PictureRoom& picture_;
+    std::span<const ToolPart> tools_;
     Doors doors_;
     ColorBox color_;
     ColorBox ground_;
@@ -63,4 +74,4 @@ private:
     xaml::Controls::MenuFlyout zooms_{nullptr};  // open now, or the last one that was
 };
 
-}  // namespace snip::recorder::editor
+}  // namespace snip::editing

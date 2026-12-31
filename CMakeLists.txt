@@ -90,6 +90,7 @@ add_library(snip_core STATIC
   src/draw/Drawing.cpp
   src/editing/Framing.cpp
   src/editing/Keys.cpp
+  src/editing/Magnified.cpp
   src/editing/MarkLooks.cpp
   src/editing/Places.cpp
   src/editing/Settings.cpp
@@ -186,6 +187,20 @@ if(MSVC)
   add_library(snip_marks STATIC src/marks/InkStrokes.cpp src/marks/MarkLayer.cpp src/marks/MarkPainter.cpp)
   target_link_libraries(snip_marks PUBLIC snip_controls snip_ui d2d1 d3d11 dxgi ole32 windowsapp)
   target_precompile_headers(snip_marks PRIVATE src/controls/Xaml.h)
+
+  # What the windows for editing a GIF and for drawing on a snip have in common.
+  add_library(snip_editing STATIC
+    src/editing/window/ColorBox.cpp
+    src/editing/window/Common.cpp
+    src/editing/window/Dense.cpp
+    src/editing/window/Icons.cpp
+    src/editing/window/Markup.cpp
+    src/editing/window/PictureRoom.cpp
+    src/editing/window/Rows.cpp
+    src/editing/window/SettingBoxes.cpp
+    src/editing/window/ToolOptions.cpp)
+  target_link_libraries(snip_editing PUBLIC snip_controls snip_marks)
+  target_precompile_headers(snip_editing PRIVATE src/controls/Xaml.h)
 
   # The settings window. It runs in a process of its own.
   add_library(snip_settings_window STATIC src/settings/SettingsWindow.cpp)
