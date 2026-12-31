@@ -794,6 +794,8 @@ void saysHowQuickItIs(const graphics::Device& device) {
 
 // How long the line of the last view is still there in the next one
 void saysWhichLineIsLeft(const graphics::Device& device) {
+    using Clock = std::chrono::steady_clock;
+    const auto ms = [](auto passed) { return std::chrono::duration<double, std::milli>(passed).count(); };
     Tested tested(device);
     const auto color = [&] { return pixelOf(tested.print(0), Left.width() / 2, 59) & 0xFFFFFF; };
     int left = 0;
