@@ -178,6 +178,7 @@ inline constexpr int Padding = 12;
 inline constexpr int Gap = 4;  // between buttons
 inline constexpr int BetweenLines = 1;
 inline constexpr int Mark = 12;  // the square in the accent color, while saving is on
+inline constexpr int AppIcon = 32;  // on a card that is about no snip, as on Windows' own notifications
 inline constexpr int Close = 40;
 inline constexpr int CloseIcon = 10;
 inline constexpr int PictureHeightLikeWindows = 180;

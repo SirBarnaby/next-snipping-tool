@@ -286,8 +286,9 @@ void namesEverythingWithF1() {
     auto facts = factsFor();
     facts.settings.panelMinimal = true;
     CHECK(!hasColor(SnipScene(facts)));
+    // In the look of Windows too, as all of these keys. It has a few names less.
     SnipScene like(factsFor(Look::LikeWindows));
-    CHECK(!like.act({.kind = Kind::Help}) && !like.help());
+    CHECK(!like.act({.kind = Kind::Help}) && like.help() && !hasColor(like));
 }
 
 void offersAFolder() {

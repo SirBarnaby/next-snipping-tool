@@ -33,6 +33,10 @@ SNIP_TEXT(ExplorerHelp, L"Save to the folder open in File Explorer")
 SNIP_TEXT(KeyAndMeaning, L"{0}: {1}")  // the same for Narrator
 
 // Hints for someone new. Each shows once
+SNIP_TEXT(WelcomeKeys, L"Press {0} to take a snip")  // after setup, on the preview
+SNIP_TEXT(WelcomeMore, L"It's on the clipboard right away.")
+SNIP_TEXT(CopiedAndMore, L"Copied. Point here to save, pin or draw.")
+SNIP_TEXT(FirstPin, L"Drag to move, scroll to zoom. Double-click to close.")
 SNIP_TEXT(SeveralTitle, L"Taking several?")
 SNIP_TEXT(SeveralHint, L"Choose a folder, and every snip is saved there until you stop.")
 
@@ -479,6 +483,7 @@ SNIP_TEXT(TakeASnip, L"Take a snip")
 SNIP_TEXT(ShortcutsHelp, L"Choose the keys to change them.")
 SNIP_TEXT(TakeASnipHelp, L"If you change this or turn it off, Win+Shift+S opens the snipping tool that comes with Windows.")
 SNIP_TEXT(LastAreaHelp, L"Press R while you snip to take the last area again.")
+SNIP_TEXT(NamesHelp, L"Press F1 while you snip to see the names and keys.")
 SNIP_TEXT(PinLastSnip, L"Pin the last snip")
 SNIP_TEXT(SaveLastSnip, L"Save the last snip")
 SNIP_TEXT(PressNewKeys, L"Press the new keys")

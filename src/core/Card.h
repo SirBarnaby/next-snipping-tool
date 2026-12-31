@@ -23,6 +23,8 @@ struct Card {
         Pin,
         Draw,
         Move,
+        TakeSnip,
+        Settings,
     };
     struct Offer {
         Button button{};
@@ -37,6 +39,8 @@ struct Card {
     bool hasMark = false;    // the square in the accent color, which means that snips are saved
     bool staysOpen = false;  // until the person closes it
     bool showsButtons = false;  // from the start, also while nothing points at it
+    bool isFromApp = false;  // about no snip, with the app's own icon
+    std::wstring atRest;  // stands there instead of the lines while the buttons are out of sight
 
     friend bool operator==(const Card&, const Card&) = default;
 };

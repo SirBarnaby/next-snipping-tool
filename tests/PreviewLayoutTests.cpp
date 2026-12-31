@@ -182,6 +182,49 @@ void isOnlyThePictureUntilItIsPointedAt() {
     CHECK(large.buttons[0].place.bottom < large.buttons[1].place.top && large.buttons[1].place.top == large.buttons[2].place.top);
 }
 
+// What somebody sees first, right after setup. It is about no snip.
+void welcomesSomeoneNew() {
+    const Card card = welcomeCard(L"Win+Shift+S");
+    CHECK(card.lines == std::vector<std::wstring>({L"Press Win+Shift+S to take a snip", L"It's on the clipboard right away."}));
+    CHECK(card.staysOpen && isForItsButtons(card));
+    for (const bool likeWindows : {false, true}) {
+        const auto layout = layOutPreview(card, {}, {.likeWindows = likeWindows}, measure);
+        CHECK(!layout.isOnPicture && layout.appIcon == Rect(12, 12, 44, 44) && layout.lines[0].place.left == 56 && layout.lines[0].place.top == 12);
+        CHECK(!layout.lines[0].quiet && layout.lines[1].quiet && layout.lines[1].place.top >= layout.lines[0].place.bottom);
+        CHECK(layout.buttons.size() == 2 && layout.buttons[0].place.top == layout.buttons[1].place.top && layout.buttons[0].glyph == 0);
+        CHECK(layout.buttons[0].place.left == 12 && layout.buttons[1].place.right == 352 && layout.size == Size(364, layout.buttons[0].place.bottom + 12));
+        CHECK(std::abs(layout.buttons[0].place.width() - layout.buttons[1].place.width()) <= 1);
+    }
+    for (const std::wstring& keys : {std::wstring(L"Win+Shift+S"), std::wstring(L"Ctrl+Alt+Shift+Page down")}) {
+        for (const unsigned dpi : {96u, 120u, 144u, 192u, 288u}) {
+            for (const int text : {100, 150, 225}) {
+                const auto layout = layOutPreview(welcomeCard(keys), {}, {.dpi = dpi, .textPercent = text}, measure);
+                checkSound(layout);
+                CHECK(std::ranges::all_of(layout.lines, [&](const auto& line) { return line.place.intersected(layout.appIcon).empty(); }));
+            }
+        }
+    }
+}
+
+// The label of the very first snip says that there is more to it. As soon as somebody points there, they see for themselves.
+void saysMoreAtRest() {
+    Saving saving(Usual);
+    (void)saving.snipTaken(1);
+    Card card = saving.card().value();
+    card.atRest = L"Copied. Point here to save, pin or draw.";
+    const auto rest = layOutPreview(card, {1920, 1080}, {}, measure);
+    CHECK(rest.lines.size() == 1 && rest.lines[0].words == card.atRest && rest.label.width() < 364);
+    CHECK(layOutPreview(card, {1920, 1080}, {.isOpen = true}, measure).lines[0].words == L"Copied");
+    CHECK(layOutPreview(card, {1920, 1080}, {.likeWindows = true}, measure).lines[0].words == L"Copied");
+    for (const unsigned dpi : {96u, 144u, 192u}) {
+        for (const int text : {100, 150, 225}) {
+            for (const Size snip : {Size{1920, 1080}, Size{364, 40}, Size{1, 1}}) {
+                checkSound(layOutPreview(card, snip, {.dpi = dpi, .textPercent = text}, measure));
+            }
+        }
+    }
+}
+
 void neverMakesASnipLarger() {
     Saving saving(Usual);
     (void)saving.snipTaken(1);
@@ -201,6 +244,8 @@ int main() {
     keepsButtonsStillDuringASeries();
     hasASmallButtonForAnotherFolder();
     isOnlyThePictureUntilItIsPointedAt();
+    welcomesSomeoneNew();
+    saysMoreAtRest();
     neverMakesASnipLarger();
     return snip::test::checkResult();
 }

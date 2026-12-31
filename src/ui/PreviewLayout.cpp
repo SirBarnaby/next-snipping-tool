@@ -181,7 +181,11 @@ PreviewLayout layOutOnPicture(const Card& card, Size snip, const PreviewSettings
     const int line = measure(L"0", small, width).height;
     const bool hasLabel = !card.lines.empty();
     if (hasLabel) {
-        const int bottom = placeLines(rest, card, {beside, above, width - beside, above}, small, line, small * 5 / 6, settings.dpi, measure);
+        Card shown{.lines = card.lines, .hasMark = card.hasMark};
+        if (!card.atRest.empty()) {
+            shown.lines = {card.atRest};
+        }
+        const int bottom = placeLines(rest, shown, {beside, above, width - beside, above}, small, line, small * 5 / 6, settings.dpi, measure);
         int right = 0;
         for (const PreviewLayout::Words& each : rest.lines) {
             right = std::max(right, each.place.right);
@@ -324,9 +328,39 @@ PreviewLayout layOutLikeWindows(const Card& card, Size snip, const PreviewSettin
     return layout;
 }
 
+// A card that is about the app and no snip: its icon, the words beside that, and all buttons in one row.
+PreviewLayout layOutFromApp(const Card& card, const PreviewSettings& settings, const MeasureWords& measure) {
+    const auto px = [&](int size) { return look::scaled(size, settings.dpi); };
+    const int padding = px(look::preview::Padding);
+    const int close = px(look::preview::Close);
+    const int icon = px(look::preview::AppIcon);
+    PreviewLayout layout;
+    layout.size.width = px(look::preview::Width);
+    layout.fontSize = look::scaledText(look::font::Body, settings.dpi, settings.textPercent);
+    layout.closeIconSize = px(look::preview::CloseIcon);
+    layout.buttonIconSize = px(look::preview::ButtonIcon);
+    layout.line = px(look::LineWidth);
+    layout.close = {layout.size.width - close, 0, layout.size.width, close};
+    layout.appIcon = {padding, padding, padding + icon, padding + icon};
+    const int left = layout.appIcon.right + padding;
+    int y = padding;
+    for (const std::wstring& words : card.lines) {
+        const int width = layout.close.left - left;
+        const int height = measure(words, layout.fontSize, width).height;
+        layout.lines.push_back({.place = {left, y, left + width, y + height}, .words = words, .quiet = !layout.lines.empty()});
+        y += height + px(look::preview::BetweenLines);
+    }
+    y = std::max(y, layout.appIcon.bottom) + padding;
+    layout.size.height = placeButtons(layout, card.offers, padding, y, layout.size.width - 2 * padding, settings.dpi, measure) + padding - px(look::preview::Gap);
+    return layout;
+}
+
 }  // namespace
 
 PreviewLayout layOutPreview(const Card& card, Size snip, const PreviewSettings& settings, const MeasureWords& measure) {
+    if (card.isFromApp) {
+        return layOutFromApp(card, settings, measure);
+    }
     PreviewLayout layout = settings.likeWindows ? layOutLikeWindows(card, snip, settings, measure) : layOutOnPicture(card, snip, settings, measure);
     if (settings.standsStill) {
         layout.play = placeOfPlay(layout, settings.dpi);

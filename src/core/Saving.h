@@ -54,6 +54,9 @@ enum class SaveFailure { FolderGone, DiskFull, NoPermission, DriveGone, NetworkG
 // Only says something. `why` is there if the person can do something about it.
 [[nodiscard]] Card noticeCard(Text what, std::optional<SaveFailure> why);
 
+// The first one that somebody sees, right after setup. `keys` take a snip.
+[[nodiscard]] Card welcomeCard(const std::wstring& keys);
+
 // What the person says when a window with changes is closed.
 enum class SaveAnswer { Save, DontSave, Cancel };
 

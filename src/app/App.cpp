@@ -64,6 +64,11 @@ std::wstring timeWords(const WallTime& time) {
     return words;
 }
 
+// And nothing besides, such as where it was saved.
+bool saysCopied(const std::optional<Card>& card) {
+    return card && card->lines == std::vector{std::wstring(text(Text::Copied))};
+}
+
 }  // namespace
 
 App::App(Places places, Doors doors)
@@ -208,6 +213,7 @@ void App::letGo() {
 
 void App::begin(SnipNumber snip) {
     dropNotice();
+    endFirstSnip();
     said_.reset();
     toBringBack_.reset();
     notCopied_.reset();
@@ -228,6 +234,10 @@ SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& wher
     const std::wstring stem = names_.next(FileKind::Snip, taken.wall);
     known_[snip] = {.taken = taken.fileTime, .stem = stem, .place = where, .isByTouch = isByTouch, .picture = picture};
     const auto job = saving_.snipTaken(snip, isForbidden ? std::wstring(text(Text::ForbiddenWindow)) : std::wstring{});
+    // After a finger or a pen its buttons are there from the start.
+    if (!isByTouch && saysCopied(saving_.card()) && hints_.wants(Hint::FirstSnip, settings_)) {
+        firstSnip_ = {.snip = snip, .since = now()};
+    }
     // The person sees it first. Everything else happens elsewhere meanwhile, or right after.
     refreshCard();
     playSound();
@@ -1169,6 +1179,9 @@ std::optional<Card> App::card() const {
         if (said_ && said_->snip == shown_ && !saving_.showsFailure()) {
             card->lines = {std::wstring(text(said_->words))};
         }
+        if (firstSnip_ && firstSnip_->snip == shown_ && saysCopied(card)) {
+            card->atRest = text(Text::CopiedAndMore);
+        }
         keepWantedButtons(*card, settings_);
         const auto known = known_.find(shown_);
         card->showsButtons = known != known_.end() && known->second.isByTouch;
@@ -1310,7 +1323,22 @@ void App::showLook() {
 
 void App::pressed(Button button) {
     said_.reset();
+    if (firstSnip_ && onCard() == firstSnip_->snip) {
+        firstSnip_.reset();  // whoever presses something there needs no hint any more
+        changeHints([](Hints& hints) { hints.done(Hint::FirstSnip); });
+        refreshCard();
+    }
     switch (button) {
+        case Button::TakeSnip:
+            dropNotice();
+            update();
+            doors_.startSnip();
+            return;
+        case Button::Settings:
+            dropNotice();
+            update();
+            doors_.openSettings();
+            return;
         case Button::StopSaving: saving_.choose(std::nullopt); break;
         case Button::Undo: saving_.undoStop(); break;
         case Button::SaveTo:
@@ -1394,6 +1422,7 @@ void App::cardClosed() {
     } else if (notice_) {
         dropNotice();
     } else {
+        endFirstSnip();
         saving_.cardClosed();
         notCopied_.reset();
     }
@@ -1591,6 +1620,22 @@ void App::startHintsOver() {
 
 void App::hintShown(Hint hint, bool wasLong) {
     changeHints([&](Hints& hints) { hints.shown(hint, wasLong); });
+}
+
+void App::endFirstSnip() {
+    if (const auto first = std::exchange(firstSnip_, std::nullopt)) {
+        constexpr std::chrono::seconds LongEnough{3};
+        hintShown(Hint::FirstSnip, now() - first->since >= LongEnough);
+    }
+}
+
+bool App::welcome() {
+    if (!hints_.wants(Hint::Welcome, settings_)) {
+        return false;
+    }
+    changeHints([](Hints& hints) { hints.done(Hint::Welcome); });
+    show({.card = welcomeCard(keysOf(settings_.takeKeys)), .picture = {}, .where = {}});
+    return true;
 }
 
 std::optional<Time> App::seriesUntil() const {

@@ -46,6 +46,30 @@ void paint(const Canvas& canvas, const look::DoubleOutline& outline, look::Color
     }
 }
 
+void paintAppIcon(const Canvas& canvas, const Rect& place) {
+    constexpr look::Color Tile = look::rgb(0x0078D7);
+    constexpr look::Color White = look::rgb(0xFFFFFF);
+    const int size = place.width();
+    const auto fill = [&](const Rect& part) { canvas.fill(part.moved(place.left, place.top), White); };
+    canvas.fill(place, Tile);
+    const int line = std::max(1, (size + 8) / 16);
+    const int edge = size * 3 / 16;
+    const int end = size * 11 / 16;
+    const int arm = std::max(2, (end - edge) * 3 / 8);
+    // The corners of the frame, without the one that is being drawn
+    fill({edge, edge, edge + arm, edge + line});
+    fill({edge, edge, edge + line, edge + arm});
+    fill({end - arm, edge, end, edge + line});
+    fill({end - line, edge, end, edge + arm});
+    fill({edge, end - line, edge + arm, end});
+    fill({edge, end - arm, edge + line, end});
+    // The cross pointer there
+    const int middle = end - line;
+    const int reach = std::max(2, size * 3 / 16);
+    fill({middle - reach, middle, middle + line + reach, middle + line});
+    fill({middle, middle - reach, middle + line, middle + line + reach});
+}
+
 namespace {
 
 // A button that lies on the picture, so it is black and white too. Returns the color for what stands on it.
@@ -125,6 +149,9 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
     const look::Palette& palette = colors.palette;
     canvas.clear(palette.surface);
     canvas.fill(layout.mark, colors.accent);
+    if (!layout.appIcon.empty()) {
+        paintAppIcon(canvas, layout.appIcon);
+    }
     for (const PreviewLayout::Words& line : layout.lines) {
         canvas.words(line.place, line.words, layout.fontSize, line.quiet ? palette.quietText : palette.text);
     }

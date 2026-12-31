@@ -426,8 +426,10 @@ int runApp(const StartOrder& order, const Setup& setup) {
     }
     if (order.isNew) {
         SignIn(setup.signIn).set(true);
+        app->startHintsOver();
     }
-    if (!order.isQuiet) {
+    // Right after setup a card says how to take a snip. Whoever starts the app by hand wants its settings.
+    if (!order.isQuiet && !(order.isNew && app->welcome())) {
         settings.open();
     }
     app->run();

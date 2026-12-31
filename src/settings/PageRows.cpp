@@ -76,6 +76,7 @@ constexpr PageRow Shortcuts[] = {
     {Kind::Help, Text::ShortcutsHelp},
     {.kind = Kind::Shortcut, .label = Text::TakeASnip, .help = Text::TakeASnipHelp, .keys = &Settings::takeKeys},
     {Kind::Help, Text::LastAreaHelp},
+    {Kind::Help, Text::NamesHelp},
     {.kind = Kind::Shortcut, .label = Text::PinLastSnip, .keys = &Settings::pinKeys},
     {.kind = Kind::Shortcut, .label = Text::SaveLastSnip, .keys = &Settings::saveKeys},
     {.kind = Kind::Shortcut, .label = Text::GifButton, .keys = &Settings::gifKeys},

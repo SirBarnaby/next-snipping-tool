@@ -320,6 +320,7 @@ private:
     void showLook();
     void refreshTray();
     void keepFolders();
+    void endFirstSnip();
     void changeHints(const std::function<void(Hints&)>& how);  // and what was seen is remembered
     void cleanUpDaily(std::uint64_t now);
     void dropUnneeded();
@@ -359,6 +360,12 @@ private:
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
     std::optional<SnipNumber> toEdit_;  // the same, as soon as what an editor has saved is here
     std::optional<SnipNumber> toBringBack_;       // the same
+    // The first snip of somebody new, whose card says more, and since when.
+    struct FirstSnip {
+        SnipNumber snip;
+        Time since;
+    };
+    std::optional<FirstSnip> firstSnip_;
     // What the card says for once, instead of where the snip is.
     struct Said {
         SnipNumber snip;

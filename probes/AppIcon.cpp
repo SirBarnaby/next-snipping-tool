@@ -4,11 +4,11 @@
 //   AppIcon <file>
 
 #include "files/Png.h"
+#include "ui/Paint.h"
 #include "ui/Sample.h"
 
 #include <objbase.h>
 
-#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fstream>
@@ -19,30 +19,8 @@ using namespace snip::ui;
 
 namespace {
 
-// A blue tile, as Windows 10's own apps have, with the frame and the pointer of a snip. All in
-// whole pixels, so that it stays sharp when it is small.
 Image draw(int size, Fonts& fonts) {
-    constexpr look::Color Tile = look::rgb(0x0078D7);
-    constexpr look::Color White = look::rgb(0xFFFFFF);
-    return drawImage({size, size}, fonts, [&](const Canvas& canvas, ID2D1RenderTarget&) {
-        canvas.fill({0, 0, size, size}, Tile);
-        const int line = std::max(1, (size + 8) / 16);
-        const int edge = size * 3 / 16;
-        const int end = size * 11 / 16;
-        const int arm = std::max(2, (end - edge) * 3 / 8);
-        // The corners of the frame, without the one that is being drawn
-        canvas.fill({edge, edge, edge + arm, edge + line}, White);
-        canvas.fill({edge, edge, edge + line, edge + arm}, White);
-        canvas.fill({end - arm, edge, end, edge + line}, White);
-        canvas.fill({end - line, edge, end, edge + arm}, White);
-        canvas.fill({edge, end - line, edge + arm, end}, White);
-        canvas.fill({edge, end - arm, edge + line, end}, White);
-        // The cross pointer there
-        const int middle = end - line;
-        const int reach = std::max(2, size * 3 / 16);
-        canvas.fill({middle - reach, middle, middle + line + reach, middle + line}, White);
-        canvas.fill({middle, middle - reach, middle + line, middle + line + reach}, White);
-    });
+    return drawImage({size, size}, fonts, [&](const Canvas& canvas, ID2D1RenderTarget&) { paintAppIcon(canvas, {0, 0, size, size}); });
 }
 
 void add(std::vector<std::byte>& bytes, std::uint32_t value, int count) {

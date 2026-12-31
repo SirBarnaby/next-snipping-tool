@@ -533,6 +533,14 @@ Card noticeCard(Text what, std::optional<SaveFailure> why) {
     return card;
 }
 
+Card welcomeCard(const std::wstring& keys) {
+    // It stays until it is closed, or a snip is taken. Whoever has just installed the app may be busy with setup.
+    Card card{.lines = {text(Text::WelcomeKeys, {keys}), std::wstring(text(Text::WelcomeMore))}, .staysOpen = true, .isFromApp = true};
+    offer(card, Button::TakeSnip, std::wstring(text(Text::TakeASnip)), false);
+    offer(card, Button::Settings, std::wstring(text(Text::Settings)), false);
+    return card;
+}
+
 Card Saving::failureCard() const {
     // It is only open while a snip waits.
     const Snip& last = *std::ranges::find(snips_.rbegin(), snips_.rend(), State::Waiting, &Snip::state);

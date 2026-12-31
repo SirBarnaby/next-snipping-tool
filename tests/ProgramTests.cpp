@@ -12,6 +12,7 @@
 #include "app/Session.h"
 #include "app/Shell.h"
 #include "clipboard/MemoryBoard.h"
+#include "core/Hints.h"
 #include "core/WaitingNote.h"
 #include "files/Png.h"
 #include "recorder/RecordingFiles.h"
@@ -173,6 +174,19 @@ void opensItsSettingsAtTheFirstStart(const Setup& setup) {
     CHECK(endsWell(process));
     CHECK(Session::end(name));
     CHECK(endsWell(first) && endsWell(second));
+}
+
+void welcomesSomeoneNew(const Setup& setup) {
+    const std::wstring& name = setup.places.apart;
+    const SettingsStore store(setup.places.registry);
+    const Handle app = setup.startSelf(NewWord);
+    // It says how to take a snip, and opens nothing.
+    CHECK(waitFor([&] { return store.loadHints() == static_cast<std::uint32_t>(Hint::Welcome); }));
+    CHECK(waitFor([&] { return Link::find(Role::App, name) != nullptr; }));
+    Sleep(500);
+    CHECK(!Link::find(Role::Settings, name));
+    CHECK(Session::end(name) && endsWell(app));
+    SignIn(setup.signIn).set(false);
 }
 
 void startsAtSignIn(const Setup& setup) {
@@ -524,6 +538,7 @@ int wmain(int argc, wchar_t** argv) {
     runsOnce(setup);
     restsWhileNobodyNeedsIt(setup);
     opensItsSettingsAtTheFirstStart(setup);
+    welcomesSomeoneNew(setup);
     savesWhereFileExplorerSays(setup);
     findsWhatACrashLeft(setup);
     opensADrawingOnce(setup);

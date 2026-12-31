@@ -145,8 +145,7 @@ std::optional<SnipScene::Wish> SnipScene::act(const KeyAction& action) {
     tip_.reset();
     switch (action.kind) {
         case Kind::Help:
-            // Windows' own tool has none of the keys that it speaks of.
-            showsHelp_ = !hadHelp && showsToolbar() && lookOf(facts_.settings) != Look::LikeWindows;
+            showsHelp_ = !hadHelp && showsToolbar();
             return std::nullopt;
         // These work everywhere, also in the middle of a drag.
         case Kind::Folder: return Wish{.what = Do::ChooseNumber, .number = action.folder};

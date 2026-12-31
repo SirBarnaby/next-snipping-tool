@@ -32,6 +32,7 @@ struct PreviewLayout {
     int buttonIconSize = 0;
     int line = 0;  // how wide the one around it is
     Rect mark;     // empty if the card has none
+    Rect appIcon;  // likewise
     Rect picture;  // shows the whole snip, never larger than it is
     Rect close;
     Rect play;  // in the middle of a GIF that stands still
