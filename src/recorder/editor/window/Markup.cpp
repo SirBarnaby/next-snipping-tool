@@ -147,7 +147,7 @@ Words control(Setting setting, View more = {}) {
                L" Style=\"{StaticResource Flat}\" MinWidth=\"20\" MinHeight=\"20\" Margin=\"0,1,1,1\" HorizontalAlignment=\"Right\" VerticalAlignment=\"Stretch\""
                L" IsTabStop=\"False\" AutomationProperties.AccessibilityView=\"Raw\">" + markupOf({.letter = 0xE70D}, 10) + L"</Button>";
     }
-    box = L"<Grid" + named(name + L"Place") + width + (part.kind == SettingKind::Slider ? Words{} : Words(more)) + L">" + box + L"</Grid>";
+    box = L"<Grid" + named(name + L"Place") + width + L" HorizontalAlignment=\"Left\"" + (part.kind == SettingKind::Slider ? Words{} : Words(more)) + L">" + box + L"</Grid>";
     if (part.kind != SettingKind::Slider) {
         return box;
     }
@@ -262,6 +262,8 @@ Words themes() {
 
 constexpr View Styles = LR"(
     <x:Double x:Key="ComboBoxMinHeight">22</x:Double>
+    <x:Double x:Key="TextControlThemeMinHeight">22</x:Double>
+    <x:Double x:Key="TextControlThemeMinWidth">0</x:Double>
     <Style x:Key="Flat" TargetType="ButtonBase">
       <Setter Property="MinWidth" Value="28"/>
       <Setter Property="MinHeight" Value="28"/>
