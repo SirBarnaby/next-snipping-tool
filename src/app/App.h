@@ -4,7 +4,6 @@
 #include "app/Menu.h"
 #include "app/Pins.h"
 #include "app/SmallPictures.h"
-#include "app/Sounds.h"
 #include "app/TrayIcon.h"
 #include "clipboard/Board.h"
 #include "core/FileNames.h"
@@ -50,7 +49,7 @@ public:
         // Settings, folders or Windows' look are different now, for whoever shows them.
         std::function<void()> changed;
         std::function<void()> openSettings;
-        std::function<void(Sound sound)> play;
+        std::function<void()> play;
         std::function<void()> startSnip;
         std::function<void(const StartOrder::Snip& snip)> draw;
         std::function<void()> end;
@@ -113,9 +112,9 @@ public:
     void doWaiting() { inbox_.empty(); }
 
     // The mouse was let go. `where` is the area on the desktop.
-    // `isForbidden` if a window there doesn't allow it, so that it came out black. `isFullScreen` if that was
-    // chosen, which has a sound of its own.
-    SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden = false, bool isFullScreen = false);
+    // `isForbidden` if a window there doesn't allow it, so that it came out black. `isByTouch` if it was taken
+    // with a finger or a pen.
+    SnipNumber snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden = false, bool isByTouch = false);
 
     // Both of the next two at once, for a GIF that is there already.
     SnipNumber gifTaken(std::uint64_t recording, const std::wstring& file, std::shared_ptr<const Image> still, const Rect& where) {
@@ -141,7 +140,7 @@ public:
     void chooseFolder(std::optional<Folder> folder);
     // One that was picked to be used from now on. It gets a number, so that it stays in the menus.
     void addFolder(const Folder& folder);
-    void chooseLastFolder() { chooseFolder(saving_.lastUsed()); }
+    void chooseOtherFolder() { chooseFolder(folderAt(folders_.other)); }  // the one without a number
     // 0 is the clipboard only. False if no folder has this number, and then nothing has changed.
     bool chooseNumber(int number);
     void saveLast();
@@ -183,7 +182,10 @@ public:
     [[nodiscard]] const ui::PreviewWindow& preview() const noexcept { return preview_; }
 
 private:
-    void play(Sound sound) const;  // unless they are switched off
+    // For one snip, from its card: out of the person's list, or in Windows' own window if that is empty.
+    [[nodiscard]] std::optional<Folder> chooseForCard(Card::Button button, const std::wstring& without = {});
+    void number(const Folder& folder);  // if it has none and one is free
+    void playSound() const;  // unless that is switched off
 
     // What the clipboard, the files and the editor know a snip by.
     struct Known {
@@ -196,6 +198,7 @@ private:
         std::vector<std::wstring> versions;  // all of our copies there have been
         SavedFile saved;
         Rect place;                // where on the desktop it was snipped
+        bool isByTouch = false;    // so nothing will point at its card
         // Of a GIF one picture. Here as long as a card or a shortcut may want it, see dropPictures().
         std::shared_ptr<const Image> picture;
         bool isAside = false;      // its card is, since its window for drawing or the GIF editor is open
@@ -301,6 +304,7 @@ private:
     void dropPictures();
     [[nodiscard]] SnipNumber addGif(std::uint64_t recording, std::shared_ptr<const Image> still, const Rect& where);
     void changeSettings(const std::function<void(Settings&)>& how);
+    [[nodiscard]] PinFrame pinFrame() const noexcept;
     void showLook();
     void refreshTray();
     void keepFolders();

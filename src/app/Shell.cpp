@@ -80,14 +80,16 @@ std::optional<std::wstring> pickFolder(HWND owner) {
     return pickedIn(*dialog.Get(), FOS_PICKFOLDERS, owner);
 }
 
-std::optional<std::wstring> pickPicturePlace(HWND owner, const std::wstring& folder, const std::wstring& stem) {
+std::optional<std::wstring> pickPlace(HWND owner, FileKind kind, const std::wstring& folder, const std::wstring& stem) {
     ComPtr<IFileSaveDialog> dialog;
     require(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileSaveDialog");
-    const std::wstring kind(text(Text::PngPicture));
-    const COMDLG_FILTERSPEC kinds[]{{kind.c_str(), L"*.png"}};
+    const std::wstring words(text(kind == FileKind::Gif ? Text::GifPicture : Text::PngPicture));
+    const std::wstring ending = kind == FileKind::Gif ? L"gif" : L"png";
+    const std::wstring all = L"*." + ending;
+    const COMDLG_FILTERSPEC kinds[]{{words.c_str(), all.c_str()}};
     require(dialog->SetFileTypes(1, kinds), "the kinds of files");
-    require(dialog->SetDefaultExtension(L"png"), "the ending of the file");
-    require(dialog->SetFileName((stem + L".png").c_str()), "the name of the file");
+    require(dialog->SetDefaultExtension(ending.c_str()), "the ending of the file");
+    require(dialog->SetFileName((stem + L"." + ending).c_str()), "the name of the file");
     // Without that folder Windows begins where it did last time.
     if (ComPtr<IShellItem> place; SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&place)))) {
         require(dialog->SetFolder(place.Get()), "the folder to begin in");

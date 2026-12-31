@@ -107,9 +107,17 @@ void scales() {
     CHECK(scaled(0, 144) == 0);
 }
 
+void staysReadable() {
+    const AccentShades shades;
+    CHECK(readable(rgb(0x0078D7), shades, rgb(0x000000)) == shades.lighter[0] && readable(rgb(0x0078D7), shades, rgb(0xFFFFFF)) == rgb(0x0078D7));
+    CHECK(readable(rgb(0x00188F), shades, rgb(0x000000)) == shades.lighter[0]);  // too dark on black
+    CHECK(readable(rgb(0xFFB900), shades, rgb(0xFFFFFF)) == shades.darker[0]);   // too light on white
+}
+
 }  // namespace
 
 int main() {
+    staysReadable();
     linesShowOnTheDimmedScreen();
     bothEdgesShowAnywhere();
     picksTheEdge();

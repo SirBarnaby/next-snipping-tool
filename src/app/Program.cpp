@@ -316,9 +316,9 @@ int runApp(const StartOrder& order, const Setup& setup) {
                        },
                    .openSettings = [&settings] { settings.open(); },
                    .play =
-                       [&sounds, isTest = setup.places.isTest](Sound sound) {
+                       [&sounds, isTest = setup.places.isTest] {
                            if (!isTest) {
-                               sounds.play(sound);
+                               sounds.play();
                            }
                        },
                    .startSnip =
@@ -492,7 +492,7 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
             const std::wstring folder = !place.empty() ? folderOf(place) : last.empty() ? setup.places.usualFolder.path : last;
             const std::wstring stem = std::filesystem::path(place.empty() ? snip.file : place).stem().wstring();
             // In a test nobody is there who could choose.
-            return setup.places.isTest ? folder + L"\\" + stem + L".png" : pickPicturePlace(owner, folder, stem);
+            return setup.places.isTest ? folder + L"\\" + stem + L".png" : pickPlace(owner, FileKind::Snip, folder, stem);
         }});
     window->run();
     controls::Controls::endProcess(0);

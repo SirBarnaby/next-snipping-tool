@@ -35,6 +35,7 @@ void keepsFolders(const std::wstring& place) {
     folders.numbered[2] = std::wstring(L"C:\\") + wchar_t{0x00D5} + wchar_t{0x6F22};  // letters of any language
     folders.chosen = folders.numbered[0];
     folders.lastUsed = L"\\\\server\\share";
+    folders.other = L"D:\\From File Explorer";
     {
         const SettingsStore store(place);
         CHECK(store.loadFolders() == FolderSettings{});

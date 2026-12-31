@@ -214,9 +214,36 @@ void copiesTheColor() {
     CHECK(!hidden.copyColor(colors));
     SnipScene like(factsFor(Look::LikeWindows));
     CHECK(!like.copyColor(colors));
+    auto small = factsFor();
+    small.settings.panelMinimal = true;
+    SnipScene minimal(small);
+    CHECK(minimal.panel(colors) && !minimal.copyColor(colors));
     SnipScene onToolbar(factsFor());
     onToolbar.moveTo({960, 20});
     CHECK(!onToolbar.copyColor(colors));
+}
+
+void showsOnlyTwoLinesIfAsked() {
+    auto facts = factsFor();
+    facts.settings.panelMinimal = true;
+    SnipScene scene(facts);
+    scene.moveTo({700, 600});
+    const auto dimmed = scene.panel(White);
+    CHECK(dimmed->layout.isMinimal && !dimmed->layout.isOnBright);
+    CHECK(dimmed->place.left == 709 && dimmed->place.top == 607);  // with their edge
+    // From the lower right to the upper left they lie on the area itself.
+    scene.press();
+    scene.moveTo({400, 300});
+    CHECK(scene.panel(White)->layout.isOnBright);
+    const SnipScene::ColorsAround night = [](Point, std::span<std::uint32_t> all) { std::ranges::fill(all, 0x101030u); };
+    CHECK(!scene.panel(night)->layout.isOnBright);
+    scene.moveTo({900, 800});  // and here beside it
+    CHECK(!scene.panel(White)->layout.isOnBright);
+    scene.moveTo({1915, 1075});
+    const Rect corner = scene.panel(White)->place;
+    CHECK(corner.right == 1915 - 9 && corner.bottom == 1075 - 7);
+    (void)scene.act({.kind = Kind::Panel});
+    CHECK(!scene.panel(White));  // Tab, as with the full one
 }
 
 void likeWindowsHasNoExtras() {
@@ -296,6 +323,7 @@ int main() {
     keysReachEverything();
     takesTheLastAreaAgain();
     copiesTheColor();
+    showsOnlyTwoLinesIfAsked();
     likeWindowsHasNoExtras();
     followsTheFolder();
     fitsEachScreen();

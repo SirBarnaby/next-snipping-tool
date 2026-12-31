@@ -126,8 +126,6 @@ void PinWindow::setOnEveryDesktop(bool onEveryDesktop) {
         ShowWindow(window_, SW_HIDE);
         SetWindowLongPtrW(window_, GWL_EXSTYLE, style);
         ShowWindow(window_, SW_SHOWNOACTIVATE);
-        shadow_.reset();  // it has to be on the same desktops
-        drawShadow();
     }
 }
 
@@ -146,12 +144,19 @@ void PinWindow::toRealSize() {
 }
 
 int PinWindow::edge() const {
-    return isWhole_ && frame_.border > 0 ? look::DoubleOutline::wholeWidth(look::scaled(frame_.border, GetDpiForWindow(window_))) : 0;
+    // Without a shadow, as in high contrast, a line is all that tells it from what lies behind it.
+    const int border = look_.highContrast ? std::max(1, frame_.border) : frame_.border;
+    return isWhole_ ? look::scaled(border, GetDpiForWindow(window_)) : 0;
+}
+
+look::Color PinWindow::borderColor() const noexcept {
+    // In high contrast only the colors that are chosen in Windows
+    return look_.highContrast ? look_.windows.text : frame_.isAccent ? look_.accent : look::pin::GrayBorder;
 }
 
 void PinWindow::draw() {
     isDrawn_ = true;
-    face_->draw(shape_, edge(), look_.accent);
+    face_->draw(shape_, edge(), borderColor());
     drawShadow();
 }
 

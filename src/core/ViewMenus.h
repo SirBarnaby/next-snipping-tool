@@ -12,7 +12,7 @@ namespace snip {
 struct ViewItem {
     enum class Do {
         ClipboardOnly,
-        Folder,          // `number` is 1 to 9, or 0 for the last one that was in use
+        Folder,          // `number` is 1 to 9, or 0 for the one without a number
         ExplorerFolder,  // the one that is open in File Explorer
         ChooseFolder,
         SnipLater,  // in `number` seconds, or a GIF

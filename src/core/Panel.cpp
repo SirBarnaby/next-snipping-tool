@@ -18,14 +18,14 @@ void colorsAround(const Image& picture, Point at, int side, std::span<std::uint3
     }
 }
 
-Rect placePanel(const Rect& screen, Point pointer, int width, int height, int away) noexcept {
-    int x = pointer.x + away;
-    int y = pointer.y + away;
+Rect placePanel(const Rect& screen, Point pointer, int width, int height, Point away) noexcept {
+    int x = pointer.x + away.x;
+    int y = pointer.y + away.y;
     if (x + width > screen.right) {
-        x = pointer.x - away - width;
+        x = pointer.x - away.x - width;
     }
     if (y + height > screen.bottom) {
-        y = pointer.y - away - height;
+        y = pointer.y - away.y - height;
     }
     // On a very small screen it can't have both, and then it must at least be on it.
     x = std::max(x, screen.left);

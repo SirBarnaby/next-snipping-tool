@@ -29,7 +29,7 @@ wchar_t glyphOf(ToolbarButton button, bool folderChosen) {
 
 // Buttons of one kind stand together, with a line between the kinds.
 int kindOf(ToolbarButton button) {
-    return button <= ToolbarButton::Gif ? 0 : button == ToolbarButton::Folder ? 1 : 2;
+    return button <= ToolbarButton::Gif ? 0 : button == ToolbarButton::Folder ? 1 : button == ToolbarButton::Close ? 3 : 2;
 }
 
 Rect middleOf(const Rect& place, int size) {
@@ -72,7 +72,7 @@ std::wstring nameOf(const ToolbarLayout::ButtonPlace& button) {
         case ToolbarButton::Window: return std::wstring(text(Text::WindowSnip));
         case ToolbarButton::FullScreen: return std::wstring(text(Text::FullScreenSnip));
         case ToolbarButton::Gif: return std::wstring(text(Text::RecordGif));
-        case ToolbarButton::Folder: return text(Text::WhereSnipsGo, {button.words});
+        case ToolbarButton::Folder: return button.words.empty() ? std::wstring(text(Text::ClipboardOnly)) : text(Text::WhereSnipsGo, {button.words});
         case ToolbarButton::Panel: return std::wstring(text(Text::PanelButton));
         case ToolbarButton::Delay: return std::wstring(text(Text::DelayButton));
         case ToolbarButton::Settings: return std::wstring(text(Text::Settings));
@@ -114,13 +114,16 @@ ToolbarLayout layOutToolbar(const std::vector<ToolbarButton>& buttons, const Too
                                          .isChosen = each == state.chosen || (state.records && each == ToolbarButton::Gif)};
         place.icon = middleOf(place.place, layout.iconSize);
         if (each == ToolbarButton::Folder) {
-            place.words = state.folder.value_or(std::wstring(text(Text::ClipboardOnly)));
-            const int gap = px(sizes::BesideWords);
+            // While snips are only copied, the icon says it all.
+            place.words = state.folder.value_or(std::wstring{});
+            const int gap = px(place.words.empty() ? sizes::BesideWords / 2 : sizes::BesideWords);
             const int most = look::scaledText(sizes::MostWords, dpi, textPercent);
             constexpr int OneLine = 1 << 14;  // never so long that it is broken into two
-            const int width = std::min(most, measure(place.words, layout.fontSize, OneLine).width + gap / 2);
-            place.wordsPlace = {place.icon.right + gap, 0, place.icon.right + gap + width, button};
-            const int arrow = place.wordsPlace.right + gap;
+            const int width = place.words.empty() ? 0 : std::min(most, measure(place.words, layout.fontSize, OneLine).width + gap / 2);
+            if (width > 0) {
+                place.wordsPlace = {place.icon.right + gap, 0, place.icon.right + gap + width, button};
+            }
+            const int arrow = std::max(place.icon.right, place.wordsPlace.right) + gap;
             place.arrow = {arrow, (button - layout.arrowSize) / 2, arrow + layout.arrowSize,
                            (button + layout.arrowSize) / 2};
             // As much room after the arrow as before the icon.

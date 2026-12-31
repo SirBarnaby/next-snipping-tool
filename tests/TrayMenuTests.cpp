@@ -39,7 +39,7 @@ void saysWhereSnipsGo() {
     state.chosenNumber.reset();
     CHECK(shown(state) ==
           L"New snip | Clipboard only, Client work, R&D, *Downloads, Choose a folder... | Settings, Exit");
-    state.lastUsed = std::exchange(state.chosen, std::nullopt);  // and back to the clipboard only
+    state.other = std::exchange(state.chosen, std::nullopt);  // and back to the clipboard only
     CHECK(shown(state) ==
           L"New snip | *Clipboard only, Client work, R&D, Downloads, Choose a folder... | Settings, Exit");
     CHECK(trayMenu(state)[4].what == Do::Folder && trayMenu(state)[4].number == 0);
@@ -153,7 +153,7 @@ void saysTheSameWhileAnAreaIsChosen() {
     CHECK(items[3].words == L"Folder open in File Explorer\tE" && items[3].startsGroup && items[4].what == ViewDo::ChooseFolder);
     const auto elsewhere = folderMenu({.folders = {}, .chosen = L"Holiday"}, true);
     CHECK(elsewhere.size() == 4 && elsewhere[1].words == L"Holiday" && elsewhere[1].isChosen && elsewhere[1].number == 0);
-    const auto wayBack = folderMenu({.folders = {}, .lastUsed = L"Holiday"}, true);
+    const auto wayBack = folderMenu({.folders = {}, .other = L"Holiday"}, true);
     CHECK(wayBack.size() == 4 && wayBack[0].isChosen && wayBack[1].what == ViewDo::Folder && wayBack[1].words == L"Holiday");
     CHECK(wayBack[1].startsGroup && !wayBack[1].isChosen && wayBack[1].number == 0);
     const auto withoutExplorer = folderMenu({}, false);

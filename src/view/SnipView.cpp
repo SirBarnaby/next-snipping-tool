@@ -34,6 +34,13 @@ constexpr UINT PressMessage = WM_APP;  // a button, by Narrator
 // The numbers in the panel change this often at most. Nobody reads faster, and its place and all
 // lines follow the pointer with every redraw all the same.
 constexpr Time BetweenPanels = 8ms;
+
+// Windows makes presses of the mouse out of those with a finger or a pen, and marks them like this.
+bool isFromTouch(LPARAM extra) noexcept {
+    constexpr LPARAM Mark = 0xFF515700;
+    constexpr LPARAM Marked = 0xFFFFFF00;
+    return (extra & Marked) == Mark;
+}
 // A picture that doesn't come by then never will, as when the PC was locked in the middle of it.
 constexpr Time LongestWait = 3s;
 
@@ -500,6 +507,7 @@ void SnipView::start(Purpose purpose) {
         return;
     }
     opensAt_.reset();
+    isByTouch_ = false;
     const bool wasPrepared = next_ != nullptr;
     auto shot = wasPrepared ? std::exchange(next_, nullptr) : makeShot();
     shot->fix();
@@ -648,7 +656,7 @@ void SnipView::finish() {
         doors_.record(area.intersected(most->area));
         return;
     }
-    pending_.push_back({.shot = std::move(shot), .area = area, .line = std::move(line), .isFullScreen = isFullScreen, .until = now() + LongestWait});
+    pending_.push_back({.shot = std::move(shot), .area = area, .line = std::move(line), .isByTouch = isByTouch_, .until = now() + LongestWait});
     deliver();
 }
 
@@ -657,7 +665,7 @@ void SnipView::finish() {
 void SnipView::deliver() {
     for (auto each = pending_.begin(); each != pending_.end();) {
         if (each->shot->has(each->area)) {
-            doors_.taken({.picture = std::make_shared<const Image>(each->shot->cut(each->area, each->line)), .where = each->area, .isFullScreen = each->isFullScreen});
+            doors_.taken({.picture = std::make_shared<const Image>(each->shot->cut(each->area, each->line)), .where = each->area, .isByTouch = each->isByTouch});
         } else if (now() < each->until) {
             each->shot->letGo();
             ++each;
@@ -712,6 +720,7 @@ void SnipView::mouse(UINT message, Point at) {
     switch (message) {
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK:
+            isByTouch_ = isFromTouch(GetMessageExtraInfo());
             // An area can go on over other screens, and the button may be let go anywhere.
             SetCapture(panes_.front()->window());
             scene.press();

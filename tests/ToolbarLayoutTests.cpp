@@ -46,8 +46,10 @@ void alwaysShowsWhereSnipsGo() {
 
     const auto off = layOutToolbar(toolbarButtons({}, false), {}, pickedStyle(), 96, 100, measure);
     const auto clipboard = std::ranges::find(off.buttons, Button::Folder, &ToolbarLayout::ButtonPlace::button);
-    CHECK(clipboard->words == L"Clipboard only" && clipboard->underline.empty());
-    CHECK(clipboard->glyph != folder->glyph);
+    CHECK(clipboard->words.empty() && clipboard->underline.empty() && clipboard->glyph != folder->glyph);
+    CHECK(nameOf(*clipboard) == L"Clipboard only" && nameOf(*folder) == L"Where snips go: Client work");
+    // Only its icon and its arrow
+    CHECK(!clipboard->arrow.empty() && clipboard->arrow.left > clipboard->icon.right && clipboard->place.width() < 70);
 }
 
 void offersEverythingInTheHeightOfWindows() {
@@ -55,9 +57,10 @@ void offersEverythingInTheHeightOfWindows() {
                           Button::Folder,    Button::Panel,    Button::Delay,  Button::Settings,   Button::Close};
     CHECK(toolbarButtons({}, false) == all);
     const auto layout = layOutToolbar(all, {}, pickedStyle(), 96, 100, measure);
-    CHECK(layout.size.height == 48 && layout.separators.size() == 2);
+    CHECK(layout.size.height == 48 && layout.separators.size() == 3);
     const auto& settings = layout.buttons[8];
     CHECK(nameOf(settings) == L"Settings" && settings.place.width() == 48 && settings.icon.width() == 16);
+    CHECK(layout.size.width < 510);
 }
 
 void leavesNoGaps() {
@@ -120,6 +123,24 @@ void eachPartOfThePanelCanGo() {
     CHECK(only.size.width == only.size.height && only.rows.empty());
 }
 
+void saysOnlyWhereItIs() {
+    Settings minimal;
+    minimal.panelMinimal = true;
+    PanelFacts facts;
+    facts.position = {5, 7};
+    const auto before = layOutPanel(minimal, facts, 96, 100, measure);
+    CHECK(before.isMinimal && before.cells.empty() && before.rows.size() == 2 && before.comes == 0);
+    CHECK(before.rows[0].labelWords == L"X" && before.rows[0].valueWords == L"5" && before.rows[1].labelWords == L"Y" && before.rows[1].valueWords == L"7");
+    facts.position = {1919, 1079};
+    facts.area = Size{400, 300};  // which it doesn't say
+    const auto after = layOutPanel(minimal, facts, 96, 100, measure);
+    CHECK(after.size.width == before.size.width && after.size.height == before.size.height && after.rows[1].value == before.rows[1].value);
+    CHECK(after.size.width < 60 && after.size.height < 40);
+    facts.position = {-1204, 20};
+    CHECK(layOutPanel(minimal, facts, 96, 100, measure).size.width > after.size.width);
+    CHECK(layOutPanel(minimal, facts, 96, 225, measure).size.height > 2 * after.size.height);
+}
+
 void givesTheFolderItsWholeName() {
     // Words that are too long for a line go on in the next one, as Windows measures them.
     const auto breaking = [](std::wstring_view words, int size, int width) {
@@ -143,6 +164,7 @@ int main() {
     leavesNoGaps();
     thePanelStaysStill();
     eachPartOfThePanelCanGo();
+    saysOnlyWhereItIs();
     givesTheFolderItsWholeName();
     return snip::test::checkResult();
 }

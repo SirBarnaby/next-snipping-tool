@@ -14,6 +14,7 @@
 #include "theme/AccentLine.h"
 #include "ui/Paint.h"
 #include "ui/PinFace.h"
+#include "ui/PinShadow.h"
 #include "ui/Sample.h"
 #include "win/CrossPointer.h"
 
@@ -139,6 +140,23 @@ void saveToolbars(const std::filesystem::path& file) {
         const auto layout = layOutPanel(extras, facts, 96, 100, measure);
         put(layout.size, x, 20, [&](const Canvas& canvas) { paint(canvas, layout, colorsFor(dark)); });
         x += layout.size.width + 20;
+    }
+    // The two lines without a box, on the dimmed screen and on something bright, with a few accents
+    Settings minimal;
+    minimal.panelMinimal = true;
+    x = 760;
+    for (const bool isOnBright : {false, true}) {
+        ComPtr<ID2D1SolidColorBrush> behind;
+        probe::require(target->CreateSolidColorBrush(toF(look::rgb(isOnBright ? 0xF5F6F7 : 0x3A3F44)), &behind), "a brush");
+        target->FillRectangle(D2D1_RECT_F{static_cast<float>(x), 260, static_cast<float>(x) + 180, 500}, behind.Get());
+        int top = 270;
+        for (const std::uint32_t accent : {0x0078D7U, 0x00188FU, 0xFFB900U, 0xE81123U, 0x4C4A48U}) {
+            auto layout = layOutPanel(minimal, facts, 96, 100, measure);
+            layout.isOnBright = isOnBright;
+            put(layout.size, x + 20, top, [&](const Canvas& canvas) { paint(canvas, layout, {look::Light, look::rgb(accent)}); });
+            top += layout.size.height + 10;
+        }
+        x += 200;
     }
     probe::require(target->EndDraw(), "drawing the page");
     probe::savePng(*factory.Get(), *page.Get(), file.c_str());
@@ -277,8 +295,8 @@ void saveBars(const std::filesystem::path& file) {
 void savePins(const std::filesystem::path& file) {
     constexpr int Width = 240;
     constexpr int Height = 150;
-    constexpr int Beside = 60;
-    constexpr ShadowStyle Soft{.blur = look::pin::ShadowBlur, .down = look::pin::ShadowDown, .strength = look::pin::ShadowStrength};
+    constexpr int Beside = 90;
+    const ShadowStyle soft = PinShadow::styleFor(96);
     constexpr std::array<std::uint32_t, 3> Behind{0xFFFFFF, 0x7A8794, 0x1F1F1F};
     const auto borders = pinBorders();
     Fonts fonts;
@@ -304,10 +322,10 @@ void savePins(const std::filesystem::path& file) {
         int left = Beside;
         for (const int border : borders) {
             for (const bool hasShadow : {false, true}) {
-                const int edge = border > 0 ? look::DoubleOutline::wholeWidth(border) : 0;
+                const int edge = border;
                 const Size whole{Width + 2 * edge, Height + 2 * edge};
                 if (hasShadow) {
-                    put(shadowOf(whole.width, whole.height, Soft), left - edge - Soft.margin(), top - edge - Soft.margin());
+                    put(shadowOf(whole.width, whole.height, soft), left - edge - soft.margin(), top - edge - soft.margin());
                 }
                 put(drawImage(whole, fonts,
                               [&](const Canvas& canvas, ID2D1RenderTarget& target) {
@@ -337,24 +355,32 @@ int wmain(int argc, wchar_t** argv) {
         Saving saving({L"C:\\Screenshots", L"Screenshots"});
         const auto keep = [&](std::vector<Shot>& shots, const PreviewSettings& settings, bool isDark) {
             Settings chosen;
-            applyLook(chosen, settings.sizeOfWindowsOwn ? Look::LikeWindows : Look::WithExtras);
+            applyLook(chosen, settings.likeWindows ? Look::LikeWindows : Look::WithExtras);
             shots.push_back({saving.card().value(), settings, isDark});
             keepWantedButtons(shots.back().card, chosen);
+            shots.back().settings.isOpen = settings.isOpen || isForItsButtons(shots.back().card);
         };
         (void)saving.snipTaken(1);
-        keep(dark, {}, true);
+        std::vector<Shot> low;
+        for (const bool isOpen : {false, true}) {
+            keep(dark, {.isOpen = isOpen}, true);
+            keep(low, {.isOpen = isOpen}, true);
+        }
         saving.choose(work);
         for (SnipNumber number = 2; number < 9; ++number) {
             (void)saving.snipTaken(number);
             saving.saved(number);
         }
-        keep(dark, {}, true);
         std::vector<Shot> variants;
-        keep(variants, {}, false);
-        keep(variants, {96, 100, true}, true);
-        keep(variants, {144, 100}, true);
         std::vector<Shot> large;
-        keep(large, {96, 200}, true);
+        for (const bool isOpen : {false, true}) {
+            keep(dark, {.isOpen = isOpen}, true);
+            keep(low, {.isOpen = isOpen}, true);
+            keep(variants, {.isOpen = isOpen}, false);
+            keep(large, {96, 200, false, isOpen}, true);
+        }
+        keep(variants, {96, 100, true}, true);
+        keep(variants, {144, 100, false, true}, true);
         saving.choose({});
         keep(dark, {}, true);
         for (SnipNumber number = 10; number < 13; ++number) {
@@ -372,6 +398,7 @@ int wmain(int argc, wchar_t** argv) {
         save(dark, {1920, 1080}, folder / L"preview-states.png");
         save(variants, {1200, 760}, folder / L"preview-variants.png");
         save(large, {300, 500}, folder / L"preview-large-text.png");
+        save(low, {1920, 160}, folder / L"preview-low.png");
         saveToolbars(folder / L"toolbar-and-panel.png");
         saveCrosses(folder / L"pointer.png");
         saveBars(folder / L"recording-bar.png");

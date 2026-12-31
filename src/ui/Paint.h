@@ -16,6 +16,7 @@ namespace snip::ui {
 struct Colors {
     look::Palette palette;
     look::Color accent;
+    look::AccentShades shades = {};
 };
 
 // The button under the pointer, and whether it is held down.

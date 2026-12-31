@@ -117,6 +117,8 @@ inline constexpr int Padding = 8;
 inline constexpr int Gap = 10;
 inline constexpr int BetweenRows = 2;
 inline constexpr int FromPointer = 20;
+inline constexpr int MinimalBeside = 10;  // the two lines without a box, from the pointer
+inline constexpr int MinimalBelow = 8;
 inline constexpr int FromScreenEdge = 16;
 }  // namespace panel
 
@@ -133,8 +135,7 @@ namespace preview {
 inline constexpr int Play = 40;  // the button in the middle of a GIF that stands still
 inline constexpr int PlayIcon = 16;
 inline constexpr Color BehindPlay = rgb(0x000000, 0.6);
-inline constexpr int Width = 276;
-inline constexpr int WidthLikeWindows = 364;
+inline constexpr int Width = 364;  // as Windows' own notifications
 inline constexpr int FromScreenEdge = 16;
 inline constexpr int Padding = 12;
 inline constexpr int Gap = 4;  // between buttons
@@ -142,22 +143,39 @@ inline constexpr int BetweenLines = 1;
 inline constexpr int Mark = 12;  // the square in the accent color, while saving is on
 inline constexpr int Close = 40;
 inline constexpr int CloseIcon = 10;
-inline constexpr int PictureHeight = 155;  // a whole 16:9 screen from edge to edge
 inline constexpr int PictureHeightLikeWindows = 180;
+inline constexpr int MostPicture = 260;  // how high the picture can be, from edge to edge
+inline constexpr int LeastSeen = 60;     // of it between the two strips
+inline constexpr Color Strip = rgb(0x000000, 0.66);  // over the picture, in light and in dark
+inline constexpr Color OnStrip = rgb(0xFFFFFF);
+inline constexpr Color QuietOnStrip = rgb(0xFFFFFF, 0.8);
+inline constexpr Color PointedOnStrip = rgb(0xFFFFFF, 0.2);
+inline constexpr Color PressedOnStrip = rgb(0xFFFFFF, 0.3);
+inline constexpr int LabelBeside = 10;  // the words in the small label
+inline constexpr int LabelAbove = 6;
+inline constexpr int StripButton = 40;
+inline constexpr int StripPadding = 4;
+inline constexpr int LeastIconButton = 48;
 inline constexpr int Button = 32;
 inline constexpr int BesideWords = 12;  // in a button, at least
 inline constexpr int ButtonIcon = 16;   // in one without words
 }  // namespace preview
 
-// The shadow of a pin, faint beside what Windows gives the window in front
 namespace pin {
-inline constexpr int ShadowBlur = 5;  // it can be seen for about three times as far
-inline constexpr int ShadowDown = 4;
-inline constexpr double ShadowStrength = 0.35;
+inline constexpr Color GrayBorder = rgb(0x6E6E6E);  // as around windows that aren't in use
+// The shadow of a window of Windows 10, a wide one and a narrow one
+inline constexpr int WideBlur = 10;  // it can be seen for about three times as far
+inline constexpr int WideDown = 9;
+inline constexpr double WideStrength = 0.32;
+inline constexpr int NarrowBlur = 2;
+inline constexpr int NarrowDown = 2;
+inline constexpr double NarrowStrength = 0.15;
 }  // namespace pin
 
 // The settings window. Windows' own controls bring everything else.
 namespace settings {
+inline constexpr int CrosshairWidth = 240;  // the example of the two lines
+inline constexpr int CrosshairHeight = 90;
 inline constexpr int List = 280;  // the pages
 inline constexpr int Most = 720;  // a page gets no wider
 inline constexpr int Side = 24;
@@ -192,7 +210,10 @@ inline constexpr wchar_t Window = 0xF7ED;
 inline constexpr wchar_t FullScreen = 0xE9A6;
 inline constexpr wchar_t Gif = 0xF4A9;
 inline constexpr wchar_t Folder = 0xF12B;
-inline constexpr wchar_t OpenFolder = 0xED25;
+inline constexpr wchar_t Save = 0xE74E;
+inline constexpr wchar_t Copy = 0xE8C8;
+inline constexpr wchar_t Draw = 0xE70F;
+inline constexpr wchar_t Move = 0xE8DE;
 inline constexpr wchar_t Clipboard = 0xE77F;
 inline constexpr wchar_t Panel = 0xF272;
 inline constexpr wchar_t Delay = 0xE916;

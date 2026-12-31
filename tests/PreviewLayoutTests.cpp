@@ -4,7 +4,9 @@
 #include "ui/PreviewLayout.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace snip;
@@ -52,27 +54,32 @@ std::vector<Card> everyCard(const std::wstring& name) {
     return cards;
 }
 
-// Everything lies inside the card, and nothing on top of anything else.
+// Everything lies inside the card, and nothing on top of anything else but the picture.
 void checkSound(const PreviewLayout& layout) {
     const Rect card{0, 0, layout.size.width, layout.size.height};
-    std::vector<Rect> places{layout.close};
+    std::vector<Rect> places;
+    const auto isIn = [](const Rect& inner, const Rect& outer) { return inner.intersected(outer) == inner; };
     for (const auto& line : layout.lines) {
         places.push_back(line.place);
         CHECK(measure(line.words, layout.fontSize, line.place.width()).height <= line.place.height());
+        CHECK(!layout.isOnPicture || isIn(line.place, layout.label.empty() ? layout.above : layout.label));
     }
     for (const auto& button : layout.buttons) {
         places.push_back(button.place);
-        CHECK(button.glyph ? button.icon.intersected(button.place) == button.icon && !button.icon.empty()
+        CHECK(button.glyph ? isIn(button.icon, button.place) && !button.icon.empty()
                            : measure(button.words, layout.fontSize, button.place.width()).height <= button.place.height());
+        CHECK(!layout.isOnPicture || isIn(button.place, layout.below));
     }
-    for (const Rect& extra : {layout.mark, layout.picture}) {
+    for (const Rect& extra : {layout.mark, layout.close, layout.isOnPicture ? Rect{} : layout.picture}) {
         if (!extra.empty()) {
             places.push_back(extra);
         }
     }
+    CHECK(isIn(layout.picture, card) && isIn(layout.above, card) && isIn(layout.below, card) && isIn(layout.label, card));
+    CHECK(layout.above.intersected(layout.below).empty());
     for (std::size_t i = 0; i < places.size(); ++i) {
         CHECK(!places[i].empty());
-        CHECK(places[i].intersected(card) == places[i]);
+        CHECK(isIn(places[i], card));
         for (std::size_t other = i + 1; other < places.size(); ++other) {
             CHECK(places[i].intersected(places[other]).empty());
         }
@@ -82,12 +89,12 @@ void checkSound(const PreviewLayout& layout) {
 void fitsWhateverComes() {
     const std::wstring longName(180, L'x');
     for (const std::wstring& name : {std::wstring(L"Client work"), std::wstring(L"R&D"), longName}) {
-        for (const bool large : {false, true}) {
+        for (const auto& [likeWindows, isOpen] : {std::pair{true, true}, std::pair{false, false}, std::pair{false, true}}) {
             for (const Card& card : everyCard(name)) {
                 for (const unsigned dpi : {96u, 120u, 144u, 192u, 288u}) {
                     for (const int text : {100, 150, 225}) {
                         for (const Size snip : {Size{1920, 1080}, Size{400, 400}, Size{1, 1}, Size{3000, 4}, Size{6, 2000}}) {
-                            checkSound(layOutPreview(card, snip, {dpi, text, large}, measure));
+                            checkSound(layOutPreview(card, snip, {dpi, text, likeWindows, isOpen}, measure));
                         }
                     }
                 }
@@ -98,7 +105,7 @@ void fitsWhateverComes() {
 
 void leavesRoomBelowLargeText() {
     for (const Card& card : everyCard(L"Client work")) {
-        const auto layout = layOutPreview(card, {300, 500}, {96, 225, false}, measure);
+        const auto layout = layOutPreview(card, {300, 500}, {96, 225, true}, measure);
         CHECK(layout.picture.top >= layout.lines.back().place.bottom + look::preview::Gap);
         CHECK(layout.buttons.front().place.top >= layout.picture.bottom + look::preview::Gap);
     }
@@ -112,8 +119,8 @@ void keepsButtonsStillDuringASeries() {
         (void)saving.snipTaken(number);
         saving.saved(number);
         const Size snip{100 + static_cast<int>(number) * 90, 900 - static_cast<int>(number) * 70};
-        const auto layout = layOutPreview(saving.card().value(), snip, {}, measure);
-        places.push_back(layout.buttons.front().place);
+        const auto layout = layOutPreview(saving.card().value(), snip, {.isOpen = true}, measure);
+        places.push_back(layout.buttons.front().place.moved(0, -layout.size.height));  // its lower edge is what stays
     }
     CHECK(std::ranges::all_of(places, [&](const Rect& place) { return place == places.front(); }));
 }
@@ -121,13 +128,58 @@ void keepsButtonsStillDuringASeries() {
 void hasASmallButtonForAnotherFolder() {
     Saving saving(Usual);
     (void)saving.snipTaken(1);
-    const auto layout = layOutPreview(saving.card().value(), {400, 300}, {}, measure);
+    const auto layout = layOutPreview(saving.card().value(), {400, 300}, {.likeWindows = true}, measure);
     const auto& save = layout.buttons[0];
     const auto& elsewhere = layout.buttons[1];
     CHECK(save.button == Card::Button::SaveTo && save.glyph == 0);
     CHECK(elsewhere.button == Card::Button::SaveElsewhere && elsewhere.glyph != 0 && elsewhere.words == L"Save to another folder");
     CHECK(elsewhere.place.top == save.place.top && elsewhere.place.left == save.place.right + look::preview::Gap);
     CHECK(elsewhere.place.width() == look::preview::Button && elsewhere.place.right == layout.buttons.back().place.right);
+}
+
+void isOnlyThePictureUntilItIsPointedAt() {
+    Saving saving(Usual);
+    (void)saving.snipTaken(1);
+    const Card copied = saving.card().value();
+    const auto rest = layOutPreview(copied, {1920, 1080}, {}, measure);
+    const auto open = layOutPreview(copied, {1920, 1080}, {.isOpen = true}, measure);
+    CHECK((rest.size == Size{364, 205} && rest.picture == Rect{0, 0, 364, 205} && open.size == rest.size && open.picture == rest.picture));
+    CHECK(rest.buttons.empty() && rest.close.empty() && rest.above.empty() && rest.below.empty());
+    CHECK(rest.label.left == 0 && rest.label.bottom == 205 && rest.label.width() < 100 && rest.lines[0].words == L"Copied");
+    CHECK(open.label.empty() && open.above.height() == 40 && open.below.height() == 48 && !open.close.empty());
+    // Four icons that share the strip
+    CHECK(open.buttons.size() == 4 && std::ranges::all_of(open.buttons, [](const auto& each) { return each.glyph != 0 && each.place.height() == 40; }));
+    CHECK(open.buttons.front().place.left == 4 && open.buttons.back().place.right == 360);
+    CHECK(std::abs(open.buttons[0].place.width() - open.buttons[3].place.width()) <= 1);
+    CHECK(layOutPreview(copied, {1000, 4000}, {}, measure).size.height == 260);  // never higher
+
+    // One that is too low for the label, and grows upward for the strips.
+    const auto low = layOutPreview(copied, {1920, 160}, {}, measure);
+    CHECK(low.label.top == low.picture.bottom && low.label.width() == 364 && low.size.height == low.picture.height() + low.label.height());
+    const auto lowOpen = layOutPreview(copied, {1920, 160}, {.isOpen = true}, measure);
+    CHECK(lowOpen.picture.top >= lowOpen.above.bottom && lowOpen.picture.bottom <= lowOpen.below.top);
+    const auto middle = layOutPreview(copied, {364, 100}, {}, measure);
+    const auto middleOpen = layOutPreview(copied, {364, 100}, {.isOpen = true}, measure);
+    CHECK(middle.size.height == 100 && middleOpen.size.height == 148 && middleOpen.picture == middle.picture.moved(0, 48));
+    CHECK(!placeOfPlay(middleOpen, 96).empty() && placeOfPlay(middleOpen, 96).intersected(middleOpen.below).empty());
+
+    // No icon says "Stop saving", so it has its words, and twice the room.
+    saving.choose(Usual);
+    (void)saving.snipTaken(2);
+    saving.saved(2);
+    const auto series = layOutPreview(saving.card().value(), {1920, 1080}, {.isOpen = true}, measure);
+    CHECK(series.buttons.size() == 4 && series.buttons[0].glyph == 0 && series.buttons[0].words == L"Stop saving" && !series.mark.empty());
+    CHECK(series.buttons[1].button == Card::Button::Move && series.buttons[0].place.width() > 130 && series.buttons[1].place.width() < 75);
+    CHECK(!isForItsButtons(copied) && !isForItsButtons(saving.card().value()));
+    saving.choose({});
+    CHECK(isForItsButtons(saving.card().value()));  // Undo
+    // Longer words in a large size get a row of their own.
+    for (SnipNumber number = 3; number < 6; ++number) {
+        (void)saving.snipTaken(number);
+    }
+    const auto large = layOutPreview(saving.card().value(), {1920, 1080}, {96, 225, false, true}, measure);
+    CHECK(large.buttons.size() == 3 && large.buttons[0].words == L"Save these 3 too");
+    CHECK(large.buttons[0].place.bottom < large.buttons[1].place.top && large.buttons[1].place.top == large.buttons[2].place.top);
 }
 
 void neverMakesASnipLarger() {
@@ -148,6 +200,7 @@ int main() {
     leavesRoomBelowLargeText();
     keepsButtonsStillDuringASeries();
     hasASmallButtonForAnotherFolder();
+    isOnlyThePictureUntilItIsPointedAt();
     neverMakesASnipLarger();
     return snip::test::checkResult();
 }

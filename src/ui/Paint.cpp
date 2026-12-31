@@ -46,8 +46,58 @@ void paint(const Canvas& canvas, const look::DoubleOutline& outline, look::Color
     }
 }
 
+namespace {
+
+// Everything lies on the picture, so it is black and white whatever Windows looks like. In high contrast it has the
+// colors of that, and nothing shows through.
+void paintOnPicture(const Canvas& canvas, const PreviewLayout& layout, const Colors& colors, ID2D1Bitmap* snip, const Pointed& pointed) {
+    const look::Palette& palette = colors.palette;
+    const bool isContrast = isHighContrast(palette);
+    const look::Color ink = isContrast ? palette.text : look::preview::OnStrip;
+    canvas.clear(palette.surface);
+    canvas.picture(layout.picture, snip);
+    for (const Rect& strip : {layout.label, layout.above, layout.below}) {
+        canvas.fill(strip, isContrast ? palette.surface : look::preview::Strip);
+        if (isContrast && !strip.empty()) {
+            canvas.frame(strip, layout.line, palette.panelEdge);
+        }
+    }
+    canvas.fill(layout.mark, colors.accent);
+    for (const PreviewLayout::Words& line : layout.lines) {
+        canvas.words(line.place, line.words, layout.fontSize, line.quiet && !isContrast ? look::preview::QuietOnStrip : ink);
+    }
+    if (!layout.close.empty()) {
+        canvas.icon(layout.close, look::icon::Close, layout.closeIconSize, ink);
+    }
+    for (std::size_t i = 0; i < layout.buttons.size(); ++i) {
+        const auto& button = layout.buttons[i];
+        const bool isHeld = pointed.button == i && pointed.pressed;
+        if (isContrast) {
+            paintEdge(canvas, button.place, layout.fontSize, colors);
+            paintPointed(canvas, button.place, i, 2 * layout.line, colors, pointed);
+        } else if (pointed.button == i) {
+            canvas.fill(button.place, isHeld ? look::preview::PressedOnStrip : look::preview::PointedOnStrip);
+        }
+        const look::Color color = isContrast ? inkOn(false, isHeld, palette) : ink;
+        if (button.glyph != 0) {
+            canvas.icon(button.icon, button.glyph, layout.buttonIconSize, color);
+        } else {
+            canvas.words(button.place, button.words, layout.fontSize, color, Align::Center);
+        }
+    }
+    // Or it would run into a wallpaper of the same color.
+    canvas.frame(wholeOf(layout.size), layout.line, palette.panelEdge);
+    paintEdge(canvas, wholeOf(layout.size), layout.fontSize, colors);
+}
+
+}  // namespace
+
 void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colors, ID2D1Bitmap* snip,
            const Pointed& pointed) {
+    if (layout.isOnPicture) {
+        paintOnPicture(canvas, layout, colors, snip, pointed);
+        return;
+    }
     const look::Palette& palette = colors.palette;
     canvas.clear(palette.surface);
     canvas.fill(layout.mark, colors.accent);
@@ -99,6 +149,8 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
         canvas.icon(button.icon, button.glyph, layout.iconSize, ink);
         if (!button.words.empty()) {
             canvas.words(button.wordsPlace, button.words, layout.fontSize, ink, Align::Left, Lines::OneWithDots);
+        }
+        if (!button.arrow.empty()) {
             canvas.icon(button.arrow, look::icon::Down, layout.arrowSize, isHighContrast(palette) ? ink : palette.quietText);
         }
         canvas.fill(button.underline, colors.accent);
@@ -109,8 +161,32 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
     paintEdge(canvas, wholeOf(layout.size), layout.fontSize, colors);
 }
 
+// Words that can be read on anything, with an edge of the opposite color around them.
+void paintOnAnything(const Canvas& canvas, const Rect& place, const std::wstring& words, int fontSize, look::Color ink, look::Color edge) {
+    for (int y = -look::EdgeWidth; y <= look::EdgeWidth; ++y) {
+        for (int x = -look::EdgeWidth; x <= look::EdgeWidth; ++x) {
+            if (x != 0 || y != 0) {
+                canvas.words(place.moved(x, y), words, fontSize, edge);
+            }
+        }
+    }
+    canvas.words(place, words, fontSize, ink);
+}
+
 void paint(const Canvas& canvas, const PanelLayout& layout, const Colors& colors) {
     const look::Palette& palette = colors.palette;
+    if (layout.isMinimal) {
+        canvas.clear({0, 0, 0, 0});
+        const bool isContrast = isHighContrast(palette);  // then only with the colors that are chosen in Windows
+        const look::Color ink = isContrast ? palette.text : look::rgb(layout.isOnBright ? 0x000000 : 0xFFFFFF);
+        const look::Color edge = isContrast ? palette.surface : look::rgb(layout.isOnBright ? 0xFFFFFF : 0x000000);
+        const look::Color letters = isContrast ? ink : look::readable(colors.accent, colors.shades, edge);
+        for (const PanelLayout::Row& row : layout.rows) {
+            paintOnAnything(canvas, row.label, row.labelWords, layout.fontSize, letters, edge);
+            paintOnAnything(canvas, row.value, row.valueWords, layout.fontSize, ink, edge);
+        }
+        return;
+    }
     canvas.clear(palette.panelEdge);
     canvas.fill(layout.inside, palette.surface);
     for (const PanelLayout::Cell& cell : layout.cells) {

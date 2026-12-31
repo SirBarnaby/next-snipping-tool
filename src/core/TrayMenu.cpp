@@ -30,8 +30,8 @@ std::vector<TrayItem> trayMenu(const TrayState& state) {
         // In use, but without a number. The menu must still say where snips go.
         add(Do::Folder, *state.chosen).isChosen = true;
     }
-    if (state.lastUsed) {
-        add(Do::Folder, *state.lastUsed);
+    if (state.other) {
+        add(Do::Folder, *state.other);
     }
     add(Do::ChooseFolder, std::wstring(text(Text::ChooseFolderMenu)));
 

@@ -6,7 +6,9 @@
 
 #include <dwmapi.h>
 
+#include <algorithm>
 #include <cstring>
+#include <vector>
 
 namespace snip::ui {
 
@@ -18,12 +20,23 @@ BLENDFUNCTION blendOf(int opacity) {
     return {AC_SRC_OVER, 0, static_cast<BYTE>(opacity * 255 / 100), AC_SRC_ALPHA};
 }
 
-ShadowStyle styleFor(HWND pin) {
-    const unsigned dpi = GetDpiForWindow(pin);
-    return {.blur = look::scaled(look::pin::ShadowBlur, dpi), .down = look::scaled(look::pin::ShadowDown, dpi), .strength = look::pin::ShadowStrength};
+// Windows gives its callback nothing to find them by.
+thread_local std::vector<const PinShadow*> shadows;
+
+// Windows cloaks what stays on a desktop while another one shows.
+bool isOnAnotherDesktop(HWND window) {
+    DWORD cloak = 0;
+    DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof cloak);
+    return (cloak & DWM_CLOAKED_SHELL) != 0;
 }
 
 }  // namespace
+
+ShadowStyle PinShadow::styleFor(unsigned dpi) noexcept {
+    const auto px = [&](int size) { return look::scaled(size, dpi); };
+    return {{{{.blur = px(look::pin::WideBlur), .down = px(look::pin::WideDown), .strength = look::pin::WideStrength},
+              {.blur = px(look::pin::NarrowBlur), .down = px(look::pin::NarrowDown), .strength = look::pin::NarrowStrength}}}};
+}
 
 PinShadow::PinShadow(HWND pin, bool isUnseen) : pin_(pin) {
     WNDCLASSW description{};
@@ -33,9 +46,9 @@ PinShadow::PinShadow(HWND pin, bool isUnseen) : pin_(pin) {
     if (!RegisterClassW(&description) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         throwLastError("RegisterClass");
     }
-    // It can't be activated, which also keeps it out of Alt+Tab where the pin is there.
-    const auto desktops = static_cast<DWORD>(GetWindowLongPtrW(pin, GWL_EXSTYLE)) & WS_EX_TOOLWINDOW;
-    window_.reset(CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | desktops, WindowClass, L"", WS_POPUP,
+    // Windows shows a window that can't be activated on every desktop. As a tool window it is at least never in Alt+Tab,
+    // and follow() hides it with its pin.
+    window_.reset(CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, WindowClass, L"", WS_POPUP,
                                   0, 0, 1, 1, GetWindow(pin, GW_OWNER), nullptr, description.hInstance, nullptr));
     if (!window_) {
         throwLastError("a window for a shadow");
@@ -45,10 +58,25 @@ PinShadow::PinShadow(HWND pin, bool isUnseen) : pin_(pin) {
     if (isUnseen) {
         require(DwmSetWindowAttribute(window_.get(), DWMWA_CLOAK, &yes, sizeof yes), "DWMWA_CLOAK");
     }
+    shadows.push_back(this);
+    hook_.reset(SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, onCloak, GetCurrentProcessId(), GetCurrentThreadId(),
+                                WINEVENT_OUTOFCONTEXT));
+}
+
+PinShadow::~PinShadow() {
+    std::erase(shadows, this);
+}
+
+void CALLBACK PinShadow::onCloak(HWINEVENTHOOK hook, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
+    // Each shadow has a hook of its own, and they all hear of every pin.
+    const auto found = std::ranges::find_if(shadows, [&](const PinShadow* each) { return each->pin_ == window && each->hook_.get() == hook; });
+    if (object == OBJID_WINDOW && found != shadows.end()) {
+        (*found)->follow();
+    }
 }
 
 void PinShadow::draw(int width, int height, const std::shared_ptr<const Image>& shape, int opacity) {
-    const ShadowStyle style = styleFor(pin_);
+    const ShadowStyle style = styleFor(GetDpiForWindow(pin_));
     if (drawn_ == Rect{0, 0, width, height} && shape_ == shape && style_ == style) {
         fade(opacity);
         follow();
@@ -86,7 +114,7 @@ void PinShadow::follow() const {
     GetWindowRect(pin_, &place);
     // Not above anything that lies over the pin
     SetWindowPos(window_.get(), pin_, place.left - style_.margin(), place.top - style_.margin(), 0, 0,
-                 SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (IsWindowVisible(pin_) ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+                 SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (IsWindowVisible(pin_) && !isOnAnotherDesktop(pin_) ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 }
 
 }  // namespace snip::ui

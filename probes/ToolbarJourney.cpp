@@ -67,7 +67,7 @@ void usesTheMenus(const Journey& journey) {
         const NextIn next(journey, journey.saved);
         openView(journey);
         expect(isOwnCross(), "with guide lines the pointer is our own cross as soon as the view is there");
-        clickOnTheToolbar(journey, L"Where snips go");
+        openTheFolders(journey);
         clickAt(middleOf(lineIn(journey, L"Client work").place));
         sleepFor(500);
         expect(isViewThere(), "the view stays open after a folder was chosen in its menu");
@@ -78,7 +78,7 @@ void usesTheMenus(const Journey& journey) {
     {
         const NextIn next(journey, journey.saved);
         openView(journey);
-        clickOnTheToolbar(journey, L"Where snips go");
+        openTheFolders(journey);
         clickAt(middleOf(lineIn(journey, L"Clipboard only").place));
         sleepFor(500);
         drag({area.left, area.top}, {area.right, area.bottom});

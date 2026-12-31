@@ -68,7 +68,7 @@ void theSeriesAndThePrivateSnip() {
         const auto job = take(saving, number);
         CHECK(job && job->folder == ClientWork && job->snip == number);
     }
-    CHECK(shown(saving) == L"14 saved to Client work | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"14 saved to Client work | Stop saving, Move to another folder, Pin, Draw");
     CHECK(shown(saving, true) == L"14 saved to Client work | Stop saving");
 
     saving.choose({});
@@ -98,9 +98,9 @@ void savesTheOnesTakenSince() {
     CHECK(shown(saving) == L"Copied. Saving is off. | Save these 3 too, Pin, Draw");
     const auto jobs = saving.saveTheseToo();
     CHECK((jobs == std::vector<SaveJob>{{2, ClientWork}, {3, ClientWork}, {4, ClientWork}}));
-    CHECK(shown(saving) == L" | Pin, Draw, Move");  // no word before the files are there
+    CHECK(shown(saving) == L" | Move to another folder, Pin, Draw");  // no word before the files are there
     std::ranges::for_each(jobs, [&](const SaveJob& job) { saving.saved(job.snip); });
-    CHECK(shown(saving) == L"3 saved to Client work | Pin, Draw, Move");
+    CHECK(shown(saving) == L"3 saved to Client work | Move to another folder, Pin, Draw");
     CHECK(!saving.chosen());  // saving stays off
 }
 
@@ -114,7 +114,7 @@ void undoTurnsSavingBackOn() {
     CHECK(saving.chosen() == ClientWork);
     CHECK(shown(saving) == L"nothing");
     CHECK(take(saving, 2)->folder == ClientWork);
-    CHECK(shown(saving) == L"Saved to Client work | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Client work | Stop saving, Move to another folder, Pin, Draw");
 }
 
 void countsFromOneAgain() {
@@ -124,10 +124,10 @@ void countsFromOneAgain() {
     (void)take(saving, 2);
     saving.cardClosed();
     (void)take(saving, 3);
-    CHECK(shown(saving) == L"Saved to Client work | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Client work | Stop saving, Move to another folder, Pin, Draw");
     saving.choose(Receipts);
     (void)take(saving, 4);
-    CHECK(shown(saving) == L"Saved to Receipts | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Receipts | Stop saving, Move to another folder, Pin, Draw");
 }
 
 void savesOneWithoutASeries() {
@@ -138,10 +138,10 @@ void savesOneWithoutASeries() {
     CHECK((job == SaveJob{1, Screenshots}));
     CHECK(!saving.saveLast());  // no second file
     saving.saved(1);
-    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Screenshots | Move to another folder, Pin, Draw");
     CHECK(!saving.chosen());
     saving.moved(1, Receipts);
-    CHECK(shown(saving) == L"Saved to Receipts | Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Receipts | Move to another folder, Pin, Draw");
     (void)take(saving, 2);
     CHECK(shown(saving) == L"Copied | Save to Receipts, Pin, Draw");
     saving.moved(1, ClientWork);  // chosen while the second one was taken
@@ -184,7 +184,7 @@ void losesNothingWhenSavingFails() {
     CHECK(others.size() == 4 && saving.tryOthers(2).empty());
     std::ranges::for_each(others, [&](const SaveJob& job) { saving.saved(job.snip); });
     CHECK(saving.waiting() == 0);
-    CHECK(shown(saving) == L"5 saved to Client work | Pin, Draw, Move");
+    CHECK(shown(saving) == L"5 saved to Client work | Move to another folder, Pin, Draw");
 }
 
 void sendsWaitingSnipsElsewhereOnlyWhenAsked() {
@@ -197,7 +197,7 @@ void sendsWaitingSnipsElsewhereOnlyWhenAsked() {
     CHECK((jobs == std::vector<SaveJob>{{1, Receipts}}));
     CHECK(saving.chosen() == Receipts);  // or the next one would fail too
     saving.saved(1);
-    CHECK(shown(saving) == L"Saved to Receipts | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Receipts | Stop saving, Move to another folder, Pin, Draw");
 }
 
 void aNewFolderForWaitingSnipsLeavesALaterChoiceAlone() {
@@ -277,7 +277,7 @@ void goesOnAfterARestart() {
     CHECK(shown(saving) == L"nothing");
     saving.saved(1);
     saving.saved(2);
-    CHECK(shown(saving) == L"2 saved to Client work | Pin, Draw, Move");
+    CHECK(shown(saving) == L"2 saved to Client work | Move to another folder, Pin, Draw");
     saving.failed(3, SaveFailure::FolderGone);
     CHECK(shown(saving).starts_with(L"Couldn't save to Receipts."));
     CHECK((saving.waitedFor() == std::vector{Receipts}));
@@ -292,7 +292,7 @@ void savesOnceForTheEditor() {
     Saving saving(Screenshots);
     CHECK((saving.saveOnce(9) == SaveJob{9, Screenshots}));
     saving.saved(9);
-    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move" && !saving.chosen());
+    CHECK(shown(saving) == L"Saved to Screenshots | Move to another folder, Pin, Draw" && !saving.chosen());
 }
 
 void aFastSeriesNeverWaits() {
@@ -301,11 +301,11 @@ void aFastSeriesNeverWaits() {
     for (SnipNumber number = 1; number <= 20; ++number) {
         CHECK((saving.snipTaken(number) == SaveJob{number, ClientWork}));
     }
-    CHECK(shown(saving) == L" | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L" | Stop saving, Move to another folder, Pin, Draw");
     for (SnipNumber number = 1; number <= 20; ++number) {
         saving.saved(number);
     }
-    CHECK(shown(saving) == L"20 saved to Client work | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"20 saved to Client work | Stop saving, Move to another folder, Pin, Draw");
 }
 
 void drawnOnWhileTheFailureShows() {
@@ -379,7 +379,7 @@ void saysThatCopyingFailed() {
     CHECK(shown(saving) == failed + L" | Save to Screenshots, Pin, Draw");
     (void)saving.saveLast();
     saving.saved(1);
-    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move");  // which is true, and safe
+    CHECK(shown(saving) == L"Saved to Screenshots | Move to another folder, Pin, Draw");  // which is true, and safe
     (void)take(saving, 2);
     CHECK(shown(saving).starts_with(L"Copied |"));  // this one worked
 
@@ -416,7 +416,7 @@ void aGifTakesAWhile() {
     CHECK(!saving.saveShown());
     CHECK((saving.gifFinished(2, Clip::Copied) == SaveJob{2, Screenshots}));
     saving.saved(2);
-    CHECK(shown(saving) == L"Saved to Screenshots / Stopped when the PC was locked. | Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Screenshots / Stopped when the PC was locked. | Move to another folder, Pin, Draw");
     (void)take(saving, 3);
     CHECK(shown(saving) == L"Copied | Save to Screenshots, Pin, Draw");  // that was only about the GIF
 
@@ -432,9 +432,9 @@ void aGifCountsInItsSeries() {
     saving.choose(ClientWork);
     (void)take(saving, 1);
     saving.gifStopped(2, {});
-    CHECK(shown(saving) == L" | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L" | Stop saving, Move to another folder, Pin, Draw");
     saving.gifTakesLong();
-    CHECK(shown(saving) == L"Finishing the GIF | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"Finishing the GIF | Stop saving, Move to another folder, Pin, Draw");
     saving.choose({});  // what was chosen at Stop counts
     (void)take(saving, 3);
     CHECK((saving.gifFinished(2, Clip::HasNewer) == SaveJob{2, ClientWork}));
@@ -457,7 +457,7 @@ void aLateGifHasACardOfItsOwn() {
     CHECK(shown(saving) == L"Copied | Save to Screenshots, Pin, Draw");
     CHECK((saving.saveShown() == SaveJob{1, Screenshots}));
     saving.saved(1);
-    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move" && !saving.ownCard());
+    CHECK(shown(saving) == L"Saved to Screenshots | Move to another folder, Pin, Draw" && !saving.ownCard());
     saving.cardClosed();
     CHECK(shown(saving) == L"nothing");
 
@@ -475,7 +475,7 @@ void savesWhereTheCardIsTold() {
     (void)take(saving, 1);
     CHECK((saving.saveTo(1, Receipts) == SaveJob{1, Receipts}) && !saving.chosen());
     saving.saved(1);
-    CHECK(shown(saving) == L"Saved to Receipts | Pin, Draw, Move" && saving.lastUsed() == Receipts);
+    CHECK(shown(saving) == L"Saved to Receipts | Move to another folder, Pin, Draw" && saving.lastUsed() == Receipts);
     CHECK(!saving.saveTo(1, ClientWork));  // it is saved by now
 
     // Another one was taken while the folder was chosen, and that one isn't meant.
@@ -483,7 +483,7 @@ void savesWhereTheCardIsTold() {
     (void)take(saving, 3);
     CHECK((saving.saveTo(2, ClientWork) == SaveJob{2, ClientWork}));
     saving.saved(2);
-    CHECK(shown(saving) == L"Saved to Client work | Pin, Draw, Move" && (saving.saveLast() == SaveJob{3, ClientWork}));
+    CHECK(shown(saving) == L"Saved to Client work | Move to another folder, Pin, Draw" && (saving.saveLast() == SaveJob{3, ClientWork}));
 
     // A GIF whose file isn't there yet
     saving.gifStopped(4, {});
@@ -493,7 +493,7 @@ void savesWhereTheCardIsTold() {
     saving.cameBack(5, false);
     CHECK((saving.saveTo(5, Receipts) == SaveJob{5, Receipts}));
     saving.saved(5);
-    CHECK(shown(saving) == L"Saved to Receipts | Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Receipts | Move to another folder, Pin, Draw");
 }
 
 void knowsWhatItsCardIsAbout() {
@@ -527,9 +527,9 @@ void bringsAnOlderOneBack() {
     saving.choose(ClientWork);
     (void)take(saving, 1);
     (void)take(saving, 2);
-    CHECK(shown(saving) == L"2 saved to Client work | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"2 saved to Client work | Stop saving, Move to another folder, Pin, Draw");
     saving.cameBack(1, true);
-    CHECK(shown(saving) == L"Copied | Pin, Draw, Move" && saving.ownCard() == 1);
+    CHECK(shown(saving) == L"Copied | Move to another folder, Pin, Draw" && saving.ownCard() == 1);
     saving.copied(false);
     CHECK(shown(saving).starts_with(L"Couldn't copy."));
     saving.cardClosed();
@@ -543,13 +543,13 @@ void bringsAnOlderOneBack() {
     CHECK(shown(saving) == L"Copied | Save to Client work, Pin, Draw");
     const auto job = saving.saveShown();
     CHECK((job == SaveJob{3, ClientWork}) && !saving.chosen());
-    CHECK(shown(saving) == L" | Pin, Draw, Move");
+    CHECK(shown(saving) == L" | Move to another folder, Pin, Draw");
     saving.saved(3);
-    CHECK(shown(saving) == L"Saved to Client work | Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Client work | Move to another folder, Pin, Draw");
     saving.moved(3, Receipts);
-    CHECK(shown(saving) == L"Saved to Receipts | Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Receipts | Move to another folder, Pin, Draw");
     saving.moved(3, Screenshots);
-    CHECK(shown(saving) == L"Saved to Screenshots | Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Screenshots | Move to another folder, Pin, Draw");
     saving.failed(3, SaveFailure::DiskFull);
     CHECK(shown(saving).starts_with(L"Couldn't save to Screenshots."));
 
@@ -576,12 +576,12 @@ void aRecordingCanComeToNothing() {
     (void)take(saving, 2);
     saving.gifStopped(3, {});
     saving.gifFailed(3);
-    CHECK(shown(saving) == L"Saved to Client work | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"Saved to Client work | Stop saving, Move to another folder, Pin, Draw");
 
     // What a crash has left goes where a snip would go now, or has a card of its own.
     CHECK((saving.gifFound(4, Locked) == SaveJob{4, ClientWork}));
     saving.saved(4);
-    CHECK(shown(saving) == L"2 saved to Client work / Stopped when the PC was locked. | Stop saving, Pin, Draw, Move");
+    CHECK(shown(saving) == L"2 saved to Client work / Stopped when the PC was locked. | Stop saving, Move to another folder, Pin, Draw");
     Saving off(Screenshots);
     CHECK(!off.gifFound(1, Locked));
     CHECK(shown(off) == L"Recording found / Stopped when the PC was locked. | Copy, Save to Screenshots, Pin, Draw");
