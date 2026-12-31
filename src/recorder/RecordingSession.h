@@ -80,7 +80,7 @@ public:
     // The screen that it records from.
     [[nodiscard]] const Rect& screen() const noexcept { return source_.screen.area; }
 
-    // See ScreenFollower.
+    // See ScreenFollower. After a move to another screen that is all of it, until somebody says where.
     void leaveOutPointerIn(const Rect& where);
 
     // See Recorder. The session must stay until this has answered, so whoever calls it and

@@ -212,7 +212,10 @@ void movesTheArea() {
     const std::size_t before = desk.places.size();
     hand.moveBy(0, 0);
     CHECK(placeOf(window) == start && desk.places.size() == before);
-    hand.moveBy(-200, 60);
+    const int tremble = GetSystemMetrics(SM_CXDRAG) - 1;  // still a click
+    hand.moveBy(tremble, 0);
+    CHECK(placeOf(window) == start && desk.areas.empty());
+    hand.moveBy(-200 - tremble, 60);
     CHECK(desk.areas.back() == Rect(300, 360, 700, 760) && isLineAround(desk.areas.back()));
     CHECK(placeOf(window) == start.moved(-200, 60) && desk.places.back() == start.moved(-200, 60));
     hand.moveBy(10, -160);
@@ -384,6 +387,12 @@ void tellsWhichButton() {
     SendMessageW(desk.bar->window(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(3, 3));
     SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, desk.middleOf(1));
     CHECK(desk.clicks.size() == 3);
+
+    // Windows sometimes says in the middle of a press that the pointer has gone.
+    SendMessageW(desk.bar->window(), WM_LBUTTONDOWN, MK_LBUTTON, desk.middleOf(1));
+    SendMessageW(desk.bar->window(), WM_MOUSELEAVE, 0, 0);
+    SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, desk.middleOf(1));
+    CHECK(desk.clicks.size() == 4 && desk.clicks.back().button == static_cast<BarButton>(1));
 }
 
 void canGoInAClick() {

@@ -155,7 +155,9 @@ void RecordingSession::moveTo(const Rect& area, std::optional<ScreenSource> scre
     source_ = *std::move(screen);
     recorder_->setRedraw(source_.screen.redraw);
     follower_ = makeFollower(part);
-    follower_->leaveOutPointerIn(withoutPointer_);
+    if (!withoutPointer_.empty()) {
+        leaveOutPointerIn(source_.screen.area);  // it says nothing about this screen
+    }
     if (isFollowing) {
         following_ = source_.follow(*follower_);
     }

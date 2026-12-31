@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdlib>
 #include <exception>
 #include <string_view>
 #include <utility>
@@ -508,6 +509,11 @@ void RecorderBar::beginDrag(bool movesArea, Point pointer) {
 void RecorderBar::dragTo(Point pointer) {
     drag_->pointer = pointer;
     const Point by{pointer.x - drag_->start.x, pointer.y - drag_->start.y};
+    // A hand that trembles in a click moves nothing.
+    if (!drag_->isMoving && std::abs(by.x) < GetSystemMetrics(SM_CXDRAG) && std::abs(by.y) < GetSystemMetrics(SM_CYDRAG)) {
+        return;
+    }
+    drag_->isMoving = true;
     if (!drag_->movesArea) {
         const Point wanted{drag_->corner.x + by.x, drag_->corner.y + by.y};
         corner_ = rowCorner(layout_, placeBarAt(wanted, layout_, place_.workArea));  // as far as the screen goes
@@ -602,7 +608,10 @@ LRESULT RecorderBar::handle(UINT message, WPARAM first, LPARAM second) {
             return 0;
         }
         case WM_MOUSELEAVE:
-            control_.point(drag_.has_value(), now());
+            if (GetCapture() == bar_) {
+                return 0;  // not while a button is pressed, or nothing would come of it
+            }
+            control_.point(false, now());
             setPointed(std::nullopt);
             refresh();
             return 0;
@@ -622,6 +631,7 @@ LRESULT RecorderBar::handle(UINT message, WPARAM first, LPARAM second) {
             pointed_.pressed = false;
             endDrag();
             InvalidateRect(bar_, nullptr, FALSE);
+            tellWhenPointerLeaves(bar_);  // which it says at once if the pointer isn't here any more
             return 0;
         case WM_DPICHANGED:
             // Also comes when the bar is first put on a screen of another scaling, which it knows.

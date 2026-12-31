@@ -83,6 +83,7 @@ private:
         Rect area;       // where the area was then
         Point corner;    // and the bar, see rowCorner()
         Point pointer;   // where it is now
+        bool isMoving = false;  // and it isn't only a click any more
     };
 
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM first, LPARAM second) noexcept;
