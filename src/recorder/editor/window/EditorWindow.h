@@ -137,6 +137,7 @@ private:
     void setWords(const wchar_t* name, const std::wstring& words);
     void fitLook();
     void fitRows();
+    void keepHeightOfOptions();
     void leaveOut(const wchar_t* row, std::span<const wchar_t* const> leastFirst);
 
     void play();
@@ -178,6 +179,7 @@ private:
     controls::SaveQuestion question_;
     WantedAgain wantedAgain_;
     std::wstring said_;            // what Narrator heard last about where it is
+    double optionsFitIn_ = 0;        // the width of the window for which their row has kept its height
     std::size_t lettersInRows_ = 0;  // of what can get longer in the rows below the picture
     int textPercent_;               // see Setup
 

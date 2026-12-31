@@ -1034,10 +1034,16 @@ void drawsOnIt(Journey& journey) {
     };
     {
         Editor editor(journey);
-        const Point corner = cornerOf(editor);
+        Point corner = cornerOf(editor);
         const int frames = editor.count();
         clickAt({corner.x + 240, corner.y + 200});
-        tap('R');
+        // With large text the options of a tool can need a second row, and then the picture goes down for it.
+        const auto use = [&](WORD tool) {
+            tap(tool);
+            sleepFor(300);
+            corner = cornerOf(editor);
+        };
+        use('R');
         glideTo({corner.x + 40, corner.y + 90});
         press();
         glideTo({corner.x + 200, corner.y + 190}, 500);
@@ -1049,7 +1055,7 @@ void drawsOnIt(Journey& journey) {
         const auto [movedLeft, movedTop] = mark(editor, L"Box, ");
         expect(std::abs(movedLeft - left - 30) <= 2 && std::abs(movedTop - top - 10) <= 2, "and it can be dragged by its edge");
 
-        tap('T');
+        use('T');
         clickAt({corner.x + 250, corner.y + 120});
         sleepFor(300);
         write(L"Click here");
@@ -1057,9 +1063,9 @@ void drawsOnIt(Journey& journey) {
         tap(VK_ESCAPE);
         expect(mark(editor, L"Text Click here, ").first >= 0, "T, a click and some words write on it, and Esc keeps them");
         journey.picture(L"words on the picture");
-        tap('P');
+        use('P');
         drag({corner.x + 250, corner.y + 230}, {corner.x + 430, corner.y + 260});
-        tap(VK_ESCAPE);  // puts the pen away
+        use(VK_ESCAPE);  // puts the pen away
         clickAt({corner.x + 340, corner.y + 245});
         expect(mark(editor, L"Pen, ").first >= 0, "P draws a line by hand");
 

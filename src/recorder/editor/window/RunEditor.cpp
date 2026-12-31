@@ -2,6 +2,7 @@
 
 #include "app/ChoosePlace.h"
 #include "app/Session.h"
+#include "app/Shell.h"
 #include "clipboard/Clipboard.h"
 #include "core/FileNames.h"
 #include "core/OwnFiles.h"

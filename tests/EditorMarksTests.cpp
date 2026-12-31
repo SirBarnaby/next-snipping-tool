@@ -188,8 +188,12 @@ void copiesMarksOrFrames() {
     CHECK(model.meant(Command::Delete) == Command::Delete);
     model.run(Command::OnlyChosen, Now);
     editor.drag(10, 10, 30, 30);
+    CHECK(model.meant(Command::Copy) == Command::Copy && model.meant(Command::Cut) == Command::CutMarks);  // the GIF, with what was just drawn
+    model.choose(Tool::Select);
     CHECK(model.meant(Command::Copy) == Command::CopyMarks && model.meant(Command::Save) == Command::Save && !editor.isOn(Command::PasteMarks));
     editor.run(Command::CopyMarks);
+    model.choose(Tool::Box);
+    model.run(Command::OnlyChosen, Now);
     model.select(2);
     CHECK(model.meant(Command::Copy) == Command::Copy && model.meant(Command::Paste) == Command::PasteMarks);
     editor.run(Command::PasteMarks);

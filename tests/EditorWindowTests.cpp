@@ -602,6 +602,30 @@ void showsAllWords() {
     }
 }
 
+// Even if one of them needs a second row for its options.
+void keepsThePictureStillBetweenTools() {
+    Editor editor(recordedFrames(4), 150);
+    const HWND window = editor.window.window().window();
+    const auto resize = [&](int width) {
+        SetWindowPos(window, nullptr, 0, 0, MulDiv(width, static_cast<int>(GetDpiForWindow(window)), 96), 700, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        CHECK(editor.until([&] { return std::abs(editor.content().ActualWidth() - width) < 40; }));
+    };
+    const auto row = part<xaml::FrameworkElement>(editor.content(), L"OptionsRow");
+    const auto heightWith = [&](Tool tool) {
+        editor.use(tool);
+        for (int i = 0; i < 5; ++i) {
+            (void)editor.window.step(10);
+        }
+        return row.ActualHeight();
+    };
+    resize(640);
+    const double alone = heightWith(Tool::Select);
+    const double most = heightWith(Tool::Words);
+    CHECK(most > alone && heightWith(Tool::Select) == most && heightWith(Tool::Zoom) == most);
+    resize(700);  // another width, where the others can need fewer rows
+    CHECK(heightWith(Tool::Select) == alone);
+}
+
 // There the commands stand without their words.
 void reachesEverythingOnASmallScreen() {
     Editor editor(recordedFrames(4));
@@ -1029,6 +1053,7 @@ const std::map<std::string, void (*)()> Tests{
     {"showsAllWords", showsAllWords<100>},
     {"showsAllWordsAt150Percent", showsAllWords<150>},
     {"showsAllWordsAt225Percent", showsAllWords<225>},
+    {"keepsThePictureStillBetweenTools", keepsThePictureStillBetweenTools},
     {"reachesEverythingOnASmallScreen", reachesEverythingOnASmallScreen},
     {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
     {"hasReadableWordsInEveryTheme", hasReadableWordsInEveryTheme},

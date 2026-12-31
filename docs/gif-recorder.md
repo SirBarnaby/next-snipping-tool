@@ -200,7 +200,7 @@ A GIF whose unedited frames are gone opens from its own file, for example after 
 | Space | Play, pause |
 | Delete, Ctrl+Z, Ctrl+Y, Ctrl+A | As everywhere |
 | Ctrl+S, Ctrl+Shift+S | Save, Save as |
-| Ctrl+C | Copies the whole GIF, in the strip the chosen frames, and a mark while one is chosen |
+| Ctrl+C | Copies the whole GIF, in the strip the chosen frames, and with Choose the mark that is chosen |
 | Ctrl+X, Ctrl+V, Ctrl+D | Cut, paste, duplicate: frames, or marks |
 | Ctrl+Backspace, Ctrl+Delete | Delete all frames before, or after |
 | V, H, Z, I, C, F, B, G | Choose, move the picture, zoom, pick a color, crop, freeze, blur, fill |

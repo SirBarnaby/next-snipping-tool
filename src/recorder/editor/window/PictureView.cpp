@@ -408,7 +408,9 @@ void PictureView::showMarkCursor(Point at, bool isFinger) {
     if (model_.marks().hand().isBusy()) {
         return;  // it stays what it was when the button went down
     }
-    if (const auto grip = model_.isMarking() ? model_.marks().hand().gripAt(recorded.x, recorded.y, markReach(isFinger)) : std::nullopt) {
+    const auto grip = model_.isMarking() ? model_.marks().hand().gripAt(recorded.x, recorded.y, markReach(isFinger)) : std::nullopt;
+    // A click on words is for writing in them.
+    if (grip && !(model_.tool() == Tool::Words && grip == marks::Grip::Whole)) {
         marks::showGripCursor(*grip);
     } else if (model_.tool() == Tool::Select) {
         controls::showCropCursor(std::nullopt);

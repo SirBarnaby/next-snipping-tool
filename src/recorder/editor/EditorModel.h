@@ -39,7 +39,7 @@ public:
     // Does nothing if the command is off, or up to the window.
     void run(Command command, Time now);
     // Cut, Copy, Paste, Duplicate and Delete are about marks while some are chosen, or were copied last. Then
-    // this is the command for those, and otherwise the same one.
+    // this is the command for those, and otherwise the same one. Copy is so only while Choose is the tool.
     [[nodiscard]] Command meant(Command command) const;
 
     // ---- Settings ----

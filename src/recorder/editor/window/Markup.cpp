@@ -526,7 +526,7 @@ Words commandRow() {
 // A small window or large text can leave too little room, and then the row scrolls.
 Words optionsRow() {
     return L"<Grid" + named(L"OptionsRow") +
-           L" Grid.Row=\"1\" MinHeight=\"30\" Padding=\"10,0\" BorderThickness=\"0,1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseLowBrush}\""
+           L" Grid.Row=\"1\" Padding=\"10,0\" BorderThickness=\"0,1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseLowBrush}\""
            L" Background=\"{ThemeResource SystemControlBackgroundChromeMediumLowBrush}\">"
            L"<Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions>"
            L"<ScrollViewer" + named(L"OptionsPlace") + L" HorizontalScrollMode=\"Auto\" HorizontalScrollBarVisibility=\"Hidden\" VerticalScrollMode=\"Disabled\""

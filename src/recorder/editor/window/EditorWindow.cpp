@@ -388,7 +388,8 @@ bool EditorWindow::press(VirtualKey key, bool ctrl, bool shift) {
             return true;
         }
         if (key == VirtualKey::C && !shift && !strip_.hasFocus()) {
-            run(model_.marks().hasChosen() ? Command::CopyMarks : Command::CopyGif);  // nobody has turned to the frames
+            const Command copy = model_.meant(Command::Copy);
+            run(copy == Command::Copy ? Command::CopyGif : copy);  // nobody has turned to the frames
             return true;
         }
     } else {
@@ -708,6 +709,7 @@ void EditorWindow::fitText() {
     strip_.fit(textPercent);
     boxes_.fit(textPercent);
     options_.fit(textPercent);
+    optionsFitIn_ = 0;
     fitRows();
 }
 
@@ -725,8 +727,23 @@ void EditorWindow::fitRows() {
     leaveOut(L"OptionsRow", Options);
     const xaml::Thickness around = part<xaml::Controls::Grid>(content_, L"OptionsRow").Padding();
     options_.standIn(content_.ActualWidth() - around.Left - around.Right);
+    keepHeightOfOptions();
     leaveOut(L"PlayingRow", Playing);
     leaveOut(L"StatusRow", Status);
+}
+
+// With large text some tools need two rows for their options. The others leave that room then, or the picture
+// would move up and down with every tool.
+void EditorWindow::keepHeightOfOptions() {
+    constexpr float Unlimited = std::numeric_limits<float>::infinity();
+    constexpr double Least = 30;
+    const auto row = part<xaml::Controls::Grid>(content_, L"OptionsRow");
+    if (const double width = content_.ActualWidth(); std::exchange(optionsFitIn_, width) != width) {
+        row.MinHeight(Least);
+    }
+    row.Measure({Unlimited, Unlimited});
+    row.MinHeight(std::max<double>(row.MinHeight(), row.DesiredSize().Height));
+    row.InvalidateMeasure();
 }
 
 // What matters least goes until the rest has room, whatever the size of the text.

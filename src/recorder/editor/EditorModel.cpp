@@ -258,7 +258,8 @@ Command EditorModel::meant(Command command) const {
     const bool areChosen = marks_.hasChosen();
     switch (command) {
         case Command::Cut: return areChosen ? Command::CutMarks : command;
-        case Command::Copy: return areChosen ? Command::CopyMarks : command;
+        // Who has just drawn an arrow wants the GIF with it, and not the arrow.
+        case Command::Copy: return areChosen && tool() == Tool::Select ? Command::CopyMarks : command;
         case Command::Paste: return marks_.pastes() ? Command::PasteMarks : command;
         case Command::Duplicate: return areChosen ? Command::DuplicateMarks : command;
         case Command::Delete: return areChosen ? Command::DeleteMarks : command;
