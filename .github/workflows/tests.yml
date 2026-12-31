@@ -418,6 +418,15 @@ jobs:
       - name: Build
         id: build
         run: .\Build.ps1 -SkipTests
+      # One part that can't be compiled keeps back all that needs it, but the others say what they have too.
+      - name: What else can't be compiled
+        if: ${{ failure() }}
+        run: |
+          Get-ChildItem build -Recurse -Filter *.vcxproj | Where-Object { $_.Name -notmatch 'ZERO_CHECK|ALL_BUILD|RUN_TESTS|INSTALL|CompilerId' } | ForEach-Object {
+            $said = cmake --build build --config Release --parallel --target $_.BaseName 2>&1 | Select-String ': (fatal )?error '
+            if ($said) { "---- $($_.BaseName)"; $said | ForEach-Object { $_.Line } }
+          }
+          exit 0
       - name: Those of the editor
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
