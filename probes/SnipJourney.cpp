@@ -860,12 +860,13 @@ void restsOnTheCard(const Journey& journey) {
     Count goes;         // the card goes after its time
     Count goesCovered;  // also below such a window
     Count fingers;      // and after a finger
+    Count fingersElsewhere;
     std::map<int, Count> byDelay;
 
     BOOL moves = FALSE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
     say("  Windows' animations are %s\n", moves ? "on" : "off");
-    const Time end = snip::now() + std::chrono::minutes(20);
+    const Time end = snip::now() + std::chrono::minutes(9);
     for (int round = 0; snip::now() < end; ++round) {
         try {
             glideTo({700, 600}, 50);
@@ -929,6 +930,9 @@ void restsOnTheCard(const Journey& journey) {
                     covers.add(waitUntil([&] { return !isOpen(); }, 1500));
                 }
                 if (i % 4 >= 2) {
+                    // The paper below came forward as the one over the card went.
+                    SetWindowPos(FindWindowW(L"ProbePaper", nullptr), window, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    sleepFor(100);
                     moveTo({at.x + 1, at.y});
                     sleepFor(20);
                     moveTo(at);
@@ -944,7 +948,7 @@ void restsOnTheCard(const Journey& journey) {
                     glideTo({at.x - 700, at.y - 200}, 80);
                     waitUntil([&] { return !isOpen(); }, 1500);
                 }
-                if (isLast && !isSent && round % 4 == 1 && hasTouch) {
+                if (isLast && !isSent && round % 2 == 1 && hasTouch) {
                     tapWithAFinger(at);
                     sleepFor(500);
                     if (HWND const pinned = seenWindow(L"SnippingPin")) {
@@ -952,7 +956,13 @@ void restsOnTheCard(const Journey& journey) {
                     } else {
                         say("        the finger didn't pin it\n");
                     }
-                    fingers.add(waitUntil([&] { return card() == nullptr; }, 15000));
+                    const bool isGone = waitUntil([&] { return card() == nullptr; }, 15000);
+                    fingers.add(isGone);
+                    if (!isGone) {
+                        say("        after a finger it is %s\n", isOpen() ? "open" : "closed");
+                        tapWithAFinger({600, 700});
+                        fingersElsewhere.add(waitUntil([&] { return card() == nullptr; }, 15000));
+                    }
                     break;
                 }
             }
@@ -994,6 +1004,7 @@ void restsOnTheCard(const Journey& journey) {
     tell(goes, "the card goes after its time");
     tell(goesCovered, "also below another window with the pointer on it");
     tell(fingers, "and after a finger");
+    tell(fingersElsewhere, "at least once a finger has touched something else");
 }
 
 }  // namespace
