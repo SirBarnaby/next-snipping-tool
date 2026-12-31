@@ -471,6 +471,7 @@ SNIP_TEXT(KeysTaken, L"Windows or another app uses these keys.")
 SNIP_TEXT(KeysInUse, L"You use these keys for \"{0}\".")
 SNIP_TEXT(KeysTooFew, L"Use Win, or two of Ctrl, Alt and Shift, with a letter, number or function key.")
 SNIP_TEXT(Version, L"Version {0}")
+SNIP_TEXT(ThanksToGifCam, L"GIF recording takes some ideas from GifCam.")
 SNIP_TEXT(CopyDetails, L"Copy details for support")
 SNIP_TEXT(DetailsCopied, L"Details copied")
 

@@ -764,6 +764,7 @@ void SettingsWindow::addLive(const Panel& page, bool preview) {
 void SettingsWindow::addAbout(const Panel& page) {
     page.Children().Append(write(words(Text::AppName), look::font::Heading));
     page.Children().Append(write(winrt::hstring(text(Text::Version, {AppVersion})), look::font::Body));
+    page.Children().Append(write(words(Text::ThanksToGifCam), look::font::Body, true));
     TextBlock done = write(words(Text::DetailsCopied), look::font::Body, true);
     done.Visibility(xaml::Visibility::Collapsed);
     xaml::Automation::AutomationProperties::SetLiveSetting(done, xaml::Automation::Peers::AutomationLiveSetting::Polite);
