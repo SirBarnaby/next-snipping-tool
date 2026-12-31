@@ -20,7 +20,9 @@
 #include "win/Handle.h"
 #include "win/Registry.h"
 
+#include <endpointvolume.h>
 #include <knownfolders.h>
+#include <mmdeviceapi.h>
 #include <shlobj.h>
 #include <wincodec.h>
 #include <wtsapi32.h>
@@ -336,6 +338,118 @@ void recordsAGif(const Journey& journey) {
     expect(waitUntil([] { return !seenWindow(L"SnippingControls"); }, 8000), "which closes again");
 }
 
+// Where a window is with each picture of the screen, from its left, until it rests.
+struct Way {
+    std::vector<int> places;
+    double longest = 0;  // between two that differ, in ms
+    double lasts = 0;
+};
+Way watch(HWND window, int ms) {
+    Way way;
+    const Time begin = snip::now();
+    Time last = begin;
+    while (snip::now() - begin < std::chrono::milliseconds(ms)) {
+        DwmFlush();
+        const int left = placeOf(window).left;
+        if (way.places.empty() || left != way.places.back()) {
+            const Time time = snip::now();
+            if (!way.places.empty()) {
+                way.longest = std::max(way.longest, std::chrono::duration<double, std::milli>(time - last).count());
+                way.lasts = std::chrono::duration<double, std::milli>(time - begin).count();
+            }
+            last = time;
+            way.places.push_back(left);
+        }
+    }
+    return way;
+}
+int redrawsPerSecond() {
+    DEVMODEW mode{};
+    mode.dmSize = sizeof mode;
+    return EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) ? static_cast<int>(mode.dmDisplayFrequency) : 60;
+}
+
+// It is missing from every picture of the screen, so only where its windows are can be told.
+void movesTheCard(const Journey& journey) {
+    BOOL isMoving = FALSE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &isMoving, 0);
+    const int rate = redrawsPerSecond();
+    say("        the screen shows %d pictures a second, and Windows' animations are %s\n", rate, isMoving ? "on" : "off");
+    if (!isMoving) {
+        return;
+    }
+    journey.take({300, 300, 760, 560});
+    HWND const card = cardOf(journey);
+    const Way comes = watch(card, 900);
+    const Rect home = placeOf(card);
+    say("        it comes in %zu steps from %d to %d within %.0f ms, at most %.0f ms apart\n", comes.places.size(), comes.places.front(), home.left, comes.lasts,
+        comes.longest);
+    // At the start each step is many pixels wide, and at the end less than one.
+    expect(comes.places.size() > static_cast<std::size_t>(rate) / 10 && std::ranges::is_sorted(comes.places, std::greater{}), "the card slides in, step by step");
+
+    const Point middle = middleOf(home);
+    glideTo(middle);
+    sleepFor(500);
+    sendMouse(MOUSEEVENTF_LEFTDOWN);
+    expect(waitUntil([] { return seenWindow(L"SnippingPicture") != nullptr; }, 500), "it gives way where it is pressed");
+    sleepFor(400);
+    glideTo({middle.x + 40, middle.y}, 150);
+    const int pushed = placeOf(card).left;
+    sendMouse(MOUSEEVENTF_LEFTUP);
+    const Way returns = watch(card, 700);
+    say("        pushed from %d to %d, it goes back in %zu steps within %.0f ms\n", home.left, pushed, returns.places.size(), returns.lasts);
+    expect(pushed > home.left && placeOf(card).left == home.left && returns.places.size() > 3, "pushed a little it glides back");
+    expect(!seenWindow(L"SnippingPicture") && !seenWindow(L"SnippingControls"), "and nothing else came of that");
+
+    drag(middle, {middle.x + home.width() * 2 / 3, middle.y}, 200);
+    expect(waitUntil([] { return !seenWindow(L"SnippingPreview"); }, 3000), "pushed far it goes");
+}
+
+// How loud it gets on the PC's usual speakers within that time, from 0 to 1. Whether they are turned down doesn't matter.
+std::optional<float> loudest(int ms) {
+    snip::ComPtr<IMMDeviceEnumerator> all;
+    snip::ComPtr<IMMDevice> speakers;
+    snip::ComPtr<IAudioMeterInformation> meter;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&all))) ||
+        FAILED(all->GetDefaultAudioEndpoint(eRender, eConsole, &speakers)) ||
+        FAILED(speakers->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(meter.GetAddressOf())))) {
+        return std::nullopt;
+    }
+    float most = 0;
+    for (const Time end = snip::now() + std::chrono::milliseconds(ms); snip::now() < end; sleepFor(5)) {
+        float now = 0;
+        if (SUCCEEDED(meter->GetPeakValue(&now))) {
+            most = std::max(most, now);
+        }
+    }
+    return most;
+}
+
+void letTheAppPlay(bool plays) {
+    snip::writeNumber(HKEY_CURRENT_USER, OurSettings, L"Sound", plays ? 1 : 0);
+    sleepFor(500);  // the app hears of that by itself
+}
+
+void playsASound(const Journey& journey) {
+    const auto before = loudest(1000);
+    journey.take({300, 300, 760, 560});
+    const auto silent = loudest(1500);
+    letTheAppPlay(true);
+    journey.take({320, 320, 780, 580});
+    const auto loud = loudest(1500);
+    letTheAppPlay(false);
+    if (!before || !silent || !loud) {
+        say("        there are no speakers, so nothing can be told\n");
+        return;
+    }
+    say("        before %.3f, with the sound off %.3f, with it on %.3f\n", *before, *silent, *loud);
+    if (*before > 0.001f) {
+        say("        something else plays, so nothing can be told\n");
+        return;
+    }
+    expect(*silent < 0.001f && *loud > 0.001f, "a snip plays Windows' sound, and none if that is turned off");
+}
+
 int act(const fs::path& folder, const fs::path& program, const std::set<std::size_t>& wanted) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
         return 2;
@@ -350,7 +464,10 @@ int act(const fs::path& folder, const fs::path& program, const std::set<std::siz
                                       {"Pasted as a file", pastesAsAFile},
                                       {"A quick series into a folder", savesASeries},
                                       {"A pin", pinsOne},
-                                      {"A GIF", recordsAGif}};
+                                      {"A GIF", recordsAGif},
+                                      {"How the card moves", movesTheCard},
+                                      {"The sound", playsASound}};
+        letTheAppPlay(false);  // somebody may sleep next door
         for (std::size_t i = 0; i < steps.size(); ++i) {
             const auto& [name, step] = steps[i];
             if (!wanted.empty() && !wanted.contains(i + 1)) {

@@ -2,6 +2,8 @@
 
 #include "text/Text.h"
 #include "theme/Look.h"
+#include "ui/PictureWindow.h"
+#include "ui/Sample.h"
 #include "win/Bitmap.h"
 #include "win/ClickThrough.h"
 #include "win/Clock.h"
@@ -158,7 +160,8 @@ void PreviewWindow::setPicture(std::shared_ptr<const Image> picture) {
         return;
     }
     const auto same = D2D1::RectU(0, 0, picture_->width(), picture_->height());
-    if (bitmap_ && FAILED(bitmap_->CopyFromMemory(&same, picture_->pixels().data(), static_cast<UINT32>(picture_->stride())))) {
+    // All pictures of a GIF are alike in whether anything can be seen through them.
+    if (bitmap_ && (!isWhole_ || FAILED(bitmap_->CopyFromMemory(&same, picture_->pixels().data(), static_cast<UINT32>(picture_->stride()))))) {
         bitmap_.Reset();
     }
     const RECT place{layout().picture.left, layout().picture.top, layout().picture.right, layout().picture.bottom};
@@ -188,7 +191,7 @@ void PreviewWindow::hide() {
     if (isLeaving()) {
         return;
     }
-    if (!stay_.isVisible()) {
+    if (!stay_.isVisible() || isComingUp()) {
         goAtOnce();
         return;
     }
@@ -218,13 +221,16 @@ void PreviewWindow::go(const motion::Path& offset) {
 }
 
 void PreviewWindow::redrawn() {
+    if (isComingUp() && --redrawsToWait_ == 0) {
+        comeIn();
+    }
     if (way_) {
         slide();
     }
     if (strips_) {
         fadeStrips();
     }
-    if (!way_ && !strips_) {
+    if (!way_ && !strips_ && !isComingUp()) {
         eachRedraw_.stop();
     }
 }
@@ -326,7 +332,7 @@ void PreviewWindow::setAside(bool aside) {
     }
     if (!aside) {
         sway_.end();
-    } else if (look_.animations && wasVisible && !way_) {  // or it was only just on its way in, and nobody has seen it
+    } else if (look_.animations && wasVisible && !way_ && !isComingUp()) {  // or it was only just on its way in
         sway_.leave(drawn());
     }
     refresh();
@@ -338,8 +344,13 @@ void PreviewWindow::setAway(bool away) {
 }
 
 void PreviewWindow::keepClearOf(const Rect& other) {
-    if (std::exchange(keepClearOf_, other) != other && stay_.isOpen()) {
-        layOut();
+    if (std::exchange(keepClearOf_, other) == other || !stay_.isOpen()) {
+        return;
+    }
+    const Rect before = place_;
+    const bool wasOpen = isOpen_;
+    layOut();
+    if (place_ != before || isOpen_ != wasOpen) {  // it hears of each step of that window, and mostly nothing changes here
         refresh();
     }
 }
@@ -430,7 +441,8 @@ void PreviewWindow::setTips() {
 void PreviewWindow::refresh() {
     if (stay_.isVisible()) {
         // It goes above everything only as it comes up. Later it would cover a menu that is open over it.
-        const bool comesUp = !IsWindowVisible(window_);
+        const bool isHidden = !IsWindowVisible(window_);
+        const bool comesUp = isHidden || isComingUp();
         const bool isAway = !comesUp && (way_ || GetCapture() == window_);  // from its place, and stays there for now
         // It can be on another screen from now on, so one that slides is asked how far it has come, and not where it is.
         const int right = !isAway ? 0 : way_ ? static_cast<int>(std::lround(way_->at(snip::now()))) : offset();
@@ -439,27 +451,37 @@ void PreviewWindow::refresh() {
         }
         cut(right);  // if it comes up, all of it has to be drawn
         if (comesUp) {
-            SetLayeredWindowAttributes(window_, 0, 0, LWA_ALPHA);  // until it is where it begins
+            SetLayeredWindowAttributes(window_, 0, 0, LWA_ALPHA);
         }
-        // Drawn before it shows, so nothing old is ever seen.
+        // Drawn before it shows. Windows may still put its last picture on the screen once more, so nobody sees it
+        // until that is over.
         SetWindowPos(window_, HWND_TOPMOST, place_.left + right, place_.top, place_.width(),
-                     place_.height(), SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
+                     place_.height(), SWP_NOACTIVATE | SWP_NOREDRAW | (isHidden ? 0U : SWP_NOZORDER));
         drawAgain();
-        if (comesUp) {
+        if (isHidden) {
             ShowWindow(window_, SW_SHOWNOACTIVATE);
         }
         UpdateWindow(window_);
         if (comesUp) {
-            go(motion::card::Comes.times(edge_ - place_.left));
-            SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
+            halt();
+            moveTo(look_.animations ? edge_ - place_.left : 0);
+            redrawsToWait_ = UntilSeen;
+            eachRedraw_.start();
         }
         sway_.moveTo(place_.moved(offset(), 0));
     } else if (!isLeaving() && !sway_.isLeaving()) {
         halt();
         endFade();
+        redrawsToWait_ = 0;
         ShowWindow(window_, SW_HIDE);
     }
     setTimer();
+}
+
+void PreviewWindow::comeIn() {
+    redrawsToWait_ = 0;
+    go(motion::card::Comes.times(edge_ - place_.left));
+    SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
 }
 
 void PreviewWindow::setTimer() {
@@ -532,11 +554,9 @@ bool PreviewWindow::draw(HDC device) {
         }
         require(target_->BindDC(device, &area), "BindDC");
         if (!bitmap_ && picture_) {
-            const auto size = D2D1::SizeU(picture_->width(), picture_->height());
-            // Seen through parts of a freeform snip show the card behind them.
-            const auto kind = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-            require(target_->CreateBitmap(size, picture_->pixels().data(), static_cast<UINT32>(picture_->stride()), kind, &bitmap_),
-                    "CreateBitmap");
+            // Around a freeform snip the card shows.
+            isWhole_ = picture_->isOpaque();
+            bitmap_ = isWhole_ ? toBitmap(*target_.Get(), *picture_) : toBitmap(*target_.Get(), multipliedByAlpha(*picture_));
         }
         target_->BeginDraw();
         const Canvas canvas(*target_.Get(), fonts_);
@@ -695,6 +715,9 @@ bool PreviewWindow::wasAlreadyThere(Point at) const {
 void PreviewWindow::pointerPressed(Point at) {
     at = setPointedAt(true, at);
     SetCapture(window_);
+    if (isComingUp()) {
+        comeIn();
+    }
     halt();  // what is under the pointer stays there until it is let go
     pressedAt_ = offset();
     isMeant_ = !wasAlreadyThere(at);

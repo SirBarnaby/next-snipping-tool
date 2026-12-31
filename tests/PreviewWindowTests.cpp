@@ -78,6 +78,15 @@ struct Tested {
         window.show(std::move(card), std::move(shown), snipped);
         point();
     }
+    // Until something of it is to be seen, which nobody could press before
+    void arrive() {
+        CHECK(test::waitFor(
+            [&] {
+                BYTE alpha = 0;
+                return GetLayeredWindowAttributes(window.window(), nullptr, &alpha, nullptr) && alpha == 255;
+            },
+            test::handleMessages));
+    }
     static Point middle(const Rect& rect) { return {(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2}; }
 
     // On the desktop, where the card is now.
@@ -335,6 +344,7 @@ void followsAndSpringsBack() {
     window.show(seriesCard(), picture(), Snipped);
     const auto left = [&] { return tested.onDesktop({0, 0}).x; };
     const LONG home = left();
+    tested.arrive();
     tested.setMoving(true);
     const Point on = Tested::middle(window.layout().picture);
     tested.send(WM_LBUTTONDOWN, on);
@@ -456,6 +466,38 @@ void isDrawnAtOnce() {
     }
 }
 
+// A freeform snip has nothing around its line. There the card shows, and no black.
+void showsTheCardAroundAFreeformSnip() {
+    Tested tested;
+    const auto shaped = [](std::uint32_t color) {
+        Image image = *plain(color, 364, 200);
+        for (std::uint32_t y = 0; y < image.height(); ++y) {
+            std::ranges::fill(image.row(y).subspan(std::size_t{182} * Image::BytesPerPixel), std::byte{0});
+        }
+        return std::make_shared<const Image>(std::move(image));
+    };
+    for (const bool likeWindows : {false, true}) {
+        WindowsLook look;
+        look.animations = false;
+        look.windows.surface = look::rgb(0xF2F2F2);
+        tested.window.setLook(look, likeWindows);
+        const auto isRight = [&](std::uint32_t color) {
+            const Rect place = tested.window.layout().picture;
+            const Image card = test::drawnIn(tested.window.window());
+            const int y = (place.top + place.bottom) / 2;
+            return (test::pixelOf(card, place.left + place.width() / 4, y) & 0xFFFFFF) == color &&
+                   (test::pixelOf(card, place.right - place.width() / 4, y) & 0xFFFFFF) == 0xF2F2F2;
+        };
+        tested.window.show(seriesCard(), shaped(0xFF3060A0), Snipped);
+        CHECK(isRight(0x3060A0));
+        tested.window.setPicture(shaped(0xFF20A040));  // the next one of the same size
+        UpdateWindow(tested.window.window());
+        CHECK(isRight(0x20A040));
+        tested.point();
+        CHECK(isRight(0x20A040));
+    }
+}
+
 // On a black desktop nobody could see otherwise where the card ends, or what its buttons are.
 void hasAnEdge() {
     Tested tested;
@@ -508,10 +550,11 @@ void slidesInAndOut() {
     GetMonitorInfoW(MonitorFromWindow(window.window(), MONITOR_DEFAULTTOPRIMARY), &about);
     const int edge = about.rcWork.right;
 
-    // From the edge of the screen to its place, and it is solid all the way
+    // From the edge of the screen to its place, and it is solid all the way. Nothing of it shows before Windows has
+    // its picture for certain, or that could still be the one from before.
     window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
     const int width = window.layout().size.width;
-    CHECK(IsWindowVisible(window.window()) && left() > edge - width / 2 && alpha() == 255);
+    CHECK(IsWindowVisible(window.window()) && left() == edge && alpha() == 0);
     int before = left();
     int steps = 0;
     const auto isThere = [&] {
@@ -519,7 +562,7 @@ void slidesInAndOut() {
         if (now > before || shown() != std::clamp(edge - now, 0, width)) {
             std::printf("it is at %d after %d, and %d of %d show up to %d\n", now, before, shown(), width, edge);
         }
-        CHECK(now <= before && shown() == std::clamp(edge - now, 0, width));
+        CHECK(now <= before && shown() == std::clamp(edge - now, 0, width) && alpha() == (now < edge || steps > 0 ? 255 : alpha()));
         steps += now < before ? 1 : 0;
         before = now;
         return now == edge - width - look::scaled(look::preview::FromScreenEdge, GetDpiForWindow(window.window()));
@@ -550,7 +593,7 @@ void slidesInAndOut() {
     // The next one comes in like the first, also in the middle of that, and what was cut off is drawn.
     for (int i = 0; i < 2; ++i) {
         window.show(seriesCard(), plain(0xFF802060, 300, 200), Snipped);
-        CHECK(IsWindowVisible(window.window()) && left() > usual && alpha() == 255);
+        CHECK(IsWindowVisible(window.window()) && left() == edge && alpha() == 0);
         CHECK((GetWindowLongPtrW(window.window(), GWL_EXSTYLE) & WS_EX_TRANSPARENT) == 0);
         CHECK(test::waitFor([&] { return left() == usual; }, test::handleMessages) && colorNow() == 0x802060);
         window.hide();
@@ -590,7 +633,8 @@ void slidesInAndOut() {
     window.setSnipping(false);
     tested.setMoving(false);
     window.show(seriesCard(), plain(0xFF20A040, 300, 200), Snipped);
-    CHECK(left() == usual && shown() == width);
+    CHECK(left() == usual && shown() == width && alpha() == 0);  // it only waits until its picture is there
+    CHECK(test::waitFor([&] { return alpha() == 255; }, test::handleMessages) && left() == usual && shown() == width);
     window.hide();
     CHECK(!IsWindowVisible(window.window()));
 }
@@ -641,7 +685,7 @@ void swaysWhenPressed() {
     CHECK(!window.isVisible() && window.sway().isLeaving());
     CHECK(test::waitFor([&] { return !window.sway().isShown(); }, test::handleMessages) && !IsWindowVisible(window.window()));
     window.setAside(false);
-    CHECK(IsWindowVisible(window.window()) && alpha() == 255);
+    CHECK(IsWindowVisible(window.window()) && test::waitFor([&] { return alpha() == 255; }, test::handleMessages));
 
     // Nothing of it is left over when a snip begins or another one comes.
     window.setAside(true);
@@ -721,6 +765,7 @@ void staysBelowWhatOpensOverIt() {
     window.setPicture(plain(0xFF803020, 100, 100));
     CHECK(isCovered());
     // Nor does its picture come up over that while it is pressed.
+    tested.arrive();
     tested.setMoving(true);
     tested.point();
     tested.send(WM_LBUTTONDOWN, Tested::middle(window.layout().picture));
@@ -761,6 +806,17 @@ void keepsClearOfTheRecordingBar() {
     CHECK(place().bottom < bar.top);
     tested.window.keepClearOf({});
     CHECK(place() == usual);
+
+    // The bar is dragged somewhere else while the card comes up, which doesn't hold it back.
+    tested.window.setSnipping(true);
+    tested.window.setSnipping(false);
+    BYTE alpha = 0;
+    for (int i = 0; i < 100 && alpha != 255; ++i) {
+        tested.window.keepClearOf({10 + i, 10, 200 + i, 50});
+        handleMessages(10ms);
+        GetLayeredWindowAttributes(tested.window.window(), nullptr, &alpha, nullptr);
+    }
+    CHECK(alpha == 255 && place() == usual);
 }
 
 void showsAGif() {
@@ -904,6 +960,7 @@ void fadesItsStrips() {
     Tested tested;
     PreviewWindow& window = tested.window;
     window.show(seriesCard(), plain(0xFFC0C0C0, 364, 220), Snipped);
+    tested.arrive();
     tested.setMoving(true);
     const int middle = window.layout().size.width / 2;
     const auto light = [&] { return static_cast<int>(test::pixelOf(test::drawnIn(window.window()), middle, 2) & 0xFF); };
@@ -993,8 +1050,7 @@ void saysHowQuickTheFirstIs() {
 
 void saysHowQuickItIs() {
     Tested tested;
-    Image large(1920, 1080);
-    const auto screen = std::make_shared<const Image>(std::move(large));
+    const auto screen = plain(0xFF404040, 1920, 1080);
     std::vector<double> times;
     for (int i = 0; i < 20; ++i) {
         const auto start = std::chrono::steady_clock::now();
@@ -1012,6 +1068,7 @@ int main() {
     saysHowQuickTheFirstIs();
     tellsNarratorWhatThereIs();
     isDrawnAtOnce();
+    showsTheCardAroundAFreeformSnip();
     hasAnEdge();
     opensUnderThePointer();
     fadesItsStrips();

@@ -86,7 +86,8 @@ void StillFace::setPicture(std::shared_ptr<const Image> picture) {
 
 void StillFace::bringPicture() {
     if (!bitmap_ || bitmapRound_ != painter_.round()) {
-        bitmap_ = toBitmap(painter_.target(), picture_->isOpaque() ? *picture_ : multipliedByAlpha(*picture_));
+        ID2D1RenderTarget& target = painter_.target();
+        bitmap_ = picture_->isOpaque() ? toBitmap(target, *picture_) : toBitmap(target, multipliedByAlpha(*picture_));
         bitmapRound_ = painter_.round();
     }
 }
@@ -173,7 +174,11 @@ void PlayingFace::bringPicture() {
     if (picture_->whole() != Rect{0, 0, layers_->pin.picture.width, layers_->pin.picture.height}) {
         isOpaque_ = picture_->isOpaque();  // all pictures of a GIF are alike in that
     }
-    layers_->all.drawWhole(layers_->pin.picture, isOpaque_ ? *picture_ : multipliedByAlpha(*picture_), isOpaque_);
+    if (isOpaque_) {  // many times a second, so without a copy
+        layers_->all.drawWhole(layers_->pin.picture, *picture_, true);
+    } else {
+        layers_->all.drawWhole(layers_->pin.picture, multipliedByAlpha(*picture_), false);
+    }
 }
 
 void PlayingFace::place() {

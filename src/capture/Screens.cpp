@@ -29,7 +29,9 @@ std::vector<Screens::One> Screens::look() {
                    isSameChip(each.screen, screen) && works(each.device);
         });
         if (same != all_.end()) {
-            next.push_back(*same);
+            One one = *same;
+            one.screen.redraw = screen.redraw;  // all that can change without a new capture
+            next.push_back(std::move(one));
             continue;
         }
         One one{.screen = screen, .device = {}, .capture = nullptr};

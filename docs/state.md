@@ -23,6 +23,11 @@ New in 1.2.0:
 - The card gives way where it is pressed, by the angles and the times of Windows' own notification, and after a click it leaves like that one. Windows' own always turns as if its upper left was pressed. A swipe that wasn't far enough glides back, and a card that is swiped stays under a real mouse, which it didn't before. Every button goes back a little while it is held down, also the cross and the one that plays. A small picture of the snip hangs on the pointer while it is dragged out, and a freeform one keeps its shape there and in the menu of recent snips.
 - A snip that was just moved can go back to its old folder at once, also if the new one is slow to answer.
 
+After 1.2.0:
+
+- The card comes up two redraws later, once Windows has its new picture for certain. On another screen a strip of the last snip could be on it before.
+- Around a freeform snip the card shows, where it was black.
+
 ## Waits for the real screen
 
 The PC has to be unlocked with nobody using it, and not under load for anything that is timed.
