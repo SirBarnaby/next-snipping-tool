@@ -410,7 +410,9 @@ void writesOnThePicture() {
     CHECK(editor.until([&] { return save.IsEnabled(); }));
     editor.type(L"TextSize", Setting::TextSize, L"40");  // it goes on meanwhile
     CHECK(editor.window.picture().layer().isWriting());
-    editor.window.picture().focus();  // the box has lost the keys, and they do nothing else meanwhile
+    // With F6 or a right click the picture gets the keys and not the box, and they do nothing else meanwhile.
+    const auto picture = part<xaml::Controls::Border>(editor.content(), L"PicturePlace").Child().as<xaml::Controls::Control>();
+    CHECK(editor.until([&] { return picture.Focus(xaml::FocusState::Programmatic) && picture.FocusState() != xaml::FocusState::Unfocused; }));
     for (const VirtualKey each : {VirtualKey::Delete, VirtualKey::Right, VirtualKey::Enter}) {
         CHECK(editor.window.press(each, false, false));
     }
