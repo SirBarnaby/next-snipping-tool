@@ -355,6 +355,7 @@ int runApp(const StartOrder& order, const Setup& setup) {
                                     .editor = ownPath(),
                                     .editorWords = std::move(editorWords),
                                     .later = [&app](std::function<void()> work) { app->later(std::move(work)); },
+                                    .screenOf = [&screens](const Rect& area) { return sourceAt(area, screens); },
                                     .apart = setup.places.apart,
                                     .isTest = setup.places.isTest},
         recorderEvents([&app]() -> App& { return *app; }));

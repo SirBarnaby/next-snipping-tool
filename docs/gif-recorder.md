@@ -89,6 +89,10 @@ The app has one `Recordings`, on its main thread. It keeps the recordings by num
 | `finishAll`, `finishWithin` | Exit, and when Windows ends |
 | `rescue` | The watchdog, on a thread of its own |
 
+| The app is asked | For |
+|---|---|
+| `screenOf` | The screen that all of an area is on, when the person drags the recorded area there. If there is none, everything stays where it was and the recording goes on |
+
 | The app hears | What it means |
 |---|---|
 | `stopped`, then `finished` or `failed` | It is over, with a picture for the card and the reason; then the file is ready, or there is none |
