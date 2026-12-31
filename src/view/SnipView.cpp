@@ -532,11 +532,12 @@ void SnipView::start(Purpose purpose) {
             }
         }
     }
+    owesClosed_ = false;
     doors_.open(true);
     doors_.hears(true);
 }
 
-void SnipView::hide(End end) {
+void SnipView::hide(End end, bool snipComes) {
     if (!open_) {
         return;
     }
@@ -561,7 +562,12 @@ void SnipView::hide(End end) {
     panelDue_.reset();
     noteUntil_.reset();
     doors_.hears(false);
-    doors_.open(false);
+    // Whoever hears that it is closed shows the card again, and with the snip from before on it that would be
+    // wrong for a moment.
+    owesClosed_ = snipComes || !pending_.empty();
+    if (!owesClosed_) {
+        doors_.open(false);
+    }
     // With the keys still held the next snip can come at any moment.
     if (isPrepared_) {
         prepare();
@@ -633,7 +639,7 @@ void SnipView::finish() {
     if (isRecording && !area.empty()) {
         doors_.recordingComes();
     }
-    hide(area.empty() || isByHand ? End::Usual : isFullScreen ? End::WholeScreen : End::Area);
+    hide(area.empty() || isByHand ? End::Usual : isFullScreen ? End::WholeScreen : End::Area, !area.empty() && !isRecording);
     if (area.empty()) {
         return;
     }
@@ -663,6 +669,9 @@ void SnipView::deliver() {
             continue;
         }
         each = pending_.erase(each);
+    }
+    if (pending_.empty() && std::exchange(owesClosed_, false)) {
+        doors_.open(false);
     }
 }
 
