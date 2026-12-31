@@ -197,6 +197,7 @@ private:
         std::wstring unchangedFile;
         std::vector<std::wstring> versions;  // all of our copies there have been
         SavedFile saved;
+        std::wstring movesTo;      // the folder it was sent to, until its file is there
         Rect place;                // where on the desktop it was snipped
         bool isByTouch = false;    // so nothing will point at its card
         // Of a GIF one picture. Here as long as a card or a shortcut may want it, see dropPictures().
