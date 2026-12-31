@@ -584,6 +584,25 @@ jobs:
           $app = if ($program -eq 'LooksJourney') { 'probes\Release\SnippingInPictures.exe' } else { 'Release\Snipping.exe' }
           & "build\probes\Release\$program.exe" journey "build\$app"
           exit $LASTEXITCODE
+      # The commit after the word is the one before, whose program takes turns with this one.
+      - name: How long the window for drawing takes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'drawspeed ') }}
+        timeout-minutes: 45
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          git fetch -q origin main
+          git worktree add -q --detach ..\before ($env:PART -split ' ')[1]
+          cmake -S ..\before -B ..\before\build -G "Visual Studio 17 2022" -A x64 | Out-Null
+          cmake --build ..\before\build --config Release --parallel --target Snipping | Select-Object -Last 2
+          $env:SNIP_ONLY = 'How long the window for drawing takes'
+          foreach ($i in 1..2) {
+            "==== before"
+            build\probes\Release\SnipJourney.exe snips ..\before\build\Release\Snipping.exe
+            "==== after"
+            build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
+          }
+          exit 0
       - name: Draw the window for drawing
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'draw' }}
         timeout-minutes: 12
