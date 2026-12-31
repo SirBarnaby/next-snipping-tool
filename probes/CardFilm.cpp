@@ -447,6 +447,9 @@ void changesScreens(const Journey& journey) {
         int most = 0;
         for (std::size_t i = 0; i < before.size(); ++i) {
             const Rect all = old.part;
+            if (msFrom(began, before[i].at) < 0) {
+                continue;  // the picture that an area is chosen on has our own card in it here, unlike in the app itself
+            }
             if (const int count = strangersIn(before[i].picture, old.part, {all.left, all.top, all.right, all.bottom - 1}); count > 0) {
                 wrongThere.push_back(i);
                 most = std::max(most, count);
@@ -455,7 +458,7 @@ void changesScreens(const Journey& journey) {
         std::vector<std::size_t> wrongHere;
         double first = -1;
         for (std::size_t i = 0; i < after.size(); ++i) {
-            if (countOf(after[i].picture, wasRed) > 0) {
+            if (msFrom(began, after[i].at) >= 0 && countOf(after[i].picture, wasRed) > 0) {
                 wrongHere.push_back(i);
             }
             if (first < 0 && countOf(after[i].picture, willBe) > 50) {
@@ -469,6 +472,51 @@ void changesScreens(const Journey& journey) {
         expect(first >= 0 && wrongHere.empty(), "and where the new one comes there is only the new snip");
         keep(journey, name + " old place", before, began, -20, 1200, 3, wrongThere);
         keep(journey, name + " new place", after, began, -20, 600, 12, wrongHere);
+    }
+}
+
+// One snip after the other on one screen, which is what people do all day
+void takesOneAfterTheOther(const Journey& journey) {
+    const auto screens = screensNow();
+    const Rect left = placeOfSheet(screens[0]);
+    const Rect right = left.moved(700, 0);
+    const Sheet red(left, RGB(255, 0, 0));
+    const Sheet blue(right, RGB(0, 0, 255));
+    const Rect work = screens[0].work;
+    const Rect corner{work.right - 420, work.bottom - 340, work.right, work.bottom};
+    openViewOn(journey, screens[0]);
+    drawArea(within(left));
+    letGo();
+    (void)journey.window(L"SnippingPreview", "the preview doesn't come");
+    for (int i = 0; i < 6; ++i) {
+        const bool isBlueNow = i % 2 == 0;
+        sleepFor(i < 4 ? 1500 : 100);
+        openViewOn(journey, screens[0]);
+        drawArea(within(isBlueNow ? right : left));
+        Film film(corner);
+        const Time began = snip::now();
+        letGo();
+        sleepFor(900);
+        const auto shots = film.end();
+        std::vector<std::size_t> wrong;
+        double first = -1;
+        double last = -1;
+        for (std::size_t each = 0; each < shots.size(); ++each) {
+            const double ms = msFrom(began, shots[each].at);
+            if (ms < 0) {
+                continue;
+            }
+            if (countOf(shots[each].picture, isBlueNow ? isRed : isBlue) > 0) {
+                wrong.push_back(each);
+                last = ms;
+            }
+            if (first < 0 && countOf(shots[each].picture, isBlueNow ? isBlue : isRed) > 50) {
+                first = ms;
+            }
+        }
+        say("        the new one is there after %.0f ms; %d pictures have the last snip on the card, until %.0f ms\n", first, static_cast<int>(wrong.size()), last);
+        expect(first >= 0 && wrong.empty(), "the card comes in with the new snip on it, and never with the last one");
+        keep(journey, "same screen " + std::to_string(i), shots, began, 0, 600, 8, wrong);
     }
 }
 
@@ -535,6 +583,20 @@ void hangsOnThePointer(const Journey& journey) {
         // What is left of a drag would lie over everything.
         expect(seenWindow(L"SysDragImage") == nullptr, "and no picture is left on the pointer");
     }
+    // What File Explorer itself has on the pointer over the same paper
+    if (const auto files = journey.reader.all(explorer, UIA_ListItemControlTypeId); !files.empty()) {
+        glideTo({files.front().place.left + 60, middleOf(files.front().place).y});
+        press();
+        glideTo({1300, 500}, 600);
+        lookAround("File Explorer's own over what takes no file");
+        glideTo({placeOf(explorer).left + 600, placeOf(explorer).top + 400}, 600);
+        lookAround("File Explorer's own over File Explorer");
+        tap(VK_ESCAPE);
+        letGo();
+        sleepFor(500);
+    } else {
+        say("        File Explorer names no file\n");
+    }
     PostMessageW(explorer, WM_CLOSE, 0, 0);
     sleepFor(1000);
 }
@@ -561,6 +623,7 @@ int wmain(int argc, wchar_t** argv) {
     return play(argc, argv,
                 {{"A folder", [](const Journey& journey) { journey.saveInto(journey.saved); }},
                  {"At the edge of its screen", staysOnItsScreen},
+                 {"One after the other", takesOneAfterTheOther},
                  {"From one screen to the other", changesScreens},
                  {"On the pointer", hangsOnThePointer}},
                 1);
