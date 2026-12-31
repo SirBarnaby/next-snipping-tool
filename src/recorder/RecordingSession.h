@@ -33,6 +33,8 @@ struct ScreenSource {
     ScreenFollower::ReadPart read;
     std::function<bool()> isLocked;  // the PC
     std::function<bool()> isThere;   // the screen, with the same size and in the same place
+    // The follower gets the picture that shows once more. See ScreenCapture.
+    std::function<void(const capture::Follower& follower)> lookAgain = {};
 };
 // Reads tiles of a part of a picture from the graphics chip, and nothing between them. Throws
 // Recorder::NotShown while the screen shows something that isn't the person's desktop.
@@ -72,8 +74,13 @@ public:
     void cancel(Time pressed);
     void takeBackCancel();
 
+    // From now on it records that area, which has the same size and is all on that screen, or on the one
+    // from before if none is given. Throws std::invalid_argument otherwise.
+    void moveTo(const Rect& area, std::optional<ScreenSource> screen = {});
+    [[nodiscard]] bool isOnItsScreen(const Rect& area) const noexcept { return area.intersected(source_.screen.area) == area; }
+
     // See ScreenFollower.
-    void leaveOutPointerIn(const Rect& where) { follower_->leaveOutPointerIn(where); }
+    void leaveOutPointerIn(const Rect& where);
 
     // See Recorder. The session must stay until this has answered, so whoever calls it and
     // whoever destroys the session need a lock of their own.
@@ -111,13 +118,16 @@ private:
         bool keeps = false;
     };
 
+    [[nodiscard]] std::unique_ptr<ScreenFollower> makeFollower(const Rect& part);
     void watchScreen();
     void leaveScreen() noexcept;
     void hear(NoticeWindow::Notice notice);
     void report(std::function<void()> tell);
     void keepFirst(const Patch& tiles);
 
-    const ScreenSource source_;  // with the screen as it was at the start
+    ScreenSource source_;  // with the screen as it was at the start, or when the area came there
+    Rect area_;
+    Rect withoutPointer_;
     std::shared_ptr<const Events> events_;
     SleepClock sleepClock_;
 

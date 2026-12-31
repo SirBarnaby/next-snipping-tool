@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <stdexcept>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -62,11 +63,13 @@ ScreenSource sourceFrom(const capture::Screens::One& screen) {
             .read = [reader = std::make_shared<capture::PictureReader>(screen.device)](
                         const capture::ScreenPicture& picture, const Rect& part, Patch& tiles) { readTiles(*reader, picture, part, tiles); },
             .isLocked = isPcLocked,
-            .isThere = [there = screen.screen] { return isStillThere(there); }};
+            .isThere = [there = screen.screen] { return isStillThere(there); },
+            .lookAgain = [capture = screen.capture](const capture::Follower& follower) { capture->lookAgain(follower); }};
 }
 
 RecordingSession::RecordingSession(ScreenSource source, const Request& request, Events events)
     : source_(std::move(source)),
+      area_(request.area),
       events_(std::make_shared<const Events>(std::move(events))),
       window_([this](NoticeWindow::Notice notice) { hear(notice); }),
       threads_(gif::EncodingThreads::countFor(std::thread::hardware_concurrency()), [this] { background_.join(); }),
@@ -104,14 +107,19 @@ RecordingSession::RecordingSession(ScreenSource source, const Request& request, 
                    [this](const std::exception_ptr& failure) {
                        report([events = events_, failure] { events->written(failure); });
                    }});
-    follower_ = std::make_unique<ScreenFollower>(
+    follower_ = makeFollower(part);
+    watchScreen();
+}
+
+std::unique_ptr<ScreenFollower> RecordingSession::makeFollower(const Rect& part) {
+    return std::make_unique<ScreenFollower>(
         *recorder_, part, source_.screen.area,
-        [this](const capture::ScreenPicture& picture, const Rect& what, Patch& tiles) {
-            source_.read(picture, what, tiles);
+        // Its own, because a picture of the screen from before may still be being read after a move.
+        [this, read = source_.read](const capture::ScreenPicture& picture, const Rect& what, Patch& tiles) {
+            read(picture, what, tiles);
             keepFirst(tiles);
         },
         source_.isLocked);
-    watchScreen();
 }
 
 RecordingSession::~RecordingSession() {
@@ -127,6 +135,35 @@ void RecordingSession::watchScreen() {
 void RecordingSession::leaveScreen() noexcept {
     following_.reset();
     awake_.reset();
+}
+
+void RecordingSession::moveTo(const Rect& area, std::optional<ScreenSource> screen) {
+    const Rect part = partOfPicture(area, (screen ? *screen : source_).screen.area);
+    if (area.width() != area_.width() || area.height() != area_.height()) {
+        throw std::invalid_argument("The recorded area can't get another size");
+    }
+    area_ = area;
+    if (!screen) {
+        follower_->moveTo(part);
+        if (following_ && source_.lookAgain) {
+            source_.lookAgain(*follower_);
+        }
+        return;
+    }
+    const bool isFollowing = following_ != nullptr;
+    following_.reset();
+    source_ = *std::move(screen);
+    recorder_->setRedraw(source_.screen.redraw);
+    follower_ = makeFollower(part);
+    follower_->leaveOutPointerIn(withoutPointer_);
+    if (isFollowing) {
+        following_ = source_.follow(*follower_);
+    }
+}
+
+void RecordingSession::leaveOutPointerIn(const Rect& where) {
+    withoutPointer_ = where;
+    follower_->leaveOutPointerIn(where);
 }
 
 // While paused nobody follows the screen, so a pause costs nothing, however long it is.

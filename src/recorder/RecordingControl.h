@@ -52,6 +52,7 @@ public:
     [[nodiscard]] std::optional<Shot> look(const Moment& now, std::optional<Time> appeared,
                                            const PointerPlace& pointer);
     [[nodiscard]] Time nextLook(Time now) const { return clock_.nextLook(now); }
+    void setRedraw(Time redraw) noexcept { clock_.setRedraw(redraw); }  // of another screen
 
     // The screen can't be seen, for example behind an admin prompt. That isn't the end: the last
     // picture stays until the next look.

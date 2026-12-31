@@ -92,6 +92,8 @@ public:
     void look(std::optional<Time> appeared, const PointerPlace& pointer, News news);
     [[nodiscard]] Time nextLook(Time now);
     void lose();
+    // From now on the looks are at another screen.
+    void setRedraw(Time redraw);
 
     void pause(Time pressed);
     void resume();

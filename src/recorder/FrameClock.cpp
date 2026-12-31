@@ -13,6 +13,8 @@ constexpr FrameClock::Time SlowRedraw = Hundredths{1};
 FrameClock::FrameClock(Hundredths step, Time redraw, Time now)
     : step_(std::max(step, ShortestDelay)), screenIsSlow_(redraw > SlowRedraw), started_(now) {}
 
+void FrameClock::setRedraw(Time redraw) noexcept { screenIsSlow_ = redraw > SlowRedraw; }
+
 FrameClock::Time FrameClock::nextLook(Time now) const {
     if (now < started_) {
         return started_;

@@ -26,6 +26,9 @@ public:
     // began to show the picture, or nothing if only the pointer moved.
     [[nodiscard]] Hundredths startFrame(Time looked, std::optional<Time> appeared);
 
+    // The recording goes on with another screen.
+    void setRedraw(Time redraw) noexcept;
+
     // Time stands still between the two.
     void pause(Time now);
     void resume(Time now);

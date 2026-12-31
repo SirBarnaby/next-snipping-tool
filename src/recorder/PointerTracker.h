@@ -14,6 +14,7 @@ class PointerTracker {
 public:
     // `area` is in pixels of the screen's picture, as the pointer's corner is.
     explicit PointerTracker(const Rect& area) : area_(area) {}
+    void moveTo(const Rect& area) noexcept { area_ = area; }
 
     // Without a shape if it is hidden or outside the area, so moving it there changes nothing.
     [[nodiscard]] PointerPlace placeOf(const capture::Pointer& pointer);

@@ -103,6 +103,11 @@ void Recorder::lose() {
     decide([&](RecordingControl& control) { control.lose(now_()); });
 }
 
+void Recorder::setRedraw(Time redraw) {
+    const std::scoped_lock lock(mutex_);
+    control_.setRedraw(redraw);
+}
+
 void Recorder::pause(Time pressed) {
     decide([&](RecordingControl& control) { control.pause({.time = pressed, .asleep = now_().asleep}); });
 }

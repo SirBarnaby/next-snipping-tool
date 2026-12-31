@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 
 namespace snip::recorder {
@@ -29,6 +30,8 @@ public:
     ScreenFollower(Recorder& recorder, const Rect& part, const Rect& screen, ReadPart read,
                    std::function<bool()> isLocked);
 
+    // Another part of the same size. What it shows is recorded with the next look, all of it. From any thread.
+    void moveTo(const Rect& part);
     // While the pointer is there on the desktop it isn't recorded, because it is busy with the recorder
     // itself. From any thread.
     void leaveOutPointerIn(const Rect& where);
@@ -38,14 +41,16 @@ public:
     [[nodiscard]] Time nextLook(Time now) noexcept override { return recorder_.nextLook(now); }
 
 private:
-    [[nodiscard]] TileSet changedTiles(std::span<const Rect> changed) const;
+    [[nodiscard]] bool followArea();  // to where it was moved. False if it wasn't
+    [[nodiscard]] TileSet changedTiles(const capture::Frame& frame, bool hasMoved) const;
     [[nodiscard]] bool isLeftOut(const capture::Pointer& pointer);
 
     Recorder& recorder_;
     Rect screen_;
-    Rect part_;
+    Rect part_;  // for the capture's thread, as the pointers are
     PointerTracker pointers_;
     std::mutex mutex_;
+    std::optional<Rect> movedTo_;
     Rect withoutPointer_;  // in pixels of the screen's picture
     std::shared_ptr<const ReadPart> read_;
     std::function<bool()> isLocked_;

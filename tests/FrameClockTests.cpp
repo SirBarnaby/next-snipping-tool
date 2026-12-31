@@ -110,6 +110,17 @@ void doesNotCountPauses() {
     CHECK(clock.lengthAt(201s) == Hundredths{250});
 }
 
+void goesOnWithAnotherScreen() {
+    FrameClock clock(Hundredths{5}, 1ms, 10s);
+    CHECK(clock.startFrame(10s, 10s) == Hundredths{0});
+    CHECK(clock.startFrame(10s + 100ms, 10s + 80ms) == Hundredths{10});
+    clock.setRedraw(1s / 60);
+    CHECK(clock.startFrame(10s + 200ms, 10s + 180ms) == Hundredths{18});
+    CHECK(clock.startFrame(10s + 300ms, Time::max()) == Hundredths{30});  // new only now, see ScreenFollower
+    clock.setRedraw(1ms);
+    CHECK(clock.startFrame(10s + 400ms, 10s + 380ms) == Hundredths{40});
+}
+
 void skipsLooksItMissed() {
     const FrameClock clock(Hundredths{3}, 1s / 60, 10s);
     CHECK(clock.nextLook(10s) == 10s + 30ms);
@@ -132,6 +143,7 @@ int main() {
     neverShowsAFrameTooShort();
     keepsMovementEven();
     doesNotCountPauses();
+    goesOnWithAnotherScreen();
     skipsLooksItMissed();
     lastsAtLeastOneFrame();
     return snip::test::checkResult();

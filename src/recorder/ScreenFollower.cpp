@@ -39,19 +39,33 @@ void ScreenFollower::take(const capture::Frame& frame) noexcept {
         return;
     }
     try {
+        const bool hasMoved = followArea();
         std::optional<Time> appeared;
-        Recorder::News news;
-        if (frame.pictureChanged) {
-            news.tiles = changedTiles(frame.changed);
-        }
+        Recorder::News news{.tiles = changedTiles(frame, hasMoved), .read = {}};
         if (!news.tiles.empty()) {
-            appeared = frame.picture->appeared;
+            // The picture may have been there for long, but not in the recording.
+            appeared = hasMoved ? Time::max() : frame.picture->appeared;
             news.read = [read = read_, part = part_, picture = frame.picture](Patch& tiles) { (*read)(*picture, part, tiles); };
         }
         recorder_.look(appeared, isLeftOut(frame.pointer) ? PointerPlace{} : pointers_.placeOf(frame.pointer), std::move(news));
     } catch (...) {  // no memory
         recorder_.fail(std::current_exception());
     }
+}
+
+void ScreenFollower::moveTo(const Rect& part) {
+    const std::scoped_lock lock(mutex_);
+    movedTo_ = part;
+}
+
+bool ScreenFollower::followArea() {
+    const std::scoped_lock lock(mutex_);
+    const std::optional<Rect> moved = std::exchange(movedTo_, std::nullopt);
+    if (moved) {
+        part_ = *moved;
+        pointers_.moveTo(part_);
+    }
+    return moved.has_value();
 }
 
 void ScreenFollower::leaveOutPointerIn(const Rect& where) {
@@ -66,9 +80,16 @@ bool ScreenFollower::isLeftOut(const capture::Pointer& pointer) {
 }
 
 // In the recorded area.
-TileSet ScreenFollower::changedTiles(std::span<const Rect> changed) const {
-    TileSet tiles({.width = static_cast<std::uint32_t>(part_.width()), .height = static_cast<std::uint32_t>(part_.height())});
-    for (const Rect& each : changed) {
+TileSet ScreenFollower::changedTiles(const capture::Frame& frame, bool hasMoved) const {
+    const TileGrid grid{.width = static_cast<std::uint32_t>(part_.width()), .height = static_cast<std::uint32_t>(part_.height())};
+    if (hasMoved) {
+        return TileSet::all(grid);
+    }
+    if (!frame.pictureChanged) {
+        return {};
+    }
+    TileSet tiles(grid);
+    for (const Rect& each : frame.changed) {
         const Rect inside = each.intersected(part_);
         if (!inside.empty()) {
             tiles.add(asArea(inside.moved(-part_.left, -part_.top)));

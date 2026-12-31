@@ -64,7 +64,7 @@ struct Desk {
                     .written = [this](const std::exception_ptr&) { written.set_value(); }}),
           follower(recorder, partOfPicture(Area, Screen), Screen,
                    [this](const ScreenPicture& picture, const Rect& part, Patch& tiles) {
-                       CHECK(part == Part);
+                       CHECK(part == wanted);
                        ++reads;
                        tiles.fill(plain(40, 30, static_cast<Rgb>((picture.appeared - Start) / 1ms)));
                    },
@@ -91,6 +91,7 @@ struct Desk {
         return std::move(result);
     }
 
+    Rect wanted = Part;
     std::atomic<Time> time = Start;
     std::atomic<int> reads = 0;
     std::atomic<bool> isLocked = false;
@@ -140,6 +141,37 @@ void placesThePointerInTheArea() {
     CHECK(result.clip.frames.size() == 2);
     CHECK(!result.clip.frames.front().pointer.shape);
     CHECK(result.clip.frames.back().pointer.left == 5 && result.clip.frames.back().pointer.top == 8);
+}
+
+// Whatever it shows there counts as new, also if nothing on the screen has changed.
+void goesWithTheAreaWhenThatIsMoved() {
+    const auto shape = std::make_shared<const snip::capture::PointerShape>(snip::capture::PointerShape{
+        .kind = snip::capture::PointerShape::Kind::Color, .width = 4, .height = 4, .stride = 16, .hotspot = {},
+        .bytes = std::vector<std::byte>(64, std::byte{0xFF})});
+    const Pointer pointer{.shape = shape, .corner = {105, 66}, .visible = true};
+    Desk desk;
+    desk.show(0ms, {Whole}, pointer);
+    desk.wanted = {100, 60, 140, 90};
+    desk.follower.moveTo({700, 60, 740, 90});
+    desk.follower.moveTo(desk.wanted);  // before anybody has looked
+    const auto reads = [&desk](int wanted) {
+        for (int i = 0; i < 60000 && desk.reads < wanted; ++i) {
+            std::this_thread::sleep_for(1ms);
+        }
+        return desk.reads.load();
+    };
+    desk.show(100ms, {}, pointer);
+    CHECK(reads(2) == 2);
+    desk.show(200ms, {Part}, pointer);  // where it was
+    CHECK(desk.reads == 2);
+    desk.show(300ms, {desk.wanted}, pointer);
+    CHECK(reads(3) == 3);
+    desk.recorder.stop(Start + 400ms);
+    const Result result = desk.finished();
+    CHECK(result.clip.frames.size() == 3 && !result.ended);
+    CHECK(!result.clip.frames[0].pointer.shape);
+    CHECK(result.clip.frames[1].pointer.shape && result.clip.frames[1].pointer.left == 5 && result.clip.frames[1].pointer.top == 6);
+    CHECK(result.clip.frames[0].delay == Hundredths{10} && result.clip.frames[1].delay == Hundredths{20});
 }
 
 // Its tip counts, not its corner. Outside of that place it is there again.
@@ -296,6 +328,7 @@ int main() {
     movesAreasIntoThePicture();
     readsOnlyWhatConcernsTheArea();
     placesThePointerInTheArea();
+    goesWithTheAreaWhenThatIsMoved();
     leavesThePointerOutWhereItIsBusyWithTheBar();
     recordsAStillScreen();
     endsWithTheScreenItBeganOn();
