@@ -765,8 +765,7 @@ void showLines(const Journey& journey, const std::wstring& name) {
 // Everything that the app says by itself to somebody new, each at its time, and what F1 shows.
 void showHints(const Journey& journey, const std::wstring& name) {
     const Unchanged before;
-    journey.start(snip::EndWord);
-    if (!waitUntil([] { return Link::find(Role::App) == nullptr; }, 20000)) {
+    if (!journey.end()) {
         throw Missing("the app doesn't end");
     }
     journey.start(snip::NewWord);  // as setup starts it

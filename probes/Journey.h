@@ -9,6 +9,7 @@
 #include "files/Png.h"
 #include "link/Link.h"
 #include "win/Clock.h"
+#include "win/Handle.h"
 
 #include <windows.h>
 
@@ -211,6 +212,16 @@ public:
 
     void start(const std::wstring& words = snip::QuietWord) const {
         ShellExecuteW(nullptr, L"open", program_.c_str(), words.c_str(), nullptr, SW_SHOWNORMAL);
+    }
+    // As setup does it, which waits for it too. Until then it would end whatever is started meanwhile.
+    [[nodiscard]] bool end() const {
+        SHELLEXECUTEINFOW order{.cbSize = sizeof order, .fMask = SEE_MASK_NOCLOSEPROCESS, .lpVerb = L"open", .lpFile = program_.c_str(),
+                                .lpParameters = snip::EndWord, .nShow = SW_SHOWNORMAL};
+        if (!ShellExecuteExW(&order)) {
+            return false;
+        }
+        const snip::Handle process(order.hProcess);
+        return WaitForSingleObject(process.get(), 20000) == WAIT_OBJECT_0 && !Link::find(Role::App);
     }
     // As from the menu of File Explorer.
     void saveInto(const fs::path& folder) const {
@@ -447,8 +458,7 @@ inline int play(int argc, wchar_t** argv, const std::vector<Step>& steps, std::s
         }
         expect(Link::find(Role::App) != nullptr, "the program is still there at the end");
         // As setup does it before the program is removed. What comes after this starts afresh.
-        journey.start(snip::EndWord);
-        expect(waitUntil([] { return Link::find(Role::App) == nullptr; }, 20000), "it ends when setup asks for it");
+        expect(journey.end(), "it ends when setup asks for it");
         sleepFor(1000);
         journey.start(std::wstring(snip::CleanUpWord) + L" " + snip::QuietWord);
         sleepFor(2000);
