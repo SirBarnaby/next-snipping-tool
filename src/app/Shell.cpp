@@ -184,18 +184,18 @@ bool recycle(const std::wstring& path) {
 namespace {
 
 // As with a file from File Explorer, whose own pictures stand above the pointer too. It is no reason to fail.
-void hangOnPointer(IDataObject& data, const Image& small) {
-    const auto width = static_cast<int>(small.width());
-    const auto height = static_cast<int>(small.height());
+void hangOnPointer(IDataObject& data, const Image& shown) {
+    const auto width = static_cast<int>(shown.width());
+    const auto height = static_cast<int>(shown.height());
     ComPtr<IDragSourceHelper2> helper;
-    if (small.empty() || FAILED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&helper)))) {
+    if (shown.empty() || FAILED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&helper)))) {
         return;
     }
     Bitmap bitmap(width, height);
     if (!bitmap.handle) {
         return;
     }
-    const Image picture = multipliedByAlpha(small);
+    const Image picture = multipliedByAlpha(shown);
     std::memcpy(bitmap.pixels, picture.pixels().data(), picture.pixels().size());
     (void)helper->SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT);  // "Copy to Documents" beside it
     SHDRAGIMAGE how{.sizeDragImage = {width, height}, .ptOffset = {width / 2, height}, .hbmpDragImage = bitmap.handle.get(), .crColorKey = CLR_NONE};
@@ -206,12 +206,12 @@ void hangOnPointer(IDataObject& data, const Image& small) {
 
 }  // namespace
 
-void dragOut(const std::wstring& path, const Image& small) {
+void dragOut(const std::wstring& path, const Image& shown) {
     ComPtr<IShellItem> file;
     ComPtr<IDataObject> data;
     require(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&file)), "the file to drag");
     require(file->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data)), "the file to drag");
-    hangOnPointer(*data.Get(), small);
+    hangOnPointer(*data.Get(), shown);
     DWORD effect = 0;
     // Only ever a copy, because the clipboard still names this file.
     (void)SHDoDragDrop(nullptr, data.Get(), nullptr, DROPEFFECT_COPY, &effect);

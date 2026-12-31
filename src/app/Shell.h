@@ -33,9 +33,9 @@ void openFolder(const std::wstring& path);
 // Into the Recycle Bin. Where there is none, as on a network drive, Windows asks first. False if
 // the file is still there.
 [[nodiscard]] bool recycle(const std::wstring& path);
-// The button of the mouse is held down. Whatever it is dropped on gets a copy of the file, and `small` hangs on
+// The button of the mouse is held down. Whatever it is dropped on gets a copy of the file, and `shown` hangs on
 // the pointer until then, if there is one.
-void dragOut(const std::wstring& path, const Image& small);
+void dragOut(const std::wstring& path, const Image& shown);
 
 // Where copied snips are kept for a day, and what isn't saved yet.
 [[nodiscard]] std::wstring ownFolder();
