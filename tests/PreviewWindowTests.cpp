@@ -405,6 +405,41 @@ void goesWhenItsTimeIsUp() {
     CHECK(GetTickCount64() - start >= seconds * 1000ull);  // at least as long as Windows' own
 }
 
+// After a press Windows can say that the pointer has gone while it rests on the card, and then it says nothing more.
+void staysOpenWhileThePointerRestsOnIt() {
+    Tested tested(100ms);
+    PreviewWindow& window = tested.window;
+    window.show(seriesCard(), picture(), Snipped);
+    tested.point();
+    const Point middle = Tested::middle(window.layout().buttons[2].place);
+    tested.pointer = tested.onDesktop(middle);
+    tested.click(middle);
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    handleMessages(300ms);
+    CHECK(window.layout().buttons.size() == 4);
+
+    // It really goes, and nobody but the card itself can find out. Its time runs from then on.
+    tested.pointer = {-10000, -10000};
+    CHECK(test::waitFor([&] { return window.layout().buttons.empty(); }, test::handleMessages, 5000));
+    ULONG seconds = 0;
+    SystemParametersInfoW(SPI_GETMESSAGEDURATION, 0, &seconds, 0);
+    if (seconds <= 10) {
+        tested.heard.clear();
+        CHECK(test::waitFor([&] { return !tested.heard.empty(); }, test::handleMessages) && (tested.heard == std::vector<std::wstring>{L"closed"}));
+    }
+
+    // It is taken away with the pointer on it, and nothing is left over from that when it is back.
+    window.show(seriesCard(), picture(), Snipped);
+    tested.point();
+    tested.pointer = tested.onDesktop(middle);
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    window.setSnipping(true);
+    handleMessages(300ms);
+    window.setSnipping(false);
+    CHECK(window.layout().buttons.empty());
+}
+
 void tellsNarratorWhatThereIs() {
     Tested tested;
     tested.show(seriesCard(), std::make_shared<const Image>(300, 200), Snipped);
@@ -1085,6 +1120,7 @@ int main() {
     tellsClicksSwipesAndDrags();
     followsAndSpringsBack();
     goesWhenItsTimeIsUp();
+    staysOpenWhileThePointerRestsOnIt();
     saysHowQuickItIs();
     return test::checkResult();
 }

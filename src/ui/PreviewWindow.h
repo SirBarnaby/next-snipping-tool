@@ -125,6 +125,8 @@ private:
     void pointerPressed(Point at);
     void pointerReleased(Point at);
     void waitUntilLeft();  // to hear of it when the pointer goes
+    void pointerGone();    // as Windows says, which isn't always so
+    [[nodiscard]] bool isPointerHere() const;
     void noteWhereThePointerIs();
     [[nodiscard]] bool wasAlreadyThere(Point at) const;
 
