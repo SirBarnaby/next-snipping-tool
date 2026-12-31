@@ -142,7 +142,7 @@ private:
     bool isPointedAt_ = false;
     bool isHeld_ = false;
     std::wstring gifName_;  // empty for a snip
-    bool standsStill_ = false;  // and can be played
+    bool standsStill_ = false;  // a GIF that can be played
     unsigned dpi_ = 96;
     std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;

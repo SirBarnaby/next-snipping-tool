@@ -149,13 +149,14 @@ void filmCard(const std::filesystem::path& folder) {
               {"down", 700, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }},
               {"up", 1200, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
     }
-    const auto upperLeft = [&](Image snip) {
+    const auto showAt = [&](Image snip, double right, double down) {
         glideTo(away);
         const Rect seen = card.show(std::move(snip));
         const Rect picture = card.picture();
         sleepFor(300);
-        return Point{seen.left + picture.left + picture.width() / 4, seen.top + picture.top + picture.height() / 4};
+        return Point{seen.left + picture.left + static_cast<int>(picture.width() * right), seen.top + picture.top + static_cast<int>(picture.height() * down)};
     };
+    const auto upperLeft = [&](Image snip) { return showAt(std::move(snip), 0.25, 0.25); };
     const Point tapped = upperLeft(checkers(364, 220, 26));
     film(folder, "card tap", part,
          {{"pointer comes", 500, [&] { moveTo(tapped); }}, {"down", 20, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }}, {"up", 1200, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
@@ -165,10 +166,14 @@ void filmCard(const std::filesystem::path& folder) {
           {"down", 400, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }},
           {"to the right", 300, [&] { glideTo({pushed.x + 60, pushed.y}, 400); }},
           {"up", 700, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
-    // As it looks with a real snip on it
-    const Point page = upperLeft(snip::ui::samplePage(960, 600));
-    film(folder, "page", part,
-         {{"pointer comes", 500, [&] { moveTo(page); }}, {"down", 250, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }}, {"up", 1200, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
+    // As it looks with a real snip on it, and on a desktop
+    const PaperWindow desktop(part, RGB(0x0B, 0x4A, 0x8A));
+    for (const Place& place : {Place{"page upper left", 0.2, 0.3}, Place{"page lower right", 0.85, 0.65}, Place{"page middle", 0.5, 0.5}}) {
+        const Point at = showAt(snip::ui::samplePage(960, 600), place.right, place.down);
+        say(std::format("{} at {},{}", place.name, at.x - part.left, at.y - part.top));
+        film(folder, place.name, part,
+             {{"pointer comes", 500, [&] { moveTo(at); }}, {"down", 300, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }}, {"up", 1200, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
+    }
     // What hangs on the pointer while it is dragged out. It is let go where nothing takes it.
     const Point dragged = upperLeft(snip::ui::samplePage(960, 600));
     const PaperWindow under({work.left + 300, work.top + 100, work.left + 700, work.top + 400});
@@ -178,7 +183,15 @@ void filmCard(const std::filesystem::path& folder) {
                sendMouse(MOUSEEVENTF_LEFTDOWN);
            }},
           {"away", 700, [&] { glideTo({work.left + 500, work.top + 250}, 700); }},
-          {"on", 500, [&] { glideTo({work.left + 540, work.top + 270}, 200); }},
+          {"on", 500, [&] {
+               glideTo({work.left + 540, work.top + 270}, 200);
+               for (HWND each = nullptr; (each = FindWindowExW(nullptr, each, L"SysDragImage", nullptr)) != nullptr;) {
+                   RECT there{};
+                   GetWindowRect(each, &there);
+                   say(std::format("  what hangs there: {},{} {}x{}, {}", there.left, there.top, there.right - there.left, there.bottom - there.top,
+                                   IsWindowVisible(each) ? "to be seen" : "hidden"));
+               }
+           }},
           {"up", 700, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
 }
 

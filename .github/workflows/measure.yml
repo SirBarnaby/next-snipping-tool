@@ -25,10 +25,12 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Test
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
-          ctest --test-dir build -C Release --output-on-failure -V -R "PreviewLayout|SnipViewTests|CardSway|Motion|SwayWindow|ScreenLayers|PreviewWindow|AppParts|AppTests"
-          exit $LASTEXITCODE
+          ctest --test-dir build -C Release --output-on-failure -V -R "PreviewLayout|SnipViewTests|CardSway|Motion|SwayWindow|ScreenLayers|PreviewWindow|AppParts|^AppTests"
+          $first = $LASTEXITCODE
+          ctest --test-dir build -C Release --output-on-failure -R "^PreviewWindowTests|^SwayWindowTests" --repeat until-fail:4
+          exit $first + $LASTEXITCODE
 
       - name: Press
         if: ${{ !cancelled() }}
