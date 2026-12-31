@@ -199,6 +199,28 @@ void letsGoBesideTheCard(const Journey& journey) {
     expect(waitUntil([] { return seenWindow(L"SnippingPreview") == nullptr; }, 20000), "the card goes after its time");
 }
 
+// Windows doesn't say when a finger goes, and leaves the pointer where it was.
+void tapsTheCard(const Journey& journey) {
+    journey.take({400, 350, 800, 420});
+    HWND const card = journey.window(L"SnippingPreview", "the preview doesn't come");
+    sleepFor(1000);
+    const auto height = [&] { return placeOf(card).height(); };
+    const int rest = height();
+    Journey::pointAtTheCard();
+    const auto pin = needed(journey.reader.find(card, UIA_ButtonControlTypeId, L"Pin"), "there is no Pin");
+    glideTo({600, 600});
+    waitUntil([&] { return height() == rest; }, 2000);
+
+    expect(tapWithAFinger(middleOf(pin.place)), "Windows plays a finger");
+    expect(waitUntil([] { return seenWindow(L"SnippingPin") != nullptr; }, 2000), "a finger on Pin pins the snip");
+    sleepFor(500);
+    expect(height() > rest, "the buttons stay for the next tap");
+    if (HWND const pinned = seenWindow(L"SnippingPin")) {
+        PostMessageW(pinned, WM_CLOSE, 0, 0);
+    }
+    expect(waitUntil([] { return seenWindow(L"SnippingPreview") == nullptr; }, 20000), "and the card goes after its time, although nothing else was touched");
+}
+
 void dragsOutOfThePreview(const Journey& journey) {
     ShellExecuteW(nullptr, L"open", journey.elsewhere.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     HWND const explorer = journey.window(L"CabinetWClass", "File Explorer doesn't open", 20000);
@@ -824,6 +846,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"What is there after Esc", letsGoAtOnce},
                  {"A pin", pinsOne},
                  {"A button of the card, let go beside it", letsGoBesideTheCard},
+                 {"A finger on the card", tapsTheCard},
                  {"From the preview into File Explorer", dragsOutOfThePreview},
                  {"One of the recent snips", bringsOneBack},
                  {"The same area, and a color", pressesItsKeys},

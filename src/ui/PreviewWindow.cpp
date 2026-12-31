@@ -10,7 +10,6 @@
 #include "win/Dpi.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
-#include "win/PointerOn.h"
 
 #include <dwmapi.h>
 #include <windowsx.h>
@@ -654,8 +653,10 @@ Rect PreviewWindow::placeOf(Card::Button button) const {
 void PreviewWindow::pointerMoved(Point at) {
     at = setPointedAt(true, at);
     KillTimer(window_, TimeUp);
-    KillTimer(window_, LookForPointer);
     waitUntilLeft();
+    if (isInFrontAt(pointer().at)) {
+        SetTimer(window_, LookForPointer, LookEvery, nullptr);
+    }
     if (look_.animations) {
         sway_.getReady();
     }
@@ -695,36 +696,49 @@ void PreviewWindow::waitUntilLeft() {
     }
 }
 
-// After a press Windows can say this while the mouse rests on the card, as long as it hasn't moved there. Then nobody
-// says so again when it really goes, so this looks for itself until it has gone or moves on the card.
+// Windows says so at once when the mouse goes, but not always. After a press it can say it while the mouse rests on
+// the card, and then not again when that really goes. Of a finger or a pen it says nothing. So this also looks for
+// itself, until the pointer has gone.
 void PreviewWindow::pointerGone() {
-    if (isPointerHere()) {
+    const auto [at, isLeftBehind] = pointer();
+    const bool isHere = isInFrontAt(at);
+    if (isHere) {
         SetTimer(window_, LookForPointer, LookEvery, nullptr);
-        return;
+        if (!isLeftBehind) {
+            return;
+        }
+    } else {
+        KillTimer(window_, LookForPointer);
     }
-    KillTimer(window_, LookForPointer);
-    pointed_ = {};
-    drawAgain();
-    (void)setPointedAt(false);
+    if (pointed_.button) {
+        pointed_ = {};
+        drawAgain();
+    }
+    if (isHere) {
+        // Nothing holds the card any more, but its buttons stay for the next tap.
+        stay_.setPointedAt(now(), isHeld_);
+    } else {
+        (void)setPointedAt(false);
+    }
     setTimer();
 }
 
-bool PreviewWindow::isPointerHere() const {
+PointerPlace PreviewWindow::pointer() const {
+    return options_.pointer ? options_.pointer() : findPointer();
+}
+
+bool PreviewWindow::isInFrontAt(POINT at) const {
     if (!options_.pointer) {
-        return isPointerOn(window_);
+        return snip::isInFrontAt(window_, at);
     }
     const Point corner = onDesktop({0, 0});
-    return stay_.isVisible() && Rect{0, 0, place_.width(), place_.height()}.moved(corner.x, corner.y).contains(options_.pointer());
+    return stay_.isVisible() && Rect{0, 0, place_.width(), place_.height()}.moved(corner.x, corner.y).contains({at.x, at.y});
 }
 
 void PreviewWindow::noteWhereThePointerIs() {
     cameUp_ = now();
-    POINT at{};
-    if (options_.pointer) {
-        pointerThen_ = options_.pointer();
-    } else if (GetCursorPos(&at)) {
-        pointerThen_ = {at.x, at.y};
-    }
+    const POINT at = pointer().at;
+    pointerThen_ = {at.x, at.y};
 }
 
 // Whether a press there can be the second of two that were meant for what was there before.
@@ -807,7 +821,13 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_ERASEBKGND: return 1;
         case WM_PAINT: paint(); return 0;
-        case WM_MOUSEMOVE: pointerMoved(at); return 0;
+        case WM_MOUSEMOVE:
+            // Windows also says this when only a window has moved, and again and again while one moves. Where a finger
+            // or a pen has left the pointer, that would hold the card for good.
+            if (isFromTouch(GetMessageExtraInfo()) || !pointer().isLeftBehind) {
+                pointerMoved(at);
+            }
+            return 0;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK: pointerPressed(at); return 0;
         case WM_LBUTTONUP: pointerReleased(at); return 0;
