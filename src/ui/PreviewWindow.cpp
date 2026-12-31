@@ -2,6 +2,7 @@
 
 #include "text/Text.h"
 #include "theme/Look.h"
+#include "ui/PictureWindow.h"
 #include "win/Bitmap.h"
 #include "win/ClickThrough.h"
 #include "win/Clock.h"
@@ -188,7 +189,7 @@ void PreviewWindow::hide() {
     if (isLeaving()) {
         return;
     }
-    if (!stay_.isVisible()) {
+    if (!stay_.isVisible() || isComingUp()) {
         goAtOnce();
         return;
     }
@@ -218,13 +219,16 @@ void PreviewWindow::go(const motion::Path& offset) {
 }
 
 void PreviewWindow::redrawn() {
+    if (isComingUp() && --redrawsToWait_ == 0) {
+        comeIn();
+    }
     if (way_) {
         slide();
     }
     if (strips_) {
         fadeStrips();
     }
-    if (!way_ && !strips_) {
+    if (!way_ && !strips_ && !isComingUp()) {
         eachRedraw_.stop();
     }
 }
@@ -326,7 +330,7 @@ void PreviewWindow::setAside(bool aside) {
     }
     if (!aside) {
         sway_.end();
-    } else if (look_.animations && wasVisible && !way_) {  // or it was only just on its way in, and nobody has seen it
+    } else if (look_.animations && wasVisible && !way_ && !isComingUp()) {  // or it was only just on its way in
         sway_.leave(drawn());
     }
     refresh();
@@ -430,7 +434,8 @@ void PreviewWindow::setTips() {
 void PreviewWindow::refresh() {
     if (stay_.isVisible()) {
         // It goes above everything only as it comes up. Later it would cover a menu that is open over it.
-        const bool comesUp = !IsWindowVisible(window_);
+        const bool isHidden = !IsWindowVisible(window_);
+        const bool comesUp = isHidden || isComingUp();
         const bool isAway = !comesUp && (way_ || GetCapture() == window_);  // from its place, and stays there for now
         // It can be on another screen from now on, so one that slides is asked how far it has come, and not where it is.
         const int right = !isAway ? 0 : way_ ? static_cast<int>(std::lround(way_->at(snip::now()))) : offset();
@@ -439,27 +444,37 @@ void PreviewWindow::refresh() {
         }
         cut(right);  // if it comes up, all of it has to be drawn
         if (comesUp) {
-            SetLayeredWindowAttributes(window_, 0, 0, LWA_ALPHA);  // until it is where it begins
+            SetLayeredWindowAttributes(window_, 0, 0, LWA_ALPHA);
         }
-        // Drawn before it shows, so nothing old is ever seen.
+        // Drawn before it shows. Windows may still put its last picture on the screen once more, so nobody sees it
+        // until that is over.
         SetWindowPos(window_, HWND_TOPMOST, place_.left + right, place_.top, place_.width(),
-                     place_.height(), SWP_NOACTIVATE | SWP_NOREDRAW | (comesUp ? 0U : SWP_NOZORDER));
+                     place_.height(), SWP_NOACTIVATE | SWP_NOREDRAW | (isHidden ? 0U : SWP_NOZORDER));
         drawAgain();
-        if (comesUp) {
+        if (isHidden) {
             ShowWindow(window_, SW_SHOWNOACTIVATE);
         }
         UpdateWindow(window_);
         if (comesUp) {
-            go(motion::card::Comes.times(edge_ - place_.left));
-            SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
+            halt();
+            moveTo(look_.animations ? edge_ - place_.left : 0);
+            redrawsToWait_ = UntilSeen;
+            eachRedraw_.start();
         }
         sway_.moveTo(place_.moved(offset(), 0));
     } else if (!isLeaving() && !sway_.isLeaving()) {
         halt();
         endFade();
+        redrawsToWait_ = 0;
         ShowWindow(window_, SW_HIDE);
     }
     setTimer();
+}
+
+void PreviewWindow::comeIn() {
+    redrawsToWait_ = 0;
+    go(motion::card::Comes.times(edge_ - place_.left));
+    SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
 }
 
 void PreviewWindow::setTimer() {
@@ -695,6 +710,9 @@ bool PreviewWindow::wasAlreadyThere(Point at) const {
 void PreviewWindow::pointerPressed(Point at) {
     at = setPointedAt(true, at);
     SetCapture(window_);
+    if (isComingUp()) {
+        comeIn();
+    }
     halt();  // what is under the pointer stays there until it is let go
     pressedAt_ = offset();
     isMeant_ = !wasAlreadyThere(at);

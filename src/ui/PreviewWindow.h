@@ -94,6 +94,8 @@ private:
     void tellNarrator();
     void setTips();
     void refresh();   // shows, hides and sets the timer as stay_ says
+    void comeIn();    // once Windows has its picture for certain
+    [[nodiscard]] bool isComingUp() const noexcept { return redrawsToWait_ > 0; }  // and nothing of it is to be seen yet
     void setTimer();  // no more than that
     void drawAgain(const RECT* place = nullptr);  // soon, and only that part of it if given
     void paint();
@@ -160,6 +162,7 @@ private:
     PreviewStay stay_;
     std::optional<motion::Moving> way_;  // in, out or back to its place, in pixels to the right of that
     Redraws eachRedraw_;  // while anything moves
+    int redrawsToWait_ = 0;  // until what was drawn as it came up is on the screen, and not what it showed before
     SwayWindow sway_;
     Pointed pointed_;
     std::optional<PreviewPress> press_;
