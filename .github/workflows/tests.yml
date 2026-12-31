@@ -148,11 +148,11 @@ jobs:
           [Keys]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [Keys]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
           $msi = Start-Process msiexec.exe -ArgumentList "/x `"$setup`" /qn" -PassThru -Wait
           "removed: $($msi.ExitCode)"
-      - name: Over version 1.1.0, as a person who has it
+      - name: Over version 1.2.0, as a person who has it
         timeout-minutes: 20
         run: |
           $ErrorActionPreference = 'Continue'
-          git worktree add -q --detach ..\first 8170d1e1384d436ae7ef51e3de5ec660fc8148d7
+          git worktree add -q --detach ..\first 39524fe7c6d2f7760440ed8fc91ccb52ecc8b23a
           cmake -S ..\first -B ..\first\build -G "Visual Studio 17 2022" -A x64 | Out-Null
           cmake --build ..\first\build --config Release --parallel | Select-Object -Last 2
           $old = (Get-ChildItem ..\first\build\Release -Filter *Setup.msi).FullName
@@ -175,7 +175,7 @@ jobs:
           Setup '/i' $old ''
           Set-ItemProperty HKCU:\Software\Snipping PinOnEveryDesktop 0 -Type DWord
           Start-Sleep 1
-          Say '1.1.0, with a setting changed'
+          Say '1.2.0, with a setting changed'
           Setup '/i' $new ''
           Say 'after the update by a double click'
           Setup '/i' $old '/qn'
