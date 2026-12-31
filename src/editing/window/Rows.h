@@ -25,7 +25,10 @@ public:
     void showProblem(const std::wstring& words, const PictureRoom& picture) const;
 
     void leaveOut(const wchar_t* row, std::span<const wchar_t* const> leastFirst) const;
-    void fitOptions(const ToolOptions& options);
+    void fitOptions(ToolOptions& options);
+    // The same where a button follows them, MoreOptions, that is only there if there is too little room. With `isOpen`
+    // the rest stands below them, over the picture, and else it is left out. Whether there is too little room.
+    bool foldOptions(ToolOptions& options, bool isOpen);
     // Another size of the text, so what the options needed until now says nothing.
     void forgetHeight() noexcept { optionsFitIn_ = 0; }
 

@@ -1,10 +1,9 @@
 #pragma once
 
-// What the window for drawing is made of, in the language of Windows' own controls. The GIF
-// editor's window is laid out in the same way.
+// What the window for drawing on a snip is made of in Easy mode, in the language of Windows' own controls.
 namespace snip::draw {
 
-inline constexpr wchar_t WindowMarkup[] = LR"(
+inline constexpr wchar_t EasyMarkup[] = LR"(
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Grid.RowDefinitions>
@@ -31,6 +30,7 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
       <AppBarButton x:Name="Copy"><AppBarButton.Icon><FontIcon Glyph="&#xE8C8;"/></AppBarButton.Icon></AppBarButton>
       <AppBarButton x:Name="Save"><AppBarButton.Icon><FontIcon Glyph="&#xE74E;"/></AppBarButton.Icon></AppBarButton>
       <AppBarButton x:Name="SaveAs"><AppBarButton.Icon><FontIcon Glyph="&#xE792;"/></AppBarButton.Icon></AppBarButton>
+      <AppBarButton x:Name="More" LabelPosition="Collapsed" Width="48"><AppBarButton.Icon><FontIcon Glyph="&#xE712;"/></AppBarButton.Icon></AppBarButton>
     </CommandBar>
   </Grid>
 
@@ -65,18 +65,15 @@ inline constexpr wchar_t WindowMarkup[] = LR"(
     <ScrollViewer x:Name="Room" ZoomMode="Enabled" MinZoomFactor="0.1" MaxZoomFactor="8" IsTabStop="True" UseSystemFocusVisuals="False"
                   HorizontalScrollMode="Auto" VerticalScrollMode="Auto"
                   HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-      <Grid x:Name="Shown" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <Border x:Name="Edge" HorizontalAlignment="Center" VerticalAlignment="Center"><Grid x:Name="Shown">
         <Canvas x:Name="Sheet" HorizontalAlignment="Left" VerticalAlignment="Top">
-          <Canvas x:Name="Beside"/>
           <Canvas x:Name="Paper">
             <Image x:Name="Picture" Stretch="Fill"/>
             <InkCanvas x:Name="Ink"/>
-            <Canvas x:Name="Making" ManipulationMode="None"/>
           </Canvas>
-          <Canvas x:Name="Marks"/>
           <Canvas x:Name="CropFrame" Visibility="Collapsed" Background="Transparent" ManipulationMode="None"/>
         </Canvas>
-      </Grid>
+      </Grid></Border>
     </ScrollViewer>
   </Grid>
 </Grid>)";

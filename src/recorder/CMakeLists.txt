@@ -17,7 +17,6 @@ add_library(snip_recorder STATIC
   Recorder.cpp
   RecordingControl.cpp
   RecordingPipeline.cpp
-  Resizer.cpp
   TileLists.cpp
   Tiles.cpp
   Tone.cpp

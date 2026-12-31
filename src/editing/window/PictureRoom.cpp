@@ -21,7 +21,6 @@ using winrt::Windows::Foundation::Rect;
 using winrt::Windows::System::VirtualKey;
 using winrt::Windows::System::VirtualKeyModifiers;
 
-constexpr double Around = 16;  // the picture, see Markup.h
 constexpr double WheelStep = 48;  // for one click of the wheel
 // How far from an edge it can still be taken hold of. A finger isn't as exact as a mouse.
 constexpr int MouseReach = 10;
@@ -85,7 +84,8 @@ PictureRoom::PictureRoom(const xaml::FrameworkElement& window, Model& model, Doo
              {.changed = [this] { doors_.typed(); },
               .ended = [this] { doors_.later([this] { endWriting(); focus(); }); },
               .left = [this] { whole_.Focus(xaml::FocusState::Pointer); }}),
-      cropFrame_(part<xaml::Controls::Canvas>(window, L"CropFrame")) {
+      cropFrame_(part<xaml::Controls::Canvas>(window, L"CropFrame")),
+      around_(room_.Margin().Left) {
     whole_ = putIntoControl(part<xaml::Controls::Border>(window, L"PicturePlace"));
     // The keys are for what is in the picture from the start. Before this moment nothing can take the focus.
     whole_.Loaded([this](const auto&, const auto&) { focus(); });
@@ -129,17 +129,23 @@ void PictureRoom::bindPointer() {
         }
     });
     whole_.ContextRequested([this](const auto&, const xaml::Input::ContextRequestedEventArgs& request) {
-        Point at{static_cast<float>(ground_.ActualWidth() / 2), static_cast<float>(ground_.ActualHeight() / 2)};  // with a key
-        const bool isPointer = request.TryGetPosition(ground_, at);
+        Point at{};
+        const bool isPointer = request.TryGetPosition(room_, at);
         request.Handled(true);
-        if (!isBusy()) {
-            endWriting();
-            if (isPointer) {
-                chooseUnder(ground_.TransformToVisual(room_).TransformPoint(at));
-            }
-            doors_.menu(ground_.TransformToVisual(nullptr).TransformPoint(at));
-        }
+        openMenu(isPointer ? std::optional(at) : std::nullopt);
     });
+}
+
+void PictureRoom::openMenu(std::optional<Point> at) {
+    if (isBusy()) {
+        return;
+    }
+    endWriting();
+    if (at) {
+        chooseUnder(*at);
+    }
+    const Point middle{static_cast<float>(room_.ActualWidth() / 2), static_cast<float>(room_.ActualHeight() / 2)};
+    doors_.menu(room_.TransformToVisual(nullptr).TransformPoint(at.value_or(middle)));
 }
 
 // The line around it is for people who go through the window with the keyboard. Nobody else needs it.
@@ -163,6 +169,14 @@ void PictureRoom::fit(look::Color accent) {
     place_.reset();
     refresh();
     doors_.looked();
+}
+
+// The room gets another size then, and with it the picture.
+void PictureRoom::setAround(double around) {
+    if (around != around_) {
+        around_ = around;
+        room_.Margin({around, around, around, around});
+    }
 }
 
 void PictureRoom::show(const Zoom& zoom) {
@@ -239,7 +253,7 @@ void PictureRoom::take(std::shared_ptr<const Image> picture) {
 void PictureRoom::draw() {
     const bool isRight = shown_->width() == place_->made().width && shown_->height() == place_->made().height;
     const std::uint32_t times = isRight ? place_->times() : 1;
-    const PicturePlace::Part inView = place_->inView(Around);
+    const PicturePlace::Part inView = place_->inView(around_);
     const Drawn now{.picture = shown_, .part = times > 1 ? inView.area : Area{}, .times = times};
     if (now != drawn_) {
         drawn_ = now;
@@ -389,7 +403,11 @@ void PictureRoom::press(const PointerEvent& pointer) {
         }
         return;
     }
-    if (model_.isMarking()) {
+    if (isForTool(pointer)) {
+        if (useTool(at, pointer)) {
+            hold(pointer);
+        }
+    } else if (model_.isMarking()) {
         pressMarks(pointer);
     } else {
         pressTool(at, pointer);

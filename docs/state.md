@@ -1,6 +1,6 @@
 # State on 31 December 2026
 
-"The Next Snipping Tool" is out, and this is version 1.3.0. `.\Build.ps1` builds it and runs 105 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+"The Next Snipping Tool" is out, and this is version 1.3.0. `.\Build.ps1` builds it and runs 110 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -31,6 +31,12 @@ New in 1.3.0:
 - The card comes up two redraws later, once Windows has its new picture for certain. On another screen a strip of the last snip could be on it before.
 - Around a freeform snip the card shows, where it was black.
 - The buttons of the card stay while the mouse rests on it after a click. They could fade until it moved again.
+
+New since then, for the next version:
+
+- The window for drawing on a snip has two modes. Easy is like the app for snips that comes with Windows. Pro has every tool of the GIF editor in rows at the top, with the exact place and size of each mark, a border, turning and a menu for the right button. Changing between them keeps what is drawn and can be undone.
+- Whoever had arrow, box, text and blur begins in Pro after the update, and anyone new in Easy. The choice is in the window and in Settings, General.
+- A snip can be pinned from that window as it looks there.
 
 ## Waits for the real screen
 

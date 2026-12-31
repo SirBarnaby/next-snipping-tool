@@ -33,14 +33,6 @@ std::optional<Shape::Kind> shapeOf(Tool tool) noexcept {
     }
 }
 
-Pen penOf(Tool tool, int width) noexcept {
-    const auto wide = static_cast<float>(width);
-    if (tool == Tool::Highlighter) {
-        return {.kind = Pen::Kind::Highlighter, .isSquare = true, .width = std::max(1.0f, wide / 3), .height = wide, .ignoresPressure = true};
-    }
-    return {.width = wide, .height = wide};
-}
-
 // Without the empty lines and spaces that nobody sees.
 std::wstring trimmed(std::wstring_view words) {
     std::wstring text(words);
@@ -82,6 +74,14 @@ Tool toolOf(const Mark& mark) noexcept {
         }
     }
     return std::holds_alternative<Words>(mark.what) ? Tool::Words : Tool::Step;
+}
+
+Pen penOf(Tool tool, int width) noexcept {
+    const auto wide = static_cast<float>(width);
+    if (tool == Tool::Highlighter) {
+        return {.kind = Pen::Kind::Highlighter, .isSquare = true, .width = std::max(1.0f, wide / 3), .height = wide, .ignoresPressure = true};
+    }
+    return {.width = wide, .height = wide};
 }
 
 Mark restyled(Mark mark, const Style& style) {

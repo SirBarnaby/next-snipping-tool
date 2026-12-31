@@ -1,5 +1,6 @@
 #include "recorder/editor/EditorModel.h"
 
+#include "editing/Sizes.h"
 #include "recorder/gif/GifFormat.h"
 #include "text/Text.h"
 
@@ -458,10 +459,10 @@ std::optional<std::int32_t> EditorModel::value(Setting setting) const {
         case Setting::Brightness: return colors.brightness;
         case Setting::Contrast: return colors.contrast;
         case Setting::Saturation: return colors.saturation;
-        case Setting::CropLeft: return number(cropFrame_.left);
-        case Setting::CropTop: return number(cropFrame_.top);
-        case Setting::CropWidth: return number(cropFrame_.width());
-        case Setting::CropHeight: return number(cropFrame_.height());
+        case Setting::CropLeft:
+        case Setting::CropTop:
+        case Setting::CropWidth:
+        case Setting::CropHeight: return editing::cropValue(cropFrame_, setting);
         case Setting::Brush: return brush_;
         case Setting::Color: return number(color_);
         case Setting::KeptPicture: break;
@@ -472,7 +473,7 @@ std::optional<std::int32_t> EditorModel::value(Setting setting) const {
 
 Limits EditorModel::limits(Setting setting) const {
     const Area& crop = clip().view.crop;
-    const Area whole = clip().store->area();
+    const PictureStore& store = *clip().store;
     switch (setting) {
         case Setting::Delay: return {ShortestDelay.count(), gif::LongestDelay.count()};
         case Setting::Rate: return {1, number(Clip::MostPerSecond)};
@@ -489,10 +490,10 @@ Limits EditorModel::limits(Setting setting) const {
         case Setting::Brightness:
         case Setting::Contrast:
         case Setting::Saturation: return {-ColorChoice::MostTone, ColorChoice::MostTone};
-        case Setting::CropLeft: return {0, number(whole.right - cropFrame_.width())};
-        case Setting::CropTop: return {0, number(whole.bottom - cropFrame_.height())};
-        case Setting::CropWidth: return {1, number(whole.right - cropFrame_.left)};
-        case Setting::CropHeight: return {1, number(whole.bottom - cropFrame_.top)};
+        case Setting::CropLeft:
+        case Setting::CropTop:
+        case Setting::CropWidth:
+        case Setting::CropHeight: return editing::cropLimits(cropFrame_, {.width = store.width(), .height = store.height()}, setting);
         case Setting::Brush: return BrushLimits;
         case Setting::KeptPicture: break;
         default: return editing::MarkLooks::limits(setting);
@@ -556,11 +557,13 @@ void EditorModel::set(Setting setting, std::int32_t wanted) {
             break;
         case Setting::Width:
         case Setting::Height:
-        case Setting::Scale: setInView(setting, next); break;
+        case Setting::Scale:
+            adjust(setting, [&](Clip& clip, Choice&) { editing::setSize(clip.view, setting, next, keepsShape_); });
+            break;
         case Setting::CropLeft:
         case Setting::CropTop:
         case Setting::CropWidth:
-        case Setting::CropHeight: setCrop(setting, next); break;
+        case Setting::CropHeight: cropFrame_ = editing::cropWith(cropFrame_, setting, next); break;
         case Setting::Brush: brush_ = next; break;
         case Setting::Color: color_ = positive; break;
         case Setting::KeptPicture: keptPicture_ = static_cast<KeptPicture>(next); break;
@@ -572,20 +575,6 @@ void EditorModel::nudge(Setting setting, std::int32_t by) {
     // Those that differ all become what the frame that shows is, or the first mark, and then a little more or less.
     const std::int32_t first = setting == Setting::Delay ? clip().frames[choice_.current].delay.count() : limits(setting).least;
     set(setting, value(setting).value_or(first) + by);
-}
-
-void EditorModel::setInView(Setting setting, std::int32_t next) {
-    const auto size = static_cast<std::uint32_t>(next);
-    adjust(setting, [&](Clip& clip, Choice&) {
-        View& view = clip.view;
-        if (setting == Setting::Scale) {
-            view.scaleTo(size);
-        } else if (keepsShape_) {
-            view.fitTo(setting == Setting::Width ? Extent{.width = size, .height = 0} : Extent{.width = 0, .height = size});
-        } else {
-            view.resize({.width = setting == Setting::Width ? size : view.width(), .height = setting == Setting::Height ? size : view.height()});
-        }
-    });
 }
 
 void EditorModel::setColors(Setting setting, std::int32_t next) {
@@ -604,18 +593,6 @@ void EditorModel::setColors(Setting setting, std::int32_t next) {
             default: break;
         }
     });
-}
-
-void EditorModel::setCrop(Setting setting, std::int32_t next) {
-    const auto place = static_cast<std::uint32_t>(next);
-    Area& frame = cropFrame_;
-    switch (setting) {
-        case Setting::CropLeft: frame = {.left = place, .top = frame.top, .right = place + frame.width(), .bottom = frame.bottom}; break;
-        case Setting::CropTop: frame = {.left = frame.left, .top = place, .right = frame.right, .bottom = place + frame.height()}; break;
-        case Setting::CropWidth: frame.right = frame.left + place; break;
-        case Setting::CropHeight: frame.bottom = frame.top + place; break;
-        default: break;
-    }
 }
 
 // ---- Tools ----

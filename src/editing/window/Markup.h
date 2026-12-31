@@ -32,6 +32,8 @@ struct SettingPart {
     const wchar_t* name = nullptr;
     SettingKind kind{};
     int width = 0;  // of its box or list. 0 if it takes all the room
+    bool hasUnit = false;    // says after the number that it is in pixels
+    int mostOnSlider = 0;    // if its box can go further
 };
 
 // How wide the box of a setting is.
@@ -71,7 +73,10 @@ extern const std::wstring Line;  // between two groups of a bar
 [[nodiscard]] std::wstring some(View name, View inside);  // what stands together
 [[nodiscard]] std::wstring labeled(const SettingPart& part);
 [[nodiscard]] std::wstring boxAndSlider(const SettingPart& part);
-[[nodiscard]] std::wstring colorBox(View name);  // see ColorBox
+// Each for a ColorBox. The first has a box to type in, the second the most usual colors in a row, and the third is like a list.
+[[nodiscard]] std::wstring colorBox(View name);
+[[nodiscard]] std::wstring colorRow(View name);
+[[nodiscard]] std::wstring colorList(View name, int width);
 [[nodiscard]] std::wstring zoomOptions();
 [[nodiscard]] std::wstring optionsRow(View groups, View atTheRight = {});
 

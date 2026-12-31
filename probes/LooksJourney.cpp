@@ -320,42 +320,66 @@ void closeMenu() {
     }
 }
 
-// Something of each kind, and takes it back.
+// The menus of Windows' own pens, in Easy mode. A second click on a tool opens them.
+void keepTheMenus(const Journey& journey, HWND window, const std::wstring& name) {
+    const Rect place = placeOf(window);
+    for (const wchar_t* const tool : {L"Highlight", L"Ballpoint pen"}) {  // the next window begins with the last one
+        const auto button = journey.reader.find(window, UIA_CustomControlTypeId, tool, false);
+        if (!button) {
+            throw Missing("one of Windows' pens is missing");
+        }
+        const Point at = middleOf(button->place);
+        clickAt(at);
+        sleepFor(400);
+        clickAt(at);
+        sleepFor(800);
+        keep(journey, std::wstring(L"menu ") + tool + L" " + name, {place.left - 10, place.top - 10, place.right + 10, place.bottom + 230});
+        clickAt({place.right - 60, place.bottom - 50});  // beside the snip
+        sleepFor(400);
+    }
+}
+
+// Something of each kind, in Pro mode, and takes it back.
 void drawAndKeep(const Journey& journey, HWND window, const std::wstring& name) {
     const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
     if (!sheet) {
         throw Missing("the snip isn't in the window for drawing");
     }
+    // It stands in the middle, 480 x 340 pixels large at 100%.
+    const auto zoom = journey.reader.find(window, UIA_ButtonControlTypeId, L"Zoom, ", false);
+    const int percent = zoom ? std::stoi(zoom->name.substr(6)) : 100;
+    const Point middle = middleOf(sheet->place);
     const auto on = [&](int x, int y) {  // in hundredths of the snip
-        return Point{sheet->place.left + x * sheet->place.width() / 100, sheet->place.top + y * sheet->place.height() / 100};
+        return Point{middle.x + (x - 50) * 480 * percent / 10000, middle.y + (y - 50) * 340 * percent / 10000};
     };
     const auto choose = [&](const wchar_t* tool) {
-        const auto button = journey.reader.find(window, UIA_CustomControlTypeId, tool, false);
+        const auto button = journey.reader.find(window, UIA_ButtonControlTypeId, tool);
         if (!button) {
             throw Missing("a tool for drawing is missing");
         }
         clickAt(middleOf(button->place));
         sleepFor(400);
     };
-    drag(on(6, 90), on(40, 70));  // with the pen, which is chosen from the start
+    choose(L"Pen");
+    drag(on(6, 90), on(40, 70));
     choose(L"Arrow");
     drag(on(6, 12), on(36, 24));
     choose(L"Box");
     drag(on(46, 8), on(90, 40));
-    choose(L"Text");
+    choose(L"Add text");
     clickAt(on(8, 42));
     sleepFor(500);
     write(L"Look here");
     tap(VK_ESCAPE);
-    choose(L"Blur");
+    choose(L"Blur part of the picture");
     drag(on(56, 56), on(94, 90));
     sleepFor(700);
     keep(journey, L"drawn " + name, placeOf(window));
     // Ours begin with red and nobody chooses another color here, whatever Windows looks like meanwhile.
     const Image screen = pictureOfTheScreen();
     int red = 0;
-    for (int y = sheet->place.top; y < sheet->place.top + sheet->place.height() / 2; ++y) {
-        for (int x = sheet->place.left; x < sheet->place.right; ++x) {
+    for (int y = on(0, 0).y; y < middle.y; ++y) {
+        for (int x = on(0, 0).x; x < on(100, 0).x; ++x) {
             const std::uint32_t color = pixelOf(screen, x, y);
             red += (color >> 16) > 0xC0 && (color >> 8 & 0xFF) < 0x50 && (color & 0xFF) < 0x50 ? 1 : 0;
         }
@@ -366,17 +390,13 @@ void drawAndKeep(const Journey& journey, HWND window, const std::wstring& name) 
         tapWith({VK_LCONTROL}, 'Z');
         sleepFor(150);
     }
-    // Colors and sizes. A second click on a tool opens them.
+    // What each has in the second row.
     const Rect place = placeOf(window);
-    for (const wchar_t* const tool : {L"Ballpoint pen", L"Highlight", L"Arrow", L"Box", L"Text"}) {
-        choose(tool);
+    for (const wchar_t* const tool : {L"Pen", L"Box", L"Add text", L"Choose"}) {
         choose(tool);
         sleepFor(400);
-        keep(journey, std::wstring(L"menu ") + tool + L" " + name, {place.left - 10, place.top - 10, place.right + 10, place.bottom + 230});
-        clickAt({place.right - 60, place.bottom - 50});  // beside the snip
-        sleepFor(400);
+        keep(journey, std::wstring(L"pro ") + tool + L" " + name, place);
     }
-    choose(L"Ballpoint pen");  // the next window begins with the last one
 }
 
 // Windows says no as long as anyone has a file in there open.
@@ -636,7 +656,10 @@ void showAll(const Journey& journey, const std::wstring& name, const Expected& e
         keep(journey, L"drawing " + name, placeOf(drawing));
         expect(isIn(placeOf(drawing).intersected(workArea()), workArea()) && placeOf(drawing).height() <= workArea().height() + 16,
                "the window for drawing fits on the screen");
+        keepTheMenus(journey, drawing, name);
+        journey.changeMode(drawing, L"Pro mode");
         drawAndKeep(journey, drawing, name);
+        journey.changeMode(drawing, L"Easy mode");  // for the next window too
         close(drawing);
     }
 
@@ -763,8 +786,8 @@ void showLines(const Journey& journey, const std::wstring& name) {
 // of a tool opens. What a person has chosen stays all the same, and so does what they choose there.
 void keepsTheColor(const Journey& journey) {
     enum class Does { Nothing, OpensTheMenu, PassesWithKeys, ChoosesGreen };
-    // Draws an arrow in a new window for drawing, and says which color it has.
-    const auto arrowAfter = [&](Does what, const std::wstring& name) {
+    // Draws a line in a new window for drawing, and says which color it has.
+    const auto lineAfter = [&](Does what, const std::wstring& name) {
         journey.take({300, 300, 900, 700});
         (void)journey.window(L"SnippingPreview", "the preview doesn't come");
         Journey::pointAtTheCard();
@@ -777,15 +800,12 @@ void keepsTheColor(const Journey& journey) {
         HWND const window = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
         sleepFor(2500);
         const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
-        const auto arrow = journey.reader.find(window, UIA_CustomControlTypeId, L"Arrow", false);
         const auto pen = journey.reader.find(window, UIA_CustomControlTypeId, L"Ballpoint pen", false);
-        if (!sheet || !arrow || !pen) {
+        if (!sheet || !pen) {
             throw Missing("the window for drawing isn't complete");
         }
         const Rect place = placeOf(window);
-        const Point button = middleOf(arrow->place);
-        clickAt(button);
-        sleepFor(400);
+        const Point button = middleOf(pen->place);  // which is chosen from the start
         std::uint32_t green = 0;
         if (what != Does::Nothing) {
             clickAt(button);  // opens its menu
@@ -811,11 +831,10 @@ void keepsTheColor(const Journey& journey) {
         sleepFor(700);
         keep(journey, L"color " + name, place);
         const std::uint32_t color = pixelOf(pictureOfTheScreen(), (sheet->place.left + sheet->place.right) / 2, line);
-        say("        %ls: the arrow is %06X", name.c_str(), color);
+        say("        %ls: the line is %06X", name.c_str(), color);
         say(what == Does::ChoosesGreen ? ", and %06X was chosen\n" : "\n", green);
         tapWith({VK_LCONTROL}, 'Z');
         sleepFor(300);
-        clickAt(middleOf(pen->place));  // the next window begins with the last one
         close(window);
         return std::pair(color, green);
     };
@@ -823,19 +842,19 @@ void keepsTheColor(const Journey& journey) {
     const auto inHighContrast = [](const std::function<void()>& what) {
         inLook([] { setHighContrast(true); }, [] { setHighContrast(false); }, what);
     };
-    expect(isRed(arrowAfter(Does::Nothing, L"at first").first), "at first the arrow is red");
-    inHighContrast([&] { expect(isRed(arrowAfter(Does::OpensTheMenu, L"in high contrast").first), "also in high contrast, after its menu was open"); });
-    expect(isRed(arrowAfter(Does::Nothing, L"after high contrast").first), "and after that");
-    inHighContrast([&] { expect(isRed(arrowAfter(Does::PassesWithKeys, L"with the keyboard").first), "also after the keyboard went through the colors"); });
-    expect(isRed(arrowAfter(Does::Nothing, L"after the keyboard").first), "and after that");
+    expect(isRed(lineAfter(Does::Nothing, L"at first").first), "at first the pen is red");
+    inHighContrast([&] { expect(isRed(lineAfter(Does::OpensTheMenu, L"in high contrast").first), "also in high contrast, after its menu was open"); });
+    expect(isRed(lineAfter(Does::Nothing, L"after high contrast").first), "and after that");
+    inHighContrast([&] { expect(isRed(lineAfter(Does::PassesWithKeys, L"with the keyboard").first), "also after the keyboard went through the colors"); });
+    expect(isRed(lineAfter(Does::Nothing, L"after the keyboard").first), "and after that");
     std::uint32_t green = 0;
     inHighContrast([&] {
-        const auto [color, chosen] = arrowAfter(Does::ChoosesGreen, L"green");
+        const auto [color, chosen] = lineAfter(Does::ChoosesGreen, L"green");
         green = chosen;
         expect(!isRed(chosen) && color == chosen, "a color that is chosen in high contrast is the one it draws with");
     });
-    expect(arrowAfter(Does::Nothing, L"after green").first == green, "and that one stays");
-    expect(arrowAfter(Does::OpensTheMenu, L"after green, with the menu").first == green, "also after the usual menu was open");
+    expect(lineAfter(Does::Nothing, L"after green").first == green, "and that one stays");
+    expect(lineAfter(Does::OpensTheMenu, L"after green, with the menu").first == green, "also after the usual menu was open");
 }
 
 }  // namespace

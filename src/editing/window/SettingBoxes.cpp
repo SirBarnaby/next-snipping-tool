@@ -40,9 +40,12 @@ SettingBoxes::SettingBoxes(const xaml::FrameworkElement& content, const controls
             row.box = editing::part<xaml::Controls::TextBox>(content_, name);
             bindBox(part.setting, row.box);
         }
+        if (part.hasUnit) {
+            editing::part<xaml::Controls::TextBlock>(content_, name + L"Unit").Text(text(Text::PixelUnit));
+        }
         if (part.kind == SettingKind::Slider) {
             row.slider = editing::part<xaml::Controls::Slider>(content_, name + L"Slider");
-            bindSlider(part.setting, row.slider);
+            bindSlider(part, row.slider);
         }
         if (part.kind == SettingKind::BoxWithList) {
             editing::part<xaml::Controls::Button>(content_, name + L"List").Click([this, setting = part.setting](const auto&, const auto&) {
@@ -77,11 +80,12 @@ void SettingBoxes::bindBox(Setting setting, const xaml::Controls::TextBox& box) 
     });
 }
 
-void SettingBoxes::bindSlider(Setting setting, const xaml::Controls::Slider& slider) {
+void SettingBoxes::bindSlider(const SettingPart& part, const xaml::Controls::Slider& slider) {
+    const Setting setting = part.setting;
     setName(window_, slider, std::wstring(text(wordsOf(setting).name)));
     const Limits limits = model_.limits(setting);
     slider.Minimum(limits.least);
-    slider.Maximum(limits.most);
+    slider.Maximum(part.mostOnSlider != 0 ? part.mostOnSlider : limits.most);
     slider.LargeChange(10);
     slider.ValueChanged([this, setting](const auto&, const auto& change) {
         if (!isShowing_) {
@@ -220,7 +224,9 @@ void SettingBoxes::fit(int textPercent) {
     for (const wchar_t* const name : parts_.otherRows) {
         fitRow(name);
     }
-    part<xaml::FrameworkElement>(content_, L"Panel").Width(panelWidthFor(textPercent));
+    if (const auto panel = content_.FindName(L"Panel").try_as<xaml::FrameworkElement>()) {
+        panel.Width(panelWidthFor(textPercent));
+    }
 }
 
 double SettingBoxes::panelWidthFor(int textPercent) noexcept {

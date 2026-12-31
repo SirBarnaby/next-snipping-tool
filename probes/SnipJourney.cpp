@@ -22,6 +22,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace probe;
@@ -393,8 +394,68 @@ void closeDrawing() {
     sleepFor(1000);
 }
 
+// What only Windows' own ink could get in the way of, with a pen in hand: the wheel, the right button, and Shift.
+void usesThePen(const Journey& journey, HWND window, const std::function<Point(int, int)>& on) {
+    const auto percent = [&] {
+        const auto button = journey.reader.find(window, UIA_ButtonControlTypeId, L"Zoom, ", false);
+        return button ? button->name : std::wstring{};
+    };
+    glideTo(on(300, 200));
+    key(VK_LCONTROL, true);
+    sendMouse(MOUSEEVENTF_WHEEL, {}, WHEEL_DELTA);
+    sleepFor(400);
+    key(VK_LCONTROL, false);
+    const std::wstring larger = percent();
+    tapWith({VK_LCONTROL}, '1');
+    sleepFor(400);
+    say("        the wheel makes it %ls, and Ctrl+1 %ls\n", larger.c_str(), percent().c_str());
+    expect(larger == L"Zoom, 200%" && percent() == L"Zoom, 100%", "Ctrl and the wheel zoom while a pen is in hand");
+
+    const auto isMenuOpen = [&](int longestMs) { return waitUntil([&] { return inAnyList(journey.reader, window, L"Rotate").has_value(); }, longestMs); };
+    sendMouse(MOUSEEVENTF_RIGHTDOWN);
+    sleepFor(60);
+    sendMouse(MOUSEEVENTF_RIGHTUP);
+    const bool opens = isMenuOpen(4000);
+    sleepFor(400);
+    tap(VK_ESCAPE);
+    sleepFor(600);
+    expect(opens && !isMenuOpen(0), "a right-click opens the menu once, and draws nothing");
+
+    key(VK_LSHIFT, true);
+    drag(on(60, 380), on(260, 372));
+    key(VK_LSHIFT, false);
+    sleepFor(500);
+    const Image screen = pictureOfTheScreen();
+    const Point from = on(80, 380);
+    const Point to = on(240, 380);
+    int straight = 0;
+    for (int x = from.x; x < to.x; ++x) {
+        const std::uint32_t color = pixelOf(screen, x, from.y);
+        straight += (color >> 16) > 0xC0 && (color >> 8 & 0xFF) < 0x50 ? 1 : 0;
+    }
+    expect(straight == to.x - from.x, "with Shift the line is straight");
+    tapWith({VK_LCONTROL}, 'Z');
+    sleepFor(300);
+}
+
+// Whoever wants fewer tools, or all of them, finds that in the window itself. What is drawn stays.
+void changesTheMode(const Journey& journey, HWND window) {
+    for (const auto& [mode, tool, kind] : {std::tuple{L"Easy mode", L"Ballpoint pen", UIA_CustomControlTypeId}, std::tuple{L"Pro mode", L"Arrow", UIA_ButtonControlTypeId}}) {
+        journey.changeMode(window, mode);
+        const bool isThere = journey.reader.find(window, kind, tool, false).has_value();
+        (void)snip::files::writeNew((journey.results / (std::wstring(L"drawing in ") + mode + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
+        say("        %ls\n", mode);
+        expect(isThere, "the menu changes the mode");
+    }
+}
+
 // An arrow, a box, words and a blur, with the mouse and the keyboard. Then what is there is changed, and erased.
 void drawsOnOne(const Journey& journey) {
+    const snip::SettingsStore store(L"Software\\Snipping");
+    const Settings easy = store.load();
+    Settings pro = easy;
+    pro.proDrawing = true;
+    store.save(pro, easy);
     const auto before = journey.filesIn(journey.saved).size();
     journey.take({300, 300, 900, 700});
     if (journey.waitForFiles(before + 1, journey.saved) != before + 1) {
@@ -409,11 +470,13 @@ void drawsOnOne(const Journey& journey) {
     if (!sheet) {
         throw Missing("the snip isn't in the window");
     }
-    const auto on = [&](int x, int y) { return Point{sheet->place.left + x * sheet->place.width() / 600, sheet->place.top + y * sheet->place.height() / 400}; };
+    // It stands in the middle of its place, as large as it is.
+    const Point middle = middleOf(sheet->place);
+    const auto on = [&](int x, int y) { return Point{middle.x - 300 + x, middle.y - 200 + y}; };
     const auto choose = [&](const wchar_t* tool) {
-        const auto button = journey.reader.find(window, UIA_CustomControlTypeId, tool, false);
+        const auto button = journey.reader.find(window, UIA_ButtonControlTypeId, tool);
         if (!button) {
-            for (const auto& each : journey.reader.all(window, UIA_CustomControlTypeId)) {
+            for (const auto& each : journey.reader.all(window, UIA_ButtonControlTypeId)) {
                 say("        there is \"%ls\"\n", each.name.c_str());
             }
             throw Missing("a tool is missing");
@@ -426,8 +489,8 @@ void drawsOnOne(const Journey& journey) {
         const auto found = journey.reader.find(window, UIA_ButtonControlTypeId, button);
         return found && found->isOn;
     };
-    for (const auto& [tool, words] : {std::pair{L"Ballpoint pen", "a line with the pen"}, std::pair{L"Arrow", "an arrow"}, std::pair{L"Blur", "a blur"}}) {
-        if (std::wstring_view(tool) != L"Ballpoint pen") {  // it is chosen from the start, and a second click opens its colors
+    for (const auto& [tool, words] : {std::pair{L"Pen", "a line with the pen"}, std::pair{L"Arrow", "an arrow"}, std::pair{L"Blur part of the picture", "a blur"}}) {
+        if (std::wstring_view(tool) != L"Pen") {  // it is chosen from the start
             choose(tool);
         }
         drag(on(60, 250), on(260, 340));
@@ -444,6 +507,8 @@ void drawsOnOne(const Journey& journey) {
         say("        %s: drawn %d, Ctrl+Z %d, Ctrl+Y %d\n", words, isDrawn, isBack, isAgain);
         expect(isDrawn && isBack && isAgain, "Ctrl+Z and Ctrl+Y right after it");
     }
+    choose(L"Pen");
+    usesThePen(journey, window, on);
     choose(L"Arrow");
     glideTo(on(40, 60));
     sleepFor(200);
@@ -451,13 +516,13 @@ void drawsOnOne(const Journey& journey) {
     drag(on(40, 60), on(200, 60));
     choose(L"Box");
     drag(on(260, 40), on(420, 120));
-    choose(L"Text");
+    choose(L"Add text");
     clickAt(on(60, 200));
     sleepFor(500);
     write(L"Look here");
     sleepFor(300);
     tap(VK_ESCAPE);
-    choose(L"Blur");
+    choose(L"Blur part of the picture");
     drag(on(320, 200), on(560, 330));
     sleepFor(700);
     (void)snip::files::writeNew((journey.results / L"drawing.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
@@ -519,6 +584,7 @@ void drawsOnOne(const Journey& journey) {
     sleepFor(300);
     const auto single = save();
     expect(single && redIn(*single, {50, 170, 230, 230}) == words, "Delete takes the copy, which is chosen");
+    changesTheMode(journey, window);
 
     choose(L"Eraser");
     clickAt(on(90, 200));  // the words
@@ -554,6 +620,7 @@ void drawsOnOne(const Journey& journey) {
     fs::remove(named, error);  // others count what is in this folder
     tapWith({VK_LMENU}, VK_F4);
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "and it closes without a question");
+    store.save(easy, store.load());
 }
 
 // ---- What is ours and lies on the screen isn't in a snip, but a pin is, see pinsOne()

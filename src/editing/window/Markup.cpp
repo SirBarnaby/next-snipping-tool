@@ -226,13 +226,20 @@ Words label(const SettingPart& part, View more) {
            Words(more) + L"/>";
 }
 
+// The number, and after it what it is in.
+Words boxOf(const SettingPart& part) {
+    const Words name = part.name;
+    const Words unit = quiet(name + L"Unit", L" HorizontalAlignment=\"Right\" Margin=\"0,0,6,0\" IsHitTestVisible=\"False\" AutomationProperties.AccessibilityView=\"Raw\"");
+    return L"<TextBox" + named(name) + L" Style=\"{StaticResource Box}\"/>" + (part.hasUnit ? unit : Words{});
+}
+
 Words control(const SettingPart& part, View more) {
     const Words name = part.name;
     const Words width = part.width == 0 ? Words{} : L" Width=\"" + std::to_wstring(part.width) + L"\"";
     if (part.kind == SettingKind::List) {
         return L"<ComboBox" + named(name) + L" Style=\"{StaticResource DenseList}\"" + width + Words(more) + L"/>";
     }
-    Words box = L"<TextBox" + named(name) + L" Style=\"{StaticResource Box}\"/>";
+    Words box = boxOf(part);
     if (part.kind == SettingKind::BoxWithList) {
         // Alt+Down opens the list too, so nobody has to come by here with Tab.
         box += L"<Button" + named(name + L"List") +
@@ -280,8 +287,7 @@ Words labeled(const SettingPart& part) { return label(part) + control(part); }
 // Its box comes first here, since the slider is the less exact of the two.
 Words boxAndSlider(const SettingPart& part) {
     const Words name = part.name;
-    return label(part) + L"<Grid" + named(name + L"Place") + L" Width=\"" + std::to_wstring(part.width) + L"\"><TextBox" + named(name) +
-           L" Style=\"{StaticResource Box}\"/></Grid><Slider" + named(name + L"Slider") + L" Style=\"{StaticResource DenseSlider}\" Width=\"90\"/>";
+    return label(part) + L"<Grid" + named(name + L"Place") + L" Width=\"" + std::to_wstring(part.width) + L"\">" + boxOf(part) + L"</Grid><Slider" + named(name + L"Slider") + L" Style=\"{StaticResource DenseSlider}\" Width=\"90\"/>";
 }
 
 // A line goes through the color if there is none.
@@ -294,17 +300,34 @@ Words colorBox(View name) {
            markupOf({.letter = 0xE70D}, 8) + L"</StackPanel></Button><Grid" + named(of + L"Place") + L" Width=\"74\"><TextBox" + named(of) + L" Style=\"{StaticResource Box}\"/></Grid>";
 }
 
+Words colorRow(View name) {
+    const Words of(name);
+    return bar(L"", named(of + L"Row")) + button(L"Button", of + L"Choice", {.letter = 0xE710}, Shows::Icon);
+}
+
+Words colorList(View name, int width) {
+    const Words of(name);
+    return quiet(of + L"Label", L" AutomationProperties.AccessibilityView=\"Raw\"") + L"<Button" + named(of + L"Choice") +
+           L" Style=\"{StaticResource Flat}\" MinWidth=\"" + std::to_wstring(width) + L"\" MinHeight=\"22\" Padding=\"6,0,4,0\" BorderThickness=\"1\""
+           L" HorizontalContentAlignment=\"Stretch\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseMediumLowBrush}\""
+           L" Background=\"{ThemeResource SystemControlBackgroundAltMediumLowBrush}\"><Grid ColumnSpacing=\"6\">"
+           L"<Grid.ColumnDefinitions><ColumnDefinition Width=\"Auto\"/><ColumnDefinition/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions>"
+           L"<Border" + named(of + L"Shown") + L" Width=\"12\" Height=\"12\" BorderThickness=\"1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseMediumBrush}\"/>"
+           L"<TextBlock" + named(of + L"Words") + L" Grid.Column=\"1\" VerticalAlignment=\"Center\"/><Border Grid.Column=\"2\">" + markupOf({.letter = 0xE70D}, 10) + L"</Border></Grid></Button>";
+}
+
 Words zoomOptions() {
     return some(L"ZoomOptions", button(L"Button", L"ZoomFit", {.letter = 0xE9A6}, Shows::IconAndWords) + button(L"Button", L"ZoomReal", {}, Shows::Words) +
                                     button(L"Button", L"ZoomOut", {.letter = 0xE71F}, Shows::Icon) + button(L"Button", L"ZoomIn", {.letter = 0xE8A3}, Shows::Icon));
 }
 
-// A small window or large text can leave too little room, and then the row scrolls. Where each group stands is up
-// to ToolOptions, since it depends on how many have room beside each other.
+// It can open over the picture, so it lies above that. A small window or large text can leave too little room, and
+// then the row scrolls. Where each group stands is up to ToolOptions, since it depends on how many have room beside
+// each other.
 Words optionsRow(View groups, View atTheRight) {
     const Words rows = L"<RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition/>";
     return L"<Grid" + named(L"OptionsRow") +
-           L" Grid.Row=\"1\" Padding=\"10,0\" BorderThickness=\"0,1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseLowBrush}\""
+           L" Grid.Row=\"1\" Canvas.ZIndex=\"1\" Padding=\"10,0\" BorderThickness=\"0,1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseLowBrush}\""
            L" Background=\"{ThemeResource SystemControlBackgroundChromeMediumLowBrush}\">"
            L"<Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width=\"Auto\"/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions>"
            L"<ScrollViewer" + named(L"OptionsPlace") + L" HorizontalScrollMode=\"Auto\" HorizontalScrollBarVisibility=\"Hidden\" VerticalScrollMode=\"Disabled\""

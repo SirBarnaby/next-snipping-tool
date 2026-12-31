@@ -53,7 +53,7 @@ struct Tested {
         CHECK(life.hear({.what = What::GifCopied, .recording = Snip, .isSnip = true, .saved = {.place = place, .stamp = place.empty() ? 0u : 6u}}));
     }
 
-    Drawing drawing{Rect{0, 0, 100, 100}};
+    Drawing drawing{Extent{.width = 100, .height = 100}};
     std::optional<SaveFailure> cannotWrite;
     bool isThere = true;
     bool hasFolder = false;
@@ -399,6 +399,25 @@ void copies() {
     CHECK(full.askedWith.size() == 1 && full.sent.size() == 2 && full.sent[1].target == L"D:\\Work\\b.png");
 }
 
+void pins() {
+    Tested tested;
+    tested.stroke();
+    tested.life.pin(0ms);
+    CHECK(tested.sent.size() == 1 && tested.sent[0].what == What::PinSnip && tested.sent[0].file == L"new 1.png" && tested.sent[0].target.empty());
+    CHECK(tested.life.isBusy());
+    tested.answer(What::SnipPinned);
+    CHECK(!tested.life.isBusy() && !tested.life.problem() && tested.drawing.isChanged());
+    tested.life.close();
+    CHECK(tested.questions == 1 && tested.ends == 0);  // it goes with its pin, so it isn't saved
+
+    Tested full;
+    full.life.pin(0ms);
+    full.answer(What::SnipNotPinned, SaveFailure::DiskFull, false, true);
+    CHECK(full.life.problem()->what == Trouble::CouldNotPin && full.life.problem()->why == SaveFailure::DiskFull);
+    full.life.pin(0ms);
+    CHECK(!full.life.problem() && full.sent.size() == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -412,5 +431,6 @@ int main() {
     forgetsNoWishWhileTheAppStarts();
     trustsTheAppWithWhatItHas();
     copies();
+    pins();
     return snip::test::checkResult();
 }

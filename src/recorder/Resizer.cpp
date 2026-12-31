@@ -80,6 +80,9 @@ Area Resizer::resize(const Image& from, Image& to, std::uint32_t top, std::uint3
         } else {
             mixRows(from, rows);
             mixColumns(to.row(y));
+            if (keepsAlpha_) {
+                mixAlpha(to.row(y));
+            }
         }
         made = around(made, {.left = 0, .top = y, .right = to.width(), .bottom = y + 1});
     }
@@ -123,6 +126,22 @@ void Resizer::mixColumns(std::span<std::byte> row) const {
         target[1] = static_cast<std::byte>(std::clamp(green >> Shift, 0, 255));
         target[2] = static_cast<std::byte>(std::clamp(red >> Shift, 0, 255));
         target[3] = std::byte{0xFF};
+    }
+}
+
+void Resizer::mixAlpha(std::span<std::byte> row) const {
+    constexpr int Shift = WeightBits + ExtraBits;
+    for (std::size_t x = 0; x < columns_.size(); ++x) {
+        const std::int32_t* source = &mixed_[columns_[x].first * Image::BytesPerPixel + 3];
+        std::int32_t sum = 1 << (Shift - 1);
+        for (const std::int32_t weight : columns_[x].weights) {
+            sum += *source * weight;
+            source += Image::BytesPerPixel;
+        }
+        const auto alpha = static_cast<std::byte>(std::clamp(sum >> Shift, 0, 255));
+        const auto target = row.subspan(x * Image::BytesPerPixel, Image::BytesPerPixel);
+        std::ranges::transform(target.first(3), target.begin(), [alpha](std::byte color) { return std::min(color, alpha); });
+        target[3] = alpha;
     }
 }
 

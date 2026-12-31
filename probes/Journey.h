@@ -248,6 +248,16 @@ public:
         }
         clickAt(middleOf(part->place));
     }
+    // In a window for drawing: "Easy mode" or "Pro mode", whichever it isn't in.
+    void changeMode(HWND drawing, const wchar_t* mode) const {
+        click(drawing, L"More");
+        const auto line = atRest([&] { return inAnyList(reader, drawing, mode); });
+        if (!line) {
+            throw Missing("the menu doesn't offer the other mode");
+        }
+        clickAt(middleOf(line->place));
+        sleepFor(1500);
+    }
     [[nodiscard]] std::vector<fs::path> filesIn(const fs::path& folder) const {
         std::vector<fs::path> files;
         std::error_code none;

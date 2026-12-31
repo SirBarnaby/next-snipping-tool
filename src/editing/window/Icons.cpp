@@ -33,6 +33,7 @@ Icon iconOf(Tool tool) noexcept {
         case Tool::Step: return {.drawing = Number};
         case Tool::Dim: return {.drawing = Dimmed};
         case Tool::Eraser: return {.letter = 0xE75C};
+        case Tool::Ruler: return {.letter = 0xED5E};
         case Tool::Fill: break;
     }
     return {.drawing = Bucket};

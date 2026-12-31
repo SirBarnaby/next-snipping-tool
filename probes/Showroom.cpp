@@ -22,6 +22,7 @@
 #include "core/Saving.h"
 #include "core/Settings.h"
 #include "draw/DrawWindow.h"
+#include "draw/ProFace.h"
 #include "files/Png.h"
 #include "settings/SettingsWindow.h"
 #include "ui/PinWindow.h"
@@ -31,13 +32,13 @@
 
 #include <dwmapi.h>
 
-#include <winrt/Windows.Foundation.Numerics.h>
-
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace snip;
 using controls::xaml::ElementTheme;
@@ -211,66 +212,83 @@ void showPin(const Alone& alone, const std::filesystem::path& folder) {
     keep(pin.window(), folder / L"pin-smaller.png");
 }
 
-void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool dark) {
-    namespace inking = winrt::Windows::UI::Input::Inking;
+// A snip with something of each kind on it, in both modes.
+void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool dark, bool large) {
+    using draw::Setting;
+    using draw::Tool;
     draw::DrawWindow window({.picture = ui::samplePage(900, 500),
                              .snip = 1,
                              .saved = {L"C:\\Client work\\Screenshot 2026-12-23 051500.png", 1},
+                             .mode = draw::Mode::Pro,
                              .registry = std::wstring(Registry) + L"\\Drawing",
                              .isUnseen = alone.isUnseen(),
                              .write = [](const Image&) { return std::wstring(L"x"); },
                              .remove = [](const std::wstring&) {},
                              .isAppThere = [] { return true; },
                              .send = [](const link::Message&) { return true; },
-                             .startApp = [] {}});
+                             .startApp = [] {},
+                             .openSettings = [] {}});
     if (dark) {
         window.window().setTheme(ElementTheme::Dark);
     }
-    SetWindowPos(window.window().window(), nullptr, 200, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    const HWND handle = window.window().window();
+    SetWindowPos(handle, nullptr, 200, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     window.window().show();
-    const auto step = [&] { window.window().step(20); };
-    wait(alone, 2500, step);
-    inking::InkStrokeBuilder builder;
-    const auto stroke = [&](winrt::Windows::UI::Color color, float width, bool highlighter, float y) {
-        inking::InkDrawingAttributes how;
-        how.Color(color);
-        how.Size({width, width});
-        how.DrawAsHighlighter(highlighter);
-        builder.SetDefaultDrawingAttributes(how);
-        const auto points = winrt::single_threaded_vector<inking::InkPoint>();
-        for (int i = 0; i <= 40; ++i) {
-            points.Append(inking::InkPoint({60.0f + 15 * i, y + 25 * std::sin(i / 4.0f)}, 0.5f));
-        }
-        window.draw(winrt::single_threaded_vector<inking::InkStroke>(
-            {builder.CreateStrokeFromInkPoints(points, winrt::Windows::Foundation::Numerics::float3x2::identity())}));
+    const probe::LargeText text(large ? 150 : 100);
+    const auto pass = [&](DWORD ms) {
+        wait(alone, ms, [&] {
+            window.window().step(20);
+            text.enlarge(window.window().root());
+        });
     };
-    stroke({255, 232, 17, 35}, 4, false, 120);
-    stroke({255, 255, 241, 0}, 22, true, 230);
-    wait(alone, 700, step);
-    const std::wstring ending = dark ? L"-dark.png" : L".png";
-    keep(alone, window.window(), folder / (L"draw" + ending));
-    using Tool = draw::DrawWindow::Tool;
-    window.choose(Tool::Arrow);
-    window.drag({520, 420}, {330, 330});
-    window.choose(Tool::Box);
-    window.drag({560, 290}, {850, 450});
-    window.choose(Tool::Blur);
-    window.drag({60, 60}, {420, 105});
-    window.choose(Tool::Text);
-    window.drag({530, 425}, {530, 425});
-    window.type(L"This one is new");
-    wait(alone, 700, step);
-    keep(alone, window.window(), folder / (L"draw-writing" + ending));
-    window.choose(Tool::Blur);
-    window.drag({100, 80}, {100, 80});
-    wait(alone, 700, step);
-    keep(alone, window.window(), folder / (L"draw-blur" + ending));
+    pass(2500);
+    draw::DrawModel& model = window.model();
+    const auto pro = [&]() -> draw::ProFace& { return dynamic_cast<draw::ProFace&>(window.face()); };
+    const std::wstring ending = std::wstring(dark ? L"-dark" : L"") + (large ? L"-large" : L"") + L".png";
+    const auto save = [&](const wchar_t* name) {
+        pass(700);
+        keep(alone, window.window(), folder / (name + ending));
+    };
+    const auto drag = [&](Tool tool, float x, float y, float toX, float toY) {
+        pro().toolOptions().choose(tool);
+        window.change([&] { model.pressMarks({.x = x, .y = y}, 1, 6, false); });
+        window.change([&] { model.hand().move({.x = toX, .y = toY}, false); });
+        window.change([&] { model.hand().release(true); });
+    };
+    const auto wave = [&](Tool tool, float y) {
+        pro().toolOptions().choose(tool);
+        std::vector<marks::InkSpot> spots;
+        for (int i = 0; i <= 40; ++i) {
+            const auto step = static_cast<float>(i);
+            spots.push_back({.x = 60 + 15 * step, .y = y + 25 * std::sin(step / 4)});
+        }
+        const marks::Tool pen = *editing::handTool(tool);
+        const marks::Style style = model.hand().style(pen);
+        window.change([&] { model.addLines({{.style = style, .what = marks::inkOf(std::move(spots), marks::penOf(pen, style.width))}}); });
+    };
+    save(L"draw-pro-pen");
+    wave(Tool::Highlighter, 230);
+    wave(Tool::Pen, 120);
+    drag(Tool::Arrow, 520, 420, 330, 330);
+    drag(Tool::Words, 530, 425, 530, 425);
+    pro().picture().layer().type(L"This one is new");
+    save(L"draw-pro-writing");
+    drag(Tool::Blur, 60, 60, 420, 105);
+    drag(Tool::Box, 560, 290, 850, 450);
+    pro().toolOptions().choose(Tool::Select);
+    save(L"draw-pro-chosen");
+    SetWindowPos(handle, nullptr, 0, 0, 800, 600, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    save(L"draw-pro-narrow");
+    window.change([&] { model.hand().letGo(); });
+    save(L"draw-pro-picture");
+    window.change([&] { model.set(Setting::BorderWidth, 6); });
+    pro().toolOptions().choose(Tool::Crop);
+    window.change([&] { model.dragCrop(model.cropFrame(), CropGrip::TopLeft, 150, 80); });
+    save(L"draw-pro-crop");
     const auto png = files::toPng(window.result());
     std::ofstream(folder / (L"draw-result" + ending), std::ios::binary).write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-    window.run(draw::DrawWindow::Command::Crop);
-    window.dragCrop(CropGrip::TopLeft, 150, 80);
-    wait(alone, 700, step);
-    keep(alone, window.window(), folder / (L"draw-crop" + ending));
+    window.run(draw::Command::EasyMode);
+    save(L"draw-easy");
 }
 
 // The real view on the real screen, but its pictures are made up. It hears no keys here and the
@@ -371,7 +389,7 @@ int wmain(int argc, wchar_t** argv) {
             showView(alone, folder);
         }
         if (shows(L"draw")) {
-            showDrawing(alone, folder, wanted.contains(L"dark"));
+            showDrawing(alone, folder, wanted.contains(L"dark"), wanted.contains(L"large"));
         }
     } catch (const SomeoneCame&) {
         std::puts("someone is using the PC, so nothing more is shown");

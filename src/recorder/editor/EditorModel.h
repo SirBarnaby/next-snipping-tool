@@ -172,9 +172,7 @@ private:
     void insert(std::size_t place, const std::vector<ClipFrame>& frames);
     void toggleChanges();
     void togglePlaying(Time now);
-    void setInView(Setting setting, std::int32_t value);
     void setColors(Setting setting, std::int32_t value);
-    void setCrop(Setting setting, std::int32_t value);
     void undo();
     void redo();
     void freeze(const Mask& painted);

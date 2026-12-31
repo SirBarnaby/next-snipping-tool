@@ -27,4 +27,21 @@ void addChoice(const MenuItems& items, const std::wstring& words, bool isNow, st
     items.Append(item);
 }
 
+void addCommand(const MenuItems& items, const CommandLook& look, const std::wstring& keys, const Icon& icon, std::function<void()> act, bool isSwitch) {
+    const auto choice = isSwitch ? xaml::Controls::ToggleMenuFlyoutItem() : nullptr;
+    const xaml::Controls::MenuFlyoutItem item = isSwitch ? choice.as<xaml::Controls::MenuFlyoutItem>() : xaml::Controls::MenuFlyoutItem();
+    if (isSwitch) {
+        choice.IsChecked(look.isChecked);
+    }
+    item.Text(look.name);
+    item.IsEnabled(look.isOn);
+    item.KeyboardAcceleratorTextOverride(keys);
+    if (icon.letter != 0 || icon.drawing) {
+        item.Icon(elementOf(icon));
+    }
+    item.Click([act = std::move(act)](const auto&, const auto&) { act(); });
+    makeDense(item);
+    items.Append(item);
+}
+
 }  // namespace snip::editing

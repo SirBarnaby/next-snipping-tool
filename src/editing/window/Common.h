@@ -1,6 +1,8 @@
 #pragma once
 
 #include "controls/ControlsWindow.h"
+#include "editing/Tools.h"
+#include "editing/window/Icons.h"
 #include "editing/window/Xaml.h"
 
 #include <functional>
@@ -18,5 +20,7 @@ void setName(const controls::ControlsWindow& window, const xaml::FrameworkElemen
 using MenuItems = winrt::Windows::Foundation::Collections::IVector<xaml::Controls::MenuFlyoutItemBase>;
 // One of several, of which only one can be so.
 void addChoice(const MenuItems& items, const std::wstring& words, bool isNow, std::function<void()> act);
+// One that does something. With `isSwitch` it shows whether that is on.
+void addCommand(const MenuItems& items, const CommandLook& look, const std::wstring& keys, const Icon& icon, std::function<void()> act, bool isSwitch = false);
 
 }  // namespace snip::editing

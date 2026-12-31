@@ -23,6 +23,7 @@ public:
     enum class Trouble {
         CouldNotSave,
         CouldNotCopy,
+        CouldNotPin,
     };
     struct Problem {
         Trouble what{};
@@ -58,6 +59,7 @@ public:
     void save(Time now);    // asks for a place if it has none
     void saveAs(Time now);  // always asks
     void copy(Time now);
+    void pin(Time now);
     void close();
     void answered(Answer answer, Time now);
     void forgetProblem() { problem_.reset(); }

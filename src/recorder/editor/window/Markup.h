@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editing/window/CommandButtons.h"
 #include "editing/window/Markup.h"
 #include "recorder/editor/EditorTools.h"
 
@@ -9,11 +10,8 @@
 // What the editor's window is made of. Most of it is in the window for drawing on a snip too.
 namespace snip::recorder::editor {
 
-// Those that have a button, a switch or a box, by the name that it has in the markup.
-struct CommandPart {
-    Command command{};
-    const wchar_t* name = nullptr;
-};
+// Those that have a button, a switch or a box.
+using CommandPart = editing::CommandPart<Command>;
 using editing::SettingKind;
 using editing::SettingPart;
 using editing::ToolPart;
@@ -21,7 +19,6 @@ using editing::ToolPart;
 [[nodiscard]] std::span<const ToolPart> toolParts() noexcept;
 
 [[nodiscard]] std::span<const SettingPart> settingParts() noexcept;
-
 
 [[nodiscard]] std::wstring windowMarkup();
 

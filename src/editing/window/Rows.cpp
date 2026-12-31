@@ -12,6 +12,7 @@ namespace {
 using xaml::Controls::TextBlock;
 
 constexpr float Unlimited = std::numeric_limits<float>::infinity();
+constexpr const wchar_t* Help[] = {L"ToolHelp"};
 
 }  // namespace
 
@@ -57,13 +58,40 @@ void Rows::leaveOut(const wchar_t* row, std::span<const wchar_t* const> leastFir
     all.InvalidateMeasure();
 }
 
-void Rows::fitOptions(const ToolOptions& options) {
-    static constexpr const wchar_t* Help[] = {L"ToolHelp"};
+void Rows::fitOptions(ToolOptions& options) {
     options.standIn(std::numeric_limits<double>::infinity());
     leaveOut(L"OptionsRow", Help);
     const xaml::Thickness around = part<xaml::Controls::Grid>(content_, L"OptionsRow").Padding();
     options.standIn(content_.ActualWidth() - around.Left - around.Right);
     keepHeightOfOptions();
+}
+
+bool Rows::foldOptions(ToolOptions& options, bool isOpen) {
+    const auto row = part<xaml::Controls::Grid>(content_, L"OptionsRow");
+    const auto more = part<xaml::UIElement>(content_, L"MoreOptions");
+    row.Margin({});
+    more.Visibility(xaml::Visibility::Collapsed);
+    options.standIn(std::numeric_limits<double>::infinity());
+    leaveOut(L"OptionsRow", Help);
+    const double width = content_.ActualWidth();
+    const bool isShort = row.DesiredSize().Width > width;
+    if (isShort) {
+        more.Visibility(xaml::Visibility::Visible);
+        row.Measure({Unlimited, Unlimited});
+        const double beside = row.DesiredSize().Width - part<xaml::UIElement>(content_, L"Options").DesiredSize().Width;
+        options.standIn(width - beside, true);
+        keepHeightOfOptions();
+        if (isOpen) {
+            const double one = row.MinHeight();
+            options.standIn(width - beside);
+            row.Measure({Unlimited, Unlimited});
+            row.Margin({0, 0, 0, std::min(0.0, one - row.DesiredSize().Height)});  // so the picture stays where it is
+            row.InvalidateMeasure();
+        }
+    } else {
+        keepHeightOfOptions();
+    }
+    return isShort;
 }
 
 // With large text some tools need two rows for their options. The others leave that room then, or the picture

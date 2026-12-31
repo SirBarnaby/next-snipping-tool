@@ -75,6 +75,7 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
              .offer = setup.offer,
              .hasFolder = setup.doors.hasFolder},
             gif_, app, *this),
+      buttons_(content_, window_, commandParts(), keyWords, [this](Command command) { run(meant(command)); }),
       // Not from inside the question, since Windows' own window for files can open now.
       question_(window_, std::wstring(text(Text::SaveChangesQuestion)),
                 [this](EditorLife::Answer answer) {
@@ -101,7 +102,6 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
                 change(how);
             },
             [this](Command command) { run(command); }) {
-    bindCommands();
     bindKeys();
     bindStrip();
     bindWords();
@@ -170,19 +170,6 @@ void EditorWindow::change(const std::function<void()>& how) {
 
 // ---- What the person does ----
 
-void EditorWindow::bindCommands() {
-    for (const auto& [command, name] : commandParts()) {
-        const auto control = part<xaml::Controls::Primitives::ButtonBase>(content_, name);
-        const auto words = content_.FindName(std::wstring(name) + L"Words").try_as<TextBlock>();
-        AutomationProperties::SetAcceleratorKey(control, keyWords(command));
-        control.Click([this, which = command](const auto&, const auto&) { run(meant(which)); });
-        buttons_.push_back({.command = command, .control = control, .words = words});
-    }
-    for (const wchar_t* const name : {L"Sharp", L"OnlyChosen"}) {
-        makeDense(part<xaml::Controls::CheckBox>(content_, name));
-    }
-}
-
 void EditorWindow::bindKeys() {
     content_.KeyDown([this](const auto&, const auto& key) { hearKey(key); });
     window_.onKey([this](const auto& key) { hearKey(key); });
@@ -226,6 +213,9 @@ void EditorWindow::bindWords() {
         ownProblem_.reset();
         life_.forgetProblem();
     });
+    for (const wchar_t* const name : {L"Sharp", L"OnlyChosen"}) {
+        makeDense(part<xaml::Controls::CheckBox>(content_, name));
+    }
     for (const wchar_t* const end : {L"TrimStart", L"TrimEnd"}) {
         window_.setTip(part<xaml::DependencyObject>(content_, end), std::wstring(text(Text::DragToTrim)));
     }
@@ -474,20 +464,11 @@ void EditorWindow::refresh() {
 }
 
 void EditorWindow::showButtons() {
-    for (const Button& button : buttons_) {
-        const CommandLook look = model_.look(meant(button.command));
-        const auto& control = button.control;
-        control.IsEnabled(look.isOn && (button.command != Command::Save || life_.canSave() || picture_.hasWords()));
-        if (const auto toggle = control.try_as<xaml::Controls::Primitives::ToggleButton>()) {
-            toggle.IsChecked(look.isChecked);
-        }
-        if (button.words) {
-            button.words.Text(look.words);
-        }
-        if (AutomationProperties::GetName(control) != look.name) {
-            setName(window_, control, look.name, keyWords(button.command));
-        }
-    }
+    buttons_.show([this](Command command) {
+        CommandLook look = model_.look(meant(command));
+        look.isOn = look.isOn && (command != Command::Save || life_.canSave() || picture_.hasWords());
+        return look;
+    });
     part<xaml::Controls::Button>(content_, L"Play").Content().as<xaml::Controls::FontIcon>().Glyph(model_.isPlaying() ? L"\uE769" : L"\uE768");
 }
 

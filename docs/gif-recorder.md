@@ -317,7 +317,7 @@ Portable, no Windows headers, tested anywhere:
 | `editor/EditorLife`, `editor/SaveDesk`, `editor/FinishedGif` | When its window hides, comes back and ends; brings finished GIFs to the app; the GIF of the clip as it is now |
 | `editor/HandOver` | A recording as a list of bytes, for the editor's process |
 | `editor/GifClip` | A finished GIF as a clip again. Windows only, because Windows' decoder reads it |
-| `editor/PictureMaker`, `editor/Places`, `editor/EditorWords` | Pictures for the window, where they and the frames are, and what it says about them |
+| `editor/PictureMaker`, `editor/Places`, `editor/EditorWords` | Pictures for the window, where the frames are, and what it says about them |
 | `gif/GifEncoder` | Takes frames one at a time and writes the file while they are encoded on `gif/EncodingThreads` |
 | `gif/FrameEncoder` | One frame: chooses the color table, paints, packs |
 | `gif/FramePainter` | What to write for each pixel: unchanged, a color, dithering, and how far the packer may stray |
@@ -343,8 +343,19 @@ Windows only:
 | `editor/window/RunEditor` | The editor as a process, from its start to its end |
 | `editor/window/OpeningWindow` | Its window while a GIF is read from its own file |
 | `editor/window/EditorWindow`, `PictureView`, `FrameStrip` | The window, the large picture and the strip, made of Windows' own controls |
-| `editor/window/SettingBoxes`, `ToolOptions`, `ColorBox`, `FrameMenu` | The settings at the right, the tools with what each offers, the colors, and the menu |
-| `editor/window/Markup`, `Icons`, `Dense` | What the window is made of, from a few tables; its icons; and Windows' controls made small |
+| `editor/window/GifOptions`, `FrameMenu` | The settings of the GIF at the right, and the menu of a frame |
+| `editor/window/Markup`, `Icons` | What only this window has, from a few tables, and its icons |
+
+What the window for drawing on a snip has too is in `src/editing/`:
+
+| File in `src/editing/` | Job |
+|---|---|
+| `Tools`, `Keys`, `Settings` | What there is in both editors, with names, help, keys and limits |
+| `Model`, `Framing`, `Places`, `Sizes`, `MarkLooks` | What the shared parts of a window ask an editor; crop, size and border; where the picture is; the settings for them and for marks |
+| `Magnified` | A part of a picture with every pixel as a square |
+| `window/PictureRoom` | The picture in its place: zoom, moving it, the tools, the frame for cropping |
+| `window/Rows`, `ToolOptions`, `SettingBoxes`, `ColorBox`, `CommandButtons` | The rows and how they fold; the tools with what each offers; boxes, sliders and lists; the colors; the buttons |
+| `window/Markup`, `Icons`, `Dense`, `Common` | What both windows are made of; their icons; Windows' controls made small; what all parts do in the same way |
 
 Capture, region picker, toolbar, preview, folders, clipboard, settings window, tray and all text come from the app. The recorder adds its lines to the shared text file and its page to the settings window.
 

@@ -49,6 +49,11 @@ void DrawLife::copy(Time now) {
     settle(now);
 }
 
+void DrawLife::pin(Time now) {
+    ask(What::PinSnip, now);
+    settle(now);
+}
+
 void DrawLife::ask(What what, Time now) {
     if (!waiting_) {
         begin(what, now);
@@ -105,7 +110,8 @@ void DrawLife::reach(Time now) {
 }
 
 void DrawLife::fail(What what, std::optional<SaveFailure> why) {
-    problem_ = {.what = what == What::CopyGif ? Trouble::CouldNotCopy : Trouble::CouldNotSave, .why = why};
+    const Trouble trouble = what == What::CopyGif ? Trouble::CouldNotCopy : what == What::PinSnip ? Trouble::CouldNotPin : Trouble::CouldNotSave;
+    problem_ = {.what = trouble, .why = why};
     wanted_.clear();
     ending_ = Ending::No;  // the window stays, or the drawing would be lost
 }
@@ -221,6 +227,12 @@ bool DrawLife::hear(const link::Message& message) {
             } else if (const auto asked = std::ranges::find(asked_, What::SaveGif, &Asked::what); asked != asked_.end()) {
                 asked->hasFailed = true;  // the app has the file and tries again
             }
+            return true;
+        // It isn't saved by that, so closing the window still asks.
+        case What::SnipPinned: (void)answeredSheet(What::PinSnip); return true;
+        case What::SnipNotPinned:
+            (void)answeredSheet(What::PinSnip);
+            problem_ = {.what = Trouble::CouldNotPin, .why = message.why};
             return true;
         default: return false;
     }

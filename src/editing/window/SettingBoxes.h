@@ -71,7 +71,7 @@ private:
     };
 
     void bindBox(Setting setting, const xaml::Controls::TextBox& box);
-    void bindSlider(Setting setting, const xaml::Controls::Slider& slider);
+    void bindSlider(const SettingPart& part, const xaml::Controls::Slider& slider);
     void bindList(Setting setting, const xaml::Controls::ComboBox& list);
     void bindGroups();
 

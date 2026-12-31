@@ -27,7 +27,7 @@ constexpr Keys<Tool> Letters[] = {
     {Tool::Crop, {.key = 'C'}},   {Tool::Freeze, {.key = 'F'}},      {Tool::Blur, {.key = 'B'}},    {Tool::Fill, {.key = 'G'}},
     {Tool::Dim, {.key = 'D'}},    {Tool::Eraser, {.key = 'E'}},      {Tool::Words, {.key = 'T'}},   {Tool::Pen, {.key = 'P'}},
     {Tool::Highlighter, {.key = 'M'}}, {Tool::Line, {.key = 'L'}},   {Tool::Arrow, {.key = 'A'}},   {Tool::Box, {.key = 'R'}},
-    {Tool::Ellipse, {.key = 'O'}},     {Tool::Step, {.key = 'N'}},
+    {Tool::Ellipse, {.key = 'O'}},     {Tool::Step, {.key = 'N'}},   {Tool::Ruler, {.key = 'U'}},
 };
 
 }  // namespace
@@ -50,6 +50,7 @@ ToolNames namesOf(Tool tool) noexcept {
         case Tool::Blur: return {Text::BlurTool, Text::BlurPart};
         case Tool::Dim: return {Text::DimTool, Text::DimTool};
         case Tool::Eraser: return {Text::EraserTool, Text::EraserTool};
+        case Tool::Ruler: return {Text::RulerTool, Text::RulerTool};
         case Tool::Words: return {Text::TextTool, Text::AddText};
         case Tool::Pen: return {Text::PenTool, Text::PenTool};
         case Tool::Highlighter: return {Text::HighlighterTool, Text::HighlighterTool};
@@ -76,7 +77,8 @@ Text helpOf(Tool tool) noexcept {
         case Tool::Eraser: return Text::EraserHelp;
         case Tool::Words: return Text::TextHelp;
         case Tool::Pen:
-        case Tool::Highlighter: return Text::PenHelp;
+        case Tool::Highlighter:
+        case Tool::Ruler: return Text::PenHelp;
         case Tool::Line:
         case Tool::Arrow: return Text::LineHelp;
         case Tool::Box:

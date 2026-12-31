@@ -3,6 +3,7 @@
 #include "app/Inbox.h"
 #include "controls/ControlsWindow.h"
 #include "controls/SaveQuestion.h"
+#include "editing/window/CommandButtons.h"
 #include "editing/window/Rows.h"
 #include "marks/MarkPainter.h"
 #include "recorder/Background.h"
@@ -89,12 +90,6 @@ public:
     void fitText();
 
 private:
-    struct Button {
-        Command command;
-        xaml::Controls::Primitives::ButtonBase control;
-        xaml::Controls::TextBlock words;  // null if it has none
-    };
-
     // ---- EditorLife::Window ----
     void askToSave() override;
     [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place) override;
@@ -105,7 +100,6 @@ private:
     void tellAboutSaving() override;
     void tellCopied() override;
 
-    void bindCommands();
     void bindKeys();
     void bindStrip();
     void bindWords();
@@ -165,7 +159,7 @@ private:
     EditorLife life_;
     std::optional<ProblemWords> ownProblem_;  // one that has nothing to do with saving
 
-    std::vector<Button> buttons_;
+    editing::CommandButtons<Command> buttons_;
     xaml::DispatcherTimer timer_;          // for goOn()
     xaml::DispatcherTimer progressTimer_;  // before it shows, and until "Copied" goes
     xaml::Media::CompositionTarget::Rendering_revoker frames_;  // while it plays

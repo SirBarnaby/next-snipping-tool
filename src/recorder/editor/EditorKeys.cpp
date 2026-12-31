@@ -44,7 +44,7 @@ std::optional<Command> commandOf(const KeyPress& press) noexcept { return editin
 
 std::optional<Tool> toolOf(const KeyPress& press) noexcept {
     const std::optional<Tool> tool = editing::toolFor(press);
-    return tool == Tool::Dim || tool == Tool::Eraser ? std::nullopt : tool;  // there are none here
+    return tool == Tool::Dim || tool == Tool::Eraser || tool == Tool::Ruler ? std::nullopt : tool;  // there are none here
 }
 
 std::wstring keyWords(Command command) { return editing::wordsFor(Commands, command); }

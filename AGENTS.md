@@ -48,7 +48,7 @@ One product, two lines of work:
 
 ### Windows with Windows' own controls
 
-The settings window and the GIF editor use `controls::ControlsWindow` (`src/controls/ControlsWindow.h`), each in a process of its own.
+The settings window, the GIF editor and the window for drawing use `controls::ControlsWindow` (`src/controls/ControlsWindow.h`), each in a process of its own.
 
 - Make one `Controls` first, then the window. Give it content with `setContent()`, then `show()` and `run()`. In CMake call `snip_use_controls(target)`, which adds the manifest that Windows insists on.
 - It follows light and dark, scaling, size, Tab going round, Alt+F4 and menus that close when the window moves. `onClosing()` can keep it open to ask a question first. Dialogs need `root().XamlRoot()`.
@@ -91,16 +91,24 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - The recorder can keep the usual GIF page or hand in its own through the door `gifPage`.
 - Every change is stored at once with `SettingsStore`, and everyone hears of it from the registry.
 
+### Marks, and the two editors
+
+A snip and a GIF are drawn on with the same marks (`src/marks`): pens, lines, shapes, words, numbers, blur and dimming. `src/editing` is what the GIF editor and the window for drawing on a snip share: tools, keys, settings and places without a window, and in `src/editing/window` the rows, the boxes and the picture with its marks. A new tool or setting goes there, and each editor says in its own tables whether it has it.
+
+- `marks::MarkHand` is what the pointer and the keys do with marks. `marks::MarkLayer` shows what is held, written or chosen, and the picture has everything else.
+- `editing::PictureRoom` is the picture in its place: zoom, moving it, tools, cropping. What the picture is made of is up to its two heirs, `recorder::PictureView` and `draw::SheetView`.
+
 ### Drawing on a snip
 
-`draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. The pens, the highlighter and the ruler are Windows' own (`InkCanvas` and `InkToolbar`), the rest of the tools is ours.
+`draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. It has two faces and one drawing below them, so changing between them loses nothing.
 
-- Everything on a snip is a mark, the same as on a GIF (`src/marks`), or a blur. Their order in `Sheet::pieces` is what lies over what. A blur hides what lies under it.
-- A line is Windows' own only while it is drawn. `marks::markOf` makes a mark of it and `marks::strokeOf` a stroke again, `SheetPainter` paints it into the picture, and the `InkCanvas` lets go of it a moment later. So nothing of it may be read from the `InkCanvas`.
-- `marks::MarkHand` is what the pointer and the keys do with marks, `marks::MarkLayer` shows what is held, written or chosen. The picture has everything else.
-- Two canvases hear the pointer: `Making` on the picture and `Beside` all around it, since marks reach out of it. With a pen of Windows neither does.
+- `EasyFace` is like the app for snips that comes with Windows, with Windows' own `InkToolbar`. `ProFace` has all tools in rows at the top, from the same tables as the GIF editor. What both need is in `DrawWindow`, and what only one shows is in its `Face`. `Settings::proDrawing` says which comes first.
+- `DrawModel` is what a person does, `Drawing` knows every step and undoes it, `Sheet` is the snip as it is now: marks, crop, border and turns. `DrawLife` decides about saving, copying, pinning and closing. All of it is tested without a window.
+- The order in `Sheet::marks` is what lies over what. A blur hides what lies under it.
+- A line is Windows' own only while it is drawn (`InkPaper`). `marks::markOf` makes a mark of it and `marks::strokeOf` a stroke again, `SheetPainter` paints it into the picture, and the `InkCanvas` lets go of it a moment later. So nothing of it may be read from the `InkCanvas`.
+- In Pro mode the `InkCanvas` is only there with a pen or the highlighter in hand. It keeps the pointer to itself, so the ruler's straight lines and the other tools do without it.
 - Ctrl+C always copies the whole snip, also while a mark is chosen. People draw an arrow and press Ctrl+C.
-- `Drawing` knows every step and undoes it, `DrawLife` decides about saving, copying and closing. Both are tested without a window.
+- The eraser takes a blur only in Pro mode and only with a press. In Easy mode nobody could make another one.
 - What was drawn goes to the app in the same messages as an edited GIF, with `isSnip` set and the moment it was taken as its number.
 - Without a file of its own, Save asks with Windows' own window, and Save as always does. The answer is the message's `target`, and the app writes exactly there. Whatever the snip was saved as before stays.
 - `core/CropFrame` is the frame for cropping, for the GIF editor as well.

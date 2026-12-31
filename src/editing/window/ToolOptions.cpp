@@ -68,9 +68,11 @@ void ToolOptions::refresh() {
         button.IsEnabled(look.isOn);
     }
     // Of a mark that is chosen, the one that made it.
-    if (const Tool shown = model_.shownTool().value_or(model_.tool()); shown_ != shown) {
-        showTool(shown);
+    const Tool shown = model_.shownTool().value_or(model_.tool());
+    if (std::exchange(shown_, shown) != shown) {
+        part<xaml::Controls::ContentControl>(content_, L"ToolIcon").Content(elementOf(iconOf(shown)));
     }
+    part<xaml::Controls::TextBlock>(content_, L"ToolWords").Text(title(shown));
     groups_ = 0;
     show(L"ZoomOptions", model_.tool() == Tool::Zoom || model_.tool() == Tool::Hand);
     for (const wchar_t* const group : {L"CropPlaceOptions", L"CropSizeOptions", L"CropOptions"}) {
@@ -89,18 +91,15 @@ void ToolOptions::refresh() {
 }
 
 void ToolOptions::show(const wchar_t* group, bool shows) {
-    part<xaml::UIElement>(content_, group).Visibility(visibleIf(shows));
     groups_ = groups_ * 2 + (shows ? 1 : 0);
+    if (const auto known = wanted_.find(group); known == wanted_.end() || known->second != shows) {
+        wanted_.insert_or_assign(group, shows);
+        part<xaml::UIElement>(content_, group).Visibility(visibleIf(shows));
+    }
 }
 
 Text ToolOptions::help() const {
     return model_.tool() == Tool::Select && !model_.hand().chosen().empty() ? Text::ChosenHelp : helpOf(model_.tool());
-}
-
-void ToolOptions::showTool(Tool tool) {
-    shown_ = tool;
-    part<xaml::Controls::ContentControl>(content_, L"ToolIcon").Content(elementOf(iconOf(tool)));
-    part<xaml::Controls::TextBlock>(content_, L"ToolWords").Text(model_.look(tool).words);
 }
 
 void ToolOptions::showZoom() {
@@ -132,7 +131,7 @@ void ToolOptions::fit(int textPercent) const {
 }
 
 // By their margins, since a part that was taken out and put back somewhere else would lose the keys.
-void ToolOptions::standIn(double room) const {
+void ToolOptions::standIn(double room, bool isFolded) {
     constexpr float Unlimited = std::numeric_limits<float>::infinity();
     constexpr double Between = 10;
     constexpr double AboveRow = 4;
@@ -141,15 +140,24 @@ void ToolOptions::standIn(double room) const {
     const int last = static_cast<int>(all.RowDefinitions().Size()) - 1;
     int row = 0;
     double right = 0;
+    bool isFull = false;
     for (const auto& child : all.Children()) {
         const auto group = child.as<xaml::FrameworkElement>();
-        if (group.Visibility() == xaml::Visibility::Collapsed) {
+        const auto wanted = wanted_.find(std::wstring_view(group.Name()));  // there is none for the tool itself
+        const bool shows = !isFull && (wanted == wanted_.end() || wanted->second);
+        group.Visibility(visibleIf(shows));
+        if (!shows) {
             continue;
         }
         group.Margin({});
         group.Measure({Unlimited, Unlimited});
         const double width = group.DesiredSize().Width;
         const bool startsRow = right > 0 && right + Between + width > room && row < last;
+        if (startsRow && isFolded) {
+            isFull = true;
+            group.Visibility(xaml::Visibility::Collapsed);
+            continue;
+        }
         row += startsRow ? 1 : 0;
         double left = right > 0 && !startsRow ? right + Between : 0;
         // What divides it from the group before it has nothing to divide at the start of a row.

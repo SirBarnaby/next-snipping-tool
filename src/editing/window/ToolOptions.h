@@ -9,8 +9,10 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
+#include <string>
 
 namespace snip::editing {
 
@@ -33,32 +35,35 @@ public:
 
     void choose(Tool tool);
     // Shows what the model says now.
-    void refresh();
+    virtual void refresh();
     // The same for the size at which the picture shows.
     void showZoom();
     // A color that was typed but not confirmed counts too.
-    void settle();
+    virtual void settle();
     // How large Windows shows text, in percent.
     virtual void fit(int textPercent) const;
-    // As many groups beside each other as there is room for, and the others below them.
-    void standIn(double room) const;
+    // As many groups beside each other as there is room for, and the others below them. With `isFolded` those are
+    // left out.
+    void standIn(double room, bool isFolded = false);
     // Another number when others show.
     [[nodiscard]] std::size_t groups() const noexcept { return groups_; }
 
     [[nodiscard]] ColorBox& color() noexcept { return color_; }
 
 protected:
+    // Where it stands is up to standIn(), and whether it has room.
     void show(const wchar_t* group, bool shows);
     [[nodiscard]] const xaml::FrameworkElement& content() const noexcept { return content_; }
+    [[nodiscard]] virtual Text help() const;
+    // What stands before all of them.
+    [[nodiscard]] virtual std::wstring title(Tool tool) const { return model_.look(tool).words; }
 
 private:
     virtual void showOthers() {}  // groups that only this editor has
     [[nodiscard]] virtual bool showsColor() const { return model_.isOn(Setting::Color); }
-    [[nodiscard]] virtual Text help() const;
 
     void bindTools();
     void bindZoom();
-    void showTool(Tool tool);
     void openZooms(const xaml::FrameworkElement& at);
 
     xaml::FrameworkElement content_;
@@ -70,6 +75,7 @@ private:
     ColorBox color_;
     ColorBox ground_;
     std::optional<Tool> shown_;
+    std::map<std::wstring, bool, std::less<>> wanted_;  // the groups by their names, and whether they are about what is in hand
     std::size_t groups_ = 0;
     xaml::Controls::MenuFlyout zooms_{nullptr};  // open now, or the last one that was
 };

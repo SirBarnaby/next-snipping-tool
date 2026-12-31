@@ -108,6 +108,8 @@ protected:
     [[nodiscard]] virtual bool isUsingTool() const { return false; }
     virtual void moveTool(Point /*at*/, const PointerEvent& /*pointer*/) {}
     virtual void endTool(bool /*counts*/) {}
+    // Whether this one is for them, whatever the tool in hand is.
+    [[nodiscard]] virtual bool isForTool(const PointerEvent& /*pointer*/) const { return false; }
     // Whatever they show over the picture.
     virtual void showTool() {}
     // Of the one in the hand, in pixels of the window. 0 if it has none.
@@ -116,6 +118,11 @@ protected:
     // ---- For them ----
 
     void take(std::shared_ptr<const Image> picture);
+    // `at` is a place in the room(), or nothing if it was asked for with a key.
+    void openMenu(std::optional<Point> at);
+    // How much stays free on each side of the picture.
+    void setAround(double around);
+    [[nodiscard]] double around() const noexcept { return around_; }
     void showMarks();
     void showPointed(std::optional<Point> at);
     [[nodiscard]] bool isBusy() const;  // with something that began when the button went down
@@ -163,6 +170,7 @@ private:
     Tool tool_ = Tool::Select;  // that shows now
     look::Color accent_;        // of the cross for choosing a place
 
+    double around_;
     Zoom zoom_;
     std::optional<PicturePlace> place_;
     Framing placed_;

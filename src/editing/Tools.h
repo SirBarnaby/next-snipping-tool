@@ -22,6 +22,7 @@ enum class Tool : std::uint8_t {
     Fill,
     Dim,        // everything but the place that is dragged
     Eraser,
+    Ruler,  // lies beside the pens, and is no tool of its own
     // These put something over the picture
     Words,
     Pen,
@@ -42,7 +43,7 @@ struct ToolNames {
     Text name;   // for Narrator and its tooltip
 };
 [[nodiscard]] ToolNames namesOf(Tool tool) noexcept;
-// How it is used, in one line.
+// How it is used, in one line. Some of them do something else on a snip.
 [[nodiscard]] Text helpOf(Tool tool) noexcept;
 
 // The one with that letter, in any of the windows.

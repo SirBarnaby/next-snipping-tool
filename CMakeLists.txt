@@ -86,14 +86,20 @@ add_library(snip_core STATIC
   src/core/TrayMenu.cpp
   src/core/ViewMenus.cpp
   src/core/WaitingNote.cpp
+  src/draw/DrawCommands.cpp
   src/draw/DrawLife.cpp
+  src/draw/DrawModel.cpp
   src/draw/Drawing.cpp
+  src/draw/Pictures.cpp
+  src/draw/Sheet.cpp
+  src/draw/StoredTools.cpp
   src/editing/Framing.cpp
   src/editing/Keys.cpp
   src/editing/Magnified.cpp
   src/editing/MarkLooks.cpp
   src/editing/Places.cpp
   src/editing/Settings.cpp
+  src/editing/Sizes.cpp
   src/editing/Tools.cpp
   src/link/Message.cpp
   src/marks/Grip.cpp
@@ -101,6 +107,7 @@ add_library(snip_core STATIC
   src/marks/MarkHand.cpp
   src/marks/MarkName.cpp
   src/marks/MarkPicture.cpp
+  src/recorder/Resizer.cpp
   src/settings/PageRows.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
@@ -209,8 +216,16 @@ if(MSVC)
   target_compile_definitions(snip_settings_window PUBLIC SNIP_VERSION="${PROJECT_VERSION}")
 
   # The window for drawing on a snip. It runs in a process of its own too.
-  add_library(snip_draw STATIC src/draw/DrawTools.cpp src/draw/DrawWindow.cpp src/draw/SheetPainter.cpp)
-  target_link_libraries(snip_draw PUBLIC snip_marks)
+  add_library(snip_draw STATIC
+    src/draw/DrawWindow.cpp
+    src/draw/EasyFace.cpp
+    src/draw/InkPaper.cpp
+    src/draw/ProFace.cpp
+    src/draw/ProMarkup.cpp
+    src/draw/ProOptions.cpp
+    src/draw/SheetPainter.cpp
+    src/draw/SheetView.cpp)
+  target_link_libraries(snip_draw PUBLIC snip_editing)
   target_precompile_headers(snip_draw PRIVATE src/controls/Xaml.h)
 
   # The shortcut and the keys while an area is chosen.

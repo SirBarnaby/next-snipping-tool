@@ -58,22 +58,8 @@ void FrameMenu::open(const xaml::UIElement& on, winrt::Windows::Foundation::Poin
 }
 
 void FrameMenu::add(Command command) {
-    const CommandLook look = model_.look(command);
-    const bool isChoice = command == Command::ShowInAll || command == Command::ShowInChosen;
-    const auto choice = isChoice ? xaml::Controls::ToggleMenuFlyoutItem() : nullptr;
-    const xaml::Controls::MenuFlyoutItem item = isChoice ? choice.as<xaml::Controls::MenuFlyoutItem>() : xaml::Controls::MenuFlyoutItem();
-    if (isChoice) {
-        choice.IsChecked(look.isChecked);
-    }
-    item.Text(look.name);
-    item.IsEnabled(look.isOn);
-    item.KeyboardAcceleratorTextOverride(keyWords(command));
-    if (const Icon icon = iconOf(command); icon.letter != 0 || icon.drawing) {
-        item.Icon(elementOf(icon));
-    }
-    item.Click([this, command](const auto&, const auto&) { run_(command); });
-    makeDense(item);
-    menu_.Items().Append(item);
+    editing::addCommand(menu_.Items(), model_.look(command), keyWords(command), iconOf(command), [this, command] { run_(command); },
+                        command == Command::ShowInAll || command == Command::ShowInChosen);
 }
 
 void FrameMenu::addTimes() {

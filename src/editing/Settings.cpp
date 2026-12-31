@@ -47,7 +47,7 @@ constexpr std::pair<Setting, SettingWords> Words[] = {
     {Setting::MarkWidth, {Text::Width, Text::Width}},
     {Setting::MarkHeight, {Text::Height, Text::Height}},
     {Setting::BorderWidth, {Text::PinBorder, Text::BorderWidth}},
-    {Setting::BorderColor, {Text::PinBorder, Text::PinBorderColor}},
+    {Setting::BorderColor, {Text::FillColor, Text::PinBorderColor}},
 };
 
 std::wstring choiceWords(std::initializer_list<Text> choices, std::int32_t value) {
