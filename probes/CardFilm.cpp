@@ -520,6 +520,55 @@ void takesOneAfterTheOther(const Journey& journey) {
     }
 }
 
+// How long it takes from the button that is let go to the first bit of the card
+void comesQuickly(const Journey& journey) {
+    const auto screens = screensNow();
+    const Rect work = screens[0].work;
+    const Rect edge{work.right - 60, work.bottom - 150, work.right, work.bottom - 60};
+    const auto time = [&](const char* name, const Rect& area) {
+        std::vector<double> all;
+        double looked = 0;
+        for (int i = 0; i < 24; ++i) {
+            sleepFor(1100);
+            glideTo({area.left + 40, area.top + 40}, 100);
+            tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+            (void)journey.window(L"SnippingView", "the view doesn't come");
+            sleepFor(450);
+            glideTo({area.left, area.top}, 50);
+            press();
+            glideTo({area.right, area.bottom}, 200);
+            sleepFor(100);
+            const Eye eye(edge);
+            const Time began = snip::now();
+            sendMouse(MOUSEEVENTF_LEFTUP);
+            int looks = 0;
+            double ms = 0;
+            do {
+                const Image seen = eye.look();
+                ms = msFrom(began, snip::now());
+                ++looks;
+                if (strangersIn(seen, edge, edge) > 100) {
+                    break;
+                }
+            } while (ms < 2000);
+            all.push_back(ms);
+            looked += ms / looks;
+        }
+        std::ranges::sort(all);
+        double sum = 0;
+        for (const double each : all) {
+            sum += each;
+        }
+        say("        %s: middle %.0f ms, average %.1f ms, from %.0f to %.0f ms, a look each %.1f ms\n", name, all[all.size() / 2], sum / static_cast<double>(all.size()),
+            all.front(), all.back(), looked / static_cast<double>(all.size()));
+    };
+    time("small, 300 x 200", {300, 300, 600, 500});
+    time("half of the screen, 960 x 1000", {10, 10, 970, 1010});
+    time("nearly all of the first screen, 1900 x 1020", {5, 5, 1905, 1025});
+    time("nearly all of both screens", {std::min(screens[0].area.left, screens[1].area.left) + 5, 5, std::max(screens[0].area.right, screens[1].area.right) - 5, 1025});
+    time("small again", {300, 300, 600, 500});
+}
+
 // ---- The picture on the pointer ----
 
 void hangsOnThePointer(const Journey& journey) {
@@ -621,7 +670,9 @@ int wmain(int argc, wchar_t** argv) {
         letWindowsMove();
     }
     return play(argc, argv,
-                {{"A folder", [](const Journey& journey) { journey.saveInto(journey.saved); }},
+                {{"From the button to the card", comesQuickly},
+                 {"A folder", [](const Journey& journey) { journey.saveInto(journey.saved); }},
+                 {"The same with a folder", comesQuickly},
                  {"At the edge of its screen", staysOnItsScreen},
                  {"One after the other", takesOneAfterTheOther},
                  {"From one screen to the other", changesScreens},
