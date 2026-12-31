@@ -336,6 +336,49 @@ void recordsOnTheSecond(const Journey& journey) {
     checkPointer(gif, seen);
 }
 
+// The recorded area is dragged from the second screen to the first, and the GIF goes on with what is there. A clip
+// lies on both, each in the same place of the area.
+void takesTheAreaAlong(const Journey& journey) {
+    const auto screens = bothScreens();
+    const auto areaOn = [](const Screen& screen) { return screen.inside({300, 260, 300 + ClipWidth, 260 + ClipHeight}); };
+    const Rect from = areaOn(screens[1]);
+    const Rect to = areaOn(screens[0]);
+    const ClipThere clip({to.left, to.top});
+    std::optional<ClipThere> before(std::in_place, Point{from.left, from.top});
+    const auto known = gifIn(journey.saved);
+    if (known) {
+        fs::remove(*known);
+    }
+    glideTo({from.left, from.top});
+    tapWith({VK_LWIN, VK_LSHIFT}, 'G');
+    (void)journey.window(L"SnippingView", "the view for the area doesn't come");
+    drag({from.left, from.top}, {from.right, from.bottom});
+    const Rect bar = placeOf(journey.window(L"SnipRecordingBar", "the bar doesn't come"));
+    const Point hold{bar.left + 6, middleOf(bar).y};
+    glideTo(hold);
+    sleepFor(1000);
+    const Time began = snip::now();
+    drag(hold, {hold.x + to.left - from.left, hold.y + to.top - from.top}, 1500);
+    const Rect there = placeOf(journey.window(L"SnipRecordingBar", "the bar is gone"));
+    sayWhere("the bar", there);
+    expect(isIn(there, screens[0].area) && std::abs(there.right - to.right) < 10, "the bar has come along to the first screen");
+    before.reset();  // so what goes on in the GIF can only come from the first one
+    const Time ended = snip::now();
+    sleepFor(2500);
+    tapWith({VK_LWIN, VK_LSHIFT}, 'G');
+    waitUntil([&] { return gifIn(journey.saved).has_value(); }, 20000);
+    expectCardOn(journey, screens[0]);
+    const GifFacts gif = factsOf(needed(gifIn(journey.saved), "no GIF was saved"), from, from);
+    const auto countIf = [&](auto isWanted) {
+        return std::ranges::count_if(gif.frames, [&](const FrameFacts& frame) { return frame.clock && isWanted(*frame.clock); });
+    };
+    const auto since = [](std::uint32_t clock, Time time) { return static_cast<std::int16_t>(clock - onTheClock(time)); };
+    const auto early = countIf([&](std::uint32_t clock) { return since(clock, began) < 0; });
+    const auto late = countIf([&](std::uint32_t clock) { return since(clock, ended) > 50; });
+    say("        %zu frames, %td from before the move and %td from after it\n", gif.frames.size(), early, late);
+    expect(early > 5 && late > 10, "the GIF goes on with what is on the first screen");
+}
+
 // Where the picture of a pin lies, without the line around it.
 Rect pictureOfPin(HWND pin, const Rect& snipped) {
     const Rect place = placeOf(pin);
@@ -470,6 +513,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"The mouse pointer", leavesOutThePointer},
                  {"The cross on each screen", hasTheCross},
                  {"A recording on the second screen", recordsOnTheSecond},
+                 {"A recording that goes from one screen to the other", takesTheAreaAlong},
                  {"A pin from one screen to the other, and a screen that goes and comes back", movesAPin}},
                 5);
 }
