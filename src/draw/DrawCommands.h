@@ -37,6 +37,11 @@ enum class Command : std::uint8_t {
     Copy,
     SaveAs,
     Save,
+    New,  // another snip, now
+    OpenFile,
+    OpenWith,
+    Print,
+    Share,
     Settings,
     EasyMode,
     ProMode,

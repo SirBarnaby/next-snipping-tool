@@ -218,8 +218,12 @@ if(MSVC)
 
   # The window for drawing on a snip. It runs in a process of its own too.
   add_library(snip_draw STATIC
+    src/draw/CopiedSign.cpp
+    src/draw/CropCorners.cpp
     src/draw/DrawWindow.cpp
     src/draw/EasyFace.cpp
+    src/draw/EasyMarkup.cpp
+    src/draw/EasyPens.cpp
     src/draw/InkPaper.cpp
     src/draw/ProFace.cpp
     src/draw/ProMarkup.cpp

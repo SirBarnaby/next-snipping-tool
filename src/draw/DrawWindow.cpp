@@ -6,9 +6,12 @@
 #include "text/Text.h"
 #include "win/Clock.h"
 #include "win/EvenIfItFails.h"
+#include "win/Registry.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <iterator>
 #include <random>
 #include <utility>
 
@@ -35,12 +38,31 @@ std::uint64_t anyNumber() {
     return std::uint64_t{chance()} << 32 | chance();
 }
 
-// So large that the snip fits in at its real size, but no larger than a usual window.
+// All of these with the part of the frame that nobody sees, 7 on three sides.
+constexpr ui::Size leastFor(Mode mode) noexcept { return mode == Mode::Easy ? ui::Size{516, 329} : ui::Size{800, 420}; }
+
+// Where the last one was, if the person has ever moved one or changed its size.
+constexpr const wchar_t* PlaceNames[] = {L"Left", L"Top", L"Width", L"Height", L"Maximized"};
+
+std::optional<controls::ControlsWindow::Place> storedPlace(const std::wstring& registry) {
+    std::array<int, std::size(PlaceNames)> numbers{};
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+        const std::optional<std::uint32_t> number = readUserNumber(registry.c_str(), PlaceNames[i]);
+        if (!number) {
+            return std::nullopt;
+        }
+        numbers[i] = static_cast<int>(*number);
+    }
+    return controls::ControlsWindow::Place{.corner = {numbers[0], numbers[1]}, .size = {numbers[2], numbers[3]}, .isMaximized = numbers[4] != 0};
+}
+
+// The first time so large that the snip fits in at its real size, but no larger than a usual window.
 controls::ControlsWindow::Options optionsFor(const DrawWindow::Setup& setup) {
     const auto scaled = [](std::uint32_t pixels) { return static_cast<int>(pixels * 96 / GetDpiForSystem()); };
     return {.title = {},
             .size = {std::clamp(scaled(setup.picture.width()) + 80, 960, 1280), std::clamp(scaled(setup.picture.height()) + 170, 480, 820)},
-            .least = {800, 420},
+            .least = leastFor(setup.mode),
+            .place = setup.registry.empty() ? std::nullopt : storedPlace(setup.registry),
             .unseen = setup.isUnseen};
 }
 
@@ -92,6 +114,8 @@ void DrawWindow::use(Mode mode) {
     if (!face) {
         face = mode == Mode::Pro ? std::unique_ptr<Face>(std::make_unique<ProFace>(*this)) : std::make_unique<EasyFace>(*this);
     }
+    window_.setTitleInContent(mode == Mode::Easy);
+    window_.setLeast(leastFor(mode));
     window_.setContent(face->content());
     face->comes();
     face->fitLook(window_.look());
@@ -103,8 +127,10 @@ void DrawWindow::changeMode(Mode mode) {
         return;
     }
     takeWhatShows();
+    const editing::Zoom zoom = face().zoom();
     face().goes();
     use(mode);
+    face().zoomTo(zoom);
     if (setup_.keepMode) {
         setup_.keepMode(mode);
     }
@@ -131,7 +157,8 @@ DrawLife::Doors DrawWindow::lifeDoors() {
                     isEnding_ = true;
                     PostMessageW(window_.window(), WM_NULL, 0, 0);
                 },
-            .hasFolder = setup_.hasFolder};
+            .hasFolder = setup_.hasFolder,
+            .copied = [this] { face().showCopied(); }};
 }
 
 void DrawWindow::run() {
@@ -139,6 +166,16 @@ void DrawWindow::run() {
     while (!isEnding_ && window_.step(INFINITE)) {
     }
     face().goes();
+    keepPlace();
+}
+
+void DrawWindow::keepPlace() const {
+    if (const auto& place = window_.place()) {
+        const int numbers[] = {place->corner.x, place->corner.y, place->size.width, place->size.height, place->isMaximized ? 1 : 0};
+        for (std::size_t i = 0; i < std::size(PlaceNames); ++i) {
+            RegSetKeyValueW(HKEY_CURRENT_USER, setup_.registry.c_str(), PlaceNames[i], REG_DWORD, &numbers[i], sizeof numbers[i]);
+        }
+    }
 }
 
 void DrawWindow::change(const std::function<void()>& how) {
@@ -189,6 +226,11 @@ void DrawWindow::run(Command command) {
                 inbox_.add(act);  // not from inside the click or the key, since Windows' own window can open now
             }
             break;
+        case Command::New: takeNew(0); break;
+        case Command::OpenFile: inbox_.add(setup_.openFile); break;
+        case Command::OpenWith: giveTo(setup_.openWith); break;
+        case Command::Print: giveTo(setup_.print); break;
+        case Command::Share: giveTo(setup_.share); break;
         case Command::Settings: setup_.openSettings(); break;
         case Command::EasyMode:
         case Command::ProMode:  // not from inside the menu, which goes with the rest of what is there now
@@ -198,11 +240,35 @@ void DrawWindow::run(Command command) {
     }
 }
 
-bool DrawWindow::isOn(Command command) const {
-    if (command == Command::Save) {
-        return model_.drawing().isChanged() || model_.hasCropToApply() || life_.place().empty() || face().isBegun();
+void DrawWindow::takeNew(int seconds) {
+    if (setup_.takeNew) {
+        inbox_.add([this, seconds] { setup_.takeNew(seconds); });
     }
-    return command == Command::Settings ? static_cast<bool>(setup_.openSettings) : model_.look(command).isOn;
+}
+
+// Not from inside the click, since Windows' own window can open now.
+void DrawWindow::giveTo(const std::function<void(HWND owner, const Image& picture)>& door) {
+    takeWhatShows();
+    inbox_.add([this, &door] {
+        std::optional<Image> picture;
+        change([&] { picture = result(); });
+        if (picture) {
+            door(window_.window(), *picture);
+        }
+    });
+}
+
+bool DrawWindow::isOn(Command command) const {
+    switch (command) {
+        case Command::Save: return model_.drawing().isChanged() || model_.hasCropToApply() || life_.place().empty() || face().isBegun();
+        case Command::New: return static_cast<bool>(setup_.takeNew);
+        case Command::OpenFile: return static_cast<bool>(setup_.openFile);
+        case Command::OpenWith: return static_cast<bool>(setup_.openWith);
+        case Command::Print: return static_cast<bool>(setup_.print);
+        case Command::Share: return static_cast<bool>(setup_.share);
+        case Command::Settings: return static_cast<bool>(setup_.openSettings);
+        default: return model_.look(command).isOn;
+    }
 }
 
 // What is only begun, but looks done to the person.
@@ -268,7 +334,8 @@ void DrawWindow::closeProblem() {
 
 void DrawWindow::tellProblem() {
     const std::wstring& path = life_.place();
-    window_.setTitle(path.empty() ? std::wstring(text(Text::Draw)) : folderName(path));
+    // Windows' own app never says which file it is.
+    window_.setTitle(mode_ == Mode::Pro && !path.empty() ? folderName(path) : std::wstring(text(mode_ == Mode::Pro ? Text::Draw : Text::AppName)));
     const auto& problem = life_.problem();
     face().showProblem(couldNotDraw_ ? std::wstring(text(Text::CouldNotDraw)) : problem ? wordsOf(*problem) : std::wstring{});
 }

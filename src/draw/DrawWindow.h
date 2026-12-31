@@ -32,7 +32,7 @@ public:
         Mode mode = Mode::Easy;
         std::wstring registry;  // remembers the tools
         bool isUnseen = false;
-        // Those of DrawLife, without what the window does itself.
+        // Those of DrawLife, without what the window does itself. What is left out below is off in the window.
         std::function<DrawLife::Written(const Image& picture)> write;
         std::function<void(const std::wstring& file)> remove;
         std::function<bool()> isAppThere;
@@ -43,6 +43,13 @@ public:
         // The person has chosen the other one, for the next snips too.
         std::function<void(Mode mode)> keepMode = {};
         std::function<void()> openSettings = {};
+        // Another snip, after so many seconds. This window is out of the way by then.
+        std::function<void(int seconds)> takeNew = {};
+        std::function<void()> openFile = {};
+        // With the snip as it is now. The window is where Windows' own ones open.
+        std::function<void(HWND owner, const Image& picture)> openWith = {};
+        std::function<void(HWND owner, const Image& picture)> print = {};
+        std::function<void(HWND owner, const Image& picture)> share = {};
     };
 
     // Needs controls::Controls on this thread.
@@ -58,6 +65,7 @@ public:
     bool hear(const link::Message& message);
 
     void run(Command command);
+    void takeNew(int seconds);
     [[nodiscard]] bool isOn(Command command) const;
     [[nodiscard]] Mode mode() const noexcept { return mode_; }
 
@@ -89,6 +97,9 @@ private:
     void bindWindow();
     void use(Mode mode);
     void changeMode(Mode mode);
+    void keepPlace() const;  // for the next window
+    // Has the app do it, with the snip as it is now.
+    void giveTo(const std::function<void(HWND owner, const Image& picture)>& door);
     void takeWhatShows();
     void goOn();
     void show();

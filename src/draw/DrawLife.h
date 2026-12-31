@@ -50,6 +50,7 @@ public:
         // Whether everything goes into a folder. A snip without a file is only on its way there then, and the
         // app knows where.
         std::function<bool()> hasFolder = {};
+        std::function<void()> copied = {};  // the clipboard has it now
     };
 
     // `snip` is the number that the app gave, `saved` the file that the snip has, if any.

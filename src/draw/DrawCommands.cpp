@@ -17,8 +17,12 @@ constexpr editing::Keys<Command> Commands[] = {
     {Command::ApplyCrop, {.key = key::Enter}},
     {Command::CancelCrop, {.key = key::Escape}},
     {Command::Copy, {.key = 'C', .ctrl = true}},
+    {Command::Copy, {.key = key::Insert, .ctrl = true}},
     {Command::SaveAs, {.key = 'S', .ctrl = true, .shift = true}},
     {Command::Save, {.key = 'S', .ctrl = true}},
+    {Command::New, {.key = 'N', .ctrl = true}},
+    {Command::OpenFile, {.key = 'O', .ctrl = true}},
+    {Command::Print, {.key = 'P', .ctrl = true}},
 };
 
 }  // namespace
@@ -48,6 +52,11 @@ editing::ToolNames namesOf(Command command) noexcept {
         case Command::Pin: return {Text::Pin, Text::Pin};
         case Command::Copy: return {Text::Copy, Text::Copy};
         case Command::SaveAs: return {Text::SaveAs, Text::SaveAs};
+        case Command::New: return {Text::NewSnip, Text::NewSnip};
+        case Command::OpenFile: return {Text::OpenFile, Text::OpenFile};
+        case Command::OpenWith: return {Text::OpenWith, Text::OpenWith};
+        case Command::Print: return {Text::Print, Text::Print};
+        case Command::Share: return {Text::Share, Text::Share};
         case Command::Settings: return {Text::Settings, Text::Settings};
         case Command::EasyMode: return {Text::EasyMode, Text::EasyMode};
         case Command::ProMode: return {Text::ProMode, Text::ProMode};

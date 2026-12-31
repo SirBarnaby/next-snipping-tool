@@ -1,6 +1,7 @@
 #pragma once
 
 #include "controls/Xaml.h"
+#include "editing/Places.h"
 #include "win/WindowsLook.h"
 
 #include <cstdint>
@@ -30,10 +31,15 @@ public:
     // What the other one, or the next window, needs of its tools is stored.
     virtual void goes() = 0;
 
+    // How large the snip shows, and which part of it. It can be asked for before the window is there.
+    [[nodiscard]] virtual editing::Zoom zoom() const = 0;
+    virtual void zoomTo(const editing::Zoom& zoom) = 0;
+
     // Shows what is so now.
     virtual void refresh() = 0;
     virtual void showButtons() = 0;
     virtual void showProblem(const std::wstring& words) = 0;  // nothing if there is none
+    virtual void showCopied() = 0;                             // it is on the clipboard now
     virtual void fitLook(const WindowsLook& look) = 0;
 
     // What was begun but not finished counts before anything else is done.

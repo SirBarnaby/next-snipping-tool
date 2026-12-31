@@ -103,6 +103,10 @@ A snip and a GIF are drawn on with the same marks (`src/marks`): pens, lines, sh
 `draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. It has two faces and one drawing below them, so changing between them loses nothing.
 
 - `EasyFace` is like the app for snips that comes with Windows, with Windows' own `InkToolbar`. `ProFace` has all tools in rows at the top, from the same tables as the GIF editor. What both need is in `DrawWindow`, and what only one shows is in its `Face`. `Settings::proDrawing` says which comes first.
+- Easy mode is measured, not made up: sizes, colors, keys and motion are those of Windows' own window at 100%, taken in December 2026 from Windows 10 22H2. Change none of them for taste. What differs on purpose: a question before changes are lost, a crop that can be undone, Save without asking for the file each time, "Pro mode" in the menu, and our own words where Windows' would break the rules for text.
+- In Easy mode one unit of the sheet is one pixel of the snip, and a `ScrollViewer` zooms. The `InkCanvas` is larger than the snip, so a line can begin beside it. Its places count from `paperCorner()`.
+- Windows' font for that window belongs to its app. Use what Segoe MDL2 Assets has, or draw it.
+- What the window can't do itself is a door in `DrawWindow::Setup`: a new snip, opening a file, Open with, printing, sharing. A door that is left out turns its buttons off.
 - `DrawModel` is what a person does, `Drawing` knows every step and undoes it, `Sheet` is the snip as it is now: marks, crop, border and turns. `DrawLife` decides about saving, copying, pinning and closing. All of it is tested without a window.
 - The order in `Sheet::marks` is what lies over what. A blur hides what lies under it.
 - A line is Windows' own only while it is drawn (`InkPaper`). `marks::markOf` makes a mark of it and `marks::strokeOf` a stroke again, `SheetPainter` paints it into the picture, and the `InkCanvas` lets go of it a moment later. So nothing of it may be read from the `InkCanvas`.

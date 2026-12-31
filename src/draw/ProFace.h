@@ -7,6 +7,7 @@
 #include "editing/window/CommandButtons.h"
 #include "editing/window/Rows.h"
 #include "editing/window/SettingBoxes.h"
+#include "text/Text.h"
 
 #include <cstddef>
 #include <functional>
@@ -26,9 +27,12 @@ public:
     [[nodiscard]] const controls::xaml::Controls::Grid& content() const override { return content_; }
     void comes() override;
     void goes() override;
+    [[nodiscard]] editing::Zoom zoom() const override { return picture_.zoom(); }
+    void zoomTo(const editing::Zoom& zoom) override;
     void refresh() override;
     void showButtons() override;
     void showProblem(const std::wstring& words) override;
+    void showCopied() override { picture_.say(text(Text::Copied)); }
     void fitLook(const WindowsLook& look) override;
     void settle() override;
     [[nodiscard]] bool isBegun() const override { return picture_.hasWords(); }

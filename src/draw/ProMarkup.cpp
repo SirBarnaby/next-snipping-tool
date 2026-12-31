@@ -134,7 +134,13 @@ Icon iconOf(Command command) noexcept {
         case Command::Copy: return {.letter = 0xE8C8};
         case Command::SaveAs: return {.letter = 0xE792};
         case Command::Save: return {.letter = 0xE74E};
+        case Command::New: return {.letter = 0xF406};
+        case Command::OpenFile: return {.letter = 0xF12B};
+        case Command::OpenWith: return {.letter = 0xE7AC};
+        case Command::Print: return {.letter = 0xE749};
+        case Command::Share: return {.letter = 0xE72D};
         case Command::Settings: return {.letter = 0xE713};
+        case Command::EasyMode: return {.letter = 0xE76D};
         default: return {};
     }
 }

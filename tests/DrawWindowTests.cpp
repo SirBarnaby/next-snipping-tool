@@ -28,8 +28,18 @@ struct Easy : Drawer {
     }
     [[nodiscard]] EasyFace& face() { return static_cast<EasyFace&>(window.face()); }
     [[nodiscard]] InkToolbar tools() { return findInside<InkToolbar>(content()); }
-    void draw(const Strokes& strokes) { face().paper().take(strokes); }
+    // A line in the picture. What the paper has counts from its own corner, which is that of the room.
+    [[nodiscard]] Strokes lineAt(float y) {
+        const Point corner = face().paperCorner();
+        const auto x = static_cast<float>(corner.x);
+        return line(y - static_cast<float>(corner.y), Red, false, 20 - x, 180 - x);
+    }
+    void draw(float y) { face().paper().take(lineAt(y)); }
+    [[nodiscard]] double left(const xaml::UIElement& part) { return part.TransformToVisual(content()).TransformPoint({0, 0}).X; }
+    [[nodiscard]] double top(const xaml::UIElement& part) { return part.TransformToVisual(content()).TransformPoint({0, 0}).Y; }
 };
+
+bool isAt(double place, double wanted) { return std::abs(place - wanted) <= 1; }
 
 void takesTheKeysAtOnce() {
     Easy easy;
@@ -38,7 +48,7 @@ void takesTheKeysAtOnce() {
 
 void hearsItsKeysAfterAClickOnNothing() {
     Easy easy;
-    easy.draw(line(50));
+    easy.draw(50);
     clickOnNothing(easy.window.window().root());
     CHECK(easy.afterKey('Z', {VK_CONTROL}, [&] { return easy.marks().empty(); }));
     CHECK(easy.afterKey('Y', {VK_CONTROL}, [&] { return easy.marks().size() == 1; }));
@@ -51,7 +61,7 @@ void drawsAndErases() {
     DrawWindow& window = easy.window;
     CHECK(!window.isOn(Command::Undo) && !window.isOn(Command::Save) && window.isOn(Command::Copy));
     for (const float y : {20.0f, 50.0f, 80.0f}) {
-        easy.draw(line(y));
+        easy.draw(y);
     }
     CHECK(easy.marks().size() == 3 && window.isOn(Command::Undo) && window.isOn(Command::Save) && easy.face().onScreen() == easy.marks());
     easy.face().rubOutAt({100, 50}, true);
@@ -68,58 +78,85 @@ void drawsAndErases() {
 void takesTheInkOver() {
     Easy easy;
     const auto ink = findInside<xaml::Controls::InkCanvas>(easy.content()).InkPresenter().StrokeContainer();
-    ink.AddStrokes(line(50));
-    easy.draw(ink.GetStrokes());
+    ink.AddStrokes(easy.lineAt(50));
+    easy.face().paper().take(ink.GetStrokes());
     CHECK(easy.face().paper().drying() == 1 && easy.face().onScreen().size() == 1);
     CHECK(easy.until([&] { return easy.face().paper().drying() == 0; }));
     CHECK(easy.marks().size() == 1 && pixel(easy.window.result(), 100, 50) == 0xFFFF0000);
 }
 
-// With larger text in Windows the words beside the icons would be cut off otherwise.
-void hasRoomForLargerWords() {
-    Easy easy;
-    const auto bar = easy.part<xaml::Controls::CommandBar>(L"Results");
-    for (const auto& [textPercent, height] : {std::pair(100, 40.0), std::pair(225, 60.0), std::pair(100, 40.0)}) {
-        controls::fitToWords(bar, textPercent);
-        CHECK(easy.until([&] { return bar.ActualHeight() == height; }));
-    }
-}
-
-// Windows cuts off what has no room between the two groups of buttons.
-void showsEveryToolInANarrowWindow() {
+// Every place is that in Windows' own window of that size, which is 14 wider than what one sees of it.
+void hasEverythingWhereWindowsHasIt() {
     Easy easy;
     const HWND window = easy.window.window().window();
     const auto content = easy.content();
-    const auto tools = easy.tools();
-    const auto results = easy.part<xaml::Controls::CommandBar>(L"Results");
-    const auto leftOf = [&](const xaml::FrameworkElement& part) { return part.TransformToVisual(content).TransformPoint({0, 0}).X; };
-    for (const int width : {1000, 800}) {
-        resize(window, width, 600);
-        CHECK(easy.until([&] {
-            return content.ActualWidth() < width && content.ActualWidth() > width - 40 && leftOf(tools) >= 3 * 48 &&
-                   leftOf(tools) + tools.ActualWidth() <= leftOf(results) + 1 && leftOf(results) + results.ActualWidth() <= content.ActualWidth() + 1;
-        }));
-    }
-    // Longer words than there is room for go, and the icons stay.
-    const auto first = results.PrimaryCommands().GetAt(0).as<xaml::Controls::AppBarButton>();
-    const winrt::hstring usual = first.Label();
-    const winrt::hstring longer = L"As in a language that needs far more letters for the same thing";
-    using xaml::Controls::CommandBarDefaultLabelPosition;
-    const auto stand = [&](CommandBarDefaultLabelPosition where) { return easy.until([&] { return results.DefaultLabelPosition() == where; }); };
-    first.Label(longer);
-    resize(window, 820, 600);
-    CHECK(stand(CommandBarDefaultLabelPosition::Collapsed));
+    const auto fresh = easy.part<xaml::UIElement>(L"New");
+    const auto touch = easy.part<xaml::UIElement>(L"TouchWriting");
+    const auto crop = easy.part<xaml::UIElement>(L"Crop");
+    const auto zoom = easy.face().button(L"Zoom");
+    const auto ground = easy.part<xaml::UIElement>(L"Ground");
+    const auto undo = easy.face().button(L"Undo");
+    resize(window, 1214, 807);
+    CHECK(easy.until([&] { return isAt(content.ActualWidth(), 1198) && isAt(easy.left(zoom), 990); }));
+    CHECK(isAt(easy.left(fresh), 0) && isAt(easy.top(fresh), 32) && isAt(easy.left(undo), 106));
+    CHECK(isAt(easy.left(touch), 448) && isAt(easy.left(easy.tools()), 488) && isAt(easy.left(crop), 688) && isAt(easy.top(ground), 72));
 
-    // While a snip is cropped the row is hidden, and nobody knows how wide it is.
-    first.Label(usual);
-    press(easy.part<xaml::Controls::AppBarButton>(L"Crop"));
+    // One row is enough for as long as all three groups have room.
+    resize(window, 694, 607);
+    CHECK(easy.until([&] { return isAt(content.ActualWidth(), 678) && isAt(easy.left(zoom), 470); }) && isAt(easy.top(fresh), 32));
+    resize(window, 674, 607);
+    CHECK(easy.until([&] { return easy.top(fresh) > 200; }));
+    resize(window, 100, 100);  // no smaller than Windows' own, and all of it is there
+    CHECK(easy.until([&] { return isAt(content.ActualWidth(), 500) && isAt(content.ActualHeight(), 320) && isAt(easy.left(zoom), 292); }));
+    CHECK(isAt(easy.top(fresh), 280) && isAt(easy.top(zoom), 280) && isAt(easy.left(touch), 110) && isAt(easy.top(touch), 32) && isAt(easy.top(ground), 72));
+
+    // While a snip is cropped nobody knows how wide the rest is.
+    press(crop);
+    CHECK(easy.until([&] { return easy.model().tool() == Tool::Crop; }));
+    CHECK(fresh.Visibility() == xaml::Visibility::Visible && easy.part<xaml::UIElement>(L"LeftGroup").Visibility() == xaml::Visibility::Collapsed);
+    resize(window, 1214, 807);
+    CHECK(easy.until([&] { return isAt(content.ActualWidth(), 1198); }));
     easy.window.run(Command::CancelCrop);
-    CHECK(stand(CommandBarDefaultLabelPosition::Right));
-    press(easy.part<xaml::Controls::AppBarButton>(L"Crop"));
-    first.Label(longer);
-    easy.handle();
-    easy.window.run(Command::CancelCrop);
-    CHECK(stand(CommandBarDefaultLabelPosition::Collapsed));
+    CHECK(easy.until([&] { return isAt(easy.top(fresh), 32) && isAt(easy.left(zoom), 990); }));
+}
+
+void zooms() {
+    Easy small;
+    CHECK(small.until([&] { return isAt(small.face().percent(), 100); }));
+    CHECK(small.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(small.face().percent(), 200); }));
+    CHECK(small.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(small.face().percent(), 300); }));
+    small.window.face().zoomTo({.percent = 800, .middle = {.x = 100, .y = 50}});
+    CHECK(small.until([&] { return isAt(small.face().percent(), 400); }) && small.window.face().zoom().percent == 400);
+    CHECK(small.afterKey('0', {VK_CONTROL}, [&] { return isAt(small.face().percent(), 100); }));
+
+    // As much as has room, with 24 free on each side.
+    Easy large(plain(4000, 1000));
+    const auto room = large.part<xaml::FrameworkElement>(L"Room");
+    const double best = (room.ActualWidth() - 48) / 40;
+    CHECK(large.until([&] { return std::abs(large.face().percent() - best) < 0.1; }));
+    CHECK(large.window.face().zoom() == editing::Zoom{});
+    CHECK(large.afterKey('1', {VK_CONTROL}, [&] { return isAt(large.face().percent(), 100); }));
+    const editing::Zoom now = large.window.face().zoom();
+    CHECK(now.percent == 100 && isAt(now.middle.x, 2000) && isAt(now.middle.y, 500));
+    CHECK(large.afterKey(VK_OEM_MINUS, {VK_CONTROL}, [&] { return isAt(large.face().percent(), 75); }));
+    resize(large.window.window().window(), 1100, 700);
+    large.handle();
+    CHECK(isAt(large.face().percent(), 75));  // only what fits in changes with the window
+}
+
+// A line belongs where it was drawn, however large the snip shows and wherever its paper begins.
+void drawsWhereThePenWas() {
+    Easy easy(plain(3000, 2000));
+    const auto isRight = [&] {
+        const Rect place = marks::frameOf(easy.marks().back());
+        return std::abs(place.top - 45) <= 2 && std::abs(place.left - 15) <= 2 && std::abs(place.right - 185) <= 2;
+    };
+    CHECK(easy.until([&] { return easy.face().percent() < 60; }) && easy.face().paperCorner().y < 0);
+    easy.draw(50);
+    CHECK(isRight());
+    CHECK(easy.afterKey('1', {VK_CONTROL}, [&] { return isAt(easy.face().percent(), 100); }));
+    easy.draw(50);
+    CHECK(isRight());
 }
 
 void crops() {
@@ -129,8 +166,8 @@ void crops() {
     const auto isCropping = [&] { return easy.model().tool() == Tool::Crop; };
     // Narrator calls it the area to crop, but only as long as it is.
     const auto name = [&] { return xaml::Automation::AutomationProperties::GetName(easy.part<xaml::Controls::ScrollViewer>(L"Room")); };
-    easy.draw(line(50));
-    const auto crop = easy.part<xaml::Controls::AppBarButton>(L"Crop");
+    easy.draw(50);
+    const auto crop = easy.part<xaml::Controls::Button>(L"Crop");
     press(crop);
     CHECK(easy.until(isCropping) && !name().empty());
     easy.face().dragCrop(CropGrip::TopLeft, 50, 30);
@@ -139,7 +176,7 @@ void crops() {
     press(crop);
     CHECK(easy.until(isCropping));
     easy.face().dragCrop(CropGrip::TopLeft, 50, 30);
-    press(easy.part<xaml::Controls::AppBarButton>(L"Done"));
+    press(easy.face().button(L"Apply"));
     CHECK(easy.until([&] { return cropped() == Rect{50, 30, 200, 100}; }));
     const Image result = window.result();
     CHECK(result.width() == 150 && result.height() == 70 && pixel(result, 50, 20) == 0xFFFF0000);
@@ -148,33 +185,41 @@ void crops() {
     easy.face().dragCrop(CropGrip::TopLeft, -500, -500);
     window.run(Command::ApplyCrop);
     CHECK((cropped() == Rect{0, 0, 200, 100}));
-    press(crop);  // Done says so too when nothing was moved
+    press(crop);  // Apply says so too when nothing was moved
     CHECK(easy.until(isCropping));
-    press(easy.part<xaml::Controls::AppBarButton>(L"Done"));
+    press(easy.face().button(L"Apply"));
     CHECK(easy.until([&] { return !isCropping(); }) && easy.marks().size() == 1);
+
+    // With the keys, one corner after the other.
+    press(crop);
+    CHECK(easy.until(isCropping));
+    const auto corner = findInside<xaml::Controls::ContentControl>(easy.part<xaml::Controls::Canvas>(L"CropFrame"));
+    CHECK(corner.Focus(xaml::FocusState::Keyboard));
+    CHECK(easy.afterKey(VK_RIGHT, {}, [&] { return easy.model().cropFrame().left == 5; }));
+    CHECK(easy.afterKey(VK_DOWN, {}, [&] { return easy.model().cropFrame().top == 5; }));
+    CHECK(easy.afterKey(VK_RETURN, {}, [&] { return cropped() == Rect{5, 5, 200, 100}; }));
 }
 
 void savesAndCloses() {
     Easy easy;
     DrawWindow& window = easy.window;
-    CHECK(easy.title() == L"a.png");
-    easy.draw(line(50));
+    CHECK(easy.title() == L"The Next Snipping Tool");  // and never the name of a file
+    easy.draw(50);
     window.run(Command::Save);
     CHECK(easy.sent.size() == 1 && easy.sent[0].isSnip && easy.sent[0].recording == 7);
     CHECK(easy.written.size() == 1 && pixel(easy.written[0], 100, 50) == 0xFFFF0000);
     CHECK(window.hear({.what = What::GifSaved, .recording = 7, .isSnip = true, .saved = {L"D:\\Work\\b.png", 6}}));
-    CHECK(easy.title() == L"b.png" && !window.isOn(Command::Save));
+    CHECK(easy.title() == L"The Next Snipping Tool" && !window.isOn(Command::Save));
     window.run(Command::SaveAs);
     CHECK(easy.sent.size() == 1 && window.isOn(Command::SaveAs));  // nothing was chosen
     easy.chosen = L"D:\\Work\\c.png";
     window.run(Command::SaveAs);
     CHECK(easy.sent.size() == 2 && easy.sent[1].target == L"D:\\Work\\c.png");
     CHECK(window.hear({.what = What::GifSaved, .recording = 7, .isSnip = true, .saved = {L"D:\\Work\\c.png", 7}}));
-    CHECK(easy.title() == L"c.png");
     easy.sent.pop_back();
     easy.written.pop_back();
 
-    easy.draw(line(80));
+    easy.draw(80);
     PostMessageW(window.window().window(), WM_CLOSE, 0, 0);
     easy.handle();
     CHECK(easy.sent.size() == 1 && window.window().step(0));  // it asks first
@@ -200,15 +245,17 @@ void savesAndCloses() {
 void changesTheMode() {
     Easy easy;
     DrawWindow& window = easy.window;
-    easy.draw(line(50));
+    easy.draw(50);
     const Image drawn = window.result();
     const auto isSame = [&] { return std::ranges::equal(window.result().pixels(), drawn.pixels()); };
-    press(easy.part<xaml::Controls::AppBarButton>(L"More"));
-    CHECK(easy.until([&] { return easy.face().menu() != nullptr; }));
-    press(itemOf(easy.face().menu(), L"Settings"));
-    CHECK(easy.until([&] { return easy.settingsOpened == 1; }));
-    press(itemOf(easy.face().menu(), L"Pro mode"));
+    window.face().zoomTo({.percent = 230, .middle = {.x = 100, .y = 50}});
+    CHECK(easy.until([&] { return isAt(easy.face().percent(), 230); }));
+    press(easy.face().button(L"ProMode"));
     CHECK(easy.until([&] { return window.mode() == Mode::Pro && easy.content().IsLoaded(); }));
+    CHECK(window.face().zoom().percent == 200 && easy.title() == L"a.png");
+    RECT place{};
+    GetWindowRect(window.window().window(), &place);
+    CHECK(place.right - place.left >= 800 && place.bottom - place.top >= 420);
     CHECK(easy.kept == std::vector{Mode::Pro} && easy.marks().size() == 1 && isSame() && window.isOn(Command::Undo) && window.isOn(Command::Save));
     window.run(Command::Undo);
     CHECK(easy.marks().empty());
@@ -221,11 +268,40 @@ void changesTheMode() {
     CHECK(easy.until([&] { return window.mode() == Mode::Easy && easy.content().IsLoaded(); }));
     CHECK(easy.kept.size() == 2 && easy.model().sheet().framing.crop.left == 20 && easy.model().tool() == Tool::Select);
     CHECK(easy.until([&] { return easy.focused() == L"Room"; }));
-    easy.draw(line(80));
+    easy.draw(80);
     CHECK(easy.marks().size() == 2 && easy.face().onScreen() == easy.marks());
     window.run(Command::Undo);
     window.run(Command::Undo);
     CHECK(easy.marks().size() == 1 && isSame());
+}
+
+void hasACommandForEveryButton() {
+    Easy easy;
+    easy.draw(50);
+    for (const auto& item : easy.part<xaml::Controls::SplitButton>(L"New").Flyout().as<xaml::Controls::MenuFlyout>().Items()) {
+        press(item);
+    }
+    CHECK(easy.until([&] { return easy.snipsAfter == std::vector{0, 3, 10}; }));
+    CHECK(easy.afterKey('N', {VK_CONTROL}, [&] { return easy.snipsAfter.size() == 4; }));
+    press(easy.face().button(L"OpenFile"));
+    CHECK(easy.until([&] { return easy.filesOpened == 1; }));
+    for (const wchar_t* const name : {L"OpenWith", L"Print", L"Share"}) {
+        press(easy.face().button(name));
+    }
+    CHECK(easy.until([&] { return easy.given.size() == 3; }));
+    CHECK(std::ranges::all_of(easy.given, [](const Image& each) { return pixel(each, 100, 50) == 0xFFFF0000; }));  // with what was drawn
+    press(easy.face().button(L"Settings"));
+    CHECK(easy.until([&] { return easy.settingsOpened == 1; }));
+}
+
+// The icon turns into a check mark, and back.
+void saysThatItIsCopied() {
+    Easy easy;
+    const auto icon = easy.face().button(L"Copy").Icon().as<xaml::Controls::FontIcon>();
+    const winrt::hstring usual = icon.Glyph();
+    CHECK(easy.window.hear({.what = What::GifCopied, .recording = 7, .isSnip = true}));
+    CHECK(easy.until([&] { return icon.Glyph() == L"\uE73E"; }));
+    CHECK(easy.until([&] { return icon.Glyph() == usual; }));
 }
 
 void remembersThePen() {
@@ -255,8 +331,16 @@ void remembersThePen() {
         PostMessageW(window->window().window(), WM_CLOSE, 0, 0);
         window->run();  // nothing has changed, so it just ends
     };
-    openAndClose(false);
-    CHECK(readUserNumber(place.c_str(), L"Tool").has_value());
+    const auto pen = [](const InkToolbar& tools, InkToolbarTool tool) { return tools.GetToolButton(tool).as<xaml::Controls::InkToolbarPenButton>(); };
+    openAndClose(false, [&](const auto& tools) {
+        const auto draws = [&](InkToolbarTool tool, const winrt::Windows::UI::Color& color, double width) {
+            const auto each = pen(tools, tool);
+            return each.SelectedBrush().template as<xaml::Media::SolidColorBrush>().Color() == color && each.SelectedStrokeWidth() == width;
+        };
+        CHECK(draws(InkToolbarTool::BallpointPen, {255, 0xE6, 0x1B, 0x1B}, 4) && draws(InkToolbarTool::Pencil, {255, 0, 0, 0}, 5));
+        CHECK(draws(InkToolbarTool::Highlighter, {255, 0xFF, 0xE6, 0}, 12));
+    });
+    CHECK(readUserNumber(place.c_str(), L"Tool").has_value() && readUserNumber(place.c_str(), L"Finger").has_value());
     CHECK(!readUserNumber(place.c_str(), L"PenInk") && !readUserNumber(place.c_str(), L"PenWidth"));  // nobody has chosen one
     // Earlier versions stored the place in the list of colors. And Pro mode has wider pens than there are here.
     writeNumber(HKEY_CURRENT_USER, place.c_str(), L"HighlighterColor", 3);
@@ -266,7 +350,6 @@ void remembersThePen() {
     openAndClose(true);  // perhaps before the pens are there, and then nothing may be written
     CHECK(readUserNumber(place.c_str(), L"HighlighterColor") == 3u);
     openAndClose(false);
-    const auto pen = [](const InkToolbar& tools, InkToolbarTool tool) { return tools.GetToolButton(tool).as<xaml::Controls::InkToolbarPenButton>(); };
     openAndClose(false, [&](const auto& tools) {
         // The menus are there from the start. In high contrast only what is chosen in them counts.
         CHECK(xaml::Controls::Primitives::FlyoutBase::GetAttachedFlyout(pen(tools, InkToolbarTool::BallpointPen)) != nullptr);
@@ -280,17 +363,49 @@ void remembersThePen() {
     CHECK(readUserNumber(place.c_str(), L"PenInk") == chosen);
 }
 
+// Where the last one was. The next one steps aside only for one that is still there.
+void opensWhereTheLastOneWas() {
+    const OwnKey key(L"Place");
+    const auto open = [&](const std::function<void(DrawWindow& window)>& meanwhile) {
+        DrawWindow window({.picture = plain(100, 100), .snip = 1, .saved = {}, .registry = key.name(), .isUnseen = true, .write = {}, .remove = {},
+                           .isAppThere = [] { return true; }, .send = [](const link::Message&) { return true; }, .startApp = {}});
+        window.window().show();
+        window.window().step(10);
+        meanwhile(window);
+        PostMessageW(window.window().window(), WM_CLOSE, 0, 0);
+        window.run();
+    };
+    open([](DrawWindow&) {});
+    CHECK(!readUserNumber(key.name().c_str(), L"Left"));  // nobody has moved it
+    open([](DrawWindow& window) {
+        SendMessageW(window.window().window(), WM_ENTERSIZEMOVE, 0, 0);
+        resize(window.window().window(), 700, 500);
+        SendMessageW(window.window().window(), WM_EXITSIZEMOVE, 0, 0);
+    });
+    CHECK(readUserNumber(key.name().c_str(), L"Width") == 700u && readUserNumber(key.name().c_str(), L"Height") == 500u);
+    open([](DrawWindow& window) {
+        RECT place{};
+        GetWindowRect(window.window().window(), &place);
+        const auto dpi = static_cast<int>(GetDpiForWindow(window.window().window()));
+        CHECK(isAt(MulDiv(place.right - place.left, 96, dpi), 700) && isAt(MulDiv(place.bottom - place.top, 96, dpi), 500));
+    });
+}
+
 const TestsByName Tests{
     {"takesTheKeysAtOnce", takesTheKeysAtOnce},
     {"hearsItsKeysAfterAClickOnNothing", hearsItsKeysAfterAClickOnNothing},
     {"drawsAndErases", drawsAndErases},
     {"takesTheInkOver", takesTheInkOver},
-    {"hasRoomForLargerWords", hasRoomForLargerWords},
-    {"showsEveryToolInANarrowWindow", showsEveryToolInANarrowWindow},
+    {"hasEverythingWhereWindowsHasIt", hasEverythingWhereWindowsHasIt},
+    {"zooms", zooms},
+    {"drawsWhereThePenWas", drawsWhereThePenWas},
     {"crops", crops},
     {"savesAndCloses", savesAndCloses},
     {"changesTheMode", changesTheMode},
+    {"hasACommandForEveryButton", hasACommandForEveryButton},
+    {"saysThatItIsCopied", saysThatItIsCopied},
     {"remembersThePen", remembersThePen},
+    {"opensWhereTheLastOneWas", opensWhereTheLastOneWas},
 };
 
 }  // namespace

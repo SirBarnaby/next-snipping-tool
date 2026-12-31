@@ -59,6 +59,7 @@ public:
 
     // ---- How large it shows ----
 
+    void show(const Zoom& zoom);
     void zoomTo(std::uint32_t percent);  // or Zoom::Fit
     void zoomBy(bool isLarger);
     // By so many pixels of the window. False if all of it is in view.
@@ -138,7 +139,6 @@ private:
     void showBrush(std::optional<Point> at);
     void showCursor(Point at, bool isFinger);
     void showMarkCursor(Point at, bool isFinger);
-    void show(const Zoom& zoom);
 
     void press(const PointerEvent& pointer);
     void hold(const PointerEvent& pointer);  // nobody else counts until it is let go

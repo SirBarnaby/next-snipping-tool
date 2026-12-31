@@ -212,6 +212,9 @@ bool DrawLife::hear(const link::Message& message) {
                 // The clipboard is all that this snip was ever for, so nothing is left to ask.
                 drawing_.saved(*sheet);
             }
+            if (doors_.copied) {
+                doors_.copied();
+            }
             return true;
         case What::GifNotSaved:
             if (message.isCopy) {

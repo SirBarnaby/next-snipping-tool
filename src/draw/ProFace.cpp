@@ -92,6 +92,11 @@ void ProFace::goes() {
     });
 }
 
+// Here a pixel is a square when it shows larger than it is, so only whole multiples will do.
+void ProFace::zoomTo(const Zoom& zoom) {
+    picture_.show({.percent = zoom.percent > 100 ? (zoom.percent + 50) / 100 * 100 : zoom.percent, .middle = zoom.middle});
+}
+
 // ---- What the person does ----
 
 void ProFace::bindKeys() {
@@ -183,7 +188,9 @@ void ProFace::openMenu(winrt::Windows::Foundation::Point at) {
 void ProFace::openMore() {
     menu_ = editing::newMenu(window_.window().isUnseen());
     menu_.Placement(xaml::Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedRight);
-    add(Command::Settings);
+    for (const Command command : {Command::New, Command::OpenFile, Command::OpenWith, Command::Print, Command::Share, Command::Settings}) {
+        add(command);
+    }
     addLine();
     add(Command::EasyMode);
     menu_.ShowAt(part<xaml::FrameworkElement>(content_, L"More"));

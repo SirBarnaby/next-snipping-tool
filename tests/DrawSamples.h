@@ -104,7 +104,12 @@ struct Drawer {
                   .startApp = [] {},
                   .choosePlace = [this](HWND, const std::wstring&) { return chosen; },
                   .keepMode = [this](draw::Mode chosenMode) { kept.push_back(chosenMode); },
-                  .openSettings = [this] { ++settingsOpened; }}) {
+                  .openSettings = [this] { ++settingsOpened; },
+                  .takeNew = [this](int seconds) { snipsAfter.push_back(seconds); },
+                  .openFile = [this] { ++filesOpened; },
+                  .openWith = [this](HWND, const Image& image) { given.push_back(image); },
+                  .print = [this](HWND, const Image& image) { given.push_back(image); },
+                  .share = [this](HWND, const Image& image) { given.push_back(image); }}) {
         window.window().show();
         CHECK(until([this] { return content().IsLoaded() && content().ActualWidth() > 0; }));
     }
@@ -149,6 +154,9 @@ struct Drawer {
     bool isFull = false;
     bool hasNoMemory = false;
     int settingsOpened = 0;
+    int filesOpened = 0;
+    std::vector<int> snipsAfter;  // so many seconds
+    std::vector<Image> given;     // to whatever else is there for pictures
     std::vector<Image> written;
     std::vector<link::Message> sent;
     std::vector<draw::Mode> kept;
