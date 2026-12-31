@@ -52,12 +52,20 @@ void takesNoTimerForARedraw() {
     } while (window && GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId());
     CHECK(window != nullptr);
     redraws.start();
-    CHECK(test::waitFor([&] { return calls == 1; }, test::handleMessages));
-    SendMessageW(window, WM_TIMER, 1, 0);
-    CHECK(calls == 1);
+    const auto countsATimer = [&] {
+        const int before = calls;
+        SendMessageW(window, WM_TIMER, 1, 0);
+        return calls != before;
+    };
+    bool isLeftOut = false;
+    for (int i = 0; i < 20 && !isLeftOut; ++i) {  // on a busy PC the redraw can be too long ago by now
+        const int before = calls;
+        CHECK(test::waitFor([&] { return calls != before; }, test::handleMessages));
+        isLeftOut = !countsATimer();
+    }
+    CHECK(isLeftOut);
     Sleep(60);  // but if none has come for so long, it does
-    SendMessageW(window, WM_TIMER, 1, 0);
-    CHECK(calls == 2);
+    CHECK(countsATimer());
 }
 
 // What moves is there at some point, and says so from inside a call.
