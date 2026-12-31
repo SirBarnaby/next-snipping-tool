@@ -3,6 +3,7 @@
 #include "text/Text.h"
 #include "theme/Look.h"
 #include "ui/PictureWindow.h"
+#include "ui/Sample.h"
 #include "win/Bitmap.h"
 #include "win/ClickThrough.h"
 #include "win/Clock.h"
@@ -159,7 +160,8 @@ void PreviewWindow::setPicture(std::shared_ptr<const Image> picture) {
         return;
     }
     const auto same = D2D1::RectU(0, 0, picture_->width(), picture_->height());
-    if (bitmap_ && FAILED(bitmap_->CopyFromMemory(&same, picture_->pixels().data(), static_cast<UINT32>(picture_->stride())))) {
+    // All pictures of a GIF are alike in whether anything can be seen through them.
+    if (bitmap_ && (!isWhole_ || FAILED(bitmap_->CopyFromMemory(&same, picture_->pixels().data(), static_cast<UINT32>(picture_->stride()))))) {
         bitmap_.Reset();
     }
     const RECT place{layout().picture.left, layout().picture.top, layout().picture.right, layout().picture.bottom};
@@ -547,11 +549,9 @@ bool PreviewWindow::draw(HDC device) {
         }
         require(target_->BindDC(device, &area), "BindDC");
         if (!bitmap_ && picture_) {
-            const auto size = D2D1::SizeU(picture_->width(), picture_->height());
-            // Seen through parts of a freeform snip show the card behind them.
-            const auto kind = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-            require(target_->CreateBitmap(size, picture_->pixels().data(), static_cast<UINT32>(picture_->stride()), kind, &bitmap_),
-                    "CreateBitmap");
+            // Around a freeform snip the card shows.
+            isWhole_ = picture_->isOpaque();
+            bitmap_ = isWhole_ ? toBitmap(*target_.Get(), *picture_) : toBitmap(*target_.Get(), multipliedByAlpha(*picture_));
         }
         target_->BeginDraw();
         const Canvas canvas(*target_.Get(), fonts_);

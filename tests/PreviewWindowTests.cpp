@@ -465,6 +465,38 @@ void isDrawnAtOnce() {
     }
 }
 
+// A freeform snip has nothing around its line. There the card shows, and no black.
+void showsTheCardAroundAFreeformSnip() {
+    Tested tested;
+    const auto shaped = [](std::uint32_t color) {
+        Image image = *plain(color, 364, 200);
+        for (std::uint32_t y = 0; y < image.height(); ++y) {
+            std::ranges::fill(image.row(y).subspan(std::size_t{182} * Image::BytesPerPixel), std::byte{0});
+        }
+        return std::make_shared<const Image>(std::move(image));
+    };
+    for (const bool likeWindows : {false, true}) {
+        WindowsLook look;
+        look.animations = false;
+        look.windows.surface = look::rgb(0xF2F2F2);
+        tested.window.setLook(look, likeWindows);
+        const auto isRight = [&](std::uint32_t color) {
+            const Rect place = tested.window.layout().picture;
+            const Image card = test::drawnIn(tested.window.window());
+            const int y = (place.top + place.bottom) / 2;
+            return (test::pixelOf(card, place.left + place.width() / 4, y) & 0xFFFFFF) == color &&
+                   (test::pixelOf(card, place.right - place.width() / 4, y) & 0xFFFFFF) == 0xF2F2F2;
+        };
+        tested.window.show(seriesCard(), shaped(0xFF3060A0), Snipped);
+        CHECK(isRight(0x3060A0));
+        tested.window.setPicture(shaped(0xFF20A040));  // the next one of the same size
+        UpdateWindow(tested.window.window());
+        CHECK(isRight(0x20A040));
+        tested.point();
+        CHECK(isRight(0x20A040));
+    }
+}
+
 // On a black desktop nobody could see otherwise where the card ends, or what its buttons are.
 void hasAnEdge() {
     Tested tested;
@@ -1003,8 +1035,7 @@ void saysHowQuickTheFirstIs() {
 
 void saysHowQuickItIs() {
     Tested tested;
-    Image large(1920, 1080);
-    const auto screen = std::make_shared<const Image>(std::move(large));
+    const auto screen = plain(0xFF404040, 1920, 1080);
     std::vector<double> times;
     for (int i = 0; i < 20; ++i) {
         const auto start = std::chrono::steady_clock::now();
@@ -1022,6 +1053,7 @@ int main() {
     saysHowQuickTheFirstIs();
     tellsNarratorWhatThereIs();
     isDrawnAtOnce();
+    showsTheCardAroundAFreeformSnip();
     hasAnEdge();
     opensUnderThePointer();
     fadesItsStrips();

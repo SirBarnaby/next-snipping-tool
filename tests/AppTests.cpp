@@ -896,6 +896,9 @@ void anOlderVersionDoesntComeBack() {
 std::shared_ptr<const Image> stillOf(std::uint8_t shade) {
     Image image(40, 30);
     std::ranges::fill(image.pixels(), std::byte{shade});
+    for (std::size_t alpha = 3; alpha < image.pixels().size(); alpha += Image::BytesPerPixel) {
+        image.pixels()[alpha] = std::byte{0xFF};
+    }
     return std::make_shared<const Image>(std::move(image));
 }
 

@@ -160,7 +160,8 @@ PinWindow::Seen PinWindow::seen() const {
         // As it was drawn. The graphics chip makes a slightly different picture of it at this size, which is still
         // better than a large one that stands there for a while after it was closed.
         picture = std::make_shared<const Image>(drawImage(size, painter_.fonts(), [&](const Canvas& canvas, ID2D1RenderTarget& target) {
-            paintPin(canvas, target, toBitmap(target, isWhole_ ? *picture_ : multipliedByAlpha(*picture_)).Get(), size, 0, {});
+            const auto bitmap = isWhole_ ? toBitmap(target, *picture_) : toBitmap(target, multipliedByAlpha(*picture_));
+            paintPin(canvas, target, bitmap.Get(), size, 0, {});
         }));
     } else if (!isWhole_) {
         picture = std::make_shared<const Image>(multipliedByAlpha(*picture_));

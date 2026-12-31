@@ -135,6 +135,7 @@ private:
     std::optional<Tips> tips_;  // for buttons without words. None in a test, where they would reach the screen
     ComPtr<ID2D1DCRenderTarget> target_;
     ComPtr<ID2D1Bitmap> bitmap_;  // the whole picture, as Direct2D draws it
+    bool isWhole_ = true;         // of that. Or parts of it can be seen through, as around a freeform snip
     Fonts fonts_;
 
     Card card_;
