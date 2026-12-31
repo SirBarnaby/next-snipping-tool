@@ -108,7 +108,6 @@ inline constexpr Path ToolbarGoes{0, {Length(250), -1, Gathering}};
 inline constexpr Path ToolbarIsSolid{1, {Length(100), 1}};  // from the start, unless it was just fading
 inline constexpr Path ToolbarFades{1, {Length(250), 0}};    // as the view is closed
 inline constexpr Path ToolbarFadesForArea{1, {Length(50), 1}, {Length(250), 0}};  // as an area is begun
-inline constexpr Path TipComes{0, {Length(167), 1}};  // ours: as the strips on the card. It goes at once
 // All of the screen lights up for a moment when it is snipped as a whole.
 inline constexpr Path Flash{0, {Length(167), 0.4, {0.1, 0, 0.2, 1}}, {Length(300), 0, {0.21, 0, 0, 1}}};
 inline constexpr Path FlashEdge{0, {Length(167), 1, {0.06, 0, 0, 1}}, {Length(300), 0, {0.06, 0, 0, 1}}};
@@ -137,6 +136,13 @@ inline constexpr Path ClickedFades{1, {Length(300), 0, {0.9, 0.1, 1, 0.2}}};
 // Pushed aside, but not far enough to go. Windows' own is back with one jump, which looks like a mistake.
 inline constexpr Path SwipeReturns{1, {Length(200), 0, Slowing}};
 }  // namespace card
+
+// Ours: whatever tells somebody new about the app, by itself. As fast as the strips on the card. Where it is in the way,
+// it goes at once.
+namespace hint {
+inline constexpr Path Comes{0, {Length(167), 1}};
+inline constexpr Path Goes{1, {Length(167), 0}};
+}  // namespace hint
 
 // A pin that is closed, and its shadow with it. Windows 10 closes its own windows like this, which it doesn't do for
 // one without a caption. Its curves aren't in any file, so these are read from film and hit it to about a hundredth.

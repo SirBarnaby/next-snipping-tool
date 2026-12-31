@@ -4,6 +4,7 @@
 #include "core/PreviewMenu.h"
 #include "core/Saving.h"
 #include "ui/LeavingPins.h"
+#include "ui/PinHint.h"
 #include "ui/PinWindow.h"
 #include "win/WindowsLook.h"
 
@@ -36,6 +37,8 @@ public:
     // picture shows until play().
     enum class Kind { Snip, Gif };
     void add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture, const Rect& where, const std::wstring& name);
+    // Says below it what the mouse does with it, until somebody uses a pin or a while is over.
+    void explain(SnipNumber snip);
     // It is gone at once for everybody who asks, and only a picture of it still leaves the screen.
     void close(SnipNumber snip);
     void closeAll();
@@ -61,6 +64,7 @@ public:
     [[nodiscard]] std::size_t count() const noexcept { return pins_.size(); }
     [[nodiscard]] const ui::PinWindow* find(SnipNumber snip) const noexcept;
     [[nodiscard]] const ui::LeavingPins& leaving() const noexcept { return leaving_; }
+    [[nodiscard]] const ui::PinHint* hint() const noexcept { return hint_.get(); }  // null without one
 
 private:
     struct Pin {
@@ -79,6 +83,7 @@ private:
     PinFrame frame_;
     unsigned rests_ = 0;
     std::map<SnipNumber, Pin> pins_;
+    std::unique_ptr<ui::PinHint> hint_;
 };
 
 }  // namespace snip::app

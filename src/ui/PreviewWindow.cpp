@@ -35,13 +35,6 @@ PreviewStay::Time now() noexcept {
     return PreviewStay::Time(GetTickCount64());
 }
 
-// Windows' own "Show notifications for", in the settings under Ease of Access.
-PreviewStay::Time windowsStay() noexcept {
-    ULONG seconds = 0;
-    return SystemParametersInfoW(SPI_GETMESSAGEDURATION, 0, &seconds, 0) ? std::chrono::seconds(seconds)
-                                                                       : PreviewStay::Time{};
-}
-
 bool hasSameButtons(const Card& a, const Card& b) {
     return std::ranges::equal(a.offers, b.offers, {}, &Card::Offer::button, &Card::Offer::button);
 }
@@ -127,7 +120,7 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
         pressedButton_.reset();
     }
     if (isNews) {
-        stay_.show(now(), std::max(options_.leastStay, windowsStay()), card_.staysOpen);
+        stay_.show(now(), std::max<PreviewStay::Time>(options_.leastStay, notificationsStay()), card_.staysOpen);
     }
     layOut();
     refresh();
@@ -333,7 +326,7 @@ void PreviewWindow::setAside(bool aside) {
     const bool wasVisible = stay_.isVisible();
     stay_.setAside(now(), aside);
     if (!aside && stay_.isOpen()) {
-        stay_.show(now(), std::max(options_.leastStay, windowsStay()), card_.staysOpen);
+        stay_.show(now(), std::max<PreviewStay::Time>(options_.leastStay, notificationsStay()), card_.staysOpen);
     }
     if (!aside) {
         sway_.end();

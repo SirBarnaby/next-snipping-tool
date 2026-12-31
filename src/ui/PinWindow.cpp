@@ -8,6 +8,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <utility>
@@ -281,6 +282,10 @@ LRESULT PinWindow::handle(UINT message, WPARAM wide, LPARAM data) {
         ClientToScreen(window_, &at);
         return Point{at.x, at.y};
     };
+    constexpr std::array<UINT, 4> Uses{WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_KEYDOWN, WM_CONTEXTMENU};
+    if (std::ranges::find(Uses, message) != Uses.end()) {
+        events_.used();
+    }
     switch (message) {
         case WM_SETFOCUS:
             if (look_.animations) {

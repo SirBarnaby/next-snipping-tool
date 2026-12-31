@@ -128,6 +128,32 @@ void pointsAtItsButton() {
     }
 }
 
+void saysItBelowThePin() {
+    const auto hintAt = [](const Rect& pin, const Rect& screen, unsigned dpi, int percent) {
+        return layOutPinHint({.pin = pin, .screen = screen, .words = Text::FirstPin, .dpi = dpi, .textPercent = percent}, measure);
+    };
+    const Rect screen{0, 0, 1920, 1040};
+    const PinHintLayout hint = hintAt({300, 200, 700, 500}, screen, 96, 100);
+    CHECK(hint.place.left == 300 && hint.place.top == 510 && hint.fontSize == 12 && hint.line == 1);
+    CHECK(hint.words.left == 13 && hint.words.top == 9 && hint.place.width() == hint.words.right + 13 && hint.place.height() == hint.words.bottom + 9);
+    CHECK(hint.said == text(Text::FirstPin));
+    CHECK(hintAt({300, 700, 700, 1030}, screen, 96, 100).place.bottom == 690);        // no room below it
+    CHECK(hintAt({0, 0, 1920, 1080}, screen, 96, 100).place.bottom == 1030);          // nor above it
+    CHECK(hintAt({1800, 200, 1900, 300}, screen, 96, 100).place.right == 1920);       // beside the edge
+    CHECK(hintAt({-40, 200, 100, 300}, screen, 96, 100).place.left == 0);
+    for (const Rect& where : {Rect{0, 0, 1920, 1040}, Rect{-1366, 200, 0, 928}}) {
+        for (const unsigned dpi : {96u, 144u, 192u}) {
+            for (const int percent : {100, 225}) {
+                for (const Rect& pin : {Rect{0, 0, 40, 30}, Rect{100, 100, 900, 700}, Rect{1500, 900, 1900, 1030}, Rect{-500, -500, 3000, 3000}}) {
+                    const PinHintLayout each = hintAt(pin.moved(where.left, where.top), where, dpi, percent);
+                    CHECK(each.place.intersected(where) == each.place);
+                    CHECK(measure(each.said, each.fontSize, each.words.width()).height <= each.words.height());
+                }
+            }
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -135,5 +161,6 @@ int main() {
     keepsThemApart();
     listsTheKeys();
     pointsAtItsButton();
+    saysItBelowThePin();
     return snip::test::checkResult();
 }

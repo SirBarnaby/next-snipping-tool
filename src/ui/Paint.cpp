@@ -288,6 +288,15 @@ void paint(const Canvas& canvas, const HelpLayout& layout, const Colors& colors)
     }
 }
 
+void paint(const Canvas& canvas, const PinHintLayout& layout, const Colors& colors) {
+    const look::Palette& palette = colors.palette;
+    const bool isContrast = isHighContrast(palette);
+    canvas.clear(palette.menu);
+    canvas.frame(wholeOf({layout.place.width(), layout.place.height()}), isContrast ? look::contrastEdge(layout.fontSize) : layout.line,
+                 isContrast ? palette.edge : look::pin::GrayBorder);
+    canvas.words(layout.words, layout.said, layout.fontSize, palette.text);
+}
+
 void paint(const Canvas& canvas, const TipLayout& layout, const Colors& colors, const Pointed& pointed) {
     using Part = TipLayout::Part;
     const look::Palette& palette = colors.palette;

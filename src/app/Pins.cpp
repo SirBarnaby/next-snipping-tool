@@ -1,6 +1,7 @@
 #include "app/Pins.h"
 
 #include "win/Desktops.h"
+#include "win/EvenIfItFails.h"
 
 #include <exception>
 #include <utility>
@@ -26,7 +27,13 @@ void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture,
                                   },
                               .menuWanted = [this, snip](POINT at) { doors_.openMenu(snip, at); },
                               .copyWanted = [this, snip] { doors_.copy(snip); },
-                              .clicked = [this, snip] { playOrPause(snip); }},
+                              .clicked = [this, snip] { playOrPause(snip); },
+                              .used =
+                                  [this] {
+                                      if (hint_) {
+                                          hint_->go();
+                                      }
+                                  }},
         std::move(picture), where, look_,
         ui::PinWindow::Options{
             .name = name, .onEveryDesktop = onEveryDesktop_, .plays = kind == Kind::Gif, .frame = frame_, .unseen = isUnseen_});
@@ -40,13 +47,21 @@ void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture,
     pins_[snip] = std::move(pin);
 }
 
+void Pins::explain(SnipNumber snip) {
+    if (const auto known = pins_.find(snip); known != pins_.end() && !isOnAnotherDesktop(known->second.window->window())) {
+        evenIfItFails([&] { hint_ = std::make_unique<ui::PinHint>(known->second.window->window(), painter_.fonts(), look_, isUnseen_); });
+    }
+}
+
 void Pins::close(SnipNumber snip) {
+    hint_.reset();  // whichever it is about, they know by now
     if (auto pin = pins_.extract(snip)) {
         (void)letLeave(std::move(pin.mapped()));
     }
 }
 
 void Pins::closeAll() {
+    hint_.reset();
     // Finding out that nothing can move one takes a moment, so the others don't try again and go with it.
     bool canMove = true;
     for (auto& [snip, pin] : std::exchange(pins_, {})) {
@@ -55,6 +70,7 @@ void Pins::closeAll() {
 }
 
 void Pins::end() {
+    hint_.reset();
     pins_.clear();
     leaving_.clear();
 }
@@ -111,6 +127,9 @@ std::optional<bool> Pins::isPlaying(SnipNumber snip) const {
 }
 
 void Pins::rest(Rest reason, bool on) {
+    if (reason == Rest::Choosing && on) {
+        hint_.reset();  // it would lie over what is to be snipped
+    }
     rests_ = on ? rests_ | static_cast<unsigned>(reason) : rests_ & ~static_cast<unsigned>(reason);
     for (const auto& [snip, pin] : pins_) {
         if (pin.gif) {

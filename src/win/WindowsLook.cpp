@@ -62,6 +62,11 @@ bool isHighContrast() noexcept {
 
 }  // namespace
 
+std::chrono::seconds notificationsStay() noexcept {
+    ULONG seconds = 0;
+    return std::chrono::seconds(SystemParametersInfoW(SPI_GETMESSAGEDURATION, 0, &seconds, 0) ? seconds : 0);
+}
+
 WindowsLook readWindowsLook() noexcept {
     WindowsLook result;
     // 1 means light. Windows itself takes a missing value for light.

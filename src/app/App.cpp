@@ -1041,6 +1041,10 @@ void App::pin(SnipNumber snip) {
     const bool isNew = !pins_.find(snip);
     pins_.add(snip, isGif ? Pins::Kind::Gif : Pins::Kind::Snip, picture,
               {corner.x, corner.y, corner.x + width, corner.y + height}, known.stem);
+    if (isNew && hints_.wants(Hint::FirstPin, settings_)) {
+        pins_.explain(snip);
+        changeHints([](Hints& hints) { hints.done(Hint::FirstPin); });
+    }
     if (isGif && isNew && !known.ownFile.empty()) {
         pins_.play(snip, known.ownFile);  // or it comes with kept()
     }

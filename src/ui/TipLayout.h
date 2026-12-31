@@ -46,4 +46,23 @@ struct TipLayout {
 
 [[nodiscard]] TipLayout layOutTip(const TipFacts& facts, const MeasureWords& measure);
 
+// What there is to know about a pin, in one line below it, or above it if it has no room there. One as large as the
+// screen has it inside.
+struct PinHintLayout {
+    Rect place;  // on the desktop
+    int fontSize = 0;
+    int line = 0;  // how wide the one around it is
+    Rect words;    // from its upper left corner
+    std::wstring said;
+};
+
+struct PinHintFacts {
+    Rect pin;
+    Rect screen;  // as far as the taskbar leaves it free
+    Text words{};
+    unsigned dpi = 96;
+    int textPercent = 100;
+};
+[[nodiscard]] PinHintLayout layOutPinHint(const PinHintFacts& facts, const MeasureWords& measure);
+
 }  // namespace snip::ui

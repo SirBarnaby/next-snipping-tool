@@ -1034,7 +1034,7 @@ void SnipView::offerFolder() {
         tipSince_ = now();
         isDirty_ = true;
         for (const auto& pane : panes_) {
-            pane->layers->fadeTip(motion::view::TipComes.onlyIf(known_.look.animations));
+            pane->layers->fadeTip(motion::hint::Comes.onlyIf(known_.look.animations));
         }
         panes_.front()->automation->say(tip->titleWords + L" " + tip->saidWords);
     }

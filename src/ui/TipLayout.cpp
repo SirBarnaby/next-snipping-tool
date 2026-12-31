@@ -43,6 +43,31 @@ TipLayout layOutTip(const TipFacts& facts, const MeasureWords& measure) {
     return layout;
 }
 
+PinHintLayout layOutPinHint(const PinHintFacts& facts, const MeasureWords& measure) {
+    const auto px = [&](int size) { return look::scaled(size, facts.dpi); };
+    PinHintLayout layout;
+    layout.fontSize = look::scaledText(look::font::Small, facts.dpi, facts.textPercent);
+    layout.line = px(look::LineWidth);
+    layout.said = text(facts.words);
+    const int beside = layout.line + px(look::pin::HintBeside);
+    const int above = layout.line + px(look::pin::HintAbove);
+    const Size words = measure(layout.said, layout.fontSize, facts.screen.width() - 2 * beside);
+    layout.words = {beside, above, beside + words.width, above + words.height};
+    const Size size{words.width + 2 * beside, words.height + 2 * above};
+
+    const int gap = px(look::pin::HintFromPin);
+    const Rect& screen = facts.screen;
+    int top = facts.pin.bottom + gap;
+    if (top + size.height > screen.bottom) {
+        const int over = facts.pin.top - gap - size.height;
+        top = over >= screen.top ? over : std::min(facts.pin.bottom, screen.bottom) - gap - size.height;
+    }
+    top = std::clamp(top, screen.top, std::max(screen.top, screen.bottom - size.height));  // the pin may lie on the taskbar
+    const int left = std::clamp(facts.pin.left, screen.left, std::max(screen.left, screen.right - size.width));
+    layout.place = {left, top, left + size.width, top + size.height};
+    return layout;
+}
+
 std::optional<TipLayout::Part> TipLayout::partAt(Point at) const noexcept {
     const Point here{at.x - place.left, at.y - place.top};
     return button.contains(here) ? std::optional(Part::Button) : close.contains(here) ? std::optional(Part::Close) : std::nullopt;

@@ -208,6 +208,10 @@ inline constexpr double WideStrength = 0.32;
 inline constexpr int NarrowBlur = 2;
 inline constexpr int NarrowDown = 2;
 inline constexpr double NarrowStrength = 0.15;
+// The line below the first one, which says what the mouse does with it
+inline constexpr int HintBeside = 12;
+inline constexpr int HintAbove = 8;
+inline constexpr int HintFromPin = 10;
 }  // namespace pin
 
 // The settings window. Windows' own controls bring everything else.

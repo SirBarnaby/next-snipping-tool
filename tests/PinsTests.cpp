@@ -369,6 +369,76 @@ void saysHowSoonItLeaves() {
     time("a larger freeform one", freeform, 2);
 }
 
+void explainsTheFirstOne() {
+    Tested tested;
+    tested.pins.setFrame({.border = 0});
+    const auto pin = [&](Tested& in) {
+        in.pins.add(White, Pins::Kind::Snip, std::make_shared<const Image>(plain(0xFFFFFF, 400, 300)), {300, 200, 700, 500}, L"Screenshot 1");
+        in.pins.explain(White);
+        return in.pins.find(White)->window();
+    };
+    const auto isThere = [](const Tested& in) { return in.pins.hint() && IsWindowVisible(in.pins.hint()->window()); };
+    tested.pins.explain(White);  // there is none yet
+    CHECK(!tested.pins.hint());
+    HWND window = pin(tested);
+    CHECK(isThere(tested) && GetForegroundWindow() != tested.pins.hint()->window());
+    HWND const hint = tested.pins.hint()->window();
+    const ui::PinHintLayout layout = tested.pins.hint()->layout();
+    RECT place{};
+    GetWindowRect(hint, &place);
+    CHECK((layout.place == Rect{place.left, place.top, place.right, place.bottom}) && layout.place.left == 300 && layout.place.top > 500);
+    const auto style = GetWindowLongPtrW(hint, GWL_EXSTYLE);
+    CHECK((style & WS_EX_TRANSPARENT) != 0 && (style & WS_EX_NOACTIVATE) != 0 && (style & WS_EX_TOPMOST) != 0 && (style & WS_EX_TOOLWINDOW) != 0);
+    const auto opacity = [&] {
+        BYTE now = 0;
+        CHECK(GetLayeredWindowAttributes(hint, nullptr, &now, nullptr));
+        return int{now};
+    };
+    CHECK(test::waitFor([&] { return opacity() == 255; }, test::handleMessages));
+    const Image shown = test::drawnIn(hint);
+    const WindowsLook look;
+    const auto plainColor = test::pixelOf(shown, layout.line + 2, layout.line + 2) & 0xFFFFFF;
+    CHECK(plainColor == (std::uint32_t{look.windows.menu.red} << 16 | std::uint32_t{look.windows.menu.green} << 8 | look.windows.menu.blue));
+    CHECK((test::pixelOf(shown, 0, 0) & 0xFFFFFF) != plainColor);
+    int inWords = 0;
+    for (int y = layout.words.top; y < layout.words.bottom; ++y) {
+        for (int x = layout.words.left; x < layout.words.right; ++x) {
+            inWords += (test::pixelOf(shown, x, y) & 0xFFFFFF) != plainColor ? 1 : 0;
+        }
+    }
+    CHECK(inWords > 200);
+
+    // It goes as soon as somebody uses the pin, whatever they do with it.
+    for (const UINT use : {WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_KEYDOWN, WM_CONTEXTMENU}) {
+        window = pin(tested);
+        CHECK(isThere(tested));
+        SendMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(20, 20));
+        test::handleMessages();
+        CHECK(isThere(tested));
+        SendMessageW(window, use, use == WM_KEYDOWN ? VK_LEFT : 0, MAKELPARAM(20, 20));
+        SendMessageW(window, WM_LBUTTONUP, 0, MAKELPARAM(20, 20));
+        CHECK(test::waitFor([&] { return !isThere(tested); }, test::handleMessages));
+    }
+    (void)pin(tested);
+    tested.pins.rest(Pins::Rest::Choosing, true);  // it would lie over what is to be snipped
+    CHECK(!tested.pins.hint());
+    tested.pins.rest(Pins::Rest::Choosing, false);
+    CHECK(!tested.pins.hint());
+    (void)pin(tested);
+    tested.pins.close(White);
+    CHECK(!tested.pins.hint());
+    (void)pin(tested);
+    tested.pins.closeAll();
+    CHECK(!tested.pins.hint());
+
+    Tested still(false);  // Windows is set to move nothing
+    window = pin(still);
+    BYTE now = 0;
+    CHECK(GetLayeredWindowAttributes(still.pins.hint()->window(), nullptr, &now, nullptr) && now == 255);
+    SendMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), MAKELPARAM(400, 260));
+    CHECK(!isThere(still));
+}
+
 }  // namespace
 
 int main() {
@@ -384,6 +454,7 @@ int main() {
         saysWhatItCosts(folder);
         leavesLikeAWindow();
         leavesFromHowItLooks();
+        explainsTheFirstOne();
         saysHowSoonItLeaves();
     }
     return test::checkResult();

@@ -4,6 +4,7 @@
 #include "theme/Look.h"
 #include "win/Registry.h"
 
+#include <chrono>
 #include <cstdint>
 
 namespace snip {
@@ -24,6 +25,9 @@ struct WindowsLook {
 };
 
 [[nodiscard]] WindowsLook readWindowsLook() noexcept;
+
+// Windows' own "Show notifications for", in the settings under Ease of Access.
+[[nodiscard]] std::chrono::seconds notificationsStay() noexcept;
 
 // Tells when any of it may have changed. WindowsLookWatch does the rest too.
 [[nodiscard]] RegistryWatch watchWindowsLook();

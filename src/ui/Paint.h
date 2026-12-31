@@ -40,6 +40,7 @@ void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colo
 void paint(const Canvas& canvas, const PanelLayout& layout, const Colors& colors);
 void paint(const Canvas& canvas, const NoteLayout& layout, const Colors& colors);
 void paint(const Canvas& canvas, const HelpLayout& layout, const Colors& colors);
+void paint(const Canvas& canvas, const PinHintLayout& layout, const Colors& colors);
 // Its buttons are pointed at by TipLayout::Part.
 void paint(const Canvas& canvas, const TipLayout& layout, const Colors& colors, const Pointed& pointed = {});
 
