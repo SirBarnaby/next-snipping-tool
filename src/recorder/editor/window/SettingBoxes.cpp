@@ -214,8 +214,9 @@ void SettingBoxes::fit(int textPercent) {
     const bool isBeside = times <= MostBeside;
     for (const Row& row : rows_) {
         if (row.part->width != 0) {
-            const xaml::FrameworkElement sized = row.list ? row.list.as<xaml::FrameworkElement>() : row.box.Parent().as<xaml::FrameworkElement>();
-            sized.Width(row.part->width * times);
+            // Not by its Parent(), which there is only once the window has its content.
+            const std::wstring name = row.part->name;
+            part<xaml::FrameworkElement>(content_, row.list ? name : name + L"Place").Width(row.part->width * times);
         }
     }
     const auto fitRow = [&](const std::wstring& name) {

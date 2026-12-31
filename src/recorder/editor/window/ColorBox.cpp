@@ -43,7 +43,8 @@ ColorBox::ColorBox(const xaml::FrameworkElement& content, const controls::Contro
       button_(part<xaml::Controls::Button>(content, name + L"Choice")),
       shown_(part<xaml::Controls::Border>(content, name + L"Shown")),
       none_(part<xaml::UIElement>(content, name + L"None")),
-      box_(part<xaml::Controls::TextBox>(content, name)) {
+      box_(part<xaml::Controls::TextBox>(content, name)),
+      place_(part<xaml::FrameworkElement>(content, name + L"Place")) {
     const SettingWords words = wordsOf(setting);
     part<xaml::Controls::TextBlock>(content, name + L"Label").Text(text(words.label));
     const winrt::hstring full(text(words.name));
@@ -101,7 +102,7 @@ void ColorBox::set(std::int32_t color) {
 }
 
 void ColorBox::fit(int textPercent) const {
-    box_.Parent().as<xaml::FrameworkElement>().Width(BoxWidth * controls::enlarged(WordSize, textPercent) / WordSize);
+    place_.Width(BoxWidth * controls::enlarged(WordSize, textPercent) / WordSize);
 }
 
 // ---- The usual ones ----

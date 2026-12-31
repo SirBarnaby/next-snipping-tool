@@ -51,6 +51,7 @@ private:
     xaml::Controls::Border shown_;
     xaml::UIElement none_;  // the line through one that isn't there
     xaml::Controls::TextBox box_;
+    xaml::FrameworkElement place_{nullptr};  // of the box, as wide as it
     winrt::hstring words_;  // in the box, unless somebody has typed something else
     xaml::Controls::Flyout choices_{nullptr};  // open now, or the last one that was
 };
