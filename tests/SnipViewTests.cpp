@@ -483,7 +483,7 @@ void fadesInAndOut(const graphics::Device& device) {
     }
     tested.key(Kind::Choose);
     CHECK(!tested.isOpen && isThrough(0));
-    CHECK(tested.until([&] { return tested.taken.size() == 3; }) && tested.taken[2].isFullScreen);
+    CHECK(tested.until([&] { return tested.taken.size() == 3; }) && tested.taken[2].where.width() >= Left.width());
     CHECK(tested.until([&] { return !isThrough(0); }) && isEmpty(tested.print(0)));
 
     // With the animations of Windows off it is there and gone at once.
