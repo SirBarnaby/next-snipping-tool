@@ -147,7 +147,7 @@ Words control(Setting setting, View more = {}) {
                L" Style=\"{StaticResource Flat}\" MinWidth=\"20\" MinHeight=\"20\" Margin=\"0,1,1,1\" HorizontalAlignment=\"Right\" VerticalAlignment=\"Stretch\""
                L" IsTabStop=\"False\" AutomationProperties.AccessibilityView=\"Raw\">" + markupOf({.letter = 0xE70D}, 10) + L"</Button>";
     }
-    box = L"<Grid" + width + (part.kind == SettingKind::Slider ? Words{} : Words(more)) + L">" + box + L"</Grid>";
+    box = L"<Grid" + named(name + L"Place") + width + (part.kind == SettingKind::Slider ? Words{} : Words(more)) + L">" + box + L"</Grid>";
     if (part.kind != SettingKind::Slider) {
         return box;
     }
@@ -206,7 +206,7 @@ Words options() {
     };
     const auto labeled = [](Setting setting) { return label(setting) + control(setting); };
     // Its box comes first here, since the slider is the less exact of the two.
-    const Words brush = label(Setting::Brush) + L"<Grid Width=\"" + std::to_wstring(partOf(Setting::Brush).width) + L"\"><TextBox" + named(L"Brush") +
+    const Words brush = label(Setting::Brush) + L"<Grid" + named(L"BrushPlace") + L" Width=\"" + std::to_wstring(partOf(Setting::Brush).width) + L"\"><TextBox" + named(L"Brush") +
                         L" Style=\"{StaticResource Box}\"/></Grid><Slider" + named(L"BrushSlider") + L" Style=\"{StaticResource DenseSlider}\" Width=\"90\"/>";
     // See ColorBox. A line goes through the color if there is none.
     const auto color = [](const Words& name) {
@@ -214,7 +214,7 @@ Words options() {
                L" Style=\"{StaticResource Flat}\" MinWidth=\"36\" MinHeight=\"24\" Margin=\"0,0,-4,0\"><StackPanel Orientation=\"Horizontal\" Spacing=\"4\"><Border" + named(name + L"Shown") +
                L" Width=\"16\" Height=\"16\" BorderThickness=\"1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseMediumBrush}\">"
                L"<Line" + named(name + L"None") + L" X1=\"0\" Y1=\"14\" X2=\"14\" Y2=\"0\" StrokeThickness=\"1\" Stroke=\"{ThemeResource SystemControlErrorTextForegroundBrush}\" Visibility=\"Collapsed\"/></Border>" +
-               markupOf({.letter = 0xE70D}, 8) + L"</StackPanel></Button><Grid Width=\"74\"><TextBox" + named(name) + L" Style=\"{StaticResource Box}\"/></Grid>";
+               markupOf({.letter = 0xE70D}, 8) + L"</StackPanel></Button><Grid" + named(name + L"Place") + L" Width=\"74\"><TextBox" + named(name) + L" Style=\"{StaticResource Box}\"/></Grid>";
     };
     const Words zoom = button(L"Button", L"ZoomFit", {.letter = 0xE9A6}, Shows::IconAndWords) + button(L"Button", L"ZoomReal", {}, Shows::Words) +
                        button(L"Button", L"ZoomOut", {.letter = 0xE71F}, Shows::Icon) + button(L"Button", L"ZoomIn", {.letter = 0xE8A3}, Shows::Icon);

@@ -255,11 +255,11 @@ void MarkLayer::showChosen(const Marks& marks) {
     const std::vector<Handle> handles = marks.size() == 1 ? handlesOf(marks.front()) : std::vector<Handle>{};
     // What is there already only goes elsewhere, since this comes with each move of the mouse.
     const auto fill = [this](std::vector<xaml::FrameworkElement>& elements, std::size_t count, const wchar_t* markup) {
-        for (; elements.size() < count; elements.push_back(xaml::Markup::XamlReader::Load(markup).as<xaml::FrameworkElement>())) {}
+        while (elements.size() < count) {
+            elements.push_back(xaml::Markup::XamlReader::Load(markup).as<xaml::FrameworkElement>());
+            chosen_.Children().Append(elements.back());
+        }
         for (std::size_t i = 0; i < elements.size(); ++i) {
-            if (!elements[i].Parent()) {
-                chosen_.Children().Append(elements[i]);
-            }
             elements[i].Visibility(controls::visibleIf(i < count));
         }
     };
