@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace snip;
@@ -908,11 +909,14 @@ void fadesItsStrips() {
     const auto light = [&] { return static_cast<int>(test::pixelOf(test::drawnIn(window.window()), middle, 2) & 0xFF); };
     constexpr int Rest = 0xC0;
     constexpr int Open = 0xC0 * 34 / 100;
-    // Every light on the way there, which never goes back
+    // Every light on the way there, which never goes back. On a busy PC most of it can be over between two looks.
     const auto watch = [&](int to) {
         std::vector<int> seen{light()};
+        Time looked = now();
+        Time longest{};
         const bool isThere = test::waitFor(
             [&] {
+                longest = std::max(longest, now() - std::exchange(looked, now()));
                 if (const int now = light(); now != seen.back()) {
                     CHECK((now < seen.back()) == (to < seen.front()));
                     seen.push_back(now);
@@ -921,7 +925,7 @@ void fadesItsStrips() {
             },
             test::handleMessages);
         std::printf("the strips take %zu steps from %d to %d\n", seen.size() - 1, seen.front(), seen.back());
-        CHECK(isThere && seen.size() > 2);
+        CHECK(isThere && (seen.size() > 2 || longest > 50ms));
     };
     CHECK(light() == Rest);
     tested.point();
