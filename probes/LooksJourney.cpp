@@ -145,6 +145,15 @@ int brightnessAt(const Image& screen, Point at) {
     const std::uint32_t color = pixelOf(screen, at.x, at.y);
     return static_cast<int>(((color >> 16 & 0xFF) * 3 + (color >> 8 & 0xFF) * 6 + (color & 0xFF)) / 10);
 }
+int changedIn(const Rect& place, const Image& before, const Image& after) {
+    int changed = 0;
+    for (int y = place.top; y < place.bottom; ++y) {
+        for (int x = place.left; x < place.right; ++x) {
+            changed += pixelOf(before, x, y) != pixelOf(after, x, y) ? 1 : 0;
+        }
+    }
+    return changed;
+}
 bool isIn(const Rect& place, const Rect& room) { return !place.empty() && place.intersected(room) == place; }
 
 // ---- The settings
@@ -744,13 +753,7 @@ void showLines(const Journey& journey, const std::wstring& name) {
         const Image before = pictureOfTheScreen();
         tap(static_cast<WORD>(key));
         sleepFor(500);
-        const Image after = pictureOfTheScreen();
-        int changed = 0;
-        for (int y = snip::look::toolbar::Button; y < top.bottom; ++y) {
-            for (int x = top.left; x < top.right; ++x) {
-                changed += pixelOf(before, x, y) != pixelOf(after, x, y) ? 1 : 0;
-            }
-        }
+        const int changed = changedIn({top.left, snip::look::toolbar::Button, top.right, top.bottom}, before, pictureOfTheScreen());
         say("        %c: %d pixels below the toolbar are others\n", key, changed);
         expect(changed > 2000, "a line below the toolbar says why the key does nothing");
         keep(journey, std::wstring(L"line ") + what + L" " + name, top);
@@ -776,23 +779,14 @@ void showHints(const Journey& journey, const std::wstring& name) {
     sleepFor(700);
     expect(!seenWindow(L"SnippingPreview"), "the card is gone while an area is chosen");
 
-    const auto changed = [](const Image& one, const Image& other) {
-        int count = 0;
-        for (int y = 0; y < static_cast<int>(one.height()); ++y) {
-            for (int x = 0; x < static_cast<int>(one.width()); ++x) {
-                count += pixelOf(one, x, y) != pixelOf(other, x, y) ? 1 : 0;
-            }
-        }
-        return count;
-    };
     const Image without = pictureOfTheScreen();
     tap(VK_F1);
     sleepFor(500);
-    const int shown = changed(without, pictureOfTheScreen());
+    const int shown = changedIn(without.whole(), without, pictureOfTheScreen());
     keepView(journey, L"names and keys " + name);
     tap(VK_F1);
     sleepFor(500);
-    const int left = changed(without, pictureOfTheScreen());
+    const int left = changedIn(without.whole(), without, pictureOfTheScreen());
     say("        F1 changes %d pixels, and once more leaves %d of them\n", shown, left);
     expect(shown > 10000 && left < 100, "F1 shows the names of the buttons and what the keys do, and hides them again");
     (void)takeAndKeep(journey, L"first snip " + name);

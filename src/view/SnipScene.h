@@ -118,7 +118,7 @@ public:
     [[nodiscard]] Note note(std::wstring words) const;
 
     // What F1 has brought up, until the next key or press.
-    [[nodiscard]] std::optional<ui::HelpLayout> help() const;
+    [[nodiscard]] const std::optional<ui::HelpLayout>& help() const noexcept { return help_; }
     [[nodiscard]] std::vector<ui::KeyMeaning> helpKeys() const;  // those without a button
     [[nodiscard]] const std::optional<ui::TipLayout>& tip() const noexcept { return tip_; }
     [[nodiscard]] std::optional<ui::TipLayout::Part> hoveredPart() const noexcept { return tip_ ? tip_->partAt(pointer()) : std::nullopt; }
@@ -144,6 +144,7 @@ private:
     [[nodiscard]] bool isBright(const Rect& place, const ColorsAround& colorsAround) const;
     [[nodiscard]] const Screen& screenAt(Point at) const noexcept;
     void layOutToolbar();
+    [[nodiscard]] ui::HelpLayout layOutHelp() const;
     [[nodiscard]] Point belowEdge(Point at) const noexcept;
     [[nodiscard]] bool isOnToolbar() const noexcept;
     [[nodiscard]] bool isOnTip() const noexcept { return tip_ && tip_->isOnBox(pointer()); }
@@ -158,7 +159,7 @@ private:
     std::optional<Point> pressedAt_;
     std::optional<std::size_t> pressed_;
     std::optional<std::size_t> focused_;  // the keys are for the toolbar as long as there is one
-    bool showsHelp_ = false;
+    std::optional<ui::HelpLayout> help_;
     std::optional<ui::TipLayout> tip_;
     std::optional<Point> pressedOnTip_;  // where, until it is let go or becomes a drag
     std::optional<ui::TipLayout::Part> pressedPart_;

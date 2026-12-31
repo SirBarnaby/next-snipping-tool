@@ -744,13 +744,13 @@ void SnipView::mouse(UINT message, Point at) {
             SetCapture(panes_.front()->window());
             scene.press();
             break;
-        case WM_LBUTTONUP:
-            // It is only still there if that was where the button went down.
-            isTipUsed_ = scene.tip().has_value();
+        case WM_LBUTTONUP: {
+            const bool hadTip = scene.tip().has_value();  // only if that was where the button went down
             wish = scene.release();
-            isTipUsed_ = isTipUsed_ && !scene.tip();
+            isTipUsed_ = hadTip && !scene.tip();
             ReleaseCapture();
             break;
+        }
         case WM_RBUTTONUP: wish = scene.pressRight(); break;
         default:
             // While the button is held Windows doesn't ask which pointer to show, and another screen may need
@@ -1000,7 +1000,7 @@ void SnipView::showPanel() {
 
 // These too are only drawn when they come.
 void SnipView::showHelp() {
-    auto help = open_->scene.help();
+    const auto& help = open_->scene.help();
     if (help == help_) {
         return;
     }
@@ -1020,7 +1020,7 @@ void SnipView::showHelp() {
             pane->layers->placeHelp(std::nullopt);
         }
     }
-    help_ = std::move(help);
+    help_ = help;
 }
 
 void SnipView::offerFolder() {

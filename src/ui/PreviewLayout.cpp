@@ -181,10 +181,7 @@ PreviewLayout layOutOnPicture(const Card& card, Size snip, const PreviewSettings
     const int line = measure(L"0", small, width).height;
     const bool hasLabel = !card.lines.empty();
     if (hasLabel) {
-        Card shown{.lines = card.lines, .hasMark = card.hasMark};
-        if (!card.atRest.empty()) {
-            shown.lines = {card.atRest};
-        }
+        const Card shown{.lines = card.atRest.empty() ? card.lines : std::vector{card.atRest}, .hasMark = card.hasMark};
         const int bottom = placeLines(rest, shown, {beside, above, width - beside, above}, small, line, small * 5 / 6, settings.dpi, measure);
         int right = 0;
         for (const PreviewLayout::Words& each : rest.lines) {

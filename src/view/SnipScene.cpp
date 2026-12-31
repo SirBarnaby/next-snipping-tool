@@ -85,7 +85,7 @@ void SnipScene::moveTo(Point at) {
 
 void SnipScene::press() {
     focused_.reset();  // whoever takes the mouse is done with the keys
-    showsHelp_ = false;
+    help_.reset();
     if (isOnTip()) {
         pressedOnTip_ = pointer();
         pressedPart_ = hoveredPart();
@@ -128,7 +128,7 @@ std::optional<SnipScene::Wish> SnipScene::pressRight() {
     if (isOnTip()) {
         return std::nullopt;
     }
-    showsHelp_ = false;
+    help_.reset();
     tip_.reset();
     if (isOnToolbar()) {
         return Wish{.what = Do::ToolbarMenu, .below = {pointer().x, pointer().y, pointer().x, pointer().y}};
@@ -141,11 +141,13 @@ std::optional<SnipScene::Wish> SnipScene::pressRight() {
 
 std::optional<SnipScene::Wish> SnipScene::act(const KeyAction& action) {
     using Kind = KeyAction::Kind;
-    const bool hadHelp = std::exchange(showsHelp_, false);
+    const bool hadHelp = std::exchange(help_, std::nullopt).has_value();
     tip_.reset();
     switch (action.kind) {
         case Kind::Help:
-            showsHelp_ = !hadHelp && showsToolbar();
+            if (!hadHelp && showsToolbar()) {
+                help_ = layOutHelp();
+            }
             return std::nullopt;
         // These work everywhere, also in the middle of a drag.
         case Kind::Folder: return Wish{.what = Do::ChooseNumber, .number = action.folder};
@@ -252,12 +254,13 @@ void SnipScene::setFolder(std::optional<std::wstring> name) {
         focused_ = found == toolbar_.buttons.end() ? 0 : static_cast<std::size_t>(found - toolbar_.buttons.begin());
     }
     pressed_.reset();
-    tip_.reset();  // the button that it points at may be elsewhere, and a folder is chosen
+    help_.reset();  // the buttons may be elsewhere now
+    tip_.reset();
 }
 
 void SnipScene::offerFolder() {
     const auto button = std::ranges::find(toolbar_.buttons, ToolbarButton::Folder, &ui::ToolbarLayout::ButtonPlace::button);
-    const bool isBusy = !showsToolbar() || showsHelp_ || focused_ || pressed_ || facts_.isRecording || state() != Choosing::State::Open;
+    const bool isBusy = !showsToolbar() || help_ || focused_ || pressed_ || facts_.isRecording || state() != Choosing::State::Open;
     if (isBusy || button == toolbar_.buttons.end()) {
         return;
     }
@@ -337,10 +340,7 @@ std::vector<ui::KeyMeaning> SnipScene::helpKeys() const {
     return keys;
 }
 
-std::optional<ui::HelpLayout> SnipScene::help() const {
-    if (!showsHelp_) {
-        return std::nullopt;
-    }
+ui::HelpLayout SnipScene::layOutHelp() const {
     const Shortcut& gif = facts_.settings.gifKeys;
     return ui::layOutHelp({.toolbar = toolbar_,
                            .toolbarPlace = toolbarPlace(),
@@ -414,7 +414,7 @@ bool SnipScene::isBright(const Rect& place, const ColorsAround& colorsAround) co
 }
 
 std::optional<SnipScene::Wish> SnipScene::copyColor(const ColorsAround& colorsAround) {
-    showsHelp_ = false;
+    help_.reset();
     tip_.reset();
     if (!hasColor() || !panel(colorsAround)) {
         return std::nullopt;
