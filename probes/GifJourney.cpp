@@ -534,6 +534,20 @@ struct Editor {
     [[nodiscard]] bool has(CONTROLTYPEID kind, const std::wstring& name, bool isWhole = true) const {
         return journey.reader.find(window, kind, name, isWhole, 4000).has_value();
     }
+    // Whether the keyboard has got into the question that comes when the window is closed.
+    [[nodiscard]] bool asks() const {
+        std::vector<Reader::Part> around;
+        const bool isThere = waitUntil([&] {
+            around = journey.reader.aroundFocus();
+            return std::ranges::find(around, L"Do you want to save changes to this GIF?", &Reader::Part::name) != around.end();
+        }, 4000);
+        if (!isThere) {
+            for (const Reader::Part& part : around) {
+                say("        the keyboard is in [%ls]\n", part.name.c_str());
+            }
+        }
+        return isThere;
+    }
     void click(const wchar_t* button) const { journey.click(window, button); }
     [[nodiscard]] Rect picturePlace() const {
         return needed(journey.reader.find(window, UIA_ImageControlTypeId, L"Frame ", false), "the picture isn't there").place;
@@ -854,27 +868,11 @@ void editsWithTheMouse(Journey& journey) {
     tap(VK_DELETE);
     expect(editor.counts(left - 1), "one more frame is deleted");
     tapWith({VK_LMENU}, VK_F4);
-    const Time asked = snip::now();
-    const bool isAsked = expect(editor.has(UIA_TextControlTypeId, L"Do you want to save changes to this GIF?"), "closing asks about the changes");
-    if (!isAsked) {
-        const HWND inside = FindWindowExW(editor.window, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
-        say("        looked for %lld ms\n", static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(snip::now() - asked).count()));
-        for (const HWND window : {editor.window, inside}) {
-            say("        words:%ls\n        buttons:%ls\n", journey.reader.names(window, UIA_TextControlTypeId).c_str(),
-                journey.reader.names(window, UIA_ButtonControlTypeId).c_str());
-        }
-        say("        the keyboard is at %ls\n", journey.reader.focused().c_str());
-    }
+    const bool isAsked = expect(editor.asks(), "closing asks about the changes");
     journey.picture(L"question");
-    // The one in the question, which lies in the middle, and not the one behind it.
-    const auto answers = journey.reader.all(editor.window, UIA_ButtonControlTypeId, L"Save");
-    const Point center = middleOf(placeOf(editor.window));
-    const auto answer = std::ranges::min_element(answers, {}, [&](const Reader::Part& part) {
-        const Point at = middleOf(part.place);
-        return std::hypot(at.x - center.x, at.y - center.y);
-    });
-    if (isAsked && answer != answers.end()) {
-        clickAt(middleOf(answer->place));
+    const auto around = journey.reader.aroundFocus();
+    if (isAsked && expect(around.front().name == L"Save", "and the keyboard is at Save")) {
+        clickAt(middleOf(around.front().place));
     } else {
         tap(VK_RETURN);
     }
@@ -1065,10 +1063,7 @@ void drawsOnIt(Journey& journey) {
         letGo();
         const auto [left, top] = mark(editor, L"Box, ");
         expect(std::abs(left - 40) <= 2 && std::abs(top - 90) <= 2, "R and a drag draw a box");
-        glideTo({corner.x + 120, corner.y + 90});
-        press();
-        glideTo({corner.x + 150, corner.y + 100}, 400);
-        letGo();
+        drag({corner.x + 80, corner.y + 90}, {corner.x + 110, corner.y + 100});  // in the middle is what makes it higher
         const auto [movedLeft, movedTop] = mark(editor, L"Box, ");
         expect(std::abs(movedLeft - left - 30) <= 2 && std::abs(movedTop - top - 10) <= 2, "and it can be dragged by its edge");
 
@@ -1082,9 +1077,10 @@ void drawsOnIt(Journey& journey) {
         journey.picture(L"words on the picture");
         tap('P');
         drag({corner.x + 250, corner.y + 230}, {corner.x + 430, corner.y + 260});
+        tap(VK_ESCAPE);  // puts the pen away
+        clickAt({corner.x + 340, corner.y + 245});
         expect(mark(editor, L"Pen, ").first >= 0, "P draws a line by hand");
 
-        tap(VK_ESCAPE, 2);  // lets go of the line, and of the pen
         clickAt({corner.x + 150, corner.y + 100});
         expect(mark(editor, L"Box, ").first == movedLeft, "a click on the box chooses it");
         sendMouse(MOUSEEVENTF_RIGHTDOWN);
@@ -1205,19 +1201,20 @@ void hidesThePointer(Journey& journey) {
     }
     Editor editor(journey);
     editor.click(L"Blur part of the picture");
-    const Point middle = middleOf(editor.picturePlace());
-    const Point corner{middle.x - ClipWidth / 2, middle.y - Height / 2};
-    drag({corner.x - 8, corner.y + hidden.top}, {corner.x + ClipWidth + 8, corner.y + Height + 8});
+    const Rect place = editor.picturePlace();  // it can be too wide to show at its real size
+    drag({place.left - 8, place.top + hidden.top * place.height() / Height}, {place.right + 8, place.bottom + 8});
     editor.click(L"Choose");
     journey.picture(L"the pointer hidden");
     const std::uintmax_t before = fs::file_size(file);
+    std::uintmax_t now = before;
     tapWith({VK_LCONTROL}, 'S');
     expect(waitUntil([&] {
                std::error_code replaced;
-               const auto now = fs::file_size(file, replaced);
+               now = fs::file_size(file, replaced);
                return !replaced && now != before;
            }, 15000),
            "it is saved over the same file");
+    say("        it had %llu bytes, and has %llu\n", static_cast<unsigned long long>(before), static_cast<unsigned long long>(now));
     sleepFor(500);
     GifFrames gif(file);
     (void)staysStill(gif, hidden, {0, 10, ClipWidth, Above - 10}, "where the pointer was nothing moves any more");

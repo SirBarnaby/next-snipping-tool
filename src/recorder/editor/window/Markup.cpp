@@ -5,8 +5,8 @@
 #include <algorithm>
 #include <initializer_list>
 #include <iterator>
-#include <span>
 #include <string_view>
+#include <utility>
 
 namespace snip::recorder::editor {
 namespace {
@@ -168,65 +168,80 @@ Words row(Setting setting, View beside = {}) {
     return row(partOf(setting).name, label(setting), beside.empty() ? inside : L"<StackPanel Orientation=\"Horizontal\" Spacing=\"8\">" + inside + Words(beside) + L"</StackPanel>");
 }
 
-struct Alias {
-    const wchar_t* key;
-    const wchar_t* brush;
-};
-
-// Brushes and measures of our own in every look of Windows: brushes that are another one there, ones that
-// can't be seen, and what only one of the looks has.
-Words themes(std::span<const Alias> aliases, std::span<const wchar_t* const> clear, View inHighContrast = {}, View otherwise = {}) {
+// What is switched on, in every look of Windows, since its blue would be far too loud on so many buttons. And what
+// can't be used has no ground.
+Words windowThemes() {
+    constexpr std::pair<const wchar_t*, const wchar_t*> On[] = {
+        {L"BackgroundChecked", L"SystemControlHighlightListAccentLowBrush"},
+        {L"BackgroundCheckedPointerOver", L"SystemControlHighlightListAccentMediumBrush"},
+        {L"BackgroundCheckedPressed", L"SystemControlHighlightListAccentHighBrush"},
+        {L"ForegroundChecked", L"SystemControlHighlightAltBaseHighBrush"},
+        {L"ForegroundCheckedPointerOver", L"SystemControlHighlightAltBaseHighBrush"},
+        {L"ForegroundCheckedPressed", L"SystemControlHighlightAltBaseHighBrush"},
+    };
+    constexpr const wchar_t* Clear = L"\" Color=\"Transparent\"/>";
     Words all;
     for (const View theme : {L"Light", L"Default", L"HighContrast"}) {
         all += L"<ResourceDictionary x:Key=\"" + Words(theme) + L"\">";
-        for (const auto& [key, brush] : aliases) {
-            all += L"<StaticResource x:Key=\"" + Words(key) + L"\" ResourceKey=\"" + brush + L"\"/>";
+        for (const auto& [part, brush] : On) {
+            all += L"<StaticResource x:Key=\"ToggleButton" + Words(part) + L"\" ResourceKey=\"" + brush + L"\"/>";
         }
-        for (const wchar_t* const key : clear) {
-            all += L"<SolidColorBrush x:Key=\"" + Words(key) + L"\" Color=\"Transparent\"/>";
+        for (const wchar_t* const part : {L"Button", L"RepeatButton", L"ToggleButton"}) {
+            all += L"<SolidColorBrush x:Key=\"" + Words(part) + L"BackgroundDisabled" + Clear;
         }
-        all += Words(theme == L"HighContrast" ? inHighContrast : otherwise) + L"</ResourceDictionary>";
+        all += L"<SolidColorBrush x:Key=\"ToggleButtonBackgroundCheckedDisabled" + Words(Clear);
+        // In a chosen frame the words have the color of its words, so they get quieter by getting paler. The bar
+        // has the color of what is chosen in high contrast, so there it needs an edge.
+        all += theme == L"HighContrast"
+                   ? LR"(<x:Double x:Key="QuietInFrame">1</x:Double><StaticResource x:Key="EdgeOfBar" ResourceKey="SystemControlHighlightAltBaseHighBrush"/>)"
+                   : LR"(<x:Double x:Key="QuietInFrame">0.6</x:Double><SolidColorBrush x:Key="EdgeOfBar" Color="Transparent"/>)";
+        all += L"</ResourceDictionary>";
     }
     return L"<ResourceDictionary.ThemeDictionaries>" + all + L"</ResourceDictionary.ThemeDictionaries>";
 }
 
-// What is switched on. Windows' blue would be far too loud on so many buttons.
-Words windowThemes() {
-    constexpr Alias On[] = {
-        {L"ToggleButtonBackgroundChecked", L"SystemControlHighlightListAccentLowBrush"},
-        {L"ToggleButtonBackgroundCheckedPointerOver", L"SystemControlHighlightListAccentMediumBrush"},
-        {L"ToggleButtonBackgroundCheckedPressed", L"SystemControlHighlightListAccentHighBrush"},
-        {L"ToggleButtonForegroundChecked", L"SystemControlHighlightAltBaseHighBrush"},
-        {L"ToggleButtonForegroundCheckedPointerOver", L"SystemControlHighlightAltBaseHighBrush"},
-        {L"ToggleButtonForegroundCheckedPressed", L"SystemControlHighlightAltBaseHighBrush"},
+// The heading of a group: open or closed, it looks the same but for its arrow. Windows' own button would have to
+// get other brushes for that, and those it can take from the wrong look when they are given to one button only.
+Words headingStyle() {
+    const auto state = [](View name, View ground, View words) {
+        const auto change = [](View what, View brush) {
+            return L"<ObjectAnimationUsingKeyFrames Storyboard.TargetName=\"ContentPresenter\" Storyboard.TargetProperty=\"" + Words(what) +
+                   L"\"><DiscreteObjectKeyFrame KeyTime=\"0\" Value=\"{ThemeResource " + Words(brush) + L"}\"/></ObjectAnimationUsingKeyFrames>";
+        };
+        return L"<VisualState x:Name=\"" + Words(name) + L"\"><Storyboard>" + change(L"Background", ground) + change(L"Foreground", words) + L"</Storyboard></VisualState>";
     };
-    constexpr const wchar_t* Off[] = {L"ButtonBackgroundDisabled", L"RepeatButtonBackgroundDisabled", L"ToggleButtonBackgroundDisabled",
-                                      L"ToggleButtonBackgroundCheckedDisabled"};
-    // In a chosen frame the words have the color of its words, so they get quieter by getting paler. The bar
-    // has the color of what is chosen in high contrast, so there it needs an edge.
-    return themes(On, Off,
-                  LR"(<x:Double x:Key="QuietInFrame">1</x:Double><StaticResource x:Key="EdgeOfBar" ResourceKey="SystemControlHighlightAltBaseHighBrush"/>)",
-                  LR"(<x:Double x:Key="QuietInFrame">0.6</x:Double><SolidColorBrush x:Key="EdgeOfBar" Color="Transparent"/>)");
-}
-
-// The header of an open group looks like that of a closed one. Only its arrow tells them apart.
-Words headerThemes() {
-    constexpr Alias Open[] = {
-        {L"ToggleButtonBackgroundCheckedPointerOver", L"SystemControlBackgroundBaseLowBrush"},
-        {L"ToggleButtonBackgroundCheckedPressed", L"SystemControlBackgroundBaseMediumLowBrush"},
-        {L"ToggleButtonForegroundChecked", L"SystemControlForegroundBaseHighBrush"},
-        {L"ToggleButtonForegroundCheckedPointerOver", L"SystemControlHighlightBaseHighBrush"},
-        {L"ToggleButtonForegroundCheckedPressed", L"SystemControlHighlightBaseHighBrush"},
-    };
-    constexpr const wchar_t* Resting[] = {L"ToggleButtonBackgroundChecked"};
-    return L"<ResourceDictionary>" + themes(Open, Resting) + L"</ResourceDictionary>";
+    Words states = L"<VisualState x:Name=\"Normal\"/><VisualState x:Name=\"Checked\"/>";
+    for (const Words isOpen : {L"", L"Checked"}) {
+        states += state(isOpen + L"PointerOver", L"SystemControlBackgroundBaseLowBrush", L"SystemControlHighlightBaseHighBrush") +
+                  state(isOpen + L"Pressed", L"SystemControlBackgroundBaseMediumLowBrush", L"SystemControlHighlightBaseHighBrush");
+    }
+    return LR"(
+    <Style x:Key="Heading" TargetType="ToggleButton" BasedOn="{StaticResource Flat}">
+      <Setter Property="MinHeight" Value="26"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="FocusVisualMargin" Value="-4,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <ContentPresenter x:Name="ContentPresenter" Background="{TemplateBinding Background}" Content="{TemplateBinding Content}"
+                              Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}" Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" AutomationProperties.AccessibilityView="Raw">
+              <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">)" +
+           states + LR"(</VisualStateGroup></VisualStateManager.VisualStateGroups>
+            </ContentPresenter>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>)";
 }
 
 Words group(const wchar_t* title, View rows, View atTheRight = {}) {
     const Words name = title;
     return L"<StackPanel Padding=\"10,0,12,6\" BorderThickness=\"0,0,0,1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseLowBrush}\"><Grid>"
-           L"<ToggleButton" + named(name + L"Header") + L" Style=\"{StaticResource Heading}\"><ToggleButton.Resources>" + headerThemes() +
-           L"</ToggleButton.Resources><StackPanel Orientation=\"Horizontal\" Spacing=\"6\">"
+           L"<ToggleButton" + named(name + L"Header") + L" Style=\"{StaticResource Heading}\"><StackPanel Orientation=\"Horizontal\" Spacing=\"6\">"
            L"<FontIcon" + named(name + L"Arrow") + L" FontSize=\"10\" IsTextScaleFactorEnabled=\"False\"/>"
            L"<TextBlock" + named(name + L"Words") + L" FontWeight=\"SemiBold\" VerticalAlignment=\"Center\"/></StackPanel></ToggleButton>" + Words(atTheRight) +
            L"</Grid><StackPanel" + named(name + L"Rows") + L">" + Words(rows) + L"</StackPanel></StackPanel>";
@@ -306,12 +321,6 @@ constexpr View Styles = LR"(
     </Style>
     <Style x:Key="FlatWithWords" TargetType="ButtonBase" BasedOn="{StaticResource Flat}">
       <Setter Property="Padding" Value="8,0"/>
-    </Style>
-    <Style x:Key="Heading" TargetType="ButtonBase" BasedOn="{StaticResource Flat}">
-      <Setter Property="MinHeight" Value="26"/>
-      <Setter Property="HorizontalAlignment" Value="Stretch"/>
-      <Setter Property="HorizontalContentAlignment" Value="Left"/>
-      <Setter Property="FocusVisualMargin" Value="-4,0"/>
     </Style>
     <Style x:Key="Quiet" TargetType="TextBlock">
       <Setter Property="FontSize" Value="12"/>
@@ -582,7 +591,7 @@ std::wstring windowMarkup() {
     const Words rows = L"<Grid.RowDefinitions><RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition/>"
                        L"<RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/></Grid.RowDefinitions>";
     return L"<Grid xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">"
-           L"<Grid.Resources><ResourceDictionary>" + windowThemes() + Words(Styles) + L"</ResourceDictionary></Grid.Resources>" + rows + commandRow() + optionsRow() +
+           L"<Grid.Resources><ResourceDictionary>" + windowThemes() + Words(Styles) + headingStyle() + L"</ResourceDictionary></Grid.Resources>" + rows + commandRow() + optionsRow() +
            Words(Problem) + middleRow() + playingRow() + Words(Strip) + statusRow() + L"</Grid>";
 }
 
