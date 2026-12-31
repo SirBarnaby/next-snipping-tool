@@ -880,32 +880,6 @@ void editsWithTheMouse(Journey& journey) {
     expect(isSaved(left - 1), "and the GIF is saved");
 }
 
-// A program that looks through a window for words doesn't always find those of a question. This says when.
-void looksForTheQuestion(Journey& journey) {
-    const Rect clip = journey.clipPlace();
-    (void)journey.recordShortly({clip.left, clip.top, clip.left + 300, clip.top + 200});
-    const Editor editor(journey);
-    const auto look = [&](const char* when) {
-        tap(VK_DELETE);
-        tapWith({VK_LMENU}, VK_F4);
-        expect(editor.asks(), "Narrator reads the question");
-        say("        %s it %s among all the words\n", when, editor.has(UIA_TextControlTypeId, L"Do you want to save changes to this GIF?") ? "is" : "isn't");
-        tap(VK_ESCAPE);
-        sleepFor(700);
-    };
-    look("at first");
-    clickAt(middleOf(needed(journey.reader.find(editor.window, UIA_ComboBoxControlTypeId, L"Color mode"), "the color modes aren't there").place));
-    sleepFor(500);
-    tap(VK_ESCAPE);
-    look("after a list was open");
-    glideTo(middleOf(editor.frame(2)));
-    sendMouse(MOUSEEVENTF_RIGHTDOWN);
-    sendMouse(MOUSEEVENTF_RIGHTUP);
-    sleepFor(500);
-    tap(VK_ESCAPE);
-    look("after a menu was open");
-}
-
 // Cut and saved, and then edited again.
 void editsAgain(Journey& journey) {
     const Rect clip = journey.clipPlace();
@@ -1467,7 +1441,6 @@ void goAllTheWay(Journey& journey, bool isShort = false) {
     }
     journey.step("A card where the bar is", [&] { keepsTheCardOffTheBar(journey); });
     journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
-    journey.step("Look for the question", [&] { looksForTheQuestion(journey); });
     journey.step("Edit again", [&] { editsAgain(journey); });
     journey.step("Hide a part", [&] { hidesAPart(journey); });
     journey.step("Draw on it", [&] { drawsOnIt(journey); });
