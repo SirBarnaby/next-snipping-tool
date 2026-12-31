@@ -104,7 +104,15 @@ void takeAndCompare(const Journey& journey, const Rect& area, const char* what) 
 
 // Lower right on this screen, as large as its scaling says.
 void expectCardOn(const Journey& journey, const Screen& screen) {
-    const Rect card = placeOf(journey.window(L"SnippingPreview", "the preview doesn't come"));
+    HWND const window = journey.window(L"SnippingPreview", "the preview doesn't come");
+    // It slides in where Windows moves its windows.
+    Rect card = placeOf(window);
+    waitUntil([&] {
+        const Rect before = card;
+        sleepFor(200);
+        card = placeOf(window);
+        return card == before;
+    });
     namespace own = snip::look::preview;
     const int gap = snip::look::scaled(own::FromScreenEdge, screen.dpi);
     sayWhere("the preview", card);
