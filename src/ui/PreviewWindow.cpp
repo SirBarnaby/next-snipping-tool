@@ -554,8 +554,9 @@ void PreviewWindow::cut(int offset) {
     if (std::exchange(shown_, part) == part) {
         return;
     }
+    const bool isToBeDrawn = isStale_ || GetUpdateRect(window_, nullptr, FALSE);  // which Windows would forget over this
     SetWindowRgn(window_, part == whole ? nullptr : CreateRectRgn(part.left, part.top, part.right, part.bottom), FALSE);
-    if (isStale_) {
+    if (isToBeDrawn) {
         InvalidateRect(window_, nullptr, FALSE);
     }
 }
@@ -599,8 +600,10 @@ Rect PreviewWindow::placeOf(Card::Button button) const {
 void PreviewWindow::pointerMoved(Point at) {
     at = setPointedAt(true, at);
     KillTimer(window_, TimeUp);
-    TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = window_, .dwHoverTime = 0};
-    TrackMouseEvent(&leave);
+    if (!options_.pointer) {  // or Windows would find that the real one isn't here
+        TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = window_, .dwHoverTime = 0};
+        TrackMouseEvent(&leave);
+    }
     if (look_.animations) {
         sway_.getReady();
     }

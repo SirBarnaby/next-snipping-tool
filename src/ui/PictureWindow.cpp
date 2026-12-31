@@ -1,5 +1,7 @@
 #include "ui/PictureWindow.h"
 
+#include "win/ClickThrough.h"
+
 #include <dwmapi.h>
 
 namespace snip::ui {
@@ -23,14 +25,13 @@ Owned<HWND, DestroyWindow> makePictureWindow(const Rect& place, Clicks clicks, b
     if (!RegisterClassW(&description) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         throwLastError("RegisterClass");
     }
-    // Windows lets the mouse through to other programs only with both of these styles.
-    const DWORD through = clicks == Clicks::GoToAnyone ? WS_EX_LAYERED | WS_EX_TRANSPARENT : 0;
-    Owned<HWND, DestroyWindow> window(CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | through,
-                                                      WindowClass, L"", WS_POPUP, place.left, place.top, place.width(), place.height(), nullptr,
-                                                      nullptr, description.hInstance, nullptr));
+    Owned<HWND, DestroyWindow> window(CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, WindowClass,
+                                                      L"", WS_POPUP, place.left, place.top, place.width(), place.height(), nullptr, nullptr,
+                                                      description.hInstance, nullptr));
     if (!window) {
         throwLastError("a window for a picture");
     }
+    letMouseThrough(window.get(), clicks == Clicks::GoToAnyone);
     const BOOL yes = TRUE;
     DwmSetWindowAttribute(window.get(), DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof yes);
     if (unseen) {
