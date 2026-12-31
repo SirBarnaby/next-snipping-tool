@@ -27,6 +27,10 @@ on:
       editor:
         description: A commit whose GIF editor is built, tested, drawn and gone through
         default: ""
+      drawing:
+        description: Of the editor, only the pictures
+        type: boolean
+        default: false
       crash:
         description: A commit whose GIF editor is drawn under the address checker and under a debugger
         default: ""
@@ -434,33 +438,35 @@ jobs:
           }
           exit 0
       - name: Those of the editor
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.drawing }}
         run: |
           ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'EditorWindowTests|EditorProgramTests|WholeAppTests|MarkPainterTests'
           exit $LASTEXITCODE
       - name: All tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.drawing }}
         run: |
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
       - name: Draw the editor
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 5
+        timeout-minutes: 12
         run: |
-          foreach ($look in 'light', 'dark') {
-            mkdir -Force "journey\editor $look" | Out-Null
-            build\probes\Release\EditGif.exe pictures "journey\editor $look" $look
-            "$look ended with $LASTEXITCODE"
+          foreach ($each in @('light', 100, 100), @('dark', 100, 100), @('light', 150, 100), @('dark', 100, 150)) {
+            $look, $scale, $text = $each
+            $folder = "journey\editor $look $scale text $text"
+            mkdir -Force $folder | Out-Null
+            $one = Start-Process build\probes\Release\EditGif.exe -ArgumentList 'pictures', "`"$folder`"", $look, $scale, $text -PassThru -NoNewWindow
+            if (!$one.WaitForExit(170000)) { $one.Kill(); "$folder didn't end" } else { "$folder ended with $($one.ExitCode)" }
           }
           exit 0
       - name: Make a GIF
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.drawing }}
         timeout-minutes: 10
         run: |
           build\probes\Release\GifJourney.exe journey build\Release\Snipping.exe
           exit $LASTEXITCODE
       - name: Make a GIF and take pictures on the way
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.drawing }}
         timeout-minutes: 25
         run: |
           build\probes\Release\GifJourney.exe journey build\probes\Release\SnippingInPictures.exe pictures
