@@ -694,7 +694,7 @@ jobs:
       - name: Build with symbols
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O1 /Ob1 /DNDEBUG /Z7" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/debug /incremental:no"
-          cmake --build build --config Release --parallel --target ${{ inputs.traced }}
+          cmake --build build --config Release --parallel --target ('${{ inputs.traced }}' -split ' ')[0]
           exit $LASTEXITCODE
       - name: Under the debugger
         if: ${{ !cancelled() }}
@@ -702,9 +702,16 @@ jobs:
         run: |
           $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
           $env:_NT_SYMBOL_PATH = "$PWD\build\tests\Release;srv*$PWD\symbols*https://msdl.microsoft.com/download/symbols"
-          foreach ($i in 1..3) {
+          $test, $words = '${{ inputs.traced }}' -split ' '
+          $test = "build\tests\Release\$test.exe"
+          # Without the debugger first: what it says itself.
+          foreach ($word in $words) {
+            cmd /c "$test $word 2>&1"
+            "$word ended with {0} (0x{0:X8})" -f $LASTEXITCODE
+          }
+          foreach ($i in 1..$(if ($words) { 1 } else { 3 })) {
             "---- $i"
-            & $cdb -o -g -G -lines -c "kn 80; !analyze -v; q" build\tests\Release\${{ inputs.traced }}.exe 2>&1 | Select-Object -Last 260
+            & $cdb -o -g -G -lines -c "kn 80; !analyze -v; q" $test ($words | Select-Object -First 1) 2>&1 | Select-Object -Last 260
           }
           exit 0
 
