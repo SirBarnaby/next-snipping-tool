@@ -30,6 +30,9 @@ on:
       crash:
         description: A commit whose GIF editor is drawn under the address checker and under a debugger
         default: ""
+      recording:
+        description: A commit whose recording side is built, tested, drawn and gone through
+        default: ""
       stays:
         description: A commit whose WholeAppTests has to find a handle that stays
         default: ""
@@ -166,7 +169,7 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
   undo:
-    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && inputs.crash == '' && !inputs.desktops
+    if: inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && inputs.crash == '' && inputs.recording == '' && !inputs.desktops
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -506,6 +509,67 @@ jobs:
           checked\tests\Release\EditorWindowTests.exe playsTheClip
           "ended with $LASTEXITCODE"
           exit 0
+
+  recording:
+    if: inputs.recording != ''
+    runs-on: windows-2022
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.recording }}
+      - name: Build
+        id: build
+        run: .\Build.ps1 -SkipTests
+      # One part that can't be compiled keeps back all that needs it, but the others say what they have too.
+      - name: What else can't be compiled
+        if: ${{ failure() }}
+        run: |
+          Get-ChildItem build -Recurse -Filter *.vcxproj | Where-Object { $_.Name -notmatch 'ZERO_CHECK|ALL_BUILD|RUN_TESTS|INSTALL|CompilerId' } | ForEach-Object {
+            $said = cmake --build build --config Release --parallel --target $_.BaseName 2>&1 | Select-String ': (fatal )?error '
+            if ($said) { "---- $($_.BaseName)"; $said | ForEach-Object { $_.Line } }
+          }
+          exit 0
+      - name: Those of recordings and of the settings
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'RecorderBarTests|RecordingsTests|ScreenCaptureTests|ScreenFollowerTests|SettingsWindowTests|SettingsTests|PageRowsTests'
+          exit $LASTEXITCODE
+      - name: All but those that open the editor
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS -E 'EditorWindowTests|EditorProgramTests|WholeAppTests'
+          exit $LASTEXITCODE
+      - name: Draw the bars and the settings
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          mkdir -Force journey\drawn, 'journey\settings light', 'journey\settings dark' | Out-Null
+          build\probes\Release\Pictures.exe journey\drawn
+          "Pictures ended with $LASTEXITCODE"
+          build\probes\Release\Showroom.exe 'journey\settings light' settings unseen
+          "light ended with $LASTEXITCODE"
+          build\probes\Release\Showroom.exe 'journey\settings dark' settings unseen dark
+          "dark ended with $LASTEXITCODE"
+          exit 0
+      - name: Make a GIF
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          build\probes\Release\GifJourney.exe journey build\Release\Snipping.exe
+          exit $LASTEXITCODE
+      - name: Make a GIF and take pictures on the way
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          build\probes\Release\GifJourney.exe journey build\probes\Release\SnippingInPictures.exe pictures
+          exit $LASTEXITCODE
+      - name: The same as text
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          Compress-Archive -Path journey\* -DestinationPath journey.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\journey.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
 
   stays:
     if: inputs.stays != ''
