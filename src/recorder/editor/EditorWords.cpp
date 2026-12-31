@@ -4,6 +4,7 @@
 #include "core/Saving.h"
 #include "recorder/BarLayout.h"
 #include "text/Text.h"
+#include "ui/PanelLayout.h"
 
 #include <algorithm>
 #include <array>
@@ -78,14 +79,11 @@ GifWords gifWords(const Clip& clip, std::uint64_t bytes, wchar_t decimalPoint) {
     const std::wstring size = sizeWords(bytes, decimalPoint);
     const std::wstring rate = std::to_wstring(clip.rate());
     const std::wstring frames = countedText(clip.frames.size(), Text::FramesOne, Text::FramesOther);
-    // Those that don't come from the person. Black and white are two, whatever the slider says.
-    const ColorChoice& choice = clip.view.colors;
-    const std::uint32_t most = choice.mode == ColorMode::Monochrome ? 2 : choice.mode == ColorMode::Fixed ? ColorChoice::MostColors : choice.most;
     return {.pixels = text(Text::AreaSize, {width, height}),
             .rate = text(Text::RateValue, {rate}),
             .frames = frames,
             .length = text(Text::FrameSeconds, {seconds}),
-            .colors = text(Text::ColorCount, {std::to_wstring(most)}),
+            .colors = text(Text::ColorCount, {std::to_wstring(clip.view.colors.mostInTable())}),
             .size = size,
             .name = text(Text::FinishedGifName, {width, height, frames, seconds, size})};
 }
@@ -241,14 +239,7 @@ std::int32_t stepFrom(Setting setting, std::int32_t value, bool isUp) noexcept {
     return isUp ? step : -step;
 }
 
-std::wstring colorWords(Rgb color) {
-    constexpr std::wstring_view Digits = L"0123456789ABCDEF";
-    std::wstring words = L"#";
-    for (int shift = 20; shift >= 0; shift -= 4) {
-        words += Digits[(color >> shift) & 0xF];
-    }
-    return words;
-}
+std::wstring colorWords(Rgb color) { return ui::colorWords(look::rgb(color)); }
 
 std::optional<Rgb> readColor(std::wstring_view words) noexcept {
     Rgb color = 0;

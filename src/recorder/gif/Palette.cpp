@@ -74,10 +74,12 @@ std::optional<ColorTable> onlyTable(const ColorChoice& choice, const ColorCounte
 Palette paletteFor(const ColorChoice& choice, const ColorCounter* all) {
     const std::size_t most = tableSizeFor(choice.most);
     Palette palette{.most = most, .fixed = onlyTable(choice, all, most)};
-    const std::size_t colors = palette.fixed ? palette.fixed->colors().size() : most;
+    if (palette.fixed) {
+        palette.most = palette.fixed->colors().size();
+    }
     palette.closeness = {.dithering = choice.dithering,
                          .amount = static_cast<int>(choice.amount),
-                         .isForAll = colors < EnoughColors,
+                         .isForAll = palette.most < EnoughColors,
                          .ignored = stepsApart(choice.ignored)};
     return palette;
 }

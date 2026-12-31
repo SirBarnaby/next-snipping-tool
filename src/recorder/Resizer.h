@@ -27,6 +27,8 @@ private:
     struct Part {
         std::size_t first;
         std::vector<std::int32_t> weights;  // add up to One
+
+        friend bool operator==(const Part&, const Part&) = default;
     };
     static std::vector<Part> partsOf(std::uint32_t from, std::uint32_t to, bool isSharp);
     void mixRows(const Image& from, const Part& rows);

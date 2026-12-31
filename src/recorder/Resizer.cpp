@@ -74,8 +74,13 @@ Area Resizer::resize(const Image& from, Image& to, std::uint32_t top, std::uint3
         if (rows.first >= bottom || rows.first + rows.weights.size() <= top) {
             continue;
         }
-        mixRows(from, rows);
-        mixColumns(to.row(y));
+        // A larger picture has the same row several times.
+        if (y > 0 && made.bottom == y && rows == rows_[y - 1]) {
+            std::ranges::copy(to.row(y - 1), to.row(y).begin());
+        } else {
+            mixRows(from, rows);
+            mixColumns(to.row(y));
+        }
         made = around(made, {.left = 0, .top = y, .right = to.width(), .bottom = y + 1});
     }
     return made;

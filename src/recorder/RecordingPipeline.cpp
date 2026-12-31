@@ -191,18 +191,14 @@ void RecordingPipeline::writeFile(const std::stop_token& stop) {
     FrameRenderer renderer(clip_);
     gif::GifEncoder encoder(clip_.view.width(), clip_.view.height(), sink_, threads_,
                             gif::paletteFor(clip_.view.colors), clip_.repeats);
-    std::vector<bool> isOwn;  // or it only made the one before it longer
-    while (const auto next = frameToWrite(isOwn.size(), encoder, stop)) {
+    while (const auto next = frameToWrite(encoder.frameSizes().size(), encoder, stop)) {
         const Image& picture = renderer.render(next->frame);
-        isOwn.push_back(encoder.add(picture, next->start, renderer.changed()));
+        encoder.add(picture, next->start, renderer.changed());
     }
-    if (!isOwn.empty() && !stop.stop_requested()) {
+    if (!encoder.frameSizes().empty() && !stop.stop_requested()) {
         encoder.finish(clip_.length());
-        std::vector<std::uint64_t> bytes(isOwn.size());
-        auto size = encoder.frameSizes().begin();
-        std::ranges::transform(isOwn, bytes.begin(), [&](bool own) { return own ? *size++ : 0; });
         const std::lock_guard lock(mutex_);
-        frameBytes_ = std::move(bytes);
+        frameBytes_ = encoder.frameSizes();
     }
 }
 

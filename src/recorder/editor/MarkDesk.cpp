@@ -67,12 +67,7 @@ MarkDesk::MarkDesk(MarkPaint paint, Doors doors, marks::MarkId last)
     : paint_(std::move(paint)), doors_(std::move(doors)), last_(last), hand_(handDoors()) {}
 
 marks::MarkHand::Doors MarkDesk::handDoors() {
-    return {.picture =
-                [this] {
-                    const Area& crop = doors_.clip().view.crop;
-                    return Rect{static_cast<std::int32_t>(crop.left), static_cast<std::int32_t>(crop.top), static_cast<std::int32_t>(crop.right),
-                                static_cast<std::int32_t>(crop.bottom)};
-                },
+    return {.picture = [this] { return asRect(doors_.clip().view.crop); },
             .marks = [this] { return shown(); },
             .put = [this](const Marks& marks, bool isNudge) { put(marks, isNudge); },
             .remove =
@@ -105,7 +100,7 @@ void MarkDesk::use(Tool tool) {
 Marks MarkDesk::shown() const {
     Marks marks;
     for (const ClipMark& each : doors_.clip().marks) {
-        if (Clip::shows(doors_.frame(), each.mark.id)) {
+        if (isIn(doors_.frame().marks, each.mark.id)) {
             marks.push_back(each.mark);
         }
     }
@@ -254,9 +249,6 @@ bool MarkDesk::isChecked(Command command) const {
 }
 
 void MarkDesk::run(Command command) {
-    if (!isOn(command)) {
-        return;
-    }
     const auto showOn = [this](const std::vector<FrameRange>& frames) {
         doors_.change(std::nullopt, [this, &frames, ids = hand_.chosen()](Clip& clip) {
             std::ranges::for_each(ids, [&](marks::MarkId id) { clip.showMark(id, frames); });

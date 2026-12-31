@@ -40,6 +40,22 @@ struct ColorChoice {
     std::int32_t contrast = 0;
     std::int32_t saturation = 0;
 
+    [[nodiscard]] bool isGray() const noexcept { return mode == ColorMode::Grayscale || mode == ColorMode::Monochrome; }
+    // The person can't say how many there are.
+    [[nodiscard]] bool hasOwnNumber() const noexcept { return mode == ColorMode::Fixed || mode == ColorMode::Monochrome; }
+    [[nodiscard]] std::uint32_t mostInTable() const noexcept {
+        return mode == ColorMode::Monochrome ? 2 : mode == ColorMode::Fixed ? MostColors : most;
+    }
+    // So close to what was recorded that nobody sees a difference.
+    [[nodiscard]] bool keepsColors() const noexcept { return mode == ColorMode::EachFrame && most == MostColors; }
+    // Only what makes a picture look different before its colors are reduced, see Tone.
+    [[nodiscard]] ColorChoice toneOnly() const noexcept {
+        return {.mode = isGray() ? ColorMode::Grayscale : ColorMode::EachFrame,
+                .brightness = brightness,
+                .contrast = contrast,
+                .saturation = isGray() ? 0 : saturation};
+    }
+
     [[nodiscard]] bool isPossible() const noexcept {
         const auto isTone = [](std::int32_t tone) { return tone >= -MostTone && tone <= MostTone; };
         return static_cast<std::uint8_t>(mode) < ColorModes && static_cast<std::uint8_t>(dithering) < Ditherings &&

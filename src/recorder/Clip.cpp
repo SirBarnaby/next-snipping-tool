@@ -2,9 +2,11 @@
 
 #include "core/Blur.h"
 #include "recorder/FrameRenderer.h"
+#include "recorder/Tone.h"
 #include "recorder/gif/GifFormat.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <iterator>
 #include <numeric>
@@ -19,8 +21,6 @@ namespace {
 std::uint32_t scaled(std::uint32_t size, std::uint32_t share, std::uint32_t whole) {
     return std::max<std::uint32_t>(static_cast<std::uint32_t>((std::uint64_t{size} * share + whole / 2) / whole), 1);
 }
-
-std::uint32_t longestFor(std::uint32_t side) { return std::min(scaled(side, View::LargestPercent, 100), gif::LongestSide); }
 
 Image filled(const Area& area, Rgb color) {
     Image image(area.width(), area.height());
@@ -47,11 +47,51 @@ bool looksLike(const Image& picture, const Image& other, const Area& within, int
 using marks::MarkId;
 
 // Whoever has no marks shares nothing.
-std::shared_ptr<const std::vector<MarkId>> listOf(std::vector<MarkId> ids) {
+MarkIds listOf(std::vector<MarkId> ids) {
     return ids.empty() ? nullptr : std::make_shared<const std::vector<MarkId>>(std::move(ids));
 }
 
+enum class Likeness { Same, Different, Unknown };
+
+// Whether both frames look the same, as far as that can be said without their pictures: equal tiles are
+// stored once, so two others differ somewhere.
+Likeness likenessOf(const Clip& clip, const ClipFrame& a, const ClipFrame& b) {
+    const bool havePointerAlike = !clip.view.showsPointer || a.pointer == b.pointer;
+    if (*a.picture == *b.picture && havePointerAlike && a.marks == b.marks) {
+        return Likeness::Same;
+    }
+    if (a.marks || b.marks) {
+        return Likeness::Unknown;  // they can cover it
+    }
+    const TileGrid& grid = clip.store->grid();
+    const auto isCovered = [&](const Area& tile) {
+        return clip.view.showsPointer && std::ranges::any_of(std::array{&a, &b}, [&](const ClipFrame* frame) {
+                   return frame->pointer.shape && !overlap(frame->pointer.area(), tile).empty();
+               });
+    };
+    for (std::size_t i = 0; i < grid.count(); ++i) {
+        const Area tile = grid.areaOf(i);
+        if (a.picture->tile(i) != b.picture->tile(i) && overlap(tile, clip.view.crop) == tile && !isCovered(tile)) {
+            return Likeness::Different;
+        }
+    }
+    return Likeness::Unknown;
+}
+
 }  // namespace
+
+bool isIn(const MarkIds& ids, MarkId id) noexcept { return ids && std::ranges::find(*ids, id) != ids->end(); }
+
+void append(std::vector<FrameRange>& ranges, FrameRange next) {
+    if (ranges.empty() || next.first > ranges.back().end()) {
+        ranges.push_back(next);
+        return;
+    }
+    FrameRange& last = ranges.back();
+    last.count = std::max(last.end(), next.end()) - last.first;
+}
+
+std::uint32_t View::longestFor(std::uint32_t side) noexcept { return std::min(scaled(side, LargestPercent, 100), gif::LongestSide); }
 
 std::uint32_t View::percent() const noexcept { return scaled(100, width(), crop.width()); }
 
@@ -114,20 +154,23 @@ void Clip::remove(FrameRange range) {
 
 void Clip::trimTo(FrameRange range) {
     checkRange(range);
-    frames.resize(range.first + range.count);
+    frames.resize(range.end());
     frames.erase(frames.begin(), std::next(frames.begin(), static_cast<std::ptrdiff_t>(range.first)));
 }
 
-void Clip::removeEveryOther() {
-    const std::size_t kept = (frames.size() + 1) / 2;
-    for (std::size_t i = 0; i < kept; ++i) {
-        ClipFrame frame = frames[i * 2];
-        if (i * 2 + 1 < frames.size()) {
-            frame.delay += frames[i * 2 + 1].delay;
+std::vector<std::size_t> Clip::removeEveryOther() {
+    std::vector<std::size_t> stays;
+    std::vector<ClipFrame> next;
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        if (i % 2 == 1) {
+            next.back().delay += frames[i].delay;
+            continue;
         }
-        frames[i] = std::move(frame);
+        stays.push_back(i);
+        next.push_back(std::move(frames[i]));
     }
-    frames.resize(kept);
+    frames = std::move(next);
+    return stays;
 }
 
 void Clip::setDelay(FrameRange range, Hundredths delay) {
@@ -135,7 +178,7 @@ void Clip::setDelay(FrameRange range, Hundredths delay) {
     if (delay < ShortestDelay) {
         throw std::invalid_argument("Browsers don't play a frame that short");
     }
-    for (std::size_t i = range.first; i < range.first + range.count; ++i) {
+    for (std::size_t i = range.first; i < range.end(); ++i) {
         frames[i].delay = delay;
     }
 }
@@ -215,22 +258,33 @@ std::vector<std::size_t> Clip::removeUnchanged() {
     asRecorded.view.size.reset();
     FrameRenderer renderer(asRecorded);
     const int ignored = stepsApart(view.colors.ignored);
+    const bool isExact = ignored == 0 && Tone(view.colors).isNeutral();
     Image last;
+    bool isLastThere = false;
     Area differs;  // where the picture can differ from `last`
     std::vector<std::size_t> stays;
     std::vector<ClipFrame> next;
     for (std::size_t i = 0; i < frames.size(); ++i) {
-        const Image& picture = renderer.render(frames[i]);
-        differs = around(differs, renderer.changed());
-        if (i == 0) {
-            last = picture;
-        } else if (looksLike(picture, last, differs, ignored)) {
+        // Unpacking every picture of a long video would take too long to wait for.
+        Likeness likeness = i == 0 ? Likeness::Different : isExact ? likenessOf(*this, next.back(), frames[i]) : Likeness::Unknown;
+        if (likeness == Likeness::Unknown) {
+            if (!std::exchange(isLastThere, true)) {
+                last = renderer.render(next.back());
+                differs = {};
+            }
+            const Image& picture = renderer.render(frames[i]);
+            differs = around(differs, renderer.changed());
+            likeness = looksLike(picture, last, differs, ignored) ? Likeness::Same : Likeness::Different;
+            if (likeness == Likeness::Different) {
+                copyArea(picture, last, std::exchange(differs, {}));
+            }
+        } else if (likeness == Likeness::Different) {
+            isLastThere = false;
+        }
+        if (likeness == Likeness::Same) {
             next.back().delay += frames[i].delay;
             continue;
-        } else {
-            copyArea(picture, last, differs);
         }
-        differs = {};
         stays.push_back(i);
         next.push_back(std::move(frames[i]));
     }
@@ -263,7 +317,7 @@ void Clip::freeze(FrameRange range, const Mask& mask) {
     checkRange(range);
     const std::size_t source = range.first == 0 ? 0 : range.first - 1;
     const auto stays = frames[source].picture;
-    takeFrom(*stays, {.first = source + 1, .count = range.first + range.count - source - 1}, mask);
+    takeFrom(*stays, {.first = source + 1, .count = range.end() - source - 1}, mask);
 }
 
 void Clip::freezeTo(std::size_t stays, FrameRange range, const Mask& mask) {
@@ -275,11 +329,7 @@ void Clip::freezeTo(std::size_t stays, FrameRange range, const Mask& mask) {
 
 std::vector<std::size_t> Clip::hide(std::span<const FrameRange> ranges, std::size_t shown, const Area& area, const Cover& cover) {
     checkRange({.first = shown});
-    std::vector<bool> isMeant(frames.size());
-    for (const FrameRange& range : ranges) {
-        checkRange(range);
-        std::fill_n(isMeant.begin() + static_cast<std::ptrdiff_t>(range.first), range.count, true);
-    }
+    const std::vector<bool> isMeant = areIn(ranges);
     std::vector<std::size_t> stayed;
     const Area place = overlap(area, view.crop);
     if (!place.empty()) {
@@ -320,7 +370,7 @@ Image Clip::blurredIn(const ClipFrame& frame, const Area& place, std::uint64_t c
 
 void Clip::takeFrom(const StoredPicture& source, FrameRange range, const Mask& mask) {
     const std::size_t first = range.first;
-    const std::size_t end = range.first + range.count;
+    const std::size_t end = range.end();
     std::vector<const StoredPicture*> pictures;
     for (std::size_t i = first; i < end; ++i) {
         pictures.push_back(frames[i].picture.get());
@@ -344,9 +394,16 @@ void Clip::checkRange(FrameRange range) const {
     }
 }
 
-// ---- What lies over the pictures ----
+std::vector<bool> Clip::areIn(std::span<const FrameRange> ranges) const {
+    std::vector<bool> areIn(frames.size());
+    for (const FrameRange& range : ranges) {
+        checkRange(range);
+        std::fill_n(areIn.begin() + static_cast<std::ptrdiff_t>(range.first), range.count, true);
+    }
+    return areIn;
+}
 
-bool Clip::shows(const ClipFrame& frame, MarkId id) noexcept { return frame.marks && std::ranges::find(*frame.marks, id) != frame.marks->end(); }
+// ---- What lies over the pictures ----
 
 void Clip::addMark(ClipMark mark, std::span<const FrameRange> ranges) {
     const MarkId id = mark.mark.id;
@@ -374,16 +431,12 @@ void Clip::sendToBack(MarkId id) {
 }
 
 void Clip::showMark(MarkId id, std::span<const FrameRange> ranges) {
-    std::vector<bool> isMeant(frames.size());
-    for (const FrameRange& range : ranges) {
-        checkRange(range);
-        std::fill_n(isMeant.begin() + static_cast<std::ptrdiff_t>(range.first), range.count, true);
-    }
+    const std::vector<bool> isMeant = areIn(ranges);
     // Frames that show the same go on sharing one list.
-    std::vector<std::pair<std::shared_ptr<const std::vector<MarkId>>, std::shared_ptr<const std::vector<MarkId>>>> changed;
+    std::vector<std::pair<MarkIds, MarkIds>> changed;
     for (std::size_t i = 0; i < frames.size(); ++i) {
         ClipFrame& frame = frames[i];
-        if (shows(frame, id) == isMeant[i]) {
+        if (isIn(frame.marks, id) == isMeant[i]) {
             continue;
         }
         auto known = std::ranges::find(changed, frame.marks, &decltype(changed)::value_type::first);
@@ -401,13 +454,8 @@ void Clip::showMark(MarkId id, std::span<const FrameRange> ranges) {
 std::vector<FrameRange> Clip::framesWith(MarkId id) const {
     std::vector<FrameRange> ranges;
     for (std::size_t i = 0; i < frames.size(); ++i) {
-        if (!shows(frames[i], id)) {
-            continue;
-        }
-        if (!ranges.empty() && ranges.back().first + ranges.back().count == i) {
-            ++ranges.back().count;
-        } else {
-            ranges.push_back({.first = i});
+        if (isIn(frames[i].marks, id)) {
+            append(ranges, {.first = i});
         }
     }
     return ranges;

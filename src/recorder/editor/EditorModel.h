@@ -167,11 +167,13 @@ private:
     template <typename Edit>
     void adjust(Setting setting, const Edit& edit);
     void take(Clip next, Choice choice, bool amends, Playing playing);
-    void editFrames(Command command);
+    void copyChosen();
     void removeChosen();
+    void removeBefore();
+    void addReversed();
     void insert(std::size_t place, const std::vector<ClipFrame>& frames);
-    void toggle(Command command);
-    void move(Command command, Time now);
+    void toggleChanges();
+    void togglePlaying(Time now);
     void setInView(Setting setting, std::int32_t value);
     void setColors(Setting setting, std::int32_t value);
     void setCrop(Setting setting, std::int32_t value);

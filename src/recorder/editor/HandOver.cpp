@@ -428,7 +428,6 @@ struct SharedParts {
 
     Numbers<StoredPicture> pictures;
     Numbers<PointerShape> shapes;
-    Numbers<std::vector<marks::MarkId>> marks;  // only those of the clip that is put
 };
 
 void putView(Writer& out, const View& view) {
@@ -455,6 +454,7 @@ void putView(Writer& out, const View& view) {
 void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& placeOf) {
     const std::size_t knownPictures = known.pictures.all().size();
     const std::size_t knownShapes = known.shapes.all().size();
+    Numbers<std::vector<marks::MarkId>> marks;
     Writer frames;
     for (const ClipFrame& frame : clip.frames) {
         frames.put(known.pictures.of(frame.picture));
@@ -462,7 +462,7 @@ void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& p
         frames.put(static_cast<std::int32_t>(frame.pointer.left));
         frames.put(static_cast<std::int32_t>(frame.pointer.top));
         frames.put(static_cast<std::int32_t>(frame.delay.count()));
-        frames.put(frame.marks ? known.marks.of(frame.marks) : NoMarks);
+        frames.put(frame.marks ? marks.of(frame.marks) : NoMarks);
     }
 
     const std::size_t tiles = clip.store->grid().count();
@@ -480,8 +480,8 @@ void putClip(Writer& out, const Clip& clip, SharedParts& known, const PlaceOf& p
     for (const ClipMark& mark : clip.marks) {
         putMark(out, mark);
     }
-    out.putCount(known.marks.all().size());
-    for (const auto& ids : known.marks.all()) {
+    out.putCount(marks.all().size());
+    for (const auto& ids : marks.all()) {
         out.putCount(ids->size());
         for (const marks::MarkId id : *ids) {
             out.put(id);
@@ -545,7 +545,7 @@ Clip getClip(Reader& in, const std::shared_ptr<PictureStore>& store, const Share
     for (std::size_t left = in.getCount(sizeof(marks::MarkId)); left > 0; --left) {
         clip.marks.push_back(getMark(in));
     }
-    std::vector<std::shared_ptr<const std::vector<marks::MarkId>>> shown;
+    std::vector<MarkIds> shown;
     for (std::size_t left = in.getCount(sizeof(std::uint32_t)); left > 0; --left) {
         std::vector<marks::MarkId> ids(in.getCount(sizeof(marks::MarkId)));
         std::ranges::generate(ids, [&in] { return in.get<marks::MarkId>(); });

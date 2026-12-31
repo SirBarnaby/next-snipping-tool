@@ -11,7 +11,7 @@ namespace {
 constexpr int AsItWas = 256;
 
 int saturationFor(const ColorChoice& choice) {
-    if (choice.mode == ColorMode::Grayscale || choice.mode == ColorMode::Monochrome) {
+    if (choice.isGray()) {
         return 0;
     }
     // Up to three times as much, because twice is hardly seen on most screens.

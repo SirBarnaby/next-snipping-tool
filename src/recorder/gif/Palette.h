@@ -19,7 +19,7 @@ struct Closeness {
 
 // Which colors a GIF may have.
 struct Palette {
-    std::size_t most = ColorTable::MostColors;  // in each table
+    std::size_t most = ColorTable::MostColors;  // in each table, and as many as the only one has
     std::optional<ColorTable> fixed;            // the only table, if there is one
     Closeness closeness;
 };

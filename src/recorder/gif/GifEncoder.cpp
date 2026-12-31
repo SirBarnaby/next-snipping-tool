@@ -38,7 +38,7 @@ GifEncoder::GifEncoder(std::uint32_t width, std::uint32_t height, GifSink& sink,
       sink_(sink),
       threads_(threads),
       palette_(std::move(palette)),
-      start_{.width = width, .height = height, .mostColors = palette_.fixed ? palette_.fixed->colors().size() : palette_.most, .repeats = repeats},
+      start_{.width = width, .height = height, .mostColors = palette_.most, .repeats = repeats},
       latest_(std::make_shared<Picture>(width, height)),
       shown_(std::make_shared<Picture>(width, height)) {
     const auto noFrame = std::make_shared<RowProgress>();
@@ -46,20 +46,21 @@ GifEncoder::GifEncoder(std::uint32_t width, std::uint32_t height, GifSink& sink,
     latestProgress_ = noFrame;
 }
 
-bool GifEncoder::add(const Image& image, Hundredths start, const Area& changed) {
+void GifEncoder::add(const Image& image, Hundredths start, const Area& changed) {
     if (image.width() != width_ || image.height() != height_ || around(whole(), changed) != whole()) {
         throw std::invalid_argument("Every frame needs the size of the GIF");
     }
     if (finished_) {
         throw std::logic_error("The GIF is finished");
     }
+    frameSizes_.push_back(0);
     const Older used = spareOne();
     const std::shared_ptr<Picture>& picture = used.picture;
     picture->copy(image, around(used.missed, changed));
     const Area area = changedArea(*latest_, *picture, changed);
     if (area.empty()) {
         spare_.push_back({.picture = picture, .missed = {}});
-        return false;
+        return;
     }
     checkTime(start);
     if (!sharedTable_) {
@@ -73,7 +74,8 @@ bool GifEncoder::add(const Image& image, Hundredths start, const Area& changed) 
     for (Older& each : spare_) {
         each.missed = around(each.missed, area);
     }
-    pending_.push_back({.start = start,
+    pending_.push_back({.number = frameSizes_.size() - 1,
+                        .start = start,
                         .before = {.picture = latest_, .missed = area},
                         .frame = threads_.start({.before = latest_,
                                                  .wanted = picture,
@@ -88,7 +90,6 @@ bool GifEncoder::add(const Image& image, Hundredths start, const Area& changed) 
     latest_ = picture;
     latestProgress_ = std::move(progress);
     writeReady();
-    return true;
 }
 
 void GifEncoder::finish(Hundredths end) {
@@ -143,7 +144,7 @@ bool GifEncoder::shareNewColors(const Picture& picture, const Area& area) {
 
 // Gives up as soon as there are more than fit, which is right away for a photo.
 bool GifEncoder::findMissingColors(const Picture& picture, const Area& area) {
-    const std::size_t room = palette_.fixed ? 0 : palette_.most - sharedTable_->colors().size();
+    const std::size_t room = palette_.most - sharedTable_->colors().size();  // none in a fixed one
     missingColors_.clear();
     Rgb known = NothingYet;
     for (std::uint32_t y = area.top; y < area.bottom; ++y) {
@@ -201,7 +202,7 @@ void GifEncoder::writeFirst(Hundredths end) {
         putPause(out, takeDelay(left));
     }
     sink_.append(out);
-    frameSizes_.push_back(out.size());
+    frameSizes_[first.number] = out.size();
 }
 
 }  // namespace snip::recorder::gif

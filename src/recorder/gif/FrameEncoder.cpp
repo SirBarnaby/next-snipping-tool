@@ -102,25 +102,34 @@ private:
 Bytes FrameEncoder::encode(const FrameTask& frame) {
     const Turn turn(frame);
 
-    std::optional<NearestColors> nearest;  // nothing if the table has every new color
+    // With one table for all frames, what was worked out about it is still right for the next one.
+    const bool hasOnlyTable = frame.most == 0;
+    if (hasOnlyTable && !std::ranges::equal(only_, frame.shared.colors())) {
+        only_.assign(frame.shared.colors().begin(), frame.shared.colors().end());
+        nearestInOnly_.emplace(only_);
+        measureDistances(frame.shared, distances_);
+    }
+    std::optional<NearestColors> itsNearest;
     std::optional<ColorTable> own;
-    if (!frame.sharedHasAll) {
+    if (!frame.sharedHasAll && !hasOnlyTable) {
         colors_.clear();
         countNewColors(*frame.before, *frame.wanted, frame.area, colors_);
-        nearest.emplace(frame.shared.colors());
-        if (frame.most > 0) {
-            own = betterTable(colors_, frame.most, nearest);
-        }
+        itsNearest.emplace(frame.shared.colors());
+        own = betterTable(colors_, frame.most, itsNearest);
     }
     const ColorTable& table = own ? *own : frame.shared;
+    // Nothing if the table has every new color.
+    NearestColors* const nearest = itsNearest ? &*itsNearest : hasOnlyTable && !frame.sharedHasAll ? &*nearestInOnly_ : nullptr;
 
-    FramePainter painter({*frame.before, *frame.wanted, *frame.shown}, frame.area, table,
-                         nearest ? &*nearest : nullptr, frame.closeness);
+    FramePainter painter({*frame.before, *frame.wanted, *frame.shown}, frame.area, table, nearest, frame.closeness);
     turn.paintAll(painter);
 
     Bytes out;
     putPlace(out, frame.area, own ? &table : nullptr);
-    measureDistances(table, distances_);
+    if (!hasOnlyTable) {
+        only_.clear();
+        measureDistances(table, distances_);
+    }
     packer_.pack(painter.choices(), distances_, out);
     return out;
 }

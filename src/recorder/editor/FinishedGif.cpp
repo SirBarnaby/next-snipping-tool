@@ -218,7 +218,7 @@ std::optional<FinishedGif::Result> FinishedGif::write(const Clip& clip, const st
         }
         std::shared_ptr<NewGif> file = newFile_();
         Counted counted(*file);
-        std::optional<WrittenGif> written = writeGif(clip, counted, threads_, stop);
+        std::optional<WrittenGif> written = writeGif(clip, counted, threads_, stop, &colors_);
         if (!written) {
             return std::nullopt;
         }

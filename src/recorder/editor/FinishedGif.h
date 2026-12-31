@@ -104,6 +104,7 @@ private:
     std::function<void()> changed_;
     const std::chrono::milliseconds shortestWait_;
     const std::filesystem::path file_;
+    AllColors colors_;  // only for the thread
 
     std::mutex mutex_;  // for everything below
     std::condition_variable_any wake_;

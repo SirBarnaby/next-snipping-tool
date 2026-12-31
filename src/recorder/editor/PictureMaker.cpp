@@ -1,8 +1,7 @@
 #include "recorder/editor/PictureMaker.h"
 
-#include "recorder/gif/OneFrame.h"
-
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 namespace snip::recorder::editor {
@@ -17,6 +16,27 @@ bool looksTheSame(const ClipFrame& a, const ClipFrame& b) {
 bool looksTheSame(const PictureMaker::Wanted& a, const PictureMaker::Wanted& b) {
     return looksTheSame(a.frame, b.frame) && a.before.has_value() == b.before.has_value() &&
            (!a.before || looksTheSame(*a.before, *b.before));
+}
+
+// The same but for the marks.
+bool isAlikeWithoutMarks(const PictureMaker::Look& a, const PictureMaker::Look& b) {
+    return a.store == b.store && a.view == b.view && a.size == b.size && a.palette == b.palette;
+}
+
+// The same but for the colors.
+bool isAlikeWithoutColors(const PictureMaker::Look& a, const PictureMaker::Look& b) {
+    View view = a.view;
+    view.colors = b.view.colors;
+    return a.store == b.store && a.marks == b.marks && view == b.view && a.size == b.size;
+}
+
+// Whether the marks of that frame are the same in both, one over the other in the same order.
+bool looksTheSame(const MarkIds& shown, const std::vector<ClipMark>& a, const std::vector<ClipMark>& b) {
+    if (!shown) {
+        return true;
+    }
+    const auto areShown = std::views::filter([&shown](const ClipMark& each) { return isIn(shown, each.mark.id); });
+    return std::ranges::equal(a | areShown, b | areShown);
 }
 
 }  // namespace
@@ -37,8 +57,8 @@ void PictureMaker::want(const Look& look, std::vector<Wanted> pictures) {
     {
         const std::scoped_lock lock(mutex_);
         if (look != look_) {
+            forgetOther(look);
             look_ = look;
-            pictures_.clear();
         }
         wanted_ = std::move(pictures);
         ++uses_;
@@ -53,6 +73,18 @@ void PictureMaker::want(const Look& look, std::vector<Wanted> pictures) {
         }
     }
     wake_.notify_all();
+}
+
+// A mark changes only the pictures that show it.
+void PictureMaker::forgetOther(const Look& next) {
+    if (!isAlikeWithoutMarks(next, look_)) {
+        pictures_.clear();
+        return;
+    }
+    std::erase_if(pictures_, [&](const Made& made) {
+        return !looksTheSame(made.what.frame.marks, look_.marks, next.marks) ||
+               (made.what.before && !looksTheSame(made.what.before->marks, look_.marks, next.marks));
+    });
 }
 
 PictureMaker::Picture PictureMaker::find(const Wanted& wanted) {
@@ -99,27 +131,47 @@ void PictureMaker::work(const std::stop_token& stop) {
     }
 }
 
+void PictureMaker::getReadyFor(const Look& look) {
+    if (renderer_ && look == rendered_) {
+        return;
+    }
+    if (renderer_ && isAlikeWithoutColors(look, rendered_)) {
+        for (auto* const each : {&renderer_, &before_}) {
+            if (*each) {
+                (*each)->setColors(look.view.colors);
+            }
+        }
+    } else {
+        renderer_.emplace(Clip{.store = look.store, .frames = {}, .marks = look.marks, .view = look.view}, look.size);
+        before_.reset();
+        reducer_.reset();
+    }
+    if (look.palette != rendered_.palette) {
+        reducer_.reset();
+    }
+    rendered_ = look;
+}
+
 // Null if there was too little memory. It isn't tried again until it has left the strip.
 PictureMaker::Picture PictureMaker::make(const Look& look, const Wanted& wanted) {
     try {
-        const Clip clip{.store = look.store, .frames = {}, .marks = look.marks, .view = look.view};
-        if (!renderer_ || look != rendered_) {
-            renderer_.emplace(clip, look.size);
-            before_.reset();
-            rendered_ = look;
-        }
+        getReadyFor(look);
         auto picture = std::make_shared<Image>(renderer_->render(wanted.frame));
         if (wanted.before) {
             if (!before_) {
-                before_.emplace(clip, look.size);
+                before_.emplace(Clip{.store = look.store, .frames = {}, .marks = look.marks, .view = look.view}, look.size);
             }
             hideUnchanged(*picture, before_->render(*wanted.before), Unchanged, look.view.colors.ignored);
+            reducer_.reset();  // it doesn't know this one
         } else if (look.palette) {
-            gif::reduceColorsOf(*picture, *look.palette);
+            if (!reducer_) {
+                reducer_.emplace(look.palette);
+            }
+            reducer_->reduce(*picture, renderer_->changed());
         }
         return picture;
     } catch (...) {
-        renderer_.reset();
+        renderer_.reset();  // and with it all the others, the next time
         return nullptr;
     }
 }

@@ -28,11 +28,16 @@ struct ClipMark {
     friend bool operator==(const ClipMark& a, const ClipMark& b) { return a.mark == b.mark; }
 };
 
+// Those that a frame shows. Null if none. Frames that show the same share it.
+using MarkIds = std::shared_ptr<const std::vector<marks::MarkId>>;
+
+[[nodiscard]] bool isIn(const MarkIds& ids, marks::MarkId id) noexcept;
+
 struct ClipFrame {
     std::shared_ptr<const StoredPicture> picture;
     PointerPlace pointer;
     Hundredths delay{ShortestDelay};
-    std::shared_ptr<const std::vector<marks::MarkId>> marks;  // those that it shows. Null if none
+    MarkIds marks;
 
     friend bool operator==(const ClipFrame&, const ClipFrame&) = default;
 };
@@ -49,6 +54,9 @@ struct View {
 
     [[nodiscard]] std::uint32_t width() const noexcept { return size ? size->width : crop.width(); }
     [[nodiscard]] std::uint32_t height() const noexcept { return size ? size->height : crop.height(); }
+
+    // How long a side of a GIF can be that shows this much of the recorded one.
+    [[nodiscard]] static std::uint32_t longestFor(std::uint32_t side) noexcept;
 
     // How large it is compared to the crop, rounded.
     [[nodiscard]] std::uint32_t percent() const noexcept;
@@ -70,8 +78,13 @@ struct FrameRange {
     std::size_t first = 0;
     std::size_t count = 1;
 
+    [[nodiscard]] std::size_t end() const noexcept { return first + count; }  // the one behind them
+
     friend bool operator==(const FrameRange&, const FrameRange&) = default;
 };
+
+// Behind those that are there, or as one with the last of them if nothing lies between.
+void append(std::vector<FrameRange>& ranges, FrameRange next);
 
 // What takes the place of something that is to be hidden: a color, or the colors around it, blurred.
 // `chance` is for the pattern of those, see Blur.
@@ -108,11 +121,10 @@ struct Clip {
     // Leaves only those frames.
     void trimTo(FrameRange range);
     // Leaves out the second, fourth and so on. The frame before each shows for longer, so the
-    // clip plays at the same speed.
-    void removeEveryOther();
+    // clip plays at the same speed. Returns which frames have stayed, as they were counted before.
+    std::vector<std::size_t> removeEveryOther();
     // Leaves out frames that look like the one before, which shows for longer. What isn't in view doesn't
-    // count, and neither do changes that the GIF ignores. Returns which frames have stayed, as they were
-    // counted before.
+    // count, and neither do changes that the GIF ignores. Returns the same.
     std::vector<std::size_t> removeUnchanged();
     // Puts frames of this clip there, so that the first of them has that place.
     void insert(std::size_t place, std::span<const ClipFrame> added);
@@ -153,7 +165,6 @@ struct Clip {
     // On those frames, and on no others.
     void showMark(marks::MarkId id, std::span<const FrameRange> ranges);
     [[nodiscard]] std::vector<FrameRange> framesWith(marks::MarkId id) const;
-    [[nodiscard]] static bool shows(const ClipFrame& frame, marks::MarkId id) noexcept;
     // The largest number that any of them has, or 0.
     [[nodiscard]] marks::MarkId lastMark() const noexcept;
 
@@ -161,6 +172,7 @@ struct Clip {
 
 private:
     void checkRange(FrameRange range) const;
+    [[nodiscard]] std::vector<bool> areIn(std::span<const FrameRange> ranges) const;  // for each frame
     std::vector<std::size_t> retime(std::uint32_t from, std::uint32_t to, std::uint32_t perSecond);
     [[nodiscard]] Image blurredIn(const ClipFrame& frame, const Area& place, std::uint64_t chance) const;
     void takeFrom(const StoredPicture& source, FrameRange range, const Mask& mask);

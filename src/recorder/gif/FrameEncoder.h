@@ -5,12 +5,15 @@
 #include "recorder/gif/ColorTable.h"
 #include "recorder/gif/GifFormat.h"
 #include "recorder/gif/LzwPacker.h"
+#include "recorder/gif/NearestColors.h"
 #include "recorder/gif/Palette.h"
 #include "recorder/gif/Picture.h"
 #include "recorder/gif/RowProgress.h"
 
 #include <cstddef>
 #include <memory>
+#include <optional>
+#include <vector>
 
 namespace snip::recorder::gif {
 
@@ -37,6 +40,8 @@ public:
 private:
     ColorCounter colors_;
     ValueDistances distances_;
+    std::vector<Rgb> only_;  // the only table, if the last frame had no other. Then the distances are for it
+    std::optional<NearestColors> nearestInOnly_;
     LzwPacker packer_;
 };
 

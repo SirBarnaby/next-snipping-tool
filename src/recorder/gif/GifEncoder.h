@@ -48,10 +48,10 @@ public:
 
     // Frames in order, each with the time it starts to show. Throws std::invalid_argument for a
     // frame of another size or one that starts less than ShortestDelay after the one before.
-    // Outside of `changed` it has to be the same as the one before, and nobody looks there. False if
-    // it is the same everywhere, and the one before shows for longer instead.
-    bool add(const Image& image, Hundredths start, const Area& changed);
-    bool add(const Image& image, Hundredths start) { return add(image, start, whole()); }
+    // Outside of `changed` it has to be the same as the one before, and nobody looks there. If it is the
+    // same everywhere, the one before shows for longer instead.
+    void add(const Image& image, Hundredths start, const Area& changed);
+    void add(const Image& image, Hundredths start) { add(image, start, whole()); }
 
     // Writes every frame but the newest, which stays until it is known how long it shows.
     void writeStarted();
@@ -59,7 +59,8 @@ public:
     // Completes the file. Throws std::logic_error if there was no frame.
     void finish(Hundredths end);
 
-    // How many bytes each frame has taken that is written already, without those left out by add().
+    // How many bytes each of them has taken. 0 for one that only made the one before it longer, or that isn't
+    // written yet.
     [[nodiscard]] const std::vector<std::uint64_t>& frameSizes() const noexcept { return frameSizes_; }
 
 private:
@@ -71,6 +72,7 @@ private:
     };
     // A frame on its way to the file.
     struct Pending {
+        std::size_t number = 0;  // among all that were added
         Hundredths start{};
         Older before;  // free again when this frame is ready
         std::future<Bytes> frame;

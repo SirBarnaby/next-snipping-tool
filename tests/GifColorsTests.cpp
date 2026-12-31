@@ -18,6 +18,7 @@
 
 using namespace snip::test;
 using snip::Image;
+using snip::recorder::AllColors;
 using snip::recorder::Clip;
 using snip::recorder::ColorChoice;
 using snip::recorder::ColorMode;
@@ -72,10 +73,10 @@ struct Written {
     Gif gif;
 };
 
-Written write(const Clip& clip) {
+Written write(const Clip& clip, AllColors* known = nullptr) {
     MemorySink sink;
     EncodingThreads threads(3);
-    const auto about = writeGif(clip, sink, threads, {});
+    const auto about = writeGif(clip, sink, threads, {}, known);
     CHECK(about.has_value());
     Gif gif = readGif(sink.file);
     return {.file = std::move(sink.file), .about = about.value_or(WrittenGif{}), .gif = std::move(gif)};
@@ -148,6 +149,23 @@ void makesOneTableForAll() {
     CHECK(averageError(written.gif.frames.back().picture, sky(11)) < 4);
     // The red square is there only now and then, but it is large enough.
     CHECK(averageError(blurry(written.gif.frames[3].picture), blurry(sky(3))) < 4);
+}
+
+// The colors from the last time are used again only where they are the right ones.
+void remembersTheColorsOfAll() {
+    AllColors known;
+    Clip clip = skies({.mode = ColorMode::AllFrames});
+    const auto isRight = [&] { return write(clip, &known).file == write(clip).file; };
+    CHECK(isRight());
+    clip.frames[2].delay = Hundredths{30};
+    clip.view.colors.most = 32;
+    CHECK(isRight());
+    clip.view.colors.saturation = -60;
+    CHECK(isRight());
+    clip.frames.erase(clip.frames.begin() + 6, clip.frames.end());
+    CHECK(isRight());
+    clip.view.crop.right = 40;
+    CHECK(isRight());
 }
 
 void hasTheSameColorsInEveryGif() {
@@ -325,13 +343,13 @@ void showsTheColorsOfOneFrame() {
         const Clip clip = skies(colors);
         const Written written = write(clip);
         Image shown = FrameRenderer(clip).render(clip.frames[0]);
-        snip::recorder::gif::reduceColorsOf(shown, *written.about.palette);
+        snip::recorder::gif::ColorReducer(written.about.palette).reduce(shown);
         // The file may take another color here and there, if that saves room.
         CHECK(averageError(blurry(shown), blurry(written.gif.frames[0].picture)) < 3);
         CHECK(std::ranges::includes(colorsIn(shown), colorsIn(written.gif.frames[0].picture)));
     }
     Image few = plain(30, 20, 0x336699);
-    snip::recorder::gif::reduceColorsOf(few, snip::recorder::gif::paletteFor({}));
+    snip::recorder::gif::ColorReducer(std::make_shared<const snip::recorder::gif::Palette>(snip::recorder::gif::paletteFor({}))).reduce(few);
     CHECK(sameColors(few, plain(30, 20, 0x336699)));
 }
 
@@ -367,6 +385,7 @@ void knowsWhatIsPossible() {
 int main() {
     givesEachFrameItsColors();
     makesOneTableForAll();
+    remembersTheColorsOfAll();
     hasTheSameColorsInEveryGif();
     leavesOnlyGray();
     leavesOnlyBlackAndWhite();

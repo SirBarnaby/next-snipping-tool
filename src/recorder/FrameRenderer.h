@@ -23,6 +23,9 @@ public:
     // The same in another size.
     FrameRenderer(const Clip& clip, Extent size);
 
+    // From the next call on. What else there is to a picture is kept.
+    void setColors(const ColorChoice& colors);
+
     // Valid until the next call.
     const Image& render(const ClipFrame& frame);
     // Where that one can differ from the one before it, in its own pixels. The first is new everywhere.
@@ -38,11 +41,12 @@ private:
     Area pointer_;  // where a pointer covers it there
     Image recorded_;
     std::vector<ClipMark> marks_;
-    std::shared_ptr<const std::vector<marks::MarkId>> laid_;  // those that lie on marked_
+    MarkIds laid_;  // those that lie on marked_
     Image marked_;  // only if there are any
     std::optional<Resizer> resizer_;
     Image resized_;
     std::optional<Tone> tone_;
+    bool isToneNew_ = false;
     Image toned_;
     Area changed_;
 };

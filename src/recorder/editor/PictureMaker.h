@@ -3,6 +3,7 @@
 #include "core/Image.h"
 #include "recorder/Clip.h"
 #include "recorder/FrameRenderer.h"
+#include "recorder/gif/OneFrame.h"
 #include "recorder/gif/Palette.h"
 
 #include <condition_variable>
@@ -66,9 +67,11 @@ private:
         std::uint64_t used = 0;
     };
 
+    void forgetOther(const Look& next);  // than what the next ones look like
     [[nodiscard]] Made* findMade(const Wanted& wanted) noexcept;
     [[nodiscard]] const Wanted* nextToMake() noexcept;
     void work(const std::stop_token& stop);
+    void getReadyFor(const Look& look);
     [[nodiscard]] Picture make(const Look& look, const Wanted& wanted);
     void keep(const Wanted& wanted, Picture picture);
 
@@ -87,6 +90,7 @@ private:
     Look rendered_;
     std::optional<FrameRenderer> renderer_;
     std::optional<FrameRenderer> before_;
+    std::optional<gif::ColorReducer> reducer_;
 
     std::jthread worker_;  // last, so that it ends before the rest goes
 };

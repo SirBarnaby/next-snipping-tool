@@ -19,10 +19,16 @@ FrameRenderer::FrameRenderer(const Clip& clip, Extent size)
         resizer_.emplace(whole, size, view_.isSharp);
         resized_ = Image(size.width, size.height);
     }
-    if (Tone tone(view_.colors); !tone.isNeutral()) {
+    setColors(view_.colors);
+}
+
+void FrameRenderer::setColors(const ColorChoice& colors) {
+    view_.colors = colors;
+    tone_.reset();
+    if (const Tone tone(colors); !tone.isNeutral()) {
         tone_ = tone;
-        toned_ = Image(size.width, size.height);
     }
+    isToneNew_ = true;
 }
 
 const Image& FrameRenderer::render(const ClipFrame& frame) {
@@ -51,8 +57,14 @@ const Image& FrameRenderer::render(const ClipFrame& frame) {
         changed_ = resizer_->resize(whole, resized_, changed_.top, changed_.bottom);
     }
     const Image& sized = resizer_ ? resized_ : whole;
+    if (std::exchange(isToneNew_, false)) {
+        changed_ = {.right = sized.width(), .bottom = sized.height()};
+    }
     if (!tone_) {
         return sized;
+    }
+    if (toned_.width() != sized.width() || toned_.height() != sized.height()) {
+        toned_ = Image(sized.width(), sized.height());
     }
     tone_->apply(sized, toned_, changed_);
     return toned_;
@@ -62,9 +74,9 @@ Area FrameRenderer::layMarks(const ClipFrame& frame, const Area& changed) {
     const Rect crop = asRect(view_.crop);
     Area area = changed;
     if (frame.marks != laid_) {
-        const ClipFrame before{.marks = std::exchange(laid_, frame.marks)};
+        const MarkIds before = std::exchange(laid_, frame.marks);
         for (const ClipMark& each : marks_) {
-            if (Clip::shows(frame, each.mark.id) != Clip::shows(before, each.mark.id)) {
+            if (isIn(frame.marks, each.mark.id) != isIn(before, each.mark.id)) {
                 const Rect place = each.picture->place().intersected(crop);
                 area = place.empty() ? area : around(area, asArea(place));
             }
@@ -76,7 +88,7 @@ Area FrameRenderer::layMarks(const ClipFrame& frame, const Area& changed) {
     const Rect part = asRect(area);
     copyArea(recorded_, marked_, asArea(part.moved(-crop.left, -crop.top)));
     for (const ClipMark& each : marks_) {
-        if (Clip::shows(frame, each.mark.id)) {
+        if (isIn(frame.marks, each.mark.id)) {
             each.picture->draw(marked_, {crop.left, crop.top}, part);
         }
     }
