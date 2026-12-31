@@ -47,8 +47,10 @@ void paint(const ui::Canvas& canvas, const BarLayout& layout, const ui::Colors& 
     }
     canvas.words(layout.time, layout.timeWords, layout.fontSize, palette.text, ui::Align::Left,
                  ui::Lines::OneWithDots);
-    canvas.words(layout.detail, layout.detailWords, layout.fontSize,
-                 layout.detailIsQuiet ? palette.quietText : palette.text, ui::Align::Left, ui::Lines::OneWithDots);
+    for (const BarLayout::Fact& fact : layout.facts) {
+        canvas.words(fact.place, fact.words, layout.fontSize, fact.isQuiet ? palette.quietText : palette.text, ui::Align::Left,
+                     ui::Lines::OneWithDots);
+    }
     if (!layout.message.empty()) {
         canvas.words(layout.message, layout.messageWords, layout.fontSize, palette.text);
     }

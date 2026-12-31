@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <random>
 #include <string>
 #include <vector>
@@ -44,38 +45,99 @@ void readsTimeAndSizeAsPeopleDo() {
     CHECK(sizeWords(std::uint64_t{3} << 30, L'.') == L"3.0 GB");
 }
 
-bool sameFirstRow(const BarLayout& a, const BarLayout& b) {
-    return a.size.width == b.size.width && a.mark == b.mark && a.time == b.time && a.detail == b.detail &&
-           std::ranges::equal(a.buttons, b.buttons, {}, &BarLayout::ButtonPlace::place, &BarLayout::ButtonPlace::place);
+std::vector<Rect> placesIn(const BarLayout& layout) {
+    std::vector<Rect> places{layout.mark, layout.time};
+    std::ranges::transform(layout.facts, std::back_inserter(places), &BarLayout::Fact::place);
+    std::ranges::transform(layout.buttons, std::back_inserter(places), &BarLayout::ButtonPlace::place);
+    return places;
 }
+
+std::vector<std::wstring> wordsIn(const BarLayout& layout) {
+    std::vector<std::wstring> words;
+    std::ranges::transform(layout.facts, std::back_inserter(words), &BarLayout::Fact::words);
+    return words;
+}
+
+bool sameFirstRow(const BarLayout& a, const BarLayout& b) { return a.size.width == b.size.width && placesIn(a) == placesIn(b); }
+
+bool hasRoomForItsWords(const BarLayout& layout) {
+    const auto fits = [&](std::wstring_view words, const Rect& place) {
+        const Size size = measure(words, layout.fontSize, 10000);
+        return size.width <= place.width() && size.height <= place.height();
+    };
+    return fits(layout.timeWords, layout.time) &&
+           std::ranges::all_of(layout.facts, [&](const BarLayout::Fact& fact) { return fits(fact.words, fact.place); });
+}
+
+constexpr Size Area{640, 360};
 
 void neverJumps() {
     for (const unsigned dpi : {96U, 120U, 144U, 192U, 288U}) {
         for (const int percent : {100, 150, 225}) {
             const BarSettings settings{.dpi = dpi, .textPercent = percent};
-            const BarLayout start = layOutBar({}, settings, measure);
+            const BarLayout start = layOutBar({.area = Area}, settings, measure);
             for (const int length : {9, 59, 60, 599, 600, 3599, 3600, 5999}) {
                 std::uint64_t bytes = 800;
                 for (int i = 0; i < 70; ++i, bytes = bytes * 5 / 4) {
-                    const BarLayout later = layOutBar({.length = seconds(length), .bytes = bytes}, settings, measure);
-                    CHECK(sameFirstRow(later, start));
-                    CHECK(measure(later.timeWords, later.fontSize, 10000).width <= later.time.width());
-                    CHECK(measure(later.detailWords, later.fontSize, 10000).width <= later.detail.width());
+                    const BarLayout later = layOutBar({.length = seconds(length), .bytes = bytes, .frames = i * 144,
+                                                       .framesPerSecond = i % 51, .area = Area}, settings, measure);
+                    CHECK(sameFirstRow(later, start) && hasRoomForItsWords(later));
                 }
             }
-            const BarLayout paused = layOutBar({.paused = true}, settings, measure);
+            const BarLayout paused = layOutBar({.area = Area, .paused = true}, settings, measure);
             CHECK(sameFirstRow(paused, start) && paused.size.height == start.size.height);
-            CHECK(paused.detailWords == L"Paused" && !paused.detailIsQuiet && paused.markIsHollow);
-            CHECK(paused.buttons[0].glyph != start.buttons[0].glyph);
-            CHECK(start.detailName == L"GIF size so far" && paused.detailName == L"Recording paused");
+            CHECK(paused.markIsHollow && paused.buttons[0].glyph != start.buttons[0].glyph);
 
             // At 100 minutes it grows once, and the buttons stay as far from its right side.
-            const BarLayout longer = layOutBar({.length = seconds(6000)}, settings, measure);
+            const BarLayout longer = layOutBar({.length = seconds(6000), .area = Area}, settings, measure);
             const int grown = longer.size.width - start.size.width;
             CHECK(grown > 0 && longer.buttons[0].place == start.buttons[0].place.moved(grown, 0));
-            CHECK(measure(longer.timeWords, longer.fontSize, 10000).width <= longer.time.width());
+            CHECK(hasRoomForItsWords(longer));
         }
     }
+}
+
+using Words = std::vector<std::wstring>;
+
+void saysHowItGoes() {
+    const BarFacts facts{.length = seconds(12), .bytes = 13'926, .frames = 1, .framesPerSecond = 15, .area = Area};
+    const BarLayout layout = layOutBar(facts, {}, measure);
+    CHECK(layout.timeWords == L"0:12");
+    CHECK(wordsIn(layout) == Words({L"13.6 KB", L"15 fps", L"1 frame", L"640 x 360"}));
+    CHECK(std::ranges::all_of(layout.facts, &BarLayout::Fact::isQuiet));
+    CHECK(layout.facts[0].name == L"GIF size so far" && layout.facts[1].name == L"Frames in the last second");
+
+    BarFacts paused = facts;
+    paused.paused = true;
+    paused.frames = 240;
+    const BarLayout still = layOutBar(paused, {}, measure);
+    CHECK(wordsIn(still) == Words({L"13.6 KB", L"Paused", L"240 frames", L"640 x 360"}));
+    CHECK(!still.facts[1].isQuiet && still.facts[1].name == L"Recording paused" && still.facts[2].isQuiet);
+}
+
+// As wide as the area. What has no room there goes, the least important first, but never the buttons,
+// the time, and that it is paused.
+void fitsTheWidth() {
+    BarFacts facts{.bytes = 13'926, .frames = 240, .framesPerSecond = 15, .area = Area};
+    const int all = layOutBar(facts, {}, measure).size.width;
+    std::size_t before = 1;
+    for (int width = 60; width < all + 300; ++width) {
+        facts.paused = false;
+        const BarLayout layout = layOutBar(facts, {.width = width}, measure);
+        CHECK(layout.size.width >= width && layout.facts.size() >= before);
+        CHECK(layout.facts.size() == 1 || layout.size.width == width);
+        CHECK(layout.facts[0].words == L"13.6 KB" && hasRoomForItsWords(layout));
+        CHECK(layout.buttons.back().place.right == layout.size.width);
+        CHECK(layout.facts.back().place.right < layout.buttons.front().place.left);
+        before = layout.facts.size();
+
+        facts.paused = true;
+        const BarLayout paused = layOutBar(facts, {.width = width}, measure);
+        CHECK(sameFirstRow(paused, layout) && hasRoomForItsWords(paused));
+        CHECK(paused.facts[paused.facts.size() > 1 ? 1 : 0].words == L"Paused");
+    }
+    CHECK(before == 4 && layOutBar(facts, {.width = 60}, measure).facts.size() == 1);
+    CHECK(layOutBar(facts, {.width = all}, measure).facts.size() == 4 && layOutBar(facts, {.width = all - 1}, measure).facts.size() == 3);
 }
 
 void hasRoomForEverything() {
@@ -84,13 +146,13 @@ void hasRoomForEverything() {
             for (const bool message : {false, true}) {
                 for (const bool growsUp : {false, true}) {
                     const BarLayout layout =
-                        layOutBar({.cannotRecordWindow = message},
+                        layOutBar({.area = Area, .cannotRecordWindow = message},
                                   {.dpi = dpi, .textPercent = percent, .growsUp = growsUp}, measure);
-                    std::vector<Rect> parts{layout.mark, layout.time, layout.detail};
+                    std::vector<Rect> parts = placesIn(layout);
+                    CHECK(parts.size() == 9);
                     for (const auto& button : layout.buttons) {
-                        parts.push_back(button.place);
-                        CHECK(button.place.width() >= static_cast<int>(40 * dpi / 96));
-                        CHECK(button.place.height() >= static_cast<int>(40 * dpi / 96));
+                        CHECK(button.place.width() >= static_cast<int>(34 * dpi / 96));
+                        CHECK(button.place.height() >= static_cast<int>(28 * dpi / 96));
                     }
                     if (message) {
                         parts.push_back(layout.message);
@@ -110,7 +172,7 @@ void hasRoomForEverything() {
         }
     }
     const BarLayout plain = layOutBar({}, {}, measure);
-    CHECK(plain.size.height == 40 && plain.mark.width() == 10);
+    CHECK(plain.size.height == 28 && plain.mark.width() == 10);
 }
 
 constexpr Rect Work{0, 0, 1920, 1040};  // a taskbar of 40 at the bottom
@@ -119,30 +181,44 @@ Rect placed(const Rect& area, Size bar, const Rect& work = Work, unsigned dpi = 
     return placeBar(sideOfBar(area, bar.height, work, dpi), area, bar, work, dpi);
 }
 
-void standsBesideTheArea() {
-    constexpr Size Bar{280, 40};
-    CHECK(placed({500, 300, 900, 700}, Bar) == Rect(620, 708, 900, 748));
-    CHECK(placed({500, 300, 900, 992}, Bar) == Rect(620, 1000, 900, 1040));  // just fits
-    CHECK(placed({500, 300, 900, 993}, Bar) == Rect(620, 252, 900, 292));    // above
-    CHECK(placed({500, 40, 900, 1000}, Bar) == Rect(612, 952, 892, 992));    // inside
-    CHECK(placed({0, 0, 1920, 1080}, Bar) == Rect(1632, 992, 1912, 1032));   // full screen, over the taskbar
-    CHECK(placed({0, 300, 100, 400}, Bar) == Rect(0, 408, 280, 448));        // too narrow, at the left
-    CHECK(placed({500, 300, 900, 700}, Bar, Work, 192) == Rect(620, 716, 900, 756));
+// The line around the area is 3 pixels wide.
+void liesAlongTheArea() {
+    constexpr Size Bar{280, 28};
+    CHECK(placed({500, 300, 900, 700}, Bar) == Rect(623, 703, 903, 731));
+    CHECK(placed({500, 300, 900, 1009}, Bar) == Rect(623, 1012, 903, 1040));  // just fits
+    CHECK(placed({500, 300, 900, 1010}, Bar) == Rect(623, 269, 903, 297));    // above
+    CHECK(placed({500, 30, 900, 1020}, Bar) == Rect(612, 984, 892, 1012));    // inside
+    CHECK(placed({0, 0, 1920, 1080}, Bar) == Rect(1632, 1004, 1912, 1032));   // full screen, over the taskbar
+    CHECK(placed({0, 300, 100, 400}, Bar) == Rect(0, 403, 280, 431));         // too narrow, at the left
+    CHECK(placed({500, 300, 900, 700}, Bar, Work, 192) == Rect(624, 704, 904, 732));
+
+    CHECK(widthOfBar(BarSide::Below, {500, 300, 900, 700}, Work, 96) == 406);
+    CHECK(widthOfBar(BarSide::Above, {500, 300, 900, 700}, Work, 192) == 408);
+    CHECK(widthOfBar(BarSide::Below, {0, 300, 1919, 700}, Work, 96) == 1920);  // the line is cut off there, too
+    CHECK(widthOfBar(BarSide::Inside, {500, 30, 900, 1020}, Work, 96) == 0);
+    CHECK(widthOfBar(BarSide::Below, {100, 300, 900, 700}, {200, 0, 1920, 1080}, 96) == 703);  // the taskbar is at the left
 }
 
 // With the message the bar is taller. It grows away from the area, and its buttons stay put.
 void staysOnItsSide() {
-    constexpr Rect Area{500, 300, 900, 960};
+    constexpr Rect Low{500, 300, 900, 980};
     const auto rowOnScreen = [&](bool message) {
-        const BarSettings settings{.growsUp = true};
+        const BarSettings settings{.growsUp = true, .width = widthOfBar(BarSide::Above, Low, Work, 96)};
         const int tallest = layOutBar({.cannotRecordWindow = true}, settings, measure).size.height;
-        const BarSide side = sideOfBar(Area, tallest, Work, 96);
+        const BarSide side = sideOfBar(Low, tallest, Work, 96);
         CHECK(side == BarSide::Above);
         const BarLayout layout = layOutBar({.cannotRecordWindow = message}, settings, measure);
-        const Rect bar = placeBar(side, Area, layout.size, Work, 96);
+        const Rect bar = placeBar(side, Low, layout.size, Work, 96);
         return layout.buttons[1].place.moved(bar.left, bar.top);
     };
     CHECK(rowOnScreen(false) == rowOnScreen(true));
+}
+
+void keepsTheAreaOnItsScreen() {
+    constexpr Rect Screen{-1280, 200, 0, 920};
+    CHECK(keptOn(Screen, {-900, 300, -500, 600}) == Rect(-900, 300, -500, 600));
+    CHECK(keptOn(Screen, {-300, 100, 100, 400}) == Rect(-400, 200, 0, 500));
+    CHECK(keptOn(Screen, {-5000, 5000, -4600, 5300}) == Rect(-1280, 620, -880, 920));
 }
 
 // Dragged somewhere, the buttons stay where they are, whichever way the message grows and however wide
@@ -195,8 +271,11 @@ void alwaysLiesWholeOnItsScreen() {
 int main() {
     readsTimeAndSizeAsPeopleDo();
     neverJumps();
+    saysHowItGoes();
+    fitsTheWidth();
     hasRoomForEverything();
-    standsBesideTheArea();
+    liesAlongTheArea();
+    keepsTheAreaOnItsScreen();
     staysOnItsSide();
     staysWhereItWasDragged();
     alwaysLiesWholeOnItsScreen();

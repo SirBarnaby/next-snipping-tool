@@ -25,13 +25,22 @@ using namespace std::chrono_literals;
 
 enum TrayLine { StopLine, PauseLine, CancelLine };
 
-RecorderBar::Place placeOf(const Rect& area) {
-    const RECT there{area.left, area.top, area.right, area.bottom};
-    const HMONITOR monitor = MonitorFromRect(&there, MONITOR_DEFAULTTONEAREST);
+MONITORINFO aboutScreen(HMONITOR monitor) {
     MONITORINFO about{.cbSize = sizeof about};
     if (!GetMonitorInfoW(monitor, &about)) {
         throwLastError("the screen of a recording");
     }
+    return about;
+}
+
+Rect screenAt(Point point) {
+    return capture::toRect(aboutScreen(MonitorFromPoint({point.x, point.y}, MONITOR_DEFAULTTONEAREST)).rcMonitor);
+}
+
+RecorderBar::Place placeOf(const Rect& area) {
+    const RECT there{area.left, area.top, area.right, area.bottom};
+    const HMONITOR monitor = MonitorFromRect(&there, MONITOR_DEFAULTTONEAREST);
+    const MONITORINFO about = aboutScreen(monitor);
     return {.area = area, .screen = capture::toRect(about.rcMonitor), .workArea = capture::toRect(about.rcWork), .dpi = dpiOf(monitor)};
 }
 
@@ -214,10 +223,14 @@ void Recordings::showBar(std::uint64_t number, Entry& entry, const Wanted& wante
         fonts_.emplace();
     }
     entry.bar = std::make_unique<RecorderBar>(
-        placeOf(entry.area), wanted.stopShortcut, *fonts_,
+        placeOf(entry.area),
+        RecorderBar::Options{.stopShortcut = wanted.stopShortcut, .updatesPerSecond = wanted.updatesPerSecond}, *fonts_,
         [&entry] {
-            return RecorderBar::Facts{.length = entry.session->length(),
+            const Recorder::Progress progress = entry.session->progress();
+            return RecorderBar::Facts{.length = progress.length,
                                       .bytes = entry.session->bytes(),
+                                      .frames = progress.frames,
+                                      .framesPerSecond = progress.framesPerSecond,
                                       .paused = entry.state == State::Paused};
         },
         RecorderBar::Actions{.press =
@@ -228,10 +241,36 @@ void Recordings::showBar(std::uint64_t number, Entry& entry, const Wanted& wante
                                          case BarButton::Cancel: cancel(number, pressed); break;
                                      }
                                  },
+                             .moveArea =
+                                 [this, &entry](const Rect& area, Point pointer) {
+                                     moveArea(entry, area, pointer);
+                                     return placeOf(entry.area);
+                                 },
                              .moved = [this](const Rect& place) { say([this, place] { events_.barMoved(place); }); },
                              .usesPointer = [&entry](const Rect& where) { entry.session->leaveOutPointerIn(where); }});
     if (!setup_.isTest) {
         entry.bar->show();
+    }
+}
+
+// It goes to another screen once the pointer is there, if it has room there and isn't all of that screen,
+// because then nothing would be left to take hold of. Otherwise it stops at the edge of its own.
+void Recordings::moveArea(Entry& entry, const Rect& wanted, Point pointer) const {
+    RecordingSession& session = *entry.session;
+    if (!session.screen().contains(pointer) && setup_.screenOf) {
+        const Rect screen = screenAt(pointer);
+        const Rect there = keptOn(screen, wanted);
+        if (there.intersected(screen) == there && there != screen) {
+            if (auto source = setup_.screenOf(there)) {
+                session.moveTo(there, std::move(source));
+                entry.area = there;
+                return;
+            }
+        }
+    }
+    if (const Rect here = keptOn(session.screen(), wanted); here != entry.area) {
+        session.moveTo(here);
+        entry.area = here;
     }
 }
 

@@ -37,6 +37,9 @@ public:
         std::vector<std::wstring> editorWords;  // and its first arguments. The number comes after them
         // From any thread: does something on the main thread, and never before this has returned.
         std::function<void(std::function<void()>)> later;
+        // The screen that all of this area is on, for a recording whose area is dragged there. Nothing if
+        // there is none. Without this an area stays on the screen where it was at the start.
+        std::function<std::optional<ScreenSource>(const Rect& area)> screenOf = {};
         std::wstring apart = {};  // keeps a test away from a running app
         bool isTest = false;      // nothing reaches the screen
     };
@@ -67,6 +70,7 @@ public:
         bool showsPointer = true;
         int framesPerSecond = 20;
         std::wstring stopShortcut = {};  // for the bar's tooltip
+        int updatesPerSecond = 1;        // of the numbers in the bar
     };
 
     Recordings(Setup setup, Events events);
@@ -144,6 +148,7 @@ private:
 
     void showBar(std::uint64_t number, Entry& entry, const Wanted& wanted);
     void endBar(Entry& entry);
+    void moveArea(Entry& entry, const Rect& wanted, Point pointer) const;
     void pauseOrResume(std::uint64_t number, Time pressed);
     void cancel(std::uint64_t number, Time pressed);
     void over(std::uint64_t number, Entry& entry);

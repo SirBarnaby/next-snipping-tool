@@ -32,6 +32,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -70,6 +71,7 @@ public:
                                                 const std::lock_guard lock(mutex_);
                                                 later_.push_back(std::move(work));
                                             },
+                                        .screenOf = [this](const Rect& area) { return screenOf ? screenOf(area) : std::nullopt; },
                                         .apart = ownName(),
                                         .isTest = true},
                       events()) {}
@@ -136,6 +138,7 @@ public:
     std::vector<Heard> heard;  // without "changed"
     int changes = 0;
     std::vector<Rect> bars;  // each place of the bar, empty when it was gone
+    std::function<std::optional<snip::recorder::ScreenSource>(const Rect& area)> screenOf;
 
 private:
     Recordings::Events events() {
@@ -207,14 +210,33 @@ bool hasWritten(const std::filesystem::path& folder, std::size_t frames) {
         sleepBriefly);
 }
 
-// Windows says this to all windows that asked for it, among them the one of a recording.
-void tellRecording(UINT message, WPARAM what) {
-    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, L"SnipRecordingNotices", nullptr)) != nullptr;) {
+std::vector<HWND> ownWindows(const wchar_t* name) {
+    std::vector<HWND> found;
+    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, name, nullptr)) != nullptr;) {
         DWORD process = 0;
         GetWindowThreadProcessId(window, &process);
         if (process == GetCurrentProcessId()) {
-            SendMessageW(window, message, what, 0);
+            found.push_back(window);
         }
+    }
+    return found;
+}
+
+// Windows says this to all windows that asked for it, among them the one of a recording.
+void tellRecording(UINT message, WPARAM what) {
+    for (const HWND window : ownWindows(L"SnipRecordingNotices")) {
+        SendMessageW(window, message, what, 0);
+    }
+}
+
+// With messages, so the mouse stays where it is. By the left end of the bar, where there is no button.
+void dragBar(int right, int down) {
+    const auto bars = ownWindows(L"SnipRecordingBar");
+    CHECK(bars.size() == 1);
+    for (const HWND bar : bars) {
+        SendMessageW(bar, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(3, 5));
+        SendMessageW(bar, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(3 + right, 5 + down));
+        SendMessageW(bar, WM_LBUTTONUP, 0, MAKELPARAM(3, 5));
     }
 }
 
@@ -267,6 +289,60 @@ void recordsOneAtATime(const std::filesystem::path& folder) {
     CHECK(app->stop(now()) && app.hears("finished") && app.story() == "failed stopped finished");
     CHECK((colorsOf(app.last("finished").file) == Colors{Red}));
     std::filesystem::remove(app.last("finished").file);
+}
+
+// The first screen lies beside the made-up one, and the bar is on it, because that one isn't really there.
+void movesItsArea(const std::filesystem::path& folder) {
+    App app(folder);
+    MadeUpScreen screen;
+    CHECK(app.start(screen));
+    screen.show({Red});
+    dragBar(30, 12);
+    CHECK(screen.isFollowed());
+    screen.show({Green});
+    CHECK(app->stop(now()) && app.hears("finished"));
+    CHECK(app.last("stopped").where == MadeUpScreen::Area.moved(30, 12));
+    CHECK((colorsOf(app.last("finished").file) == Colors{Red, Green}));
+
+    // Not beyond its screen, although the pointer is.
+    CHECK(app.start(screen));
+    screen.show({Red});
+    dragBar(5000, 5000);
+    CHECK(app->stop(now()) && app.hears("finished", 2));
+    CHECK(app.last("stopped").where == Rect(-40, 850, 0, 880));
+
+    // Unless somebody can record the other one.
+    MadeUpScreen other;
+    const Rect first{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    std::vector<Rect> asked;
+    app.screenOf = [&](const Rect& area) {
+        asked.push_back(area);
+        auto source = other.source();
+        source.screen.area = first;
+        return std::optional(std::move(source));
+    };
+    CHECK(app.start(screen));
+    screen.show({Red});
+    dragBar(2000, 300);
+    CHECK(!screen.isFollowed() && other.isFollowed());
+    const Rect there = MadeUpScreen::Area.moved(2000, 300);
+    CHECK(asked == std::vector{there});
+    other.show({Blue});
+    CHECK(app->stop(now()) && app.hears("finished", 3) && !other.isFollowed());
+    CHECK(app.last("stopped").where == there);
+    CHECK((colorsOf(app.last("finished").file) == Colors{Red, Blue}));
+
+    // It stays where it is if there is nothing to record it from.
+    app.screenOf = [](const Rect&) { return std::nullopt; };
+    CHECK(app.start(screen));
+    screen.show({Red});
+    dragBar(2000, 0);
+    CHECK(screen.isFollowed());
+    CHECK(app->stop(now()) && app.hears("finished", 4) && app.last("stopped").where == Rect(-40, -150, 0, -120));
+    std::error_code ignored;
+    for (const Heard& each : app.heard) {
+        std::filesystem::remove(each.file, ignored);  // most have none
+    }
 }
 
 void saysThatItCannotStart(const std::filesystem::path& folder) {
@@ -660,7 +736,7 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
     try {
-        for (const auto test : {stopsAndHandsOver, recordsOneAtATime, saysThatItCannotStart, saysThatNothingWasRecorded,
+        for (const auto test : {stopsAndHandsOver, recordsOneAtATime, movesItsArea, saysThatItCannotStart, saysThatNothingWasRecorded,
                                 saysWhyItEnded, takesCancelBack, forgetsWhatWasCanceled, hurriesOnceSomebodyWaits, finishesSeveralAtOnce,
                                 keepsWhatCouldBeWritten, pausesFromTheTray, rescuesWhileTheAppHangs, doesNotWaitForeverToRescue,
                                 finishesBeforeTheAppEnds, finishesBeforeWindowsEnds, cleansUpWhatIsNoGif, keepsItWhileItsEditorIsOpen}) {

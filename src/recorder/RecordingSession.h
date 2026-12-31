@@ -77,7 +77,8 @@ public:
     // From now on it records that area, which has the same size and is all on that screen, or on the one
     // from before if none is given. Throws std::invalid_argument otherwise.
     void moveTo(const Rect& area, std::optional<ScreenSource> screen = {});
-    [[nodiscard]] bool isOnItsScreen(const Rect& area) const noexcept { return area.intersected(source_.screen.area) == area; }
+    // The screen that it records from.
+    [[nodiscard]] const Rect& screen() const noexcept { return source_.screen.area; }
 
     // See ScreenFollower.
     void leaveOutPointerIn(const Rect& where);
@@ -89,8 +90,8 @@ public:
     // Where the GIF is made. Once `kept` and `written` have come and the session is gone, it can
     // be renamed.
     [[nodiscard]] const std::filesystem::path& file() const noexcept { return gif_.path; }
-    // How long the GIF is so far, and how large.
-    [[nodiscard]] Hundredths length() { return recorder_->length(); }
+    // How far the GIF is, and how large.
+    [[nodiscard]] Recorder::Progress progress() { return recorder_->progress(); }
     [[nodiscard]] std::uint64_t bytes() const noexcept { return gif_.file->size(); }
     // See RecordingPipeline.
     [[nodiscard]] std::vector<std::uint64_t> frameBytes() { return recorder_->frameBytes(); }

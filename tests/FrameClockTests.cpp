@@ -95,8 +95,10 @@ void keepsMovementEven() {
     }
 }
 
+constexpr Time ScreenOf60 = Time{1s} / 60;
+
 void doesNotCountPauses() {
-    FrameClock clock(Hundredths{5}, 1s / 60, 100s);
+    FrameClock clock(Hundredths{5}, ScreenOf60, 100s);
     CHECK(clock.startFrame(100s, 99s) == Hundredths{0});
     CHECK(clock.startFrame(101s, 101s) == Hundredths{100});
     clock.pause(101s + 500ms);
@@ -114,7 +116,7 @@ void goesOnWithAnotherScreen() {
     FrameClock clock(Hundredths{5}, 1ms, 10s);
     CHECK(clock.startFrame(10s, 10s) == Hundredths{0});
     CHECK(clock.startFrame(10s + 100ms, 10s + 80ms) == Hundredths{10});
-    clock.setRedraw(1s / 60);
+    clock.setRedraw(ScreenOf60);
     CHECK(clock.startFrame(10s + 200ms, 10s + 180ms) == Hundredths{18});
     CHECK(clock.startFrame(10s + 300ms, Time::max()) == Hundredths{30});  // new only now, see ScreenFollower
     clock.setRedraw(1ms);
@@ -122,7 +124,7 @@ void goesOnWithAnotherScreen() {
 }
 
 void skipsLooksItMissed() {
-    const FrameClock clock(Hundredths{3}, 1s / 60, 10s);
+    const FrameClock clock(Hundredths{3}, ScreenOf60, 10s);
     CHECK(clock.nextLook(10s) == 10s + 30ms);
     CHECK(clock.nextLook(10s + 29ms) == 10s + 30ms);
     CHECK(clock.nextLook(10s + 100ms) == 10s + 120ms);
@@ -130,7 +132,7 @@ void skipsLooksItMissed() {
 }
 
 void lastsAtLeastOneFrame() {
-    FrameClock clock(Hundredths{5}, 1s / 60, 1s);
+    FrameClock clock(Hundredths{5}, ScreenOf60, 1s);
     CHECK(clock.lengthAt(1s) == ShortestDelay);
     CHECK(clock.startFrame(1s, 1s) == Hundredths{0});
     CHECK(clock.lengthAt(1s + 4ms) == ShortestDelay);

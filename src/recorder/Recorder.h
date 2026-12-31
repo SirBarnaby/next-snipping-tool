@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -72,6 +73,13 @@ public:
         Time longestRead{0};
     };
 
+    // What the person sees of it while it goes on.
+    struct Progress {
+        Hundredths length{0};     // of the GIF so far
+        int frames = 0;           // in it
+        int framesPerSecond = 0;  // of late. What doesn't change needs none
+    };
+
     // What came of rescue().
     enum class Rescue {
         Complete,    // the GIF is whole
@@ -112,7 +120,7 @@ public:
     // Why it is over. Nothing while it goes on.
     [[nodiscard]] std::optional<RecordingEnd> ending();
     [[nodiscard]] bool isCanceled();
-    [[nodiscard]] Hundredths length();  // of the GIF so far
+    [[nodiscard]] Progress progress();
     [[nodiscard]] std::vector<std::uint64_t> frameBytes() { return pipeline_.frameBytes(); }  // see RecordingPipeline
     [[nodiscard]] Effort effort();
 
@@ -127,6 +135,7 @@ private:
     void finish();
     void readPictures(const std::stop_token& stop);
     void hand(Waiting next);
+    void forgetEarly(Hundredths now);
     [[nodiscard]] std::optional<Patch> readNow(News news);  // nothing if it isn't shown
 
     std::function<Moment()> now_;
@@ -142,6 +151,8 @@ private:
     int rescuers_ = 0;
     bool goes_ = false;  // the recorder is being destroyed
     Effort effort_;
+    int kept_ = 0;                   // frames
+    std::deque<Hundredths> latest_;  // when those of the last second begin
 
     RecordingPipeline pipeline_;
     bool hasPicture_ = false;  // the pipeline. Only for the thread that reads

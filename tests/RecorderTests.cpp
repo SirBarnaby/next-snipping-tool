@@ -160,6 +160,29 @@ void recordsWhatItIsShown() {
     CHECK(desk.recorder.effort().leftOut == 0);
 }
 
+void saysHowItGoes() {
+    MemorySink sink;
+    Desk desk(sink);
+    const auto now = [&](Time at) {
+        desk.time = Start + at;
+        const Recorder::Progress progress = desk.recorder.progress();
+        return std::vector<int>{static_cast<int>(progress.length.count()), progress.frames, progress.framesPerSecond};
+    };
+    CHECK(now(0ms) == std::vector({2, 0, 0}));
+    for (int i = 0; i < 10; ++i) {
+        desk.show(i * 50ms, static_cast<Rgb>(i));
+    }
+    CHECK(now(500ms) == std::vector({50, 10, 20}));  // as many as 20 a second, although it isn't over yet
+    CHECK(now(1000ms) == std::vector({100, 10, 9}));
+    CHECK(now(1250ms) == std::vector({125, 10, 4}));
+    CHECK(now(3000ms) == std::vector({300, 10, 0}));  // nothing changes
+    desk.show(3100ms, 0x112233);
+    CHECK(now(3200ms) == std::vector({320, 11, 1}));
+    desk.recorder.stop(Start + 4s);
+    CHECK(now(9s) == std::vector({400, 11, 1}));
+    CHECK(desk.finished().clip.frames.size() == 11);
+}
+
 // What is on the screen when Stop is pressed is in the GIF, also when nobody has read it yet.
 void waitsForTheLastLook() {
     for (int round = 0; round < 50; ++round) {
@@ -655,6 +678,7 @@ void readsEveryKindOfPointer() {
 
 int main() {
     recordsWhatItIsShown();
+    saysHowItGoes();
     waitsForTheLastLook();
     keepsTheNewestWhenReadingIsSlow();
     startsAtZeroWithoutTheFirstLook();

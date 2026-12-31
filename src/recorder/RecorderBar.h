@@ -22,9 +22,10 @@
 
 namespace snip::recorder {
 
-// The bar beside a recording and the line around its area. They are missing from every picture,
-// never take the keyboard, and exist only while something is recorded. The bar can be dragged by
-// everything that isn't a button. For a thread with a message loop.
+// The bar at a recording and the line around its area. They are missing from every picture, never
+// take the keyboard, and exist only while something is recorded. The line and everything in the bar
+// that isn't a button are handles, and the area goes where they are dragged. Only a bar that has no
+// room beside the area and lies in it goes by itself. For a thread with a message loop.
 class RecorderBar {
 public:
     struct Place {
@@ -36,24 +37,31 @@ public:
     struct Facts {
         Hundredths length{0};
         std::uint64_t bytes = 0;  // of the GIF so far
+        int frames = 0;           // in it
+        int framesPerSecond = 0;  // of late
         bool paused = false;
+    };
+    struct Options {
+        std::wstring stopShortcut = {};  // for the tooltip. Empty if there is none
+        int updatesPerSecond = 1;        // of the numbers
     };
     // The bar may be destroyed in there. They must not throw. `pressed` is when the button went
     // down, because that is the moment the person means.
     struct Actions {
         std::function<void(BarButton button, Time pressed)> press;
+        // Records that area from now on, as near to it as it gets, and says where that is. It has the
+        // same size. The pointer is what drags it there.
+        std::function<Place(const Rect& wanted, Point pointer)> moveArea;
         // Where the bar is on the desktop, again whenever that changes. Empty while it can't be seen,
         // but not when it is destroyed, since whoever does that knows.
         std::function<void(const Rect& place)> moved = {};
-        // Where the pointer is busy with the bar, and so doesn't belong into the recording: on the bar,
-        // and anywhere on its screen while it is dragged.
+        // Where the pointer is busy with these, and so doesn't belong into the recording: on the bar,
+        // and anywhere on its screen while it is on the line or drags something.
         std::function<void(const Rect& where)> usesPointer = {};
     };
 
     // Shows nothing until show(). `facts` is asked whenever something may have changed.
-    // `stopShortcut` is for the tooltip, and empty if there is none.
-    RecorderBar(const Place& place, std::wstring stopShortcut, ui::Fonts& fonts, std::function<Facts()> facts,
-                Actions actions);
+    RecorderBar(const Place& place, Options options, ui::Fonts& fonts, std::function<Facts()> facts, Actions actions);
     ~RecorderBar();
     RecorderBar(const RecorderBar&) = delete;
     RecorderBar& operator=(const RecorderBar&) = delete;
@@ -69,6 +77,13 @@ public:
 
 private:
     struct LineWindow;
+    struct Drag {
+        bool movesArea;  // and not only the bar
+        Point start;     // where the pointer took hold, on the desktop
+        Rect area;       // where the area was then
+        Point corner;    // and the bar, see rowCorner()
+        Point pointer;   // where it is now
+    };
 
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM first, LPARAM second) noexcept;
     [[nodiscard]] LRESULT handle(UINT message, WPARAM first, LPARAM second);
@@ -76,7 +91,10 @@ private:
 
     void readLookAgain();
     void readWorkAreaAgain();
-    void makeLine();
+    void chooseSide();
+    [[nodiscard]] BarLayout layOut(const BarFacts& facts) const;
+    void layOutLineAnew();
+    void putInPlace();
     void checkEverything();
     void refresh();
     void schedule();
@@ -85,6 +103,8 @@ private:
     void setPointed(std::optional<std::size_t> button);
     [[nodiscard]] std::optional<std::size_t> buttonAt(LPARAM place) const;
     void release(LPARAM place);
+    [[nodiscard]] bool isHandle(Point pointer) const;
+    void beginDrag(bool movesArea, Point pointer);
     void dragTo(Point pointer);
     void endDrag();
     [[nodiscard]] ui::MeasureWords measure() const;
@@ -95,7 +115,7 @@ private:
     void updateAutomation();
 
     Place place_;
-    std::wstring stopShortcut_;
+    Options options_;
     WindowsLook look_ = readWindowsLook();
     RegistryWatch lookWatch_ = watchWindowsLook();
     ui::Fonts& fonts_;
@@ -103,20 +123,17 @@ private:
     std::shared_ptr<const Actions> actions_;
     BarSide side_;
     int tallest_ = 0;             // with a message
-    std::optional<Point> corner_;  // see rowCorner(). Only once somebody has dragged the bar
+    std::optional<Point> corner_;  // see rowCorner(). Only once somebody has dragged the bar by itself
     bool growsUp_ = false;
     BarControl control_;
     bool wasPaused_ = false;
     BarLayout layout_;
     ui::Pointed pointed_;
     Time pressedAt_{};
-    struct Drag {
-        Point held;  // in the bar
-        bool isOver = true;  // the pointer, which can go further than the bar
-    };
     std::optional<Drag> drag_;
     bool isShown_ = false;
     bool isCloaked_ = false;
+    Time nextCheck_{};  // see checkEverything()
     Rect barPlace_;
     Rect toldPlace_;
     Rect toldPointer_;

@@ -521,9 +521,15 @@ std::unique_ptr<RecorderBar> showBar(const Desk& desk, const Rect& strip, snip::
     constexpr int Width = 480;
     const int left = strip.left + (strip.width() - Width) / 2;
     const Rect area{left, strip.top + 30, left + Width, strip.top + 80};
+    const RecorderBar::Place place{
+        .area = area, .screen = desk.screen.area, .workArea = snip::capture::toRect(work), .dpi = GetDpiForSystem()};
+    const auto facts = [&recorder] {
+        const Recorder::Progress progress = recorder.progress();
+        return RecorderBar::Facts{.length = progress.length, .frames = progress.frames, .framesPerSecond = progress.framesPerSecond};
+    };
     auto bar = std::make_unique<RecorderBar>(
-        RecorderBar::Place{.area = area, .screen = desk.screen.area, .workArea = snip::capture::toRect(work), .dpi = GetDpiForSystem()},
-        L"", fonts, [&recorder] { return RecorderBar::Facts{.length = recorder.length()}; }, RecorderBar::Actions{.press = [](auto, auto) {}});
+        place, RecorderBar::Options{}, fonts, facts,
+        RecorderBar::Actions{.press = [](auto, auto) {}, .moveArea = [place](const Rect&, snip::Point) { return place; }});
     bar->show();
     return bar;
 }

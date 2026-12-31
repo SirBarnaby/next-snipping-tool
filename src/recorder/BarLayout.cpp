@@ -1,26 +1,31 @@
 #include "recorder/BarLayout.h"
 
 #include "text/Text.h"
+#include "theme/AccentLine.h"
 #include "theme/Look.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <initializer_list>
+#include <numeric>
 #include <string_view>
+#include <utility>
 
 namespace snip::recorder {
 namespace {
 
 // At 100% scaling.
-constexpr int Row = 40;  // the height of the bar, and both sides of a button
-constexpr int Icon = 16;
+constexpr int Row = 28;  // the height of the bar
+constexpr int ButtonWidth = 34;
+constexpr int Icon = 14;
 constexpr int Mark = 10;
-constexpr int Padding = 12;
-constexpr int BesideMark = 8;
-constexpr int BetweenWords = 10;
-constexpr int AboveWords = 8;  // at least, and below them
-constexpr int FromArea = 8;
+constexpr int Padding = 10;
+constexpr int BesideMark = 6;
+constexpr int BetweenWords = 14;
+constexpr int AboveWords = 6;  // at least, and below them
+constexpr int FromArea = 8;    // where the bar isn't along its line
 
 constexpr wchar_t PauseGlyph = 0xE769;
 constexpr wchar_t ResumeGlyph = 0xE768;
@@ -28,14 +33,6 @@ constexpr wchar_t StopGlyph = 0xE71A;
 constexpr wchar_t CancelGlyph = 0xE711;
 
 constexpr int Unlimited = 10000;
-
-int widest(std::initializer_list<std::wstring_view> words, int fontSize, const ui::MeasureWords& measure) {
-    int width = 0;
-    for (const std::wstring_view each : words) {
-        width = std::max(width, measure(each, fontSize, Unlimited).width);
-    }
-    return width;
-}
 
 }  // namespace
 
@@ -63,72 +60,138 @@ std::wstring sizeWords(std::uint64_t bytes, wchar_t decimalPoint) {
     return words.append(Units[unit]);
 }
 
+namespace {
+
+struct Slot {
+    BarLayout::Fact fact;
+    int width;  // room for the longest that it can become. All digits are equally wide
+};
+
+using Widest = std::function<int(std::initializer_list<std::wstring_view>)>;
+
+// In the order in which they matter. While it is paused there is no rate, and its slot says so.
+std::vector<Slot> slotsFor(const BarFacts& facts, wchar_t decimalPoint, const Widest& widest) {
+    const std::wstring_view paused = text(Text::Paused);
+    const std::wstring size = sizeWords(facts.bytes, decimalPoint);
+    const std::wstring rate = text(Text::RateValue, {std::to_wstring(facts.framesPerSecond)});
+    const std::wstring frames = countedText(static_cast<std::size_t>(facts.frames), Text::FramesOne, Text::FramesOther);
+    const std::wstring area =
+        text(Text::AreaSize, {std::to_wstring(facts.area.width), std::to_wstring(facts.area.height)});
+    const auto fact = [](std::wstring_view words, Text name) {
+        return BarLayout::Fact{.place = {}, .words = std::wstring(words), .name = std::wstring(text(name))};
+    };
+    std::vector<Slot> slots = {
+        {fact(size, Text::GifSizeSoFar),
+         widest({sizeWords(std::uint64_t{99} << 10, decimalPoint), sizeWords(std::uint64_t{99} << 20, decimalPoint),
+                 L"999 KB", L"999 MB"})},
+        {facts.paused ? fact(paused, Text::RecordingPaused) : fact(rate, Text::FramesOfLate),
+         widest({text(Text::RateValue, {L"50"}), paused})},
+        {fact(frames, Text::FramesSoFar), widest({text(Text::FramesOther, {L"9999"}), frames})},
+        {fact(area, Text::RecordedArea), widest({area})}};
+    slots[1].fact.isQuiet = !facts.paused;
+    return slots;
+}
+
+}  // namespace
+
 BarLayout layOutBar(const BarFacts& facts, const BarSettings& settings, const ui::MeasureWords& measure) {
     const auto px = [&](int size) { return look::scaled(size, settings.dpi); };
     BarLayout layout;
     layout.edge = px(look::LineWidth);
     layout.iconSize = px(Icon);
-    layout.fontSize =
-        look::scaled(look::font::Body, settings.dpi * static_cast<unsigned>(settings.textPercent) / 100);
+    layout.fontSize = look::scaledText(look::font::Small, settings.dpi, settings.textPercent);
     layout.timeWords = timeWords(facts.length);
-    layout.detailWords =
-        facts.paused ? std::wstring(text(Text::Paused)) : sizeWords(facts.bytes, settings.decimalPoint);
-    layout.detailName = text(facts.paused ? Text::RecordingPaused : Text::GifSizeSoFar);
-    layout.detailIsQuiet = !facts.paused;
     layout.markIsHollow = facts.paused;
 
+    const auto widest = [&](std::initializer_list<std::wstring_view> words) {
+        int width = 0;
+        for (const std::wstring_view each : words) {
+            width = std::max(width, measure(each, layout.fontSize, Unlimited).width);
+        }
+        return width;
+    };
     const int lineHeight = measure(L"0", layout.fontSize, Unlimited).height;
     const int row = std::max(px(Row), lineHeight + 2 * px(AboveWords));
     const auto inTheMiddle = [&](int left, int width, int height) {
         const int top = (row - height) / 2;
         return Rect{left, top, left + width, top + height};
     };
-
-    // Room for the longest that each can become. All digits are equally wide.
     layout.mark = inTheMiddle(px(Padding), px(Mark), px(Mark));
-    layout.time =
-        inTheMiddle(layout.mark.right + px(BesideMark),
-                    widest({L"00:00", layout.timeWords}, layout.fontSize, measure), lineHeight);
-    const std::wstring mostKilobytes = sizeWords(std::uint64_t{99} * 1024, settings.decimalPoint);
-    const std::wstring mostMegabytes = sizeWords(std::uint64_t{99} * 1024 * 1024, settings.decimalPoint);
-    layout.detail = inTheMiddle(
-        layout.time.right + px(BetweenWords),
-        widest({mostKilobytes, mostMegabytes, L"999 KB", L"999 MB", text(Text::Paused)}, layout.fontSize, measure),
-        lineHeight);
+    layout.time = inTheMiddle(layout.mark.right + px(BesideMark), widest({L"00:00", layout.timeWords}), lineHeight);
 
-    int x = layout.detail.right + px(Padding);
+    // As many of the numbers as there is room for. One always shows, and always that it is paused.
+    std::vector<Slot> slots = slotsFor(facts, settings.decimalPoint, widest);
+    const int gap = px(BetweenWords);
+    const int first = layout.time.right + gap;
+    const int buttons = static_cast<int>(layout.buttons.size()) * px(ButtonWidth);
+    const auto needed = [&] {
+        return std::accumulate(slots.begin(), slots.end(), first + buttons,
+                               [gap](int sum, const Slot& slot) { return sum + slot.width + gap; });
+    };
+    const auto fits = [&] { return settings.width == 0 || needed() <= settings.width; };
+    while (slots.size() > 2 && !fits()) {
+        slots.pop_back();
+    }
+    if (!fits()) {
+        const int width = std::max(slots[0].width, slots[1].width);
+        slots.erase(facts.paused ? slots.begin() : slots.begin() + 1);
+        slots[0].width = width;
+    }
+    layout.size = {std::max(needed(), settings.width), row};
+    int left = first;
+    for (Slot& slot : slots) {
+        slot.fact.place = inTheMiddle(left, slot.width, lineHeight);
+        left = slot.fact.place.right + gap;
+        layout.facts.push_back(std::move(slot.fact));
+    }
+
+    int x = layout.size.width - buttons;
     const std::array<wchar_t, 3> glyphs = {facts.paused ? ResumeGlyph : PauseGlyph, StopGlyph, CancelGlyph};
     for (std::size_t i = 0; i < layout.buttons.size(); ++i) {
-        layout.buttons[i] = {.button = static_cast<BarButton>(i), .place = {x, 0, x + row, row}, .glyph = glyphs[i]};
-        x += row;
+        layout.buttons[i] = {.button = static_cast<BarButton>(i), .place = {x, 0, x + px(ButtonWidth), row}, .glyph = glyphs[i]};
+        x += px(ButtonWidth);
     }
-    layout.size = {x, row};
 
     if (facts.cannotRecordWindow) {
         layout.messageWords = text(Text::CannotRecordWindow);
-        const int left = px(Padding);
-        const int width = layout.size.width - 2 * left;
+        const int inset = px(Padding);
+        const int width = layout.size.width - 2 * inset;
         const int height = measure(layout.messageWords, layout.fontSize, width).height;
         const int second = height + px(AboveWords);
         layout.size.height += second;
-        layout.message = {left, row, left + width, row + height};
+        layout.message = {inset, row, inset + width, row + height};
         if (settings.growsUp) {
-            layout.message = {left, px(AboveWords), left + width, px(AboveWords) + height};
-            for (Rect* const each : {&layout.mark, &layout.time, &layout.detail, &layout.buttons[0].place,
-                                     &layout.buttons[1].place, &layout.buttons[2].place}) {
-                *each = each->moved(0, second);
-            }
+            layout.message = {inset, px(AboveWords), inset + width, px(AboveWords) + height};
+            const auto lower = [second](Rect& place) { place = place.moved(0, second); };
+            lower(layout.mark);
+            lower(layout.time);
+            std::ranges::for_each(layout.facts, lower, &BarLayout::Fact::place);
+            std::ranges::for_each(layout.buttons, lower, &BarLayout::ButtonPlace::place);
         }
     }
     return layout;
 }
 
+namespace {
+
+int lineAround(unsigned dpi) noexcept { return look::DoubleOutline::wholeWidth(look::scaled(look::LineWidth, dpi)); }
+
+}  // namespace
+
 BarSide sideOfBar(const Rect& area, int tallest, const Rect& workArea, unsigned dpi) noexcept {
-    const int needed = tallest + look::scaled(FromArea, dpi);
+    const int needed = tallest + lineAround(dpi);
     if (workArea.bottom - area.bottom >= needed) {
         return BarSide::Below;
     }
     return area.top - workArea.top >= needed ? BarSide::Above : BarSide::Inside;
+}
+
+int widthOfBar(BarSide side, const Rect& area, const Rect& workArea, unsigned dpi) noexcept {
+    if (side == BarSide::Inside) {
+        return 0;
+    }
+    const int line = lineAround(dpi);
+    return std::max(std::min(area.right + line, workArea.right) - std::max(area.left - line, workArea.left), 0);
 }
 
 namespace {
@@ -143,16 +206,21 @@ Rect placeInside(int left, int top, ui::Size bar, const Rect& workArea) noexcept
 }  // namespace
 
 Rect placeBar(BarSide side, const Rect& area, ui::Size bar, const Rect& workArea, unsigned dpi) noexcept {
-    const int gap = look::scaled(FromArea, dpi);
-    int right = area.right;
-    int top = area.bottom + gap;
+    const int line = lineAround(dpi);
+    int right = std::min(area.right + line, workArea.right);
+    int top = area.bottom + line;
     if (side == BarSide::Above) {
-        top = area.top - gap - bar.height;
+        top = area.top - line - bar.height;
     } else if (side == BarSide::Inside) {
-        right -= gap;
+        const int gap = look::scaled(FromArea, dpi);
+        right = area.right - gap;
         top = std::min(area.bottom, workArea.bottom) - gap - bar.height;
     }
     return placeInside(right - bar.width, top, bar, workArea);
+}
+
+Rect keptOn(const Rect& screen, const Rect& area) noexcept {
+    return placeInside(area.left, area.top, {area.width(), area.height()}, screen);
 }
 
 Point rowCorner(const BarLayout& layout, const Rect& bar) noexcept {

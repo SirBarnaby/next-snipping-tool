@@ -13,6 +13,8 @@ struct LineSide {
     struct Strip {
         Rect place;  // in pixels of the window
         look::Color color;
+
+        friend bool operator==(const Strip&, const Strip&) = default;
     };
     Rect window;  // on the desktop
     std::vector<Strip> strips;

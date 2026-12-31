@@ -371,35 +371,55 @@ void takesASnipMeanwhile(Journey& journey) {
     }
 }
 
-// By its left end, into the area. Neither the bar nor the pointer that moves it belongs into the GIF.
-void dragsTheBar(Journey& journey) {
-    const Rect area = journey.clipPlace();
-    const Rect strip = journey.strip();
+// By the left end of the bar. The recording goes where the area goes, and neither the bar nor the pointer that
+// moves it belongs into the GIF. The clip's clock and a part of its strip are in the area before and after.
+void movesTheArea(Journey& journey) {
+    const Rect clip = journey.clipPlace();
+    const Rect area{clip.left - 160, clip.top - 80, clip.left + 640, clip.top + PhotoHeight + 100};
+    constexpr Point By{-100, 40};
+    const Rect moved = area.moved(By.x, By.y);
     journey.beginRecording(area);
     const HWND bar = journey.window(L"SnipRecordingBar", "the bar is gone");
     const Rect before = placeOf(bar);
     const Point from{before.left + 6, middleOf(before).y};
     glideTo(from);
+    sleepFor(500);
     const Time began = snip::now();
-    drag(from, {strip.left + 200, middleOf(strip).y}, 1200);
-    const Rect after = placeOf(bar);
-    journey.picture(L"the bar over the area");
-    expect(after.width() == before.width() && after.intersected(strip) == after, "the bar can be dragged into the area");
-    sleepFor(800);
+    press();
+    glideTo({from.x + By.x / 2, from.y + By.y / 2}, 300);
+    journey.picture(L"moving the area");
+    glideTo({from.x + By.x, from.y + By.y}, 300);
+    letGo();
+    sleepFor(100);
+    const Time ended = snip::now();
+    expect(placeOf(bar) == before.moved(By.x, By.y), "the bar goes with the area");
+    const Rect line = placeOf(journey.window(L"SnipRecordingLine", "the line is gone"));
+    expect(!line.intersected(Rect{moved.left - 3, moved.top - 3, moved.right + 3, moved.bottom + 3}).empty() && line.intersected(moved).empty(),
+           "and so does the line around it");
+    sleepFor(1200);
     journey.stopWithKeys();
     const auto file = needed(journey.newFile(L".gif"), "no GIF was saved");
     if (!journey.keepsPictures) {
-        const GifFacts gif = factsOf(GifFrames(file), area, area);
-        std::size_t since = 0;
-        std::size_t strangers = 0;
-        for (const FrameFacts& frame : gif.frames) {
-            if (frame.clock && static_cast<std::int16_t>(*frame.clock - onTheClock(began)) >= 0) {
-                ++since;
-                strangers += frame.pointer ? 1U : 0U;
+        // The clock can only be read where the clip is. After the move that is another place in the frame.
+        const auto framesIn = [&](const Rect& there, auto isWanted) {
+            const GifFacts gif = factsOf(GifFrames(file), there, clip);
+            std::size_t all = 0;
+            std::size_t strangers = 0;
+            for (const FrameFacts& frame : gif.frames) {
+                if (frame.clock && isWanted(*frame.clock)) {
+                    ++all;
+                    strangers += frame.pointer ? 1U : 0U;
+                }
             }
-        }
-        say("        something lies on the strip in %zu of %zu frames since then\n", strangers, since);
-        expect(since > 10 && strangers == 0, "neither the bar nor the pointer that drags it is in the GIF");
+            return std::pair(all, strangers);
+        };
+        const auto isAfter = [](std::uint32_t clock, Time time) { return static_cast<std::int16_t>(clock - onTheClock(time)) >= 0; };
+        const auto [early, earlyStrangers] = framesIn(area, [&](std::uint32_t clock) { return !isAfter(clock, began); });
+        const auto [late, lateStrangers] = framesIn(moved, [&](std::uint32_t clock) { return isAfter(clock, ended); });
+        say("        %zu frames from before the move, %zu from after it, and something lies on the strip in %zu and %zu\n", early, late,
+            earlyStrangers, lateStrangers);
+        expect(early > 5 && late > 10, "the GIF shows both places");
+        expect(lateStrangers == 0, "neither the bar nor the pointer that drags it is in the GIF");
     }
 }
 
@@ -1387,7 +1407,7 @@ void goAllTheWay(Journey& journey, bool isShort = false) {
     journey.step("Pause, Resume, and Stop with the keys", [&] { pausesAndGoesOn(journey); });
     journey.step("Cancel, and Undo", [&] { cancelsAndTakesItBack(journey); });
     journey.step("A snip while it records", [&] { takesASnipMeanwhile(journey); });
-    journey.step("Drag the bar", [&] { dragsTheBar(journey); });
+    journey.step("Move the area", [&] { movesTheArea(journey); });
     if (!journey.keepsPictures) {
         journey.step("Snips, with and without a recording", [&] { slowsNoSnip(journey); });
     }

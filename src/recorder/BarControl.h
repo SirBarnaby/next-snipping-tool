@@ -13,7 +13,8 @@ class BarControl {
 public:
     using Time = FrameClock::Time;
 
-    BarControl(bool fillsScreen, Time now);
+    // `updates` is how often in a second of the recording the numbers change.
+    BarControl(bool fillsScreen, int updates, Time now);
 
     // While paused the bar is there, and nothing wakes it.
     void pause() noexcept;
@@ -27,7 +28,7 @@ public:
     [[nodiscard]] bool isVisible(Time now) const noexcept;
     [[nodiscard]] bool cannotRecordWindow() const noexcept { return cannotRecordWindow_; }
 
-    // When something changes by itself: the next full second of the recording, or the bar goes
+    // When something changes by itself: the next numbers, or the bar goes
     // away. `length` is how long the recording is now. Nothing while it is paused.
     [[nodiscard]] std::optional<Time> nextWake(Time now, Hundredths length) const noexcept;
 
@@ -35,6 +36,7 @@ private:
     [[nodiscard]] bool isGoing(Time now) const noexcept;
 
     bool fillsScreen_;
+    Hundredths step_;  // from one update to the next
     bool paused_ = false;
     bool pointed_ = false;
     bool cannotRecordWindow_ = false;

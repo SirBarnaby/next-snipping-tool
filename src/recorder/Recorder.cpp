@@ -1,9 +1,15 @@
 #include "recorder/Recorder.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <utility>
 
 namespace snip::recorder {
+namespace {
+
+constexpr Hundredths Second{100};
+
+}  // namespace
 
 Recorder::Recorder(Setup setup, gif::GifSink& sink, gif::EncodingThreads& threads, Events events)
     : now_(std::move(setup.now)),
@@ -170,11 +176,6 @@ std::optional<RecordingEnd> Recorder::ending() {
     return control_.ending() ? std::optional(control_.ending()->reason) : std::nullopt;
 }
 
-Hundredths Recorder::length() {
-    const std::scoped_lock lock(mutex_);
-    return control_.length(now_().time);
-}
-
 bool Recorder::isCanceled() {
     const std::scoped_lock lock(mutex_);
     return control_.isCanceled();
@@ -218,10 +219,37 @@ void Recorder::hand(Waiting next) {
         return;
     }
     const bool takesThePlaceOfAnother = !pipeline_.hasRoom();
+    const Hundredths start = frame.start;
     pipeline_.add(std::move(frame));
     const std::scoped_lock lock(mutex_);
     ++effort_.frames;
-    effort_.leftOut += takesThePlaceOfAnother ? 1 : 0;
+    if (takesThePlaceOfAnother) {
+        ++effort_.leftOut;
+        if (!latest_.empty()) {
+            latest_.pop_back();
+        }
+    } else {
+        ++kept_;
+    }
+    latest_.push_back(start);
+    forgetEarly(start);
+}
+
+// Those from more than a second ago.
+void Recorder::forgetEarly(Hundredths now) {
+    while (!latest_.empty() && latest_.front() + Second <= now) {
+        latest_.pop_front();
+    }
+}
+
+Recorder::Progress Recorder::progress() {
+    const std::scoped_lock lock(mutex_);
+    const Hundredths length = control_.length(now_().time);
+    forgetEarly(length);
+    // The first second isn't over yet.
+    const auto over = std::clamp(length, Second / 5, Second);
+    const auto perSecond = (static_cast<std::int64_t>(latest_.size()) * Second.count() + over.count() / 2) / over.count();
+    return {.length = length, .frames = kept_, .framesPerSecond = static_cast<int>(perSecond)};
 }
 
 std::optional<Patch> Recorder::readNow(News news) {
