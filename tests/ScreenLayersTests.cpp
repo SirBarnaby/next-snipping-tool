@@ -226,6 +226,73 @@ void movesWhatWasDrawnOnce(const graphics::Device& device) {
     CHECK(pixel(seen, 201, 200) == 0x00FFFF && pixel(seen, 21, 20) == 0);
 }
 
+// Windows itself does all of it, so this only looks on.
+void fadesAndSlides(const graphics::Device& device) {
+    namespace motion = snip::motion;
+    using namespace motion::view;
+    Tested tested;
+    ScreenLayers layers(device, tested.window, Screen);
+    const auto white = capture::ScreenPicture{.texture = graphics::makeTexture(device, 400, 300, false), .screen = Screen};
+    const Image page = plain(0xFFFFFFFF, 400, 300);
+    device.context->UpdateSubresource(white.texture.Get(), 0, nullptr, page.pixels().data(), static_cast<UINT>(page.stride()), 0);
+    layers.setPicture(&white);
+    layers.dim(std::nullopt, true);
+    layers.drawToolbar(plain(0xFF00FF00, 40, 20));
+    layers.placeToolbar(Point{4010, 101});
+    layers.fadeDimming(motion::staysAt(0.5));
+    layers.moveToolbar(motion::staysAt(-1), motion::staysAt(1));
+    layers.show();
+    const auto darkness = [](const Image& seen) { return 255 - static_cast<int>(pixel(seen, 200, 150) & 0xFF); };
+    const auto bottom = [](const Image& seen) {  // of the toolbar, or 0 if it can't be seen
+        int y = 299;
+        while (y >= 0 && (pixel(seen, 20, y) & 0xFF) == (pixel(seen, 200, y) & 0xFF)) {
+            --y;
+        }
+        return y + 1;
+    };
+    Image seen = tested.print();
+    CHECK(std::abs(darkness(seen) - 77) <= 1 && bottom(seen) == 0);  // half of 60%
+
+    // Goes on from there to all of it, and the toolbar comes down.
+    layers.fadeDimming(DimmingComes);
+    layers.moveToolbar(ToolbarComes, ToolbarIsSolid);
+    layers.show();
+    const auto start = std::chrono::steady_clock::now();
+    const auto since = [&] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(); };
+    int darker = 0;
+    int lower = 0;
+    int steps = 0;
+    while (since() < 600) {
+        seen = tested.print();
+        CHECK(darkness(seen) >= darker && bottom(seen) >= lower);
+        steps += darkness(seen) != darker || bottom(seen) != lower ? 1 : 0;
+        darker = darkness(seen);
+        lower = bottom(seen);
+        std::printf("%.0f ms: %d dark, toolbar to %d\n", since(), darker, lower);
+    }
+    CHECK(darker == 153 && lower == 21 && steps > 3);
+
+    // Only what fades is left, and then nothing.
+    layers.clearStill();
+    layers.dim(Rect{4100, 200, 4200, 250}, true);
+    layers.fadeDimming(DimmingGoes);
+    layers.fadeEdge(EdgeGoes);
+    layers.moveToolbar(ToolbarGoes, ToolbarFades);
+    layers.flash(Screen, 4);
+    layers.show();
+    int brightest = 0;
+    int edge = 0;
+    const auto leaving = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - leaving < std::chrono::milliseconds(600)) {
+        seen = tested.print();
+        brightest = std::max(brightest, static_cast<int>(pixel(seen, 150, 125) & 0xFF));
+        edge = std::max(edge, static_cast<int>(pixel(seen, 3, 3) & 0xFF));
+    }
+    std::printf("the light goes up to %d, its edge to %d\n", brightest, edge);
+    CHECK(brightest > 20 && brightest <= 103 && edge > brightest);
+    CHECK(pixel(seen, 150, 125) == 0 && pixel(seen, 3, 3) == 0 && pixel(seen, 99, 125) == 0 && bottom(seen) == 0);
+}
+
 void costsNextToNothing(const graphics::Device& device) {
     Tested tested;
     ScreenLayers layers(device, tested.window, Screen);
@@ -253,8 +320,9 @@ int main() {
     if (!screens.empty()) {
         const auto device = graphics::createDevice(screens.front().adapter.Get());
         showsAnAreaToThePixel(device);
-    hasTheEdgeOfWindows(device);
+        hasTheEdgeOfWindows(device);
         movesWhatWasDrawnOnce(device);
+        fadesAndSlides(device);
         costsNextToNothing(device);
     }
     return test::checkResult();

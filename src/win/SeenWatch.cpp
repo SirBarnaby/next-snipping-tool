@@ -1,5 +1,7 @@
 #include "win/SeenWatch.h"
 
+#include "win/Desktops.h"
+
 #include <dwmapi.h>
 
 #include <algorithm>
@@ -13,15 +15,15 @@ namespace {
 // Windows gives the hooks nothing to tell them apart by.
 thread_local std::vector<SeenWatch*> waiting;
 
-DWORD cloakOf(HWND window) {
+bool isCloaked(HWND window) {
     DWORD cloak = 0;
     DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof cloak);
-    return cloak;
+    return cloak != 0;
 }
 
 // Nothing can be seen through it.
 bool isSolid(HWND window) {
-    if (!IsWindowVisible(window) || IsIconic(window) || cloakOf(window) != 0) {
+    if (!IsWindowVisible(window) || IsIconic(window) || isCloaked(window)) {
         return false;
     }
     const auto style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
@@ -51,8 +53,8 @@ RECT placeOf(HWND window) {
 }  // namespace
 
 bool isSeen(HWND window) {
-    if (!IsWindowVisible(window) || (cloakOf(window) & DWM_CLOAKED_SHELL) != 0) {
-        return false;  // the second is another desktop
+    if (!IsWindowVisible(window) || isOnAnotherDesktop(window)) {
+        return false;
     }
     RECT place{};
     GetWindowRect(window, &place);

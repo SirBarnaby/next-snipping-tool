@@ -62,9 +62,23 @@ void knowsWhatIsSeeThrough() {
     CHECK(shown.pixels()[3] == std::byte{0x80} && shown.pixels()[4] == std::byte{0xFF});
 }
 
+void hasAnEdgeOfItsOwn() {
+    Image image(3, 3);
+    std::ranges::fill(image.pixels(), std::byte{0xFF});
+    const Image edged = snip::withEdge(image, 0x6E);
+    const auto at = [&edged](std::uint32_t x, std::uint32_t y) { return edged.row(y)[x * Image::BytesPerPixel]; };
+    CHECK(at(0, 0) == std::byte{0x6E} && at(2, 0) == std::byte{0x6E} && at(0, 1) == std::byte{0x6E} && at(1, 2) == std::byte{0x6E});
+    CHECK(at(1, 1) == std::byte{0xFF} && edged.isOpaque());
+    // A freeform snip ends where it was drawn
+    image.pixels()[3] = std::byte{0};
+    CHECK(snip::withEdge(image, 0x6E).row(0)[0] == std::byte{0xFF});
+    CHECK(snip::withEdge({}, 0x6E).empty());
+}
+
 }  // namespace
 
 int main() {
+    hasAnEdgeOfItsOwn();
     knowsWhatIsSeeThrough();
     copiesPaddedRows();
     refusesBadSizes();

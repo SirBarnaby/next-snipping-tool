@@ -13,16 +13,16 @@
 #include <utility>
 #include <vector>
 
-// How long it takes from Win+Shift+S to a dimmed screen, with real keys.
+// How long it takes from Win+Shift+S until the screen is dimmed more and more, with real keys.
 namespace probe {
 
-// From S to a window that can be seen, and to a screen that is dimmed.
+// From S to a window that can be seen, and to a screen that begins to be dimmed.
 struct Speed {
     double window = 0;
     double dimmed = 0;
 };
 // `isSeen` if pictures of the screen show it. Ours is missing from them, so that it is never in a snip.
-// It comes with the screen dimmed already, so that is there with the next picture Windows shows.
+// Its dimming begins with the next picture Windows shows.
 inline Speed timeOne(const std::function<bool()>& isThere, bool isSeen) {
     HDC const screen = GetDC(nullptr);
     const Point place{150, 600};  // nothing of either tool ever lies there
@@ -47,7 +47,7 @@ inline Speed timeOne(const std::function<bool()>& isThere, bool isSeen) {
             DwmFlush();
             speed.dimmed = since();
         }
-        if (speed.dimmed == 0 && brightness() < bright * 6 / 10) {
+        if (speed.dimmed == 0 && brightness() < bright * 97 / 100) {
             speed.dimmed = since();
         }
     }
@@ -67,7 +67,7 @@ inline bool isOurViewThere() { return seenWindow(L"SnippingView") != nullptr; }
 template <typename Say>
 Speed tellSpeed(const Say& say, const char* whose, std::vector<Speed> all) {
     Speed middle;
-    for (const auto& [what, which] : {std::pair{"window there", &Speed::window}, std::pair{"screen dimmed", &Speed::dimmed}}) {
+    for (const auto& [what, which] : {std::pair{"window there", &Speed::window}, std::pair{"dimming begins", &Speed::dimmed}}) {
         std::ranges::sort(all, {}, which);
         middle.*which = all[all.size() / 2].*which;
         say("        %-14s %-14s first quarter %.0f ms, middle %.0f ms, slowest %.0f ms\n", whose, what, all[all.size() / 4].*which,

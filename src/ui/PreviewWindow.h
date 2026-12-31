@@ -4,11 +4,14 @@
 #include "core/Image.h"
 #include "core/PreviewStay.h"
 #include "core/Rect.h"
+#include "theme/Motion.h"
 #include "ui/Canvas.h"
 #include "ui/Paint.h"
 #include "ui/PreviewLayout.h"
+#include "ui/SwayWindow.h"
 #include "ui/Tips.h"
 #include "ui/WindowAutomation.h"
+#include "win/Redraws.h"
 #include "win/WindowsLook.h"
 
 #include <windows.h>
@@ -58,7 +61,7 @@ public:
     void setGif(std::wstring name, bool standsStill);
     // It goes on. That is no news, so it changes nothing about how long the card stays.
     void setPicture(std::shared_ptr<const Image> picture);
-    // Without telling anyone. It slides away, unless Windows is set to move nothing.
+    // Without telling anyone. It slides away as Windows' own notifications do, unless Windows is set to move nothing.
     void hide();
 
     void setSnipping(bool snipping);
@@ -72,29 +75,48 @@ public:
     void keepClearOf(const Rect& other);
 
     [[nodiscard]] HWND window() const noexcept { return window_; }
-    [[nodiscard]] const PreviewLayout& layout() const noexcept { return layout_; }
+    [[nodiscard]] const PreviewLayout& layout() const noexcept { return isOpen_ || strips_ ? open_ : atRest_; }
     // On the desktop, once it can be pressed. Empty if there is none.
     [[nodiscard]] Rect placeOf(Card::Button button) const;
     [[nodiscard]] bool isVisible() const noexcept { return stay_.isVisible(); }
     [[nodiscard]] const std::shared_ptr<const Image>& picture() const noexcept { return picture_; }
+    [[nodiscard]] const SwayWindow& sway() const noexcept { return sway_; }
 
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
 
-    [[nodiscard]] bool isOpen() const noexcept;  // or only the picture with its label
+    [[nodiscard]] bool hasToBeOpen() const noexcept;  // or only the picture with its label
+    void openOrClose();                               // as that says, not at once but with a fade
+    [[nodiscard]] double openness() const;            // from 0 to 1
     void layOut();
     // The pointer is on it, or not any more. Returns the same place in the window as it is now.
     Point setPointedAt(bool on, Point at = {});
     void tellNarrator();
     void setTips();
-    void refresh();  // shows, hides and sets the timer as stay_ says
+    void refresh();   // shows, hides and sets the timer as stay_ says
+    void setTimer();  // no more than that
+    void drawAgain(const RECT* place = nullptr);  // soon, and only that part of it if given
     void paint();
     [[nodiscard]] bool draw(HDC device);
-    void moveTo(int offset) const;
+    void drawAtRest(float opacity);          // over all the rest
+    [[nodiscard]] SwayWindow::Card drawn();  // as it looks now, and where
+    void see(bool isSeen);                   // or it is out of sight, but still there to be pressed
+
+    void redrawn();  // one step of everything that moves
+    void go(const motion::Path& offset);
+    void slide();
+    void halt();       // where it is
+    void letReturn();  // from there, to its place
+    void stopSliding();
+    [[nodiscard]] bool isLeaving() const noexcept { return way_ && !stay_.isOpen(); }
+    void moveTo(int offset);  // to the right of its place
+    void cut(int offset);
+    void fadeStrips();
+    void endFade();  // wherever it was
     void close();
-    void slideAway();   // one step of it
-    void endSliding();  // whether it was over or not
     void goAtOnce();
+    [[nodiscard]] int offset() const;  // to the right of its place, where it is now
+    [[nodiscard]] Point onDesktop(Point at) const;
 
     void pointerMoved(Point at);
     void pointerPressed(Point at);
@@ -116,24 +138,30 @@ private:
     Rect snipped_;
     WindowsLook look_;
     bool likeWindows_ = false;
-    PreviewLayout layout_;
     PreviewLayout open_;  // with everything that can be pressed, which Narrator always hears of
+    PreviewLayout atRest_;
+    ComPtr<ID2D1Bitmap> faceAtRest_;  // as that looks, while the strips come or go
+    bool isOpen_ = false;
+    std::optional<motion::Moving> strips_;  // while they come or go
     bool isPointedAt_ = false;
     bool isHeld_ = false;
     std::wstring gifName_;  // empty for a snip
-    Rect play_;             // empty if there is nothing to play
+    bool standsStill_ = false;  // a GIF that can be played
     unsigned dpi_ = 96;
     std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;
+    int edge_ = 0;  // of its screen at the right, or of the taskbar there
+    Rect shown_;  // the part of it that isn't cut off
+    bool isStale_ = false;  // not all of it looks as it should, maybe only what is cut off
     Rect keepClearOf_;
 
     PreviewStay stay_;
-    std::optional<PreviewStay::Time> slidesSince_;
-    int slidesFrom_ = 0;  // to the right of its place, after a swipe
+    std::optional<motion::Moving> way_;  // in, out or back to its place, in pixels to the right of that
+    Redraws eachRedraw_;  // while anything moves
+    SwayWindow sway_;
     Pointed pointed_;
-    bool isOnClose_ = false;
-    bool isOnPlay_ = false;
     std::optional<PreviewPress> press_;
+    int pressedAt_ = 0;  // how far to the right of its place it was then
     std::optional<std::size_t> pressedButton_;
     // When something else to press last came up here, and where on the desktop the pointer was then. The second
     // of two clicks must not hit that, but whoever goes to a button means it, however quickly.

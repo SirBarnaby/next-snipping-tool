@@ -2,7 +2,6 @@
 
 #include "core/RecentSnips.h"
 #include "recorder/Resizer.h"
-#include "theme/Look.h"
 #include "ui/PreviewLayout.h"
 #include "win/Com.h"
 
@@ -11,10 +10,9 @@
 
 namespace snip::app {
 
-Image smallPicture(const Image& picture) {
-    // Sharp up to 200%, and still good enough above that.
-    const Rect place = ui::fit({static_cast<int>(picture.width()), static_cast<int>(picture.height())},
-                               {0, 0, 2 * look::menu::PictureWidth, 2 * look::menu::PictureHeight});
+// In a menu it is sharp up to 200%, and still good enough above that.
+Image smallPicture(const Image& picture, ui::Size most) {
+    const Rect place = ui::fit({static_cast<int>(picture.width()), static_cast<int>(picture.height())}, {0, 0, most.width, most.height});
     Image reduced(static_cast<std::uint32_t>(place.width()), static_cast<std::uint32_t>(place.height()));
     if (reduced.width() == picture.width() && reduced.height() == picture.height()) {
         return picture;

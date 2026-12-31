@@ -102,7 +102,7 @@ struct Tested {
                                   },
                                .openFolder = [this](const std::wstring& path) { opened.push_back(path); },
                                .recycle = [](const std::wstring& path) { return DeleteFileW(path.c_str()) != FALSE; },
-                               .dragOut = [this](const std::wstring& path) { opened.push_back(path); },
+                               .dragOut = [this](const std::wstring& path, const Image&) { opened.push_back(path); },
                                .showMenu = [this](POINT, const std::vector<MenuLine>& lines) { return choose(lines); },
                                .showInExplorer = [this](bool shown) { inExplorer.push_back(shown); },
                                .useShortcuts = [this](const Settings& settings) { used = settings; },

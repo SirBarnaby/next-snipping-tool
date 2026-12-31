@@ -3,6 +3,7 @@
 #include "theme/Look.h"
 #include "win/Bitmap.h"
 #include "win/Com.h"
+#include "win/Desktops.h"
 
 #include <dwmapi.h>
 
@@ -22,13 +23,6 @@ BLENDFUNCTION blendOf(int opacity) {
 
 // Windows gives its callback nothing to find them by.
 thread_local std::vector<const PinShadow*> shadows;
-
-// Windows cloaks what stays on a desktop while another one shows.
-bool isOnAnotherDesktop(HWND window) {
-    DWORD cloak = 0;
-    DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof cloak);
-    return (cloak & DWM_CLOAKED_SHELL) != 0;
-}
 
 }  // namespace
 
@@ -82,14 +76,14 @@ void PinShadow::draw(int width, int height, const std::shared_ptr<const Image>& 
         follow();
         return;
     }
-    const Image picture = shadowOf(width, height, style, shape.get());
-    SIZE size{static_cast<LONG>(picture.width()), static_cast<LONG>(picture.height())};
+    const Image drawn = shadowOf(width, height, style, shape.get());
+    SIZE size{static_cast<LONG>(drawn.width()), static_cast<LONG>(drawn.height())};
     const Bitmap bitmap(size.cx, size.cy);
     const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(nullptr));
     if (!bitmap.handle || !memory) {
         throwLastError("memory for a shadow");
     }
-    std::memcpy(bitmap.pixels, picture.pixels().data(), picture.pixels().size());
+    std::memcpy(bitmap.pixels, drawn.pixels().data(), drawn.pixels().size());
     const HGDIOBJ before = SelectObject(memory.get(), bitmap.handle.get());
     POINT start{};
     BLENDFUNCTION blend = blendOf(opacity);

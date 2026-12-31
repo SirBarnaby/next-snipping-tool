@@ -52,5 +52,8 @@ private:
 // Colors multiplied by their alpha, as Windows' own drawing wants them. Files, and all pictures
 // here, have them without.
 [[nodiscard]] Image multipliedByAlpha(Image picture);
+// With a gray line of one pixel along its edge, so that a white picture can be told from what is
+// white behind it. A picture with see-through parts has a shape of its own and stays as it is.
+[[nodiscard]] Image withEdge(Image picture, std::uint8_t gray);
 
 }  // namespace snip

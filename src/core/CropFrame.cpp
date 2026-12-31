@@ -42,8 +42,7 @@ Rect draggedCrop(const Rect& from, CropGrip grip, int right, int down, const Rec
 }
 
 std::optional<CropGrip> gripAt(const Rect& frame, Point at, int reach) noexcept {
-    const Rect around{frame.left - reach, frame.top - reach, frame.right + reach, frame.bottom + reach};
-    if (!around.contains(at)) {
+    if (!frame.grown(reach).contains(at)) {
         return std::nullopt;
     }
     // On a small frame both sides are in reach, and then the nearer one counts.

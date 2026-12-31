@@ -51,6 +51,20 @@ public:
                Lines lines = Lines::Break) const;
     void icon(const Rect& place, wchar_t icon, int size, look::Color color) const;
 
+    // A button that is held down goes back a little, as Windows' own do. All of it that is drawn while this lives
+    // is a little smaller. One that isn't held is drawn as ever.
+    class Held {
+    public:
+        Held(const Canvas& canvas, const Rect& button, bool isHeld);
+        ~Held();
+        Held(const Held&) = delete;
+        Held& operator=(const Held&) = delete;
+
+    private:
+        ID2D1RenderTarget& target_;
+        D2D1_MATRIX_3X2_F before_{};
+    };
+
 private:
     void write(const Rect& place, std::wstring_view words, IDWriteTextFormat* format, look::Color color) const;
 

@@ -18,17 +18,29 @@ std::array<Rect, 4> around(const Rect& whole, const Rect& hole) noexcept {
 
 ScreenLayers::ScreenLayers(graphics::Device device, HWND window, const Rect& screen)
     : screen_(screen), layers_(std::move(device), window) {
-    const auto add = [this](Layer& layer) { layers_.add(layer); };
-    add(picture_);
-    std::ranges::for_each(dimmed_, add);
-    std::ranges::for_each(guides_, add);
-    std::ranges::for_each(outline_, add);
-    std::ranges::for_each(windowsEdge_, add);
-    add(freeform_);
-    add(panel_);
-    add(note_);
-    add(toolbar_);
+    const auto addAll = [this](auto& layers, const auto&... group) {
+        for (Layer& layer : layers) {
+            layers_.add(layer, group...);
+        }
+    };
+    layers_.add(picture_);
+    layers_.add(dimming_);
+    addAll(dimmed_, dimming_);
+    addAll(guides_);
+    layers_.add(areaEdge_);
+    addAll(outline_, areaEdge_);
+    addAll(windowsEdge_, areaEdge_);
+    layers_.add(freeform_, areaEdge_);
+    layers_.add(panel_);
+    layers_.add(note_);
+    layers_.add(light_);
+    layers_.add(flash_, light_);
+    layers_.add(lightEdge_);
+    addAll(flashEdge_, lightEdge_);
+    layers_.add(bar_);
+    layers_.add(toolbar_, bar_);
     dimColor_ = layers_.makeColor(look::Dim);
+    flashColor_ = layers_.makeColor(look::rgb(0xFFFFFF));
     layers_.makeRoom(picture_, screen.width(), screen.height(), true);
     setLines({.line = look::rgb(0xFFFFFF), .edge = look::rgb(0x000000)});
 }
@@ -78,7 +90,7 @@ void ScreenLayers::drawWindowsEdge(int percent) {
             }
         }
         layers_.setSmooth(windowsEdge_[i], false);
-        drawWhole(windowsEdge_[i], picture);
+        layers_.drawWhole(windowsEdge_[i], picture, false);
     }
 }
 
@@ -148,15 +160,6 @@ void ScreenLayers::setPicture(const capture::ScreenPicture* picture) {
     layers_.put(picture_, {});
 }
 
-void ScreenLayers::drawWhole(Layer& layer, const Image& picture) {
-    const int width = static_cast<int>(picture.width());
-    const int height = static_cast<int>(picture.height());
-    if (layer.width != width || layer.height != height) {
-        layers_.makeRoom(layer, width, height, false);
-    }
-    layers_.draw(layer, picture, {0, 0, width, height});
-}
-
 void ScreenLayers::place(Layer& layer, std::optional<Point> corner) {
     if (corner && !Rect{corner->x, corner->y, corner->x + layer.width, corner->y + layer.height}.intersected(screen_).empty()) {
         layers_.put(layer, {corner->x - screen_.left, corner->y - screen_.top});
@@ -168,21 +171,42 @@ void ScreenLayers::place(Layer& layer, std::optional<Point> corner) {
 void ScreenLayers::drawFreeform(const Image& part, Point corner) {
     if (!freeform_.shown) {
         // The line before is gone, and around the new one there is nothing.
-        drawWhole(freeform_, Image(static_cast<std::uint32_t>(screen_.width()), static_cast<std::uint32_t>(screen_.height())));
+        layers_.drawWhole(freeform_, Image(static_cast<std::uint32_t>(screen_.width()), static_cast<std::uint32_t>(screen_.height())), false);
         layers_.put(freeform_, {});
     }
     const Rect place{corner.x, corner.y, corner.x + static_cast<int>(part.width()), corner.y + static_cast<int>(part.height())};
     layers_.draw(freeform_, part, place.moved(-screen_.left, -screen_.top));
 }
 
-void ScreenLayers::clear() {
-    for (Layer* const layer : {&picture_, &freeform_, &panel_, &note_, &toolbar_}) {
+void ScreenLayers::moveToolbar(const motion::Path& way, const motion::Path& opacity) {
+    layers_.slide(bar_, way.times(toolbar_.place.bottom));
+    layers_.fade(bar_, opacity);
+}
+
+void ScreenLayers::flash(const Rect& area, int width) {
+    fill(flash_, flashColor_, area);
+    const auto edge = around(area, area.grown(-width));
+    for (std::size_t i = 0; i < edge.size(); ++i) {
+        fill(flashEdge_[i], flashColor_, edge[i]);
+    }
+    layers_.fade(light_, motion::view::Flash);
+    layers_.fade(lightEdge_, motion::view::FlashEdge);
+}
+
+void ScreenLayers::clearStill() {
+    for (Layer* const layer : {&picture_, &panel_, &note_}) {
         layers_.remove(*layer);
     }
-    for (Layer& layer : dimmed_) {
-        layers_.remove(layer);
-    }
     guide(std::nullopt);
+}
+
+void ScreenLayers::clear() {
+    clearStill();
+    for (Layer* const layer : {&freeform_, &toolbar_, &flash_}) {
+        layers_.remove(*layer);
+    }
+    std::ranges::for_each(dimmed_, [this](Layer& layer) { layers_.remove(layer); });
+    std::ranges::for_each(flashEdge_, [this](Layer& layer) { layers_.remove(layer); });
     outline(std::nullopt);
     placeWindowsEdge(std::nullopt);
 }

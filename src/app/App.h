@@ -42,7 +42,7 @@ public:
         std::function<std::optional<Folder>()> pickFolder;
         std::function<void(const std::wstring& path)> openFolder;
         std::function<bool(const std::wstring& path)> recycle;  // false if the file is still there
-        std::function<void(const std::wstring& path)> dragOut;
+        std::function<void(const std::wstring& path, const Image& picture)> dragOut;
         std::function<std::optional<std::size_t>(POINT at, const std::vector<MenuLine>& lines)> showMenu;
         std::function<void(bool shown)> showInExplorer;
         std::function<void(const Settings& settings)> useShortcuts;

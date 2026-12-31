@@ -1,6 +1,7 @@
 #include "ui/PinWindow.h"
 
 #include "theme/AccentLine.h"
+#include "ui/Sample.h"
 #include "win/HiddenWindow.h"
 
 #include <dwmapi.h>
@@ -39,7 +40,8 @@ DWORD styleFor(const PinWindow::Options& options) {
 
 PinWindow::PinWindow(PinPainter& painter, Events events, std::shared_ptr<const Image> picture, const Rect& snipped,
                      const WindowsLook& look, const Options& options)
-    : events_(std::move(events)),
+    : painter_(painter),
+      events_(std::move(events)),
       picture_(std::move(picture)),
       isWhole_(picture_->isOpaque()),
       plays_(options.plays),
@@ -90,7 +92,7 @@ PinWindow::PinWindow(PinPainter& painter, Events events, std::shared_ptr<const I
 }
 
 PinWindow::~PinWindow() {
-    SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
+    stopHearing();
 }
 
 void PinWindow::setPicture(std::shared_ptr<const Image> picture) {
@@ -141,6 +143,32 @@ void PinWindow::toRealSize() {
     shape_.toRealSize({(area.left + area.right) / 2, (area.top + area.bottom) / 2});
     shape_.keepOn(screens());
     draw();
+}
+
+void PinWindow::stopHearing() noexcept {
+    SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
+}
+
+PinWindow::Seen PinWindow::seen() const {
+    const Rect area = shape_.area();
+    const Size size{area.width(), area.height()};
+    auto picture = picture_;
+    if (!plays_ && size != Size{picture_->whole().width(), picture_->whole().height()}) {
+        // As it was drawn. The graphics chip would make another picture of it at this size.
+        picture = std::make_shared<const Image>(drawImage(size, painter_.fonts(), [&](const Canvas& canvas, ID2D1RenderTarget& target) {
+            paintPin(canvas, target, toBitmap(target, isWhole_ ? *picture_ : multipliedByAlpha(*picture_)).Get(), size, 0, {});
+        }));
+    } else if (!isWhole_) {
+        picture = std::make_shared<const Image>(multipliedByAlpha(*picture_));
+    }
+    return {.place = area,
+            .picture = std::move(picture),
+            .shadow = shadow_ ? shadow_->picture() : Image{},
+            .edge = edge(),
+            .color = borderColor(),
+            .aroundIt = shadow_ ? shadow_->margin() : 0,
+            .opacity = shape_.opacity() / 100.0,
+            .isSolid = isWhole_ && shape_.opacity() == 100};
 }
 
 int PinWindow::edge() const {
@@ -249,6 +277,12 @@ LRESULT PinWindow::handle(UINT message, WPARAM wide, LPARAM data) {
         return Point{at.x, at.y};
     };
     switch (message) {
+        case WM_SETFOCUS:
+            if (look_.animations) {
+                chip_ = painter_.chip();
+            }
+            return 0;
+        case WM_KILLFOCUS: chip_.reset(); return 0;  // it may stay for days
         case WM_LBUTTONDOWN:
             SetFocus(window_);
             SetCapture(window_);
