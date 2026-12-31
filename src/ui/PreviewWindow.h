@@ -110,6 +110,8 @@ private:
     [[nodiscard]] bool isLeaving() const noexcept { return way_ && !stay_.isOpen(); }
     void moveTo(int offset);  // to the right of its place
     void cut(int offset);
+    [[nodiscard]] bool isCut() const noexcept;
+    void drawAnew(const RECT* part = nullptr);  // all of it, if none is given
     void fadeStrips();
     void endFade();  // wherever it was
     void close();
@@ -151,7 +153,7 @@ private:
     Rect place_;
     int edge_ = 0;  // of its screen at the right, or of the taskbar there
     Rect shown_;  // the part of it that isn't cut off
-    bool isStale_ = false;  // it was drawn while a part was cut off, which looks as before
+    bool isStale_ = false;  // what is cut off looks as before, and has to be drawn when it shows
     Rect keepClearOf_;
 
     PreviewStay stay_;
