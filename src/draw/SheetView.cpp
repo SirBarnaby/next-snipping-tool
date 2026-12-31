@@ -87,8 +87,7 @@ void SheetView::showBorder() {
     const bool shows = border.width > 0 && model_.tool() != Tool::Crop;
     const double pixel = room().XamlRoot() ? 1 / room().XamlRoot().RasterizationScale() : 1.0;
     // Its room is as large as at the real size, whatever the zoom, or each of the two would change the other.
-    const auto ground = room().Parent().as<xaml::FrameworkElement>();
-    const double most = std::min(ground.ActualWidth(), ground.ActualHeight()) / 4;
+    const double most = std::min(ground().ActualWidth(), ground().ActualHeight()) / 4;
     setAround(BesidePicture + (shows ? std::min(border.width * pixel, most) : 0));
     border_.Visibility(editing::visibleIf(shows));
     if (shows) {

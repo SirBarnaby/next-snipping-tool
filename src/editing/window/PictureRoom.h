@@ -130,6 +130,8 @@ protected:
     [[nodiscard]] const std::optional<PicturePlace>& place() const noexcept { return place_; }
     [[nodiscard]] const Doors& doors() const noexcept { return doors_; }
     [[nodiscard]] const xaml::Controls::Canvas& room() const noexcept { return room_; }
+    // What the room lies in. Nothing has a Parent() before the window has its content.
+    [[nodiscard]] const xaml::Controls::Grid& ground() const noexcept { return ground_; }
 
 private:
     void bindPointer();
