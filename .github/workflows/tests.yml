@@ -430,7 +430,7 @@ jobs:
       - name: Those of the editor
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'EditorWindowTests|EditorProgramTests|WholeAppTests'
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R 'EditorWindowTests|EditorProgramTests|WholeAppTests|MarkPainterTests'
           exit $LASTEXITCODE
       - name: All tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
