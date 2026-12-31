@@ -455,7 +455,7 @@ jobs:
             $look, $scale, $text = $each
             $folder = "journey\editor $look $scale text $text"
             mkdir -Force $folder | Out-Null
-            $one = Start-Process build\probes\Release\EditGif.exe -ArgumentList 'pictures', "`"$folder`"", $look, $scale, $text -PassThru -NoNewWindow
+            $one = Start-Process build\probes\Release\EditGif.exe -ArgumentList 'pictures', "`"$folder`"", $look, ($scale / 100).ToString([Globalization.CultureInfo]::InvariantCulture), $text -PassThru -NoNewWindow
             if (!$one.WaitForExit(170000)) { $one.Kill(); "$folder didn't end" } else { "$folder ended with $($one.ExitCode)" }
           }
           exit 0
