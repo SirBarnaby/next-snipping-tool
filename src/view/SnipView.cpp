@@ -532,11 +532,12 @@ void SnipView::start(Purpose purpose) {
             }
         }
     }
+    owesClosed_ = false;
     doors_.open(true);
     doors_.hears(true);
 }
 
-void SnipView::hide(End end) {
+void SnipView::hide(End end, bool snipComes) {
     if (!open_) {
         return;
     }
@@ -561,7 +562,12 @@ void SnipView::hide(End end) {
     panelDue_.reset();
     noteUntil_.reset();
     doors_.hears(false);
-    doors_.open(false);
+    // Whoever hears that it is closed shows the card again, and with the snip from before on it that would be
+    // wrong for a moment.
+    owesClosed_ = snipComes || !pending_.empty();
+    if (!owesClosed_) {
+        doors_.open(false);
+    }
     // With the keys still held the next snip can come at any moment.
     if (isPrepared_) {
         prepare();
@@ -633,7 +639,7 @@ void SnipView::finish() {
     if (isRecording && !area.empty()) {
         doors_.recordingComes();
     }
-    hide(area.empty() || isByHand ? End::Usual : isFullScreen ? End::WholeScreen : End::Area);
+    hide(area.empty() || isByHand ? End::Usual : isFullScreen ? End::WholeScreen : End::Area, !area.empty() && !isRecording);
     if (area.empty()) {
         return;
     }
@@ -655,14 +661,21 @@ void SnipView::finish() {
 // cut from the screen as it is by then.
 void SnipView::deliver() {
     for (auto each = pending_.begin(); each != pending_.end();) {
-        if (each->shot->has(each->area)) {
-            doors_.taken({.picture = std::make_shared<const Image>(each->shot->cut(each->area, each->line)), .where = each->area, .isByTouch = each->isByTouch});
-        } else if (now() < each->until) {
+        const bool isThere = each->shot->has(each->area);
+        if (!isThere && now() < each->until) {
             each->shot->letGo();
             ++each;
             continue;
         }
+        // First out of the list. If there is no memory for it, it is lost, but nothing waits for it for good.
+        const Pending one = std::move(*each);
         each = pending_.erase(each);
+        if (isThere) {
+            doors_.taken({.picture = std::make_shared<const Image>(one.shot->cut(one.area, one.line)), .where = one.area, .isByTouch = one.isByTouch});
+        }
+    }
+    if (pending_.empty() && std::exchange(owesClosed_, false)) {
+        doors_.open(false);
     }
 }
 
