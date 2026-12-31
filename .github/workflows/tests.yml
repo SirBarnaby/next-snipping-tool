@@ -483,7 +483,7 @@ jobs:
       - name: Build with symbols
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O1 /Ob1 /DNDEBUG /Z7" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/debug /incremental:no"
-          cmake --build build --config Release --parallel --target EditGif EditorWindowTests
+          cmake --build build --config Release --parallel --target EditGif EditorWindowTests ScreenFollowerTests RecordingsTests
           exit $LASTEXITCODE
       - name: Under the debugger
         if: ${{ !cancelled() }}
@@ -496,6 +496,22 @@ jobs:
           & $cdb -o -g -G -lines -c "kn 60; .ecxr; kn 60; q" build\probes\Release\EditGif.exe pictures pictures light 2>&1 | Select-Object -Last 220
           "---- a test"
           & $cdb -o -g -G -lines -c "kn 60; q" build\tests\Release\EditorWindowTests.exe playsTheClip 2>&1 | Select-Object -Last 120
+          exit 0
+      - name: Where those that don't end are
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          foreach ($name in 'ScreenFollowerTests', 'RecordingsTests') {
+            "---- $name"
+            $one = Start-Process "build\tests\Release\$name.exe" -PassThru -NoNewWindow
+            foreach ($after in 40, 50) {
+              if ($one.WaitForExit($after * 1000)) { break }
+              & $cdb -pv -lines -y "$PWD\build\tests\Release" -p $one.Id -c "~*kn 30; q" 2>&1 | Select-String -Pattern '^\s*[0-9a-f]+ [0-9a-f`(]|^[.# ]+\d+\s+Id' | Select-Object -First 160 | ForEach-Object { $_.Line }
+              "---- $name, once more"
+            }
+            if (!$one.HasExited) { $one.Kill() } else { "ended with $($one.ExitCode)" }
+          }
           exit 0
       - name: Under the address checker
         if: ${{ !cancelled() }}
