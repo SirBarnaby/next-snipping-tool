@@ -2,6 +2,7 @@
 
 #include "core/StartOrder.h"
 #include "text/Text.h"
+#include "theme/Look.h"
 #include "win/Bitmap.h"
 #include "win/Com.h"
 #include "win/Registry.h"
@@ -195,7 +196,7 @@ void hangOnPointer(IDataObject& data, const Image& shown) {
     if (!bitmap.handle) {
         return;
     }
-    const Image picture = multipliedByAlpha(shown);
+    const Image picture = multipliedByAlpha(withEdge(shown, look::pin::GrayBorder.red));
     std::memcpy(bitmap.pixels, picture.pixels().data(), picture.pixels().size());
     (void)helper->SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT);  // "Copy to Documents" beside it
     SHDRAGIMAGE how{.sizeDragImage = {width, height}, .ptOffset = {width / 2, height}, .hbmpDragImage = bitmap.handle.get(), .crColorKey = CLR_NONE};

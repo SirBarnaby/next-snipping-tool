@@ -73,4 +73,22 @@ Image multipliedByAlpha(Image picture) {
     return picture;
 }
 
+Image withEdge(Image picture, std::uint8_t gray) {
+    if (picture.empty() || !picture.isOpaque()) {
+        return picture;
+    }
+    const auto draw = [&picture, gray](std::uint32_t x, std::uint32_t y) {
+        std::ranges::fill(picture.row(y).subspan(x * Image::BytesPerPixel, Image::BytesPerPixel - 1), std::byte{gray});
+    };
+    for (std::uint32_t x = 0; x < picture.width(); ++x) {
+        draw(x, 0);
+        draw(x, picture.height() - 1);
+    }
+    for (std::uint32_t y = 0; y < picture.height(); ++y) {
+        draw(0, y);
+        draw(picture.width() - 1, y);
+    }
+    return picture;
+}
+
 }  // namespace snip
