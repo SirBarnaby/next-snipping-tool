@@ -162,7 +162,7 @@ void saysItsOwn(const Journey&) {
                 std::string values;
                 if (transform->eTransformType == TATT_OPACITY) {
                     const auto& opacity = *reinterpret_cast<const TA_TRANSFORM_OPACITY*>(transform);
-                    values = std::format("opacity {} to {}", opacity.rX, opacity.rInitialX);
+                    values = std::format("opacity {} to {}", opacity.rOpacity, opacity.rInitialOpacity);
                 } else {
                     const auto& two = *reinterpret_cast<const TA_TRANSFORM_2D*>(transform);
                     values = std::format("{} {} {} from {} {}", transform->eTransformType == TATT_SCALE_2D ? "scale" : "move or clip", two.rX, two.rY, two.rInitialX, two.rInitialY);
@@ -271,6 +271,76 @@ void showsACard() {
     pump(1500);
 }
 
+// Only ours has these.
+void showsAPin(const Journey& journey) {
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    pump(1200);
+    glideTo({Drawn.left, Drawn.top});
+    sendMouse(MOUSEEVENTF_LEFTDOWN);
+    glideTo({Drawn.right, Drawn.bottom}, 200);
+    sendMouse(MOUSEEVENTF_LEFTUP);
+    pump(1500);
+    tapWith({VK_LWIN, VK_LSHIFT}, 'D');
+    HWND const pin = journey.window(L"SnippingPin", "the pin doesn't come");
+    drag(middleOf(Drawn), {middleOf(Drawn).x + 200, middleOf(Drawn).y - 60});
+    pump(500);
+    const Rect place = placeOf(pin);
+    const Point middle = middleOf(place);
+    glideTo({place.left + 30, place.top + 30});
+    pump(300);
+    int all = 0;
+    const auto tell = [&](const Image& seen) {
+        const auto away = [&](int x) { return std::abs(greenOf(pixelOf(seen, x, middle.y)) - greenOf(colorAt(x, middle.y))); };
+        if (all == 0) {
+            all = away(middle.x);
+        }
+        int left = place.left - 40;
+        int right = place.right + 40;
+        while (left < middle.x && away(left) < 12) {
+            ++left;
+        }
+        while (right > middle.x && away(right) < 12) {
+            --right;
+        }
+        return std::format("there {:3} %  from {} to {}  shadow {:06X}", away(middle.x) * 100 / std::max(all, 1), left, right,
+                           pixelOf(seen, middle.x, place.bottom + 6));
+    };
+    const auto twice = [] {
+        press();
+        letGo();
+        press();
+        letGo();
+    };
+    say("    a pin at %d to %d\n", place.left, place.right);
+    film("a pin, and a double click", Upper, {{"double click", 900, twice}}, tell);
+}
+
+void showsStrips(const Journey& journey) {
+    glideTo({960, 420});
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    pump(1200);
+    glideTo({Drawn.left, Drawn.top});
+    sendMouse(MOUSEEVENTF_LEFTDOWN);
+    glideTo({Drawn.right, Drawn.bottom}, 200);
+    sendMouse(MOUSEEVENTF_LEFTUP);
+    pump(1500);
+    const Rect card = placeOf(journey.window(L"SnippingPreview", "the card doesn't come"));
+    const auto tell = [&](const Image& seen) {
+        const int column = middleOf(card).x - Lower.left;
+        const auto isPaper = [&](int y) { return pixelOf(seen, column, y) == (colorAt(Lower.left + column, Lower.top + y) & 0xFFFFFF); };
+        int top = 0;
+        while (top + 1 < static_cast<int>(seen.height()) && isPaper(top)) {
+            ++top;
+        }
+        const int bottom = card.bottom - Lower.top;
+        return std::format("{:3} high  {:06X} at the top, {:06X} in the middle, {:06X} at the bottom", bottom - top, pixelOf(seen, column, top + 6),
+                           pixelOf(seen, column, bottom - card.height() / 2), pixelOf(seen, column - 100, bottom - 6));
+    };
+    film("the strips", Lower,
+         {{"pointed at", 700, [&] { glideTo(middleOf(card)); }}, {"not any more", 700, [&] { glideTo({card.left - 200, card.top}); }}}, tell);
+    pump(6500);
+}
+
 void beside(const Journey& journey) {
     const snip::SettingsStore store(L"Software\\Snipping");
     const Settings before = store.load();
@@ -280,6 +350,8 @@ void beside(const Journey& journey) {
     showsAView(journey, true);
     pump(6000);
     showsACard();
+    showsAPin(journey);
+    showsStrips(journey);
     say("  Windows' own\n");
     store.save(before, windows);
     pump(1000);
