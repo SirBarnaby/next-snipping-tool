@@ -40,22 +40,23 @@ inline bool isLeavingView(HWND window, const wchar_t* kind) {
     return std::wcscmp(kind, L"SnippingView") == 0 && (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0;
 }
 
-// The windows of that kind that can be seen now.
-inline std::vector<HWND> seenWindows(const wchar_t* kind) {
-    std::vector<HWND> windows;
-    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, kind, nullptr)) != nullptr;) {
+// The first window of that kind that can be seen now, or the next one after another. Null if there is none.
+inline HWND seenWindow(const wchar_t* kind, HWND after = nullptr) {
+    for (HWND window = after; (window = FindWindowExW(nullptr, window, kind, nullptr)) != nullptr;) {
         DWORD cloaked = 0;
         DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
         if (IsWindowVisible(window) && cloaked == 0 && !isLeavingView(window, kind)) {
-            windows.push_back(window);
+            return window;
         }
     }
-    return windows;
+    return nullptr;
 }
-// One of them. Null if there is none.
-inline HWND seenWindow(const wchar_t* kind) {
-    const std::vector<HWND> windows = seenWindows(kind);
-    return windows.empty() ? nullptr : windows.front();
+inline std::vector<HWND> seenWindows(const wchar_t* kind) {
+    std::vector<HWND> windows;
+    for (HWND window = nullptr; (window = seenWindow(kind, window)) != nullptr;) {
+        windows.push_back(window);
+    }
+    return windows;
 }
 inline snip::Rect placeOf(HWND window) {
     RECT place{};
