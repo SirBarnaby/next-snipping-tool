@@ -173,7 +173,8 @@ void editsWithNarrator() {
     CHECK(editor.asNarrator([](const Reader& reader) { return reader.toggle(L"Show changes"); }));
 
     CHECK(editor.asNarrator([](const Reader& reader) {
-        return reader.choose(L"Frame 3 of 8, 0.04 seconds") && reader.write(L"Shown for (seconds)", L"0,5") && reader.press(L"Longer") && reader.press(L"Next frame");
+        // From one that isn't chosen yet, since the others wouldn't be let go otherwise.
+        return reader.choose(L"Frame 1 of 8, 0.04 seconds") && reader.choose(L"Frame 3 of 8, 0.04 seconds") && reader.write(L"Shown for (seconds)", L"0,5") && reader.press(L"Longer") && reader.press(L"Next frame");
     }));
     CHECK(editor.model().clip().frames[2].delay == Hundredths{51} && editor.model().current() == 3);
     CHECK(editor.asNarrator([](const Reader& reader) {
@@ -623,6 +624,25 @@ void reachesEverythingOnASmallScreen() {
     }
 }
 
+// Also after a change while the window is open.
+void hasReadableWordsInEveryTheme() {
+    Editor editor(recordedFrames(4));
+    for (const auto theme : {xaml::ElementTheme::Dark, xaml::ElementTheme::Light, xaml::ElementTheme::Dark}) {
+        editor.window.window().setTheme(theme);
+        for (const wchar_t* const name : {L"TimeHeader", L"PictureHeader", L"ShowPointer", L"SelectTool", L"SaveAs"}) {
+            const auto words = snip::controls::findInside<xaml::Controls::ContentPresenter>(part<xaml::Controls::Control>(editor.content(), name));
+            const auto isReadable = [&] {
+                const auto color = words.Foreground().as<xaml::Media::SolidColorBrush>().Color();
+                return theme == xaml::ElementTheme::Dark ? color.G > 0xC0 : color.G < 0x40;
+            };
+            if (!editor.until(isReadable, 5s)) {
+                std::fprintf(stderr, "%ls can't be read in the %s theme\n", name, theme == xaml::ElementTheme::Dark ? "dark" : "light");
+                CHECK(false);
+            }
+        }
+    }
+}
+
 void opensItsListInItsOwnTheme() {
     Editor editor(recordedFrames(4));
     const auto root = editor.window.window().root();
@@ -1011,6 +1031,7 @@ const std::map<std::string, void (*)()> Tests{
     {"showsAllWordsAt225Percent", showsAllWords<225>},
     {"reachesEverythingOnASmallScreen", reachesEverythingOnASmallScreen},
     {"opensItsListInItsOwnTheme", opensItsListInItsOwnTheme},
+    {"hasReadableWordsInEveryTheme", hasReadableWordsInEveryTheme},
     {"showsTheFocusOnlyToTheKeyboard", showsTheFocusOnlyToTheKeyboard},
     {"takesKeysAsSoonAsItIsOpen", takesKeysAsSoonAsItIsOpen},
     {"takesKeysAfterAClickOnNothing", takesKeysAfterAClickOnNothing},

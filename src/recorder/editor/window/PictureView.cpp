@@ -360,7 +360,7 @@ void PictureView::showMarks() {
     const marks::MarkHand& hand = model_.marks().hand();
     if (!hand.held().empty()) {
         layer_.show(hand.held());
-    } else if (maker_.find(wanted_)) {
+    } else if (const auto made = maker_.find(wanted_); made && made == shown_) {  // and not only made, or they would go for a moment
         layer_.show({});
     }
     layer_.write(hand.writing());

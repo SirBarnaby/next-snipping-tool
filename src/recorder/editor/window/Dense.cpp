@@ -76,7 +76,7 @@ void fitWords(const xaml::Controls::CheckBox& box, int textPercent) {
     constexpr double Height = 32;  // that Windows gives the square, which is in the middle of it
     constexpr double Spare = 4;    // of it above and below, where the rows beside it can be
     const double line = std::ceil(controls::enlarged(WordSize, textPercent) * LineOfFont);
-    const double above = (Height - line) / 2;
+    const double above = std::max(0.0, (Height - line) / 2);
     box.Content().as<xaml::FrameworkElement>().Margin({0, above, 0, above});
     const double around = std::max(-above, -Spare);
     box.Margin({0, around, 0, around});
