@@ -734,7 +734,10 @@ void whateverCanBePressedShowsIt() {
     window.show(seriesCard(), plain(0xFF202020, 364, 200), Snipped);
     window.setGif(L"GIF, 3 seconds", true);
     tested.point();
-    const auto blueAt = [&](Point at) { return test::pixelOf(test::drawnIn(window.window()), at.x, at.y) & 0xFF; };
+    const auto blueAt = [&](Point at) {
+        UpdateWindow(window.window());
+        return test::pixelOf(test::drawnIn(window.window()), at.x, at.y) & 0xFF;
+    };
     const auto answers = [&](const Rect& place) {
         const Point corner{place.left + 4, place.top + 4};
         const Point middle = Tested::middle(place);

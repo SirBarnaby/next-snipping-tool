@@ -11,13 +11,18 @@
 #include "core/Saving.h"
 #include "ui/PreviewWindow.h"
 #include "ui/Sample.h"
+#include "win/Bitmap.h"
 #include "win/Com.h"
 #include "win/WindowsLook.h"
 
 #include <windows.h>
 
 #include <ole2.h>
+#include <shlguid.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -55,6 +60,8 @@ public:
             snip::Saving saving({L"C:\\Screenshots", L"Screenshots"});
             (void)saving.snipTaken(1);
             card.setAside(false);
+            card.setSnipping(true);  // so that it comes up anew, above whatever is there by now
+            card.setSnipping(false);
             card.show(saving.card().value(), picture, {100, 100, 464, 320});
         });
         sleepFor(600);
@@ -121,11 +128,44 @@ private:
     std::thread thread_;
 };
 
+// All windows at this place, from above
+void sayWhatIsThere(Point at) {
+    for (HWND each = GetTopWindow(nullptr); each; each = GetWindow(each, GW_HWNDNEXT)) {
+        RECT there{};
+        GetWindowRect(each, &there);
+        const POINT place{at.x, at.y};
+        if (IsWindowVisible(each) && PtInRect(&there, place)) {
+            std::array<char, 100> name{};
+            GetClassNameA(each, name.data(), static_cast<int>(name.size()));
+            say(std::format("  there: {} {},{} {}x{}, style {:x}", name.data(), there.left, there.top, there.right - there.left, there.bottom - there.top,
+                            static_cast<unsigned long>(GetWindowLongW(each, GWL_EXSTYLE))));
+        }
+    }
+}
+
+// Whether Windows takes a picture for the pointer at all
+void sayWhetherItCanHang(const std::filesystem::path& path) {
+    snip::ComPtr<IShellItem> file;
+    snip::ComPtr<IDataObject> data;
+    snip::ComPtr<IDragSourceHelper> helper;
+    (void)SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&file));
+    (void)file->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data));
+    const HRESULT found = CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&helper));
+    snip::Bitmap bitmap(96, 60);
+    SHDRAGIMAGE how{.sizeDragImage = {96, 60}, .ptOffset = {48, 60}, .hbmpDragImage = bitmap.handle.get(), .crColorKey = CLR_NONE};
+    const HRESULT taken = helper ? helper->InitializeFromBitmap(&how, data.Get()) : E_FAIL;
+    if (SUCCEEDED(taken)) {
+        (void)bitmap.handle.release();
+    }
+    say(std::format("  helper {:x}, picture {:x}", static_cast<unsigned long>(found), static_cast<unsigned long>(taken)));
+}
+
 void filmCard(const std::filesystem::path& folder) {
     const Rect work = workArea();
     const Rect part{work.right - 460, work.bottom - 460, work.right, work.bottom};
     const PaperWindow paper(part);
     save(snip::ui::samplePage(960, 600), folder / "dragged.png");
+    sayWhetherItCanHang(folder / "dragged.png");
     CardThread card(folder / "dragged.png");
     const Point away{work.left + 200, work.top + 200};
     struct Place {
@@ -185,12 +225,7 @@ void filmCard(const std::filesystem::path& folder) {
           {"away", 700, [&] { glideTo({work.left + 500, work.top + 250}, 700); }},
           {"on", 500, [&] {
                glideTo({work.left + 540, work.top + 270}, 200);
-               for (HWND each = nullptr; (each = FindWindowExW(nullptr, each, L"SysDragImage", nullptr)) != nullptr;) {
-                   RECT there{};
-                   GetWindowRect(each, &there);
-                   say(std::format("  what hangs there: {},{} {}x{}, {}", there.left, there.top, there.right - there.left, there.bottom - there.top,
-                                   IsWindowVisible(each) ? "to be seen" : "hidden"));
-               }
+               sayWhatIsThere({work.left + 520, work.top + 230});
            }},
           {"up", 700, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
 }
