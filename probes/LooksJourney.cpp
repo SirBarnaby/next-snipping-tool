@@ -838,10 +838,38 @@ void keepsTheColor(const Journey& journey) {
     expect(arrowAfter(Does::OpensTheMenu, L"after green, with the menu").first == green, "also after the usual menu was open");
 }
 
+// Only pictures: Minimal at the crosshair, and the card while saving, with the pointer on it.
+void showPicked(const Journey& journey, const std::wstring& name) {
+    const Unchanged before;
+    Settings minimal = before.settings;
+    minimal.panelMinimal = true;
+    before.store.save(minimal, before.settings);
+    journey.saveInto(journey.saved);
+    sleepFor(1000);
+    openView(journey);
+    keepView(journey, L"minimal " + name);
+    (void)takeAndKeep(journey, L"minimal " + name);
+    Journey::pointAtTheCard();
+    sleepFor(600);
+    (void)keepCard(journey, L"saved " + name);
+    tapWith({VK_LWIN, VK_LSHIFT}, 'D');
+    (void)journey.window(L"SnippingPin", "the pin doesn't come");
+    glideTo({1400, 300});
+    sleepFor(700);
+    keep(journey, L"pin alone " + name, {400, 320, 1300, 1000});
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
     const auto asNew = [] { setDark(false, true); };  // light apps on a dark Windows, as Windows 10 comes
+    if (argc < 100) {
+        return play(argc, argv,
+                    {{"Picked, light", [=](const Journey& journey) { inLook(asNew, asNew, [&] { showPicked(journey, L"light"); }); }},
+                     {"Picked, dark", [=](const Journey& journey) { inLook([] { setDark(true, true); }, asNew, [&] { showPicked(journey, L"dark"); }); }},
+                     {"Picked, 150%", [=](const Journey& journey) { inLook([] { setScaling(150); }, [] { setScaling(100); }, [&] { showPicked(journey, L"150"); }); }}},
+                    0);
+    }
     return play(argc, argv,
                 {{"The settings with the mouse", changesTheSettings},
                  {"The wheel over the example in the settings", scrollsOverTheExample},
