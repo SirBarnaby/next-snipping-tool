@@ -233,6 +233,11 @@ std::optional<Reader::Part> atRest(Find find) {
     return part;
 }
 
+// Where to hold the bar at a recording to move its area.
+inline std::optional<Reader::Part> arrowsIn(const Reader& reader, HWND bar) {
+    return reader.find(bar, UIA_TextControlTypeId, L"Drag to move the area");
+}
+
 // A line in a list or a menu of Windows' controls, which can have a window of its own.
 inline std::optional<Reader::Part> inAnyList(const Reader& reader, HWND window, const std::wstring& begins) {
     const auto look = [&] {

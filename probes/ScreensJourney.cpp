@@ -361,8 +361,8 @@ void takesTheAreaAlong(const Journey& journey) {
     tapWith({VK_LWIN, VK_LSHIFT}, 'G');
     (void)journey.window(L"SnippingView", "the view for the area doesn't come");
     drag({from.left, from.top}, {from.right, from.bottom});
-    const Rect bar = placeOf(journey.window(L"SnipRecordingBar", "the bar doesn't come"));
-    const Point hold{bar.left + 6, middleOf(bar).y};
+    const auto arrows = arrowsIn(journey.reader, journey.window(L"SnipRecordingBar", "the bar doesn't come"));
+    const Point hold = middleOf(needed(arrows, "there are no arrows in the bar").place);
     glideTo(hold);
     sleepFor(1000);
     const Time began = snip::now();

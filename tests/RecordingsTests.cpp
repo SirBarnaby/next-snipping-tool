@@ -229,14 +229,18 @@ void tellRecording(UINT message, WPARAM what) {
     }
 }
 
-// With messages, so the mouse stays where it is. By the left end of the bar, where there is no button.
-void dragBar(int right, int down) {
+// With messages, so the mouse stays where it is. By the arrows in the bar, the fourth of its buttons from the right,
+// which are as wide as the bar is high.
+void dragArea(int right, int down) {
     const auto bars = ownWindows(L"SnipRecordingBar");
     CHECK(bars.size() == 1);
     for (const HWND bar : bars) {
-        SendMessageW(bar, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(3, 5));
-        SendMessageW(bar, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(3 + right, 5 + down));
-        SendMessageW(bar, WM_LBUTTONUP, 0, MAKELPARAM(3, 5));
+        RECT place{};
+        GetClientRect(bar, &place);
+        const int x = place.right - place.bottom * 7 / 2;
+        SendMessageW(bar, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, 5));
+        SendMessageW(bar, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(x + right, 5 + down));
+        SendMessageW(bar, WM_LBUTTONUP, 0, MAKELPARAM(x, 5));
     }
 }
 
@@ -297,7 +301,7 @@ void movesItsArea(const std::filesystem::path& folder) {
     MadeUpScreen screen;
     CHECK(app.start(screen));
     screen.show({Red});
-    dragBar(30, 12);
+    dragArea(30, 12);
     CHECK(screen.isFollowed());
     screen.show({Green});
     CHECK(app->stop(now()) && app.hears("finished"));
@@ -307,7 +311,7 @@ void movesItsArea(const std::filesystem::path& folder) {
     // Not beyond its screen, although the pointer is.
     CHECK(app.start(screen));
     screen.show({Red});
-    dragBar(5000, 5000);
+    dragArea(5000, 5000);
     CHECK(app->stop(now()) && app.hears("finished", 2));
     CHECK(app.last("stopped").where == Rect(-40, 850, 0, 880));
 
@@ -321,7 +325,7 @@ void movesItsArea(const std::filesystem::path& folder) {
     };
     CHECK(app.start(screen));
     screen.show({Red});
-    dragBar(2000, 300);
+    dragArea(2000, 300);
     CHECK(!screen.isFollowed() && other.isFollowed());
     const Rect there = MadeUpScreen::Area.moved(2000, 300);
     CHECK(asked == std::vector{there});
@@ -334,7 +338,7 @@ void movesItsArea(const std::filesystem::path& folder) {
     app.screenOf = [](const Rect&) { return std::nullopt; };
     CHECK(app.start(screen));
     screen.show({Red});
-    dragBar(2000, 0);
+    dragArea(2000, 0);
     CHECK(screen.isFollowed());
     CHECK(app->stop(now()) && app.hears("finished", 4) && app.last("stopped").where == Rect(-40, -150, 0, -120));
     std::error_code ignored;

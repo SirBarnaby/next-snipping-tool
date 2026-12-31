@@ -236,6 +236,7 @@ void Recordings::showBar(std::uint64_t number, Entry& entry, const Wanted& wante
         RecorderBar::Actions{.press =
                                  [this, number](BarButton button, Time pressed) {
                                      switch (button) {
+                                         case BarButton::MoveArea: break;  // the bar asks for it with moveArea
                                          case BarButton::PauseOrResume: pauseOrResume(number, pressed); break;
                                          case BarButton::Stop: stop(pressed); break;
                                          case BarButton::Cancel: cancel(number, pressed); break;

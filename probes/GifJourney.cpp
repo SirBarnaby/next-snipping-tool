@@ -380,8 +380,9 @@ void takesASnipMeanwhile(Journey& journey) {
     }
 }
 
-// By the left end of the bar. The recording goes where the area goes, and neither the bar nor the pointer that
-// moves it belongs into the GIF. The clip's clock and a part of its strip are in the area before and after.
+// By the arrows in the bar, after the bar was moved by itself. The recording goes where the area goes, and neither the
+// bar nor the pointer that moves it belongs into the GIF. The clip's clock and a part of its strip are in the area
+// before and after.
 void movesTheArea(Journey& journey) {
     const Rect clip = journey.clipPlace();
     // Both places are on the screen as a whole and have the clip's clock in them.
@@ -390,8 +391,14 @@ void movesTheArea(Journey& journey) {
     const Rect moved = area.moved(By.x, By.y);
     journey.beginRecording(area);
     const HWND bar = journey.window(L"SnipRecordingBar", "the bar is gone");
+    const Rect atFirst = placeOf(bar);
+    const Rect lineAtFirst = placeOf(journey.window(L"SnipRecordingLine", "there is no line"));
+    const Point end{atFirst.left + 6, middleOf(atFirst).y};
+    drag(end, {end.x - 30, end.y});
     const Rect before = placeOf(bar);
-    const Point from{before.left + 6, middleOf(before).y};
+    expect(before == atFirst.moved(-30, 0) && placeOf(journey.window(L"SnipRecordingLine", "the line is gone")) == lineAtFirst,
+           "dragged by its left end, only the bar moves");
+    const Point from = middleOf(needed(arrowsIn(journey.reader, bar), "there are no arrows in the bar").place);
     glideTo(from);
     sleepFor(500);
     const Time began = snip::now();

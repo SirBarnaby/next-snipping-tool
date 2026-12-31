@@ -26,7 +26,7 @@ New in 1.2.0:
 New in 1.3.0:
 
 - The GIF editor is a tool with everything in sight: color modes, frame rate, speed and size, Freeze, Blur and Fill, and words, lines and shapes that can be changed later. `gif-recorder.md` says all of it.
-- The recorded area can be moved while it records, also to another screen, and the bar along it says more.
+- The recorded area can be moved while it records, also to another screen, and the bar beside it is lower and says more.
 - Snips are drawn on with the same marks as GIFs. Each one can be chosen, moved, resized and copied until the window is closed.
 - The card comes up two redraws later, once Windows has its new picture for certain. On another screen a strip of the last snip could be on it before.
 - Around a freeform snip the card shows, where it was black.
