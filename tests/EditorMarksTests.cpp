@@ -246,6 +246,18 @@ void movesThemWithKeys() {
     CHECK(frameOf(model.clip().marks[0].mark).left == 15 && frameOf(model.clip().marks[1].mark).top == 50);
     editor.run(Command::Undo);
     CHECK(frameOf(model.clip().marks[0].mark).left == 10);
+
+    // With a right click from one to the other
+    model.chooseMarkAt(10, 20, 5);
+    model.marks().hand().nudge(1, 0);
+    model.chooseMarkAt(50, 60, 5);
+    CHECK(editor.chosen() == std::vector<MarkId>{2});
+    model.marks().hand().nudge(1, 0);
+    CHECK(frameOf(model.clip().marks[0].mark).left == 11 && frameOf(model.clip().marks[1].mark).left == 51);
+    editor.run(Command::Undo);
+    CHECK(frameOf(model.clip().marks[0].mark).left == 11 && frameOf(model.clip().marks[1].mark).left == 50);
+    model.chooseMarkAt(100, 5, 5);
+    CHECK(editor.chosen().empty());
 }
 
 void letsGoWhenSomethingElseHappens() {

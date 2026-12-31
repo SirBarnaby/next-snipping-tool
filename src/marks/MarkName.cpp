@@ -23,9 +23,9 @@ Text kindOf(const Mark& mark) noexcept {
 
 }  // namespace
 
-std::wstring nameOf(const Mark& mark) {
+std::wstring nameOf(const Mark& mark, bool withWords) {
     const Rect frame = frameOf(mark);
-    const auto* const words = std::get_if<Words>(&mark.what);
+    const auto* const words = withWords ? std::get_if<Words>(&mark.what) : nullptr;
     const auto* const step = std::get_if<Step>(&mark.what);
     const std::wstring what = words ? words->text : step ? std::to_wstring(step->number) : std::wstring{};
     const std::wstring kind(text(kindOf(mark)));

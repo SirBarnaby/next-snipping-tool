@@ -56,6 +56,12 @@ int nextNumber(const Marks& marks) {
     return last + 1;
 }
 
+void moveAll(Marks& marks, Point by) {
+    for (Mark& mark : marks) {
+        mark = moved(std::move(mark), by.x, by.y);
+    }
+}
+
 }  // namespace
 
 Tool toolOf(const Mark& mark) noexcept {
@@ -105,13 +111,11 @@ void MarkHand::use(Tool tool) {
 
 bool MarkHand::isChosen(MarkId id) const noexcept { return std::ranges::find(chosen_, id) != chosen_.end(); }
 
-std::optional<std::size_t> MarkHand::under(const Marks& marks, double x, double y, double reach) const {
-    const auto found = markAt(marks, x, y, reach);
-    return found && doors_.isHidden && doors_.isHidden(marks[*found].id, x, y) ? std::nullopt : found;
-}
-
-bool MarkHand::takes(const Mark& mark) const noexcept {
-    return tool_ == Tool::Choose || (tool_ == Tool::Words && std::holds_alternative<Words>(mark.what));
+const Mark* MarkHand::inFront(const Marks& marks, double x, double y, double reach, bool onlyWords) const {
+    const auto found = std::find_if(marks.rbegin(), marks.rend(), [&](const Mark& each) {
+        return (!onlyWords || std::holds_alternative<Words>(each.what)) && isNear(each, x, y, reach);
+    });
+    return found == marks.rend() || (doors_.isHidden && doors_.isHidden(found->id, x, y)) ? nullptr : &*found;
 }
 
 // A handle of the one that is chosen, or a place where any of the chosen ones is painted.
@@ -126,7 +130,7 @@ std::optional<Grip> MarkHand::gripOf(const Marks& all, double x, double y, doubl
             return handle;
         }
     }
-    return under(mine, x, y, reach) ? std::optional(Grip::Whole) : std::nullopt;
+    return forTool(mine, x, y, reach) ? std::optional(Grip::Whole) : std::nullopt;
 }
 
 std::optional<Grip> MarkHand::gripAt(double x, double y, double reach) const {
@@ -134,8 +138,7 @@ std::optional<Grip> MarkHand::gripAt(double x, double y, double reach) const {
     if (const auto grip = gripOf(all, x, y, reach)) {
         return grip;
     }
-    const auto there = under(all, x, y, reach);
-    return there && takes(all[*there]) ? std::optional(Grip::Whole) : std::nullopt;
+    return takesAny() && forTool(all, x, y, reach) ? std::optional(Grip::Whole) : std::nullopt;
 }
 
 void MarkHand::press(const InkSpot& at, double pixel, double reach, bool extends) {
@@ -151,13 +154,12 @@ void MarkHand::press(const InkSpot& at, double pixel, double reach, bool extends
         grip_ = gripOf(all, at.x, at.y, reach);
     }
     if (!grip_) {
-        const auto there = under(all, at.x, at.y, reach);
-        const bool isTaken = there && takes(all[*there]);
-        if (!isTaken && !extends) {
+        const Mark* const there = takesAny() ? forTool(all, at.x, at.y, reach) : nullptr;
+        if (!there && !extends) {
             letGo();
         }
-        if (isTaken) {
-            const MarkId id = all[*there].id;
+        if (there) {
+            const MarkId id = there->id;
             if (!extends) {
                 chosen_ = {id};
             } else if (isChosen(id)) {
@@ -187,24 +189,28 @@ void MarkHand::begin(const InkSpot& at) {
     }
 }
 
-Point MarkHand::keptInside(int right, int down) const {
+MarkHand::Way MarkHand::wayOf(const Marks& marks) const {
     const Rect picture = doors_.picture();
     Rect all;
-    for (const Mark& mark : before_) {
+    for (const Mark& mark : marks) {
         const Rect frame = frameOf(mark);
         all = all.united({frame.left, frame.top, std::max(frame.right, frame.left + 1), std::max(frame.bottom, frame.top + 1)});
     }
-    const auto kept = [](int by, int start, int end, int first, int last) {
-        const int least = first + LeftInside - end;
-        const int most = last - LeftInside - start;
-        return least <= most ? std::clamp(by, std::min(least, 0), std::max(most, 0)) : by;
-    };
-    return {kept(right, all.left, all.right, picture.left, picture.right), kept(down, all.top, all.bottom, picture.top, picture.bottom)};
+    const int across = std::min({LeftInside, picture.width(), all.width()});
+    const int along = std::min({LeftInside, picture.height(), all.height()});
+    return {.least = {picture.left + across - all.right, picture.top + along - all.bottom},
+            .most = {picture.right - across - all.left, picture.bottom - along - all.top}};
+}
+
+// One that reaches out further already can stay there.
+Point MarkHand::keptInside(const Marks& marks, int right, int down) const {
+    const auto [least, most] = wayOf(marks);
+    return {std::clamp(right, std::min(least.x, 0), std::max(most.x, 0)), std::clamp(down, std::min(least.y, 0), std::max(most.y, 0))};
 }
 
 void MarkHand::drag(int right, int down, bool isEven) {
     if (grip_ == Grip::Whole) {
-        const Point by = keptInside(right, down);
+        const Point by = keptInside(before_, right, down);
         right = by.x;
         down = by.y;
     }
@@ -271,14 +277,17 @@ void MarkHand::finish(bool isClick) {
         } else if (isClick && leaves_) {
             std::erase(chosen_, *leaves_);
         } else if (isClick && !extends_ && grip_ == Grip::Whole) {
-            const Marks mine = chosenMarks();  // of several only this one
-            if (const auto there = under(mine, at_.x, at_.y, reach_)) {
-                chosen_ = {mine[*there].id};
+            const Marks all = doors_.marks();  // also if one that wasn't chosen lies on it, and of several only this one
+            if (const Mark* const there = inFront(all, at_.x, at_.y, reach_)) {
+                chosen_ = {there->id};
             }
         }
         return;
     }
     if (tool_ == Tool::Words && !write(at_.x, at_.y, reach_)) {
+        if (!doors_.picture().contains(pointOf(at_))) {
+            return;
+        }
         // The pointer is in the middle of the line, as it is over words that are there.
         const Style& look = style(tool_);
         const Point at{pointOf(at_).x, pointOf(at_).y - look.width * 2 / 3};
@@ -290,13 +299,17 @@ void MarkHand::finish(bool isClick) {
     }
     if (isClick && shapeOf(tool_)) {
         const Marks all = doors_.marks();
-        if (const auto there = under(all, at_.x, at_.y, reach_)) {
-            chosen_ = {all[*there].id};
+        if (const Mark* const there = inFront(all, at_.x, at_.y, reach_)) {
+            chosen_ = {there->id};
         }
         return;
     }
     Mark made = std::move(held_.front());
     held_.clear();
+    const auto* const shape = std::get_if<Shape>(&made.what);
+    if ((shape && isFlat(*shape)) || touchedBy(made).intersected(doors_.picture()).empty()) {
+        return;  // nobody would ever see it
+    }
     made.id = doors_.newId();
     if (!drawsByHand(tool_)) {
         chosen_ = {made.id};
@@ -308,11 +321,11 @@ void MarkHand::finish(bool isClick) {
 
 bool MarkHand::write(double x, double y, double reach) {
     const Marks all = doors_.marks();
-    const auto there = under(all, x, y, reach);
-    if (!there || !std::holds_alternative<Words>(all[*there].what)) {
+    const Mark* const there = forTool(all, x, y, reach);
+    if (!there || !std::holds_alternative<Words>(there->what)) {
         return false;
     }
-    writing_ = all[*there];
+    writing_ = *there;
     chosen_ = {writing_->id};
     return true;
 }
@@ -386,6 +399,16 @@ Marks MarkHand::chosenMarks() const {
 
 void MarkHand::choose(std::vector<MarkId> ids) { chosen_ = std::move(ids); }
 
+void MarkHand::chooseAt(double x, double y, double reach) {
+    const Marks all = doors_.marks();
+    const Mark* const there = inFront(all, x, y, reach);
+    if (!there) {
+        letGo();
+    } else if (!isChosen(there->id)) {
+        chosen_ = {there->id};
+    }
+}
+
 bool MarkHand::chooseNext(bool isForward) {
     const Marks all = doors_.marks();
     const auto now = std::ranges::find_if(all, [this](const Mark& each) { return isChosen(each.id); });
@@ -403,13 +426,9 @@ bool MarkHand::chooseNext(bool isForward) {
 }
 
 void MarkHand::nudge(int right, int down) {
-    before_ = chosenMarks();
-    if (!before_.empty()) {
-        const Point by = keptInside(right, down);
-        Marks next;
-        std::ranges::transform(before_, std::back_inserter(next), [by](const Mark& mark) { return moved(mark, by.x, by.y); });
-        before_.clear();
-        doors_.put(std::move(next), true);
+    if (Marks marks = chosenMarks(); !marks.empty()) {
+        moveAll(marks, keptInside(marks, right, down));
+        doors_.put(std::move(marks), true);
     }
 }
 
@@ -430,9 +449,16 @@ void MarkHand::add(Marks marks) {
             return mark == each;
         });
     };
-    while (std::ranges::any_of(marks, isThere)) {
-        for (Mark& mark : marks) {
-            mark = moved(std::move(mark), Apart, Apart);
+    const auto [least, most] = wayOf(marks);  // the picture can be another one than where they were copied
+    moveAll(marks, {std::clamp(0, least.x, most.x), std::clamp(0, least.y, most.y)});
+    for (int aside = Apart; std::ranges::any_of(marks, isThere);) {
+        const Point by = keptInside(marks, aside, aside);
+        if (by != Point{}) {
+            moveAll(marks, by);
+        } else if (aside > 0) {
+            aside = -Apart;  // no room is left there, so they go to the other side
+        } else {
+            break;
         }
     }
     chosen_.clear();

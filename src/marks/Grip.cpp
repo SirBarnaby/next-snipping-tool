@@ -82,6 +82,12 @@ Rect stretched(const Rect& from, Grip grip, int right, int down) noexcept {
             from.bottom + (isBottom(grip) ? down : 0)};
 }
 
+// One pixel is left at least, or nobody could take it again.
+void keepSize(Point& moves, const Point& stays, bool goesLeft, bool goesUp) noexcept {
+    moves.x += moves.x == stays.x ? (goesLeft ? -1 : 1) : 0;
+    moves.y += moves.y == stays.y ? (goesUp ? -1 : 1) : 0;
+}
+
 // The corner that is dragged and the one that stays.
 std::pair<Point, Point> cornersOf(const Rect& frame, Grip grip) noexcept {
     return {{isLeft(grip) ? frame.left : frame.right, isTop(grip) ? frame.top : frame.bottom},
@@ -92,13 +98,18 @@ void drag(Shape& shape, Grip grip, int right, int down, bool isEven) {
     if (grip == Grip::Start || grip == Grip::End) {
         Point& moves = grip == Grip::Start ? shape.from : shape.to;
         const Point stays = grip == Grip::Start ? shape.to : shape.from;
+        const Point was = moves;
         moves = {moves.x + right, moves.y + down};
         moves = isEven ? evenLine(stays, moves) : moves;
+        if (moves == stays) {
+            keepSize(moves, stays, was.x < stays.x, was.y < stays.y);
+        }
         return;
     }
     const Rect frame = stretched(Rect::between(shape.from, shape.to), grip, right, down);
     auto [moves, stays] = cornersOf(frame, grip);
     moves = isEven && isCorner(grip) ? evenBox(stays, moves) : moves;
+    keepSize(moves, stays, isLeft(grip), isTop(grip));
     shape.from = stays;
     shape.to = moves;
 }
@@ -183,15 +194,6 @@ bool isNear(const Mark& mark, double x, double y, double reach) {
         return isNearShape(*shape, mark.style, x, y, reach);
     }
     return isInside(frameOf(mark), x, y, reach);
-}
-
-std::optional<std::size_t> markAt(const Marks& marks, double x, double y, double reach) {
-    for (std::size_t i = marks.size(); i-- > 0;) {
-        if (isNear(marks[i], x, y, reach)) {
-            return i;
-        }
-    }
-    return std::nullopt;
 }
 
 Mark dragged(const Mark& from, Grip grip, int right, int down, bool isEven) {

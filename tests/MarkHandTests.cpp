@@ -4,6 +4,9 @@
 #include "marks/MarkHand.h"
 
 #include <algorithm>
+#include <array>
+#include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -98,6 +101,28 @@ void makesShapes() {
     CHECK(toolOf(page.marks.back()) == Tool::Arrow && (page.frame(2) == Rect{200, 100, 300, 100}));
 }
 
+void makesNothingThatNobodySees() {
+    Page page;
+    page.hand.use(Tool::Box);
+    page.drag(10, 10, 110, 10);  // exactly to the right
+    page.drag(10, 10, 10, 90);
+    page.drag(410, 100, 500, 200);  // beside the picture
+    CHECK(page.marks.empty() && page.steps == 0 && page.hand.held().empty());
+    page.drag(410, 100, 300, 200);  // and into it
+    CHECK(page.marks.size() == 1 && (page.frame(0) == Rect{300, 100, 410, 200}));
+    page.hand.use(Tool::Arrow);
+    page.hand.press({.x = 50.1f, .y = 50.1f}, 0.1, 0.6, false);  // from very near
+    page.hand.move({.x = 50.4f, .y = 50.4f}, false);
+    page.hand.release(true);
+    page.hand.use(Tool::Pen);
+    page.drag(-50, -50, -20, -50);
+    page.hand.use(Tool::Step);
+    page.click(500, 100);
+    page.hand.use(Tool::Words);
+    page.click(-10, 100);
+    CHECK(page.marks.size() == 1 && page.steps == 1 && !page.hand.writing() && has(page, {}));
+}
+
 void drawsByHand() {
     Page page;
     page.hand.use(Tool::Pen);
@@ -175,6 +200,16 @@ void choosesAndMoves() {
     pen = restyled(pen, {.color = 2, .opacity = 50, .width = 9});
     CHECK(std::get<Ink>(pen.what).pen.height == 9 && !std::get<Ink>(pen.what).pen.isSmooth && pen.style.color == 2);
 
+    // What a menu is about: one of several that are chosen keeps the others.
+    page.hand.choose({1, 2});
+    page.hand.chooseAt(121, 120, Reach);
+    CHECK(has(page, {1, 2}));
+    page.hand.choose({2});
+    page.hand.chooseAt(12, 30, Reach);
+    CHECK(has(page, {1}));
+    page.hand.chooseAt(300, 250, Reach);
+    CHECK(has(page, {}));
+
     const int before = page.steps;
     page.hand.removeChosen();
     page.hand.add({});
@@ -185,6 +220,68 @@ void choosesAndMoves() {
     CHECK(page.hand.chooseNext(false) && has(page, {2}));
     page.marks.clear();  // undone
     CHECK(has(page, {}) && !page.hand.chooseNext(true));
+}
+
+Mark box(MarkId id, const Rect& at, std::optional<std::uint32_t> fill = std::nullopt) {
+    return {.id = id, .style = {.fill = fill}, .what = Shape{.kind = Shape::Kind::Box, .from = {at.left, at.top}, .to = {at.right, at.bottom}}};
+}
+Mark words(MarkId id, Point at) { return {.id = id, .style = {.width = 20}, .what = Words{.at = at, .text = L"Click here", .room = 300, .taken = {100, 24}}}; }
+
+void takesTheOneInFront() {
+    Page page;
+    page.marks = {box(1, {10, 10, 200, 100}, 0xFFFFFF), words(2, {50, 40})};
+    page.lastId = 2;
+    page.click(20, 20);
+    CHECK(has(page, {1}));
+    page.click(60, 50);  // on the words, which lie on the box that is chosen
+    CHECK(has(page, {2}));
+    page.click(20, 20);
+    page.drag(60, 50, 70, 60);  // but what is chosen can be dragged there
+    CHECK((page.frame(0) == Rect{20, 20, 210, 110}) && (page.frame(1) == Rect{50, 40, 150, 64}) && has(page, {1}));
+
+    // Words under a line of the highlighter are still words for their own tool.
+    page.marks = {words(2, {50, 40}), {.id = 3, .what = Shape{.kind = Shape::Kind::Line, .from = {40, 52}, .to = {160, 52}}}};
+    page.hand.use(Tool::Words);
+    CHECK(page.hand.gripAt(60, 52, Reach) == Grip::Whole);
+    page.click(60, 52);
+    CHECK(page.hand.writing() && page.hand.writing()->id == 2);
+    page.hand.endWriting(L"Click here");
+    page.hand.letGo();
+    page.drag(60, 52, 60, 152);
+    CHECK((page.frame(0) == Rect{50, 140, 150, 164}) && page.marks.size() == 2 && has(page, {2}));
+}
+
+void staysInReach() {
+    Page page;
+    page.lastId = 9;
+    // A copy at the edge goes to the other side, and the next one too.
+    page.marks = {box(1, {385, 285, 500, 400})};
+    page.hand.choose({1});
+    for (std::size_t i = 1; i <= 40; ++i) {
+        page.hand.add({page.marks[0]});
+        CHECK(page.marks.size() == i + 1 && page.frame(i).intersected(Picture).width() >= 12 && page.frame(i).intersected(Picture).height() >= 12);
+        CHECK(std::ranges::none_of(std::span(page.marks).first(i), [&](const Mark& each) { return frameOf(each) == page.frame(i); }));
+    }
+    // It was copied where the picture went on.
+    page.hand.add({box(1, {900, -700, 950, -600})});
+    CHECK((page.marks.back().what == box(1, {388, -88, 438, 12}).what));
+
+    // Something thin in a picture that is hardly larger than the pointer
+    Rect tiny{0, 0, 20, 20};
+    Marks marks{{.id = 1, .what = Shape{.kind = Shape::Kind::Line, .from = {5, 5}, .to = {5, 15}}}};
+    MarkHand hand({.picture = [&] { return tiny; },
+                   .marks = [&] { return marks; },
+                   .put = [&](const Marks& given, bool) { marks = given; },
+                   .remove = [](const std::vector<MarkId>&) {},
+                   .newId = [] { return MarkId{2}; },
+                   .measured = [](Mark mark) { return mark; }});
+    for (const auto& [x, y, left, top] : {std::array{900, 0, 19, 5}, std::array{-900, 900, 0, 10}}) {
+        const Rect from = frameOf(marks[0]);
+        hand.press({.x = static_cast<float>(from.left), .y = static_cast<float>(from.top + 5)}, 1, 2, false);
+        hand.move({.x = static_cast<float>(from.left + x), .y = static_cast<float>(from.top + 5 + y)}, false);
+        hand.release(true);
+        CHECK((frameOf(marks[0]) == Rect{left, top, left, top + 10}));
+    }
 }
 
 void writes() {
@@ -254,9 +351,12 @@ void leavesWhatIsHidden() {
 
 int main() {
     makesShapes();
+    makesNothingThatNobodySees();
     drawsByHand();
     counts();
     choosesAndMoves();
+    takesTheOneInFront();
+    staysInReach();
     writes();
     leavesWhatIsHidden();
     return test::checkResult();

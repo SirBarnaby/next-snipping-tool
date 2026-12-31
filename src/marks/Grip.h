@@ -27,8 +27,6 @@ struct Handle {
 
 // Whether a click there means it. Inside an empty box there is nothing.
 [[nodiscard]] bool isNear(const Mark& mark, double x, double y, double reach);
-// The one in front, as a place in the list.
-[[nodiscard]] std::optional<std::size_t> markAt(const Marks& marks, double x, double y, double reach);
 
 // As it is after that part was dragged so far, from how it was before. With `isEven` a line goes in one of
 // eight directions, a box and an ellipse get equal sides, a line by hand keeps its proportions, and

@@ -82,10 +82,12 @@ public:
 
     // ---- Those that are chosen ----
 
-    [[nodiscard]] Marks shown() const { return doors_.marks(); }  // all of them
     [[nodiscard]] std::vector<MarkId> chosen() const;  // only those that are there
     [[nodiscard]] Marks chosenMarks() const;
     void choose(std::vector<MarkId> ids);
+    // What a menu there is about: the one in front, and the others that are chosen if it is one of them. Lets go
+    // of all of them if there is none.
+    void chooseAt(double x, double y, double reach);
     void letGo() noexcept { chosen_.clear(); }
     // The next one, or the one before, from back to front. False behind the last one.
     bool chooseNext(bool isForward);
@@ -97,14 +99,24 @@ public:
 private:
     [[nodiscard]] bool isChosen(MarkId id) const noexcept;
     [[nodiscard]] std::optional<Grip> gripOf(const Marks& all, double x, double y, double reach) const;
-    // The one in front that shows there, as a place in the list.
-    [[nodiscard]] std::optional<std::size_t> under(const Marks& marks, double x, double y, double reach) const;
-    // Whether the tool takes hold of any such mark, and not only of those that are chosen.
-    [[nodiscard]] bool takes(const Mark& mark) const noexcept;
+    // The one of them in front that shows there. Null if there is none.
+    [[nodiscard]] const Mark* inFront(const Marks& marks, double x, double y, double reach, bool onlyWords = false) const;
+    // The same for the tool. The one for words finds them also under something else, say a line of the highlighter.
+    [[nodiscard]] const Mark* forTool(const Marks& marks, double x, double y, double reach) const {
+        return inFront(marks, x, y, reach, tool_ == Tool::Words);
+    }
+    // Whether the tool takes hold of what is there, and not only of those that are chosen.
+    [[nodiscard]] bool takesAny() const noexcept { return tool_ == Tool::Choose || tool_ == Tool::Words; }
     void begin(const InkSpot& at);
     void drag(int right, int down, bool isEven);
     void finish(bool isClick);
-    [[nodiscard]] Point keptInside(int right, int down) const;
+    // How far they can go to each side, so that some of them stays in the picture.
+    struct Way {
+        Point least;
+        Point most;
+    };
+    [[nodiscard]] Way wayOf(const Marks& marks) const;
+    [[nodiscard]] Point keptInside(const Marks& marks, int right, int down) const;
 
     Doors doors_;
     Tool tool_ = Tool::Choose;

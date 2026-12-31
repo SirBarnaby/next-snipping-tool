@@ -27,9 +27,6 @@ std::vector<Spot> arrow(Point from, Point to, double width) {
 }
 
 std::vector<Spot> box(Point from, Point to) {
-    if (from.x == to.x || from.y == to.y) {
-        return {};
-    }
     const auto spot = [](int x, int y) { return Spot{static_cast<float>(x), static_cast<float>(y)}; };
     return {spot(from.x, from.y), spot(to.x, from.y), spot(to.x, to.y), spot(from.x, to.y), spot(from.x, from.y)};
 }
@@ -61,7 +58,7 @@ Spot shifted(const InkSpot& spot, const Shift& shift) noexcept {
 }
 
 std::vector<Spot> lineOf(const Shape& shape, double width) {
-    if (shape.from == shape.to || shape.kind == Shape::Kind::Ellipse) {
+    if (isFlat(shape) || shape.kind == Shape::Kind::Ellipse) {
         return {};
     }
     switch (shape.kind) {
@@ -118,6 +115,23 @@ Rect frameOf(const Mark& mark) {
     const Step& step = std::get<Step>(mark.what);
     const int reach = reachOfStep(mark.style);
     return {step.at.x - reach, step.at.y - reach, step.at.x + reach, step.at.y + reach};
+}
+
+Rect touchedBy(const Mark& mark) {
+    const Style& style = mark.style;
+    Rect all = frameOf(mark);
+    if (const auto* const shape = std::get_if<Shape>(&mark.what)) {
+        for (const Spot& spot : lineOf(*shape, style.width)) {  // the head of an arrow is wider
+            const Point at{static_cast<int>(spot.x), static_cast<int>(spot.y)};
+            all = {std::min(all.left, at.x), std::min(all.top, at.y), std::max(all.right, at.x), std::max(all.bottom, at.y)};
+        }
+        return all.grown(style.width + 2);
+    }
+    if (const auto* const ink = std::get_if<Ink>(&mark.what)) {
+        return all.grown(static_cast<int>(std::max(ink->pen.width, ink->pen.height)) / 2 + 2);
+    }
+    // Some letters reach over their own place, such as a j to the left.
+    return all.grown(std::holds_alternative<Words>(mark.what) ? style.width / 4 + 1 : 1);
 }
 
 std::vector<MarkId> idsOf(const Marks& marks) {

@@ -126,10 +126,16 @@ void PictureView::bindPointer() {
     ground_.PointerMoved([this](const auto&, const auto& pointer) { hear(pointer); });
     ground_.PointerWheelChanged([this](const auto&, const auto& pointer) { turnWheel(pointer); });
     ground_.PointerReleased([this](const auto&, const auto& pointer) {
-        release(true);
-        ground_.ReleasePointerCapture(pointer.Pointer());
+        if (isHeldBy(pointer)) {
+            release(true);
+            ground_.ReleasePointerCapture(pointer.Pointer());
+        }
     });
-    ground_.PointerCaptureLost([this](const auto&, const auto&) { release(false); });
+    ground_.PointerCaptureLost([this](const auto&, const auto& pointer) {
+        if (isHeldBy(pointer)) {
+            release(false);
+        }
+    });
     ground_.PointerExited([this](const auto&, const auto&) {
         showBrush(std::nullopt);
         showPointed(std::nullopt);
@@ -409,10 +415,12 @@ void PictureView::showMarkCursor(Point at, bool isFinger) {
         return;  // it stays what it was when the button went down
     }
     const auto grip = model_.isMarking() ? model_.marks().hand().gripAt(recorded.x, recorded.y, markReach(isFinger)) : std::nullopt;
+    const auto whole = [](double place) { return static_cast<int>(std::lround(place)); };
+    const bool isBeside = !asRect(placedView_.crop).contains({whole(recorded.x), whole(recorded.y)});
     // A click on words is for writing in them.
     if (grip && !(model_.tool() == Tool::Words && grip == marks::Grip::Whole)) {
         marks::showGripCursor(*grip);
-    } else if (model_.tool() == Tool::Select) {
+    } else if (model_.tool() == Tool::Select || (model_.tool() == Tool::Words && isBeside)) {
         controls::showCropCursor(std::nullopt);
     } else if (model_.tool() == Tool::Words) {
         controls::showCursor(CoreCursorType::IBeam);
@@ -467,7 +475,7 @@ void PictureView::press(const PointerEvent& pointer) {
     if (point.Properties().IsMiddleButtonPressed() || model_.tool() == Tool::Hand) {
         if (!place_->hasRoom()) {
             move_.emplace(Move{.from = *place_, .start = at});
-            ground_.CapturePointer(pointer.Pointer());
+            hold(pointer);
             showCursor(at, false);
         }
         return;
@@ -477,6 +485,12 @@ void PictureView::press(const PointerEvent& pointer) {
     } else {
         useTool(at, pointer);
     }
+}
+
+// A palm that touches the screen beside the pen would bend the line, and end it.
+void PictureView::hold(const PointerEvent& pointer) {
+    heldBy_ = pointer.Pointer().PointerId();
+    ground_.CapturePointer(pointer.Pointer());
 }
 
 // ---- Marks ----
@@ -506,7 +520,7 @@ void PictureView::pressMarks(const PointerEvent& pointer) {
     }
     const auto keys = pointer.KeyModifiers();
     const bool extends = model_.tool() == Tool::Select && (isHeld(keys, VirtualKeyModifiers::Shift) || isHeld(keys, VirtualKeyModifiers::Control));
-    ground_.CapturePointer(pointer.Pointer());
+    hold(pointer);
     doors_.change([&] { model_.pressMarks(spot, 1 / place_->scale(), reach, extends); });
 }
 
@@ -537,16 +551,8 @@ void PictureView::chooseUnder(Point at) {
     if (!place_ || !model_.isMarking()) {
         return;
     }
-    marks::MarkHand& hand = model_.marks().hand();
     const Mask::Point recorded = place_->toRecorded(at.X, at.Y);
-    const marks::Marks all = hand.shown();
-    const auto under = marks::markAt(all, recorded.x, recorded.y, markReach(false));
-    const std::vector<marks::MarkId> chosen = hand.chosen();
-    if (!under) {
-        doors_.change([&] { hand.letGo(); });
-    } else if (std::ranges::find(chosen, all[*under].id) == chosen.end()) {
-        doors_.change([&] { hand.choose({all[*under].id}); });
-    }
+    doors_.change([&] { model_.chooseMarkAt(recorded.x, recorded.y, markReach(false)); });
 }
 
 void PictureView::useTool(Point at, const PointerEvent& pointer) {
@@ -580,11 +586,11 @@ void PictureView::useTool(Point at, const PointerEvent& pointer) {
         case Tool::Fill: model_.beginStroke(recorded); break;
         default: return;
     }
-    ground_.CapturePointer(pointer.Pointer());
+    hold(pointer);
 }
 
 void PictureView::hear(const PointerEvent& pointer) {
-    if (!place_) {
+    if (!place_ || (isBusy() && !isHeldBy(pointer))) {
         return;
     }
     const Point at = pointer.GetCurrentPoint(room_).Position();
@@ -649,6 +655,7 @@ void PictureView::turnWheel(const PointerEvent& pointer) {
 }
 
 void PictureView::release(bool counts) {
+    heldBy_.reset();
     cropDrag_.reset();
     move_.reset();
     if (model_.marks().hand().isBusy()) {

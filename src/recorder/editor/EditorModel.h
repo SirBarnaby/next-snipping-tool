@@ -121,6 +121,7 @@ public:
     // Whether a press on the picture is for the hand.
     [[nodiscard]] bool isMarking() const noexcept { return marks_.canPaint() && MarkDesk::handTool(tool_).has_value(); }
     void pressMarks(const snip::marks::InkSpot& at, double pixel, double reach, bool extends);
+    void chooseMarkAt(double x, double y, double reach);  // see MarkHand::chooseAt()
     bool chooseNextMark(bool isForward);
 
     // ---- What shows ----

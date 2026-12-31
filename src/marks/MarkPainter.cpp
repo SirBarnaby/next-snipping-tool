@@ -70,8 +70,6 @@ void fade(Image& image, int opacity) {
     }
 }
 
-Rect grownBy(const Rect& rect, int by) noexcept { return {rect.left - by, rect.top - by, rect.right + by, rect.bottom + by}; }
-
 }  // namespace
 
 void MarkPainter::getReady() {
@@ -129,7 +127,7 @@ MarkPicture MarkPainter::paint(const Mark& mark, const Rect& picture) {
             throw;
         }
     }
-    const Rect part = reachOf(mark).intersected(picture);
+    const Rect part = touchedBy(mark).intersected(picture);
     if (part.empty()) {
         return {};
     }
@@ -162,7 +160,7 @@ MarkPicture MarkPainter::paintInk(const Ink& ink, const Style& style, const Rect
     const auto place = stroke.BoundingRect();
     const Rect all{static_cast<int>(std::floor(place.X)), static_cast<int>(std::floor(place.Y)), static_cast<int>(std::ceil(place.X + place.Width)),
                    static_cast<int>(std::ceil(place.Y + place.Height))};
-    const Rect part = grownBy(all, 1).intersected(picture);
+    const Rect part = all.grown(1).intersected(picture);
     if (part.empty()) {
         return {};
     }
@@ -173,21 +171,6 @@ MarkPicture MarkPainter::paintInk(const Ink& ink, const Style& style, const Rect
     });
     fade(image, style.opacity);
     return MarkPicture({part.left, part.top}, image, isHighlighter ? std::optional(style.color) : std::nullopt);
-}
-
-// Everything that it can touch.
-Rect MarkPainter::reachOf(const Mark& mark) {
-    const Style& style = mark.style;
-    if (const auto* const shape = std::get_if<Shape>(&mark.what)) {
-        Rect all = frameOf(mark);
-        for (const Spot& spot : lineOf(*shape, style.width)) {  // the head of an arrow is wider
-            const Point at{static_cast<int>(spot.x), static_cast<int>(spot.y)};
-            all = {std::min(all.left, at.x), std::min(all.top, at.y), std::max(all.right, at.x), std::max(all.bottom, at.y)};
-        }
-        return grownBy(all, style.width + 2);
-    }
-    // Some letters reach over their own place, such as a j to the left.
-    return grownBy(frameOf(mark), std::holds_alternative<Words>(mark.what) ? style.width / 4 + 1 : 1);
 }
 
 ComPtr<ID2D1SolidColorBrush> MarkPainter::brush(std::uint32_t color) {

@@ -697,6 +697,11 @@ void EditorModel::pressMarks(const snip::marks::InkSpot& at, double pixel, doubl
     marks_.hand().press(at, pixel, reach, extends);
 }
 
+void EditorModel::chooseMarkAt(double x, double y, double reach) {
+    settle();
+    marks_.hand().chooseAt(x, y, reach);
+}
+
 bool EditorModel::chooseNextMark(bool isForward) {
     settle();
     return marks_.hand().chooseNext(isForward);

@@ -38,6 +38,11 @@ void knowsWhereItIs() {
     CHECK((frameOf(moved(step, -10, 5)) == Rect{22, 37, 58, 73}));
     CHECK((frameOf(moved(line({{.x = 10, .y = 20}, {.x = 30, .y = 5}}), 100, 1)) == Rect{110, 6, 130, 21}));
     CHECK((frameOf(line({})) == Rect{}));
+
+    // With its pen, and an arrow with its head.
+    CHECK((touchedBy(shape(Shape::Kind::Box, {10, 10}, {20, 30})) == Rect{4, 4, 26, 36}));
+    CHECK(touchedBy(shape(Shape::Kind::Arrow, {0, 50}, {100, 50})).height() > 20);
+    CHECK((touchedBy(line({{.x = 10, .y = 20}}, 6)) == Rect{5, 15, 15, 25}));
 }
 
 void drawsShapes() {
@@ -45,6 +50,7 @@ void drawsShapes() {
     CHECK(arrow.size() == 5 && arrow[1].x == 100 && arrow[2].x < 90 && arrow[2].y == -arrow[4].y);
     CHECK(lineOf({.kind = Shape::Kind::Box, .from = {0, 0}, .to = {10, 0}}, 4).empty());
     CHECK(lineOf({.kind = Shape::Kind::Line, .from = {3, 3}, .to = {3, 3}}, 4).empty());
+    CHECK(isFlat({.kind = Shape::Kind::Box, .to = {0, 10}}) && !isFlat({.kind = Shape::Kind::Arrow, .to = {0, 10}}) && isFlat({.kind = Shape::Kind::Ellipse}));
     CHECK((evenLine({0, 0}, {100, 9}) == Point{100, 0}) && (evenLine({0, 0}, {-50, 48}) == Point{-49, 49}));
     CHECK((evenBox({10, 10}, {40, 0}) == Point{40, -20}));
 }
@@ -63,9 +69,6 @@ void isTakenWhereItIsPainted() {
     const Mark pen = line({{.x = 0, .y = 0}, {.x = 100, .y = 0}, {.x = 100, .y = 100}}, 10);
     CHECK(isNear(pen, 50, 8, 4) && isNear(pen, 100, 100, 4) && !isNear(pen, 50, 50, 4));
     CHECK(isNear(words({0, 0}, {100, 24}), 50, 12, 0) && !isNear(words({0, 0}, {100, 24}), 50, 40, 4));
-
-    const Marks all{box, moved(arrow, 200, 0), circle};
-    CHECK(markAt(all, 50, 30, 2) == 2 && markAt(all, 2, 2, 2) == 0 && markAt(all, 250, 50, 2) == 1 && !markAt(all, 500, 5, 2));
 }
 
 void hasHandles() {
@@ -91,6 +94,9 @@ void isDragged() {
     CHECK((frameOf(dragged(box, TopLeft, -10, -20)) == Rect{-10, -20, 100, 60}));
     CHECK((frameOf(dragged(box, Left, 130, 0)) == Rect{100, 0, 130, 60}));  // over the other side
     CHECK((frameOf(dragged(box, BottomRight, 20, 0, true)) == Rect{0, 0, 120, 120}));
+    // One pixel is left, on the side where it was.
+    CHECK((frameOf(dragged(box, Right, -100, 0)) == Rect{0, 0, 1, 60}) && (frameOf(dragged(box, TopLeft, 100, 60)) == Rect{99, 59, 100, 60}));
+    CHECK(!isFlat(asShape(dragged(arrow, End, -90, -100))) && (asShape(dragged(arrow, End, -90, -100)).from == Point{10, 20}));
 
     const Mark pen = line({{.x = 0, .y = 0}, {.x = 100, .y = 50}});
     CHECK((frameOf(dragged(pen, BottomRight, 100, 50)) == Rect{0, 0, 200, 100}));

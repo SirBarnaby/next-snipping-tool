@@ -100,6 +100,8 @@ private:
 
     [[nodiscard]] bool isBusy() const;  // with something that began when the button went down
     void press(const PointerEvent& pointer);
+    void hold(const PointerEvent& pointer);  // nobody else counts until it is let go
+    [[nodiscard]] bool isHeldBy(const PointerEvent& pointer) const { return heldBy_ == pointer.Pointer().PointerId(); }
     void useTool(Point at, const PointerEvent& pointer);
     void pressMarks(const PointerEvent& pointer);
     void dragMarks(const PointerEvent& pointer);
@@ -160,6 +162,7 @@ private:
         Point start;
     };
     std::optional<Move> move_;
+    std::optional<std::uint32_t> heldBy_;  // the finger, pen or mouse that has begun something
 
     PictureMaker maker_;  // last, so that nothing comes from it any more when the rest goes
 };

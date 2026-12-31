@@ -88,28 +88,41 @@ void showFigure(const xaml::Shapes::Shape& figure, const Shape& shape, const Sty
     }
 }
 
-// Returns how many of them it has now. A line that only grows keeps what it has.
-std::size_t showInk(const Polyline& line, const Ink& ink, const Style& style, std::size_t has) {
+// How a line is stretched, without where it lies.
+Shift stretchOf(const Ink& ink) noexcept {
+    Shift stretch = ink.shift;
+    stretch.byX = stretch.byY = 0;
+    return stretch;
+}
+
+// Returns how many of them it has now, and `has` is how many it had `before`. A line that only grows or goes
+// elsewhere keeps what it has.
+std::size_t showInk(const Polyline& line, const Ink& ink, const Style& style, const Ink& before, std::size_t has) {
     const auto points = line.Points();
     const std::vector<InkSpot>& spots = *ink.spots;
+    // This is done to the points, since a transform would stretch the pen too.
+    const Shift stretch = stretchOf(ink);
     const auto isSame = [&](std::size_t i) {
         const auto point = points.GetAt(static_cast<std::uint32_t>(i));
-        return point.X == spots[i].x && point.Y == spots[i].y;
+        const Spot spot = shifted(spots[i], stretch);
+        return point.X == spot.x && point.Y == spot.y;
     };
-    if (has < 2 || has > spots.size() || !isSame(has - 1)) {
+    if (has < 2 || has > spots.size() || stretch != stretchOf(before) || !isSame(has - 1)) {
         points.Clear();
         has = 0;
     }
     for (; has < spots.size(); ++has) {
-        points.Append({spots[has].x, spots[has].y});
+        const Spot spot = shifted(spots[has], stretch);
+        points.Append({spot.x, spot.y});
     }
     if (has == 1) {
-        points.Append({spots[0].x + 0.01f, spots[0].y});  // a line without length wouldn't show
+        const Spot spot = shifted(spots[0], stretch);
+        points.Append({spot.x + 0.01f, spot.y});  // a line without length wouldn't show
     }
-    const Shift& to = ink.shift;
-    xaml::Media::MatrixTransform shift;
-    shift.Matrix({to.acrossX, to.acrossY, to.downX, to.downY, to.byX, to.byY});
-    line.RenderTransform(shift);
+    xaml::Media::TranslateTransform place;
+    place.X(ink.shift.byX);
+    place.Y(ink.shift.byY);
+    line.RenderTransform(place);
     line.Stroke(brush(style.color));
     line.StrokeThickness(std::max(ink.pen.width, ink.pen.height));
     return has;
@@ -203,7 +216,7 @@ void MarkLayer::update(Shown& shown, const Mark& mark) {
     const Style& style = mark.style;
     double opacity = style.opacity / 100.0;
     if (const auto* const ink = std::get_if<Ink>(&mark.what)) {
-        shown.spots = showInk(element.as<Polyline>(), *ink, style, shown.spots);
+        shown.spots = showInk(element.as<Polyline>(), *ink, style, std::get<Ink>(shown.mark.what), shown.spots);
         opacity *= ink->pen.kind == Pen::Kind::Highlighter ? Marker : 1;
     } else if (const auto* const shape = std::get_if<Shape>(&mark.what)) {
         isStraight(*shape) ? showLine(element.as<Polyline>(), *shape, style) : showFigure(element.as<xaml::Shapes::Shape>(), *shape, style);

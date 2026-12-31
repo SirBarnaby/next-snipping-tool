@@ -35,7 +35,6 @@ private:
     // The colors are multiplied by their alpha.
     [[nodiscard]] Image painted(const Rect& part, const Draw& draw);
     [[nodiscard]] MarkPicture paintInk(const Ink& ink, const Style& style, const Rect& picture);
-    [[nodiscard]] Rect reachOf(const Mark& mark);
     void draw(const Shape& shape, const Style& style);
     void draw(const Words& words, const Style& style);
     void draw(const Step& step, const Style& style);

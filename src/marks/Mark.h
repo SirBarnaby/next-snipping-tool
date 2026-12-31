@@ -146,6 +146,11 @@ struct Spot {
 // pixels. Otherwise it would be blurred.
 [[nodiscard]] constexpr float halfPixel(const Style& style) noexcept { return style.width % 2 == 0 ? 0.0f : 0.5f; }
 
+// Without any length, or a box without any width or height: there is nothing to see and nothing to take hold of.
+[[nodiscard]] constexpr bool isFlat(const Shape& shape) noexcept {
+    return shape.from == shape.to || (shape.kind == Shape::Kind::Box && (shape.from.x == shape.to.x || shape.from.y == shape.to.y));
+}
+
 // The points that the pen goes through. Nothing for an ellipse, or if there is nothing to see.
 [[nodiscard]] std::vector<Spot> lineOf(const Shape& shape, double width);
 // With Shift: a line in one of eight directions, and a box with equal sides.
@@ -167,6 +172,8 @@ constexpr float DigitsBelowMiddle = 0.064f;
 [[nodiscard]] Rect frameOf(const Words& words) noexcept;
 // What it is, without the width of its line. This is the frame that is dragged.
 [[nodiscard]] Rect frameOf(const Mark& mark);
+// Everything that it can touch.
+[[nodiscard]] Rect touchedBy(const Mark& mark);
 
 [[nodiscard]] Mark moved(Mark mark, int right, int down);
 
