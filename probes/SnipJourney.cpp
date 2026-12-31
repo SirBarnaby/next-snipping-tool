@@ -177,6 +177,28 @@ void pinsOne(const Journey& journey) {
     expect(isThrough && !IsWindow(shadow), "with its shadow, and the mouse is for what lies there");
 }
 
+// Pressed by mistake, so the pointer goes off the card before the button is let go.
+void letsGoBesideTheCard(const Journey& journey) {
+    journey.take({400, 350, 800, 420});  // so low that the card grows as its buttons come
+    HWND const card = journey.window(L"SnippingPreview", "the preview doesn't come");
+    sleepFor(1000);  // it slides in
+    const auto height = [&] { return placeOf(card).height(); };
+    const int rest = height();
+    glideTo(middleOf(placeOf(card)));
+    expect(waitUntil([&] { return height() > rest; }, 2000), "the buttons are there while the pointer is on the card");
+    const auto pin = journey.reader.find(card, UIA_ButtonControlTypeId, L"Pin");
+    if (!expect(pin.has_value(), "one of them is Pin")) {
+        return;
+    }
+    glideTo(middleOf(pin->place));
+    press();
+    glideTo({600, 600});
+    letGo();
+    expect(waitUntil([&] { return height() == rest; }, 2000), "let go beside the card, they go");
+    expect(seenWindow(L"SnippingPin") == nullptr && seenWindow(L"SnippingPreview") == card, "and nothing is pinned");
+    expect(waitUntil([] { return seenWindow(L"SnippingPreview") == nullptr; }, 20000), "the card goes after its time");
+}
+
 void dragsOutOfThePreview(const Journey& journey) {
     ShellExecuteW(nullptr, L"open", journey.elsewhere.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     HWND const explorer = journey.window(L"CabinetWClass", "File Explorer doesn't open", 20000);
@@ -767,6 +789,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"The whole screen, and nothing", takesAllOfIt},
                  {"What is there after Esc", letsGoAtOnce},
                  {"A pin", pinsOne},
+                 {"A button of the card, let go beside it", letsGoBesideTheCard},
                  {"From the preview into File Explorer", dragsOutOfThePreview},
                  {"One of the recent snips", bringsOneBack},
                  {"The same area, and a color", pressesItsKeys},
