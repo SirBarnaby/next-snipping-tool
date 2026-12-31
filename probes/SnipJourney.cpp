@@ -480,6 +480,7 @@ void drawsOnOne(const Journey& journey) {
     if (!duplicate) {
         throw Missing("the menu of a mark doesn't come");
     }
+    sleepFor(400);  // it is there before it can be seen
     (void)snip::files::writeNew((journey.results / L"drawing with a menu.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
     clickAt(middleOf(duplicate->place));
     sleepFor(400);
