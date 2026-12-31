@@ -83,14 +83,18 @@ HWND windowForAFolder() {
     return nullptr;
 }
 
-// The list of the person's folders comes first, if there are any.
-void chooseThere(const Journey& journey, const fs::path& folder) {
-    HWND window = nullptr;
-    waitUntil([&] { return (window = windowForAFolder()) != nullptr || seenWindow(L"#32768"); }, 15000);
-    if (!window && seenWindow(L"#32768")) {
+// The list of the person's folders comes first, if there are any. Its last line leads to Windows' own window.
+void goPastTheList(const Journey& journey) {
+    waitUntil([] { return windowForAFolder() || seenWindow(L"#32768"); }, 15000);
+    if (!windowForAFolder() && seenWindow(L"#32768")) {
         clickAt(middleOf(lineIn(journey, L"Choose a folder").place));
     }
+}
+
+void chooseThere(const Journey& journey, const fs::path& folder) {
+    goPastTheList(journey);
     const WithoutPaper withoutPaper;
+    HWND window = nullptr;
     if (!waitUntil([&] { return (window = windowForAFolder()) != nullptr; }, 15000)) {
         throw Missing("the window for choosing a folder doesn't open");
     }
@@ -141,7 +145,7 @@ void leavesWithAClick(const Journey& journey) {
     clickOnTheCard(journey, L"Save to Client work");
     expect(journey.waitForFiles(8, journey.saved) == 8 && endsWith(journey, journey.saved, last), "Save puts that one there");
     expectCard(journey, L"Saved to Client work", "and the card says so");
-    clickOnTheCard(journey, L"Move");
+    clickOnTheCard(journey, L"Move to another folder");
     chooseThere(journey, journey.elsewhere);
     expect(journey.waitForFiles(1, journey.elsewhere) == 1 && endsWith(journey, journey.elsewhere, last), "Move takes it to another folder");
     expect(journey.filesIn(journey.saved).size() == 7, "and out of the one before");
@@ -149,7 +153,11 @@ void leavesWithAClick(const Journey& journey) {
 
     const auto another = takeSome(journey, 1);
     clickOnTheCard(journey, L"Save to another folder");
-    clickAt(middleOf(lineIn(journey, L"Elsewhere").place));  // in the list, since it was chosen before
+    const Rect line = lineIn(journey, L"Elsewhere").place;  // since it was chosen before
+    const Rect list = placeOf(seenWindow(L"#32768"));
+    const Rect card = placeOf(seenWindow(L"SnippingPreview"));
+    say("        the list: %d, %d to %d, %d, and the card: %d, %d to %d, %d\n", list.left, list.top, list.right, list.bottom, card.left, card.top, card.right, card.bottom);
+    clickAt(middleOf(line));
     expect(journey.waitForFiles(2, journey.elsewhere) == 2 && endsWith(journey, journey.elsewhere, another), "the folder beside Save opens the list, and puts one where it is told");
     expect(journey.filesIn(journey.saved).size() == 7, "and nowhere else");
 }
@@ -222,7 +230,8 @@ void endsUnderAWindow(const Journey& journey) {
     journey.saveInto(journey.saved);
     (void)takeSome(journey, 1);
     expect(journey.waitForFiles(before + 1, journey.saved) == before + 1, "one more is saved");
-    clickOnTheCard(journey, L"Move");
+    clickOnTheCard(journey, L"Move to another folder");
+    goPastTheList(journey);
     if (!expect(waitUntil([] { return windowForAFolder() != nullptr; }, 15000), "the window for choosing a folder opens")) {
         return;
     }
