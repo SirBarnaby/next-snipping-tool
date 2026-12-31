@@ -1227,9 +1227,8 @@ void hidesThePointer(Journey& journey) {
     }
     Editor editor(journey);
     editor.click(L"Blur part of the picture");
-    const Point middle = middleOf(editor.picturePlace());
-    const Point corner{middle.x - ClipWidth / 2, middle.y - Height / 2};
-    drag({corner.x - 8, corner.y + hidden.top}, {corner.x + ClipWidth + 8, corner.y + Height + 8});
+    const Rect place = editor.picturePlace();  // it can be too wide to show at its real size
+    drag({place.left - 8, place.top + hidden.top * place.height() / Height}, {place.right + 8, place.bottom + 8});
     editor.click(L"Choose");
     journey.picture(L"the pointer hidden");
     const std::uintmax_t before = fs::file_size(file);
