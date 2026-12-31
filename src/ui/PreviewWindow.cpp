@@ -1,5 +1,6 @@
 #include "ui/PreviewWindow.h"
 
+#include "win/TryTrace.h"
 #include "text/Text.h"
 #include "theme/Look.h"
 #include "win/Dpi.h"
@@ -100,6 +101,7 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
         play_ = {};
     }
     if (!isAboutTheSame) {  // or what is pressed just now still counts
+        tryTrace("card is about something else, was pressed", pressedButton_.has_value());
         press_.reset();
         pressedButton_.reset();
     }
@@ -210,6 +212,7 @@ void PreviewWindow::setAside(bool aside) {
     if (stay_.isAside() == aside) {
         return;
     }
+    tryTrace("card aside, was visible", aside, stay_.isVisible());
     stay_.setAside(now(), aside);
     if (!aside && stay_.isOpen()) {
         stay_.show(now(), std::max(options_.leastStay, windowsStay()), card_.staysOpen);
@@ -447,6 +450,7 @@ void PreviewWindow::pointerMoved(Point at) {
 }
 
 void PreviewWindow::noteWhereThePointerIs() {
+    tryTrace("card notes the pointer: was open", stay_.isOpen());
     cameUp_ = now();
     POINT at{};
     if (options_.pointer) {
@@ -475,6 +479,7 @@ void PreviewWindow::pointerPressed(Point at) {
     isMeant_ = !wasAlreadyThere(at);
     pressedButton_ = buttonAt(layout_.buttons, at);
     isOnClose_ = layout_.close.contains(at);
+    tryTrace("card pressed: meant, button", isMeant_, pressedButton_ ? 1 : -1);
     isOnPlay_ = play_.contains(at);
     if (!pressedButton_ && !isOnClose_ && !isOnPlay_) {
         // Measured on the desktop, because the window follows the pointer.
@@ -546,6 +551,7 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             refresh();
             return 0;
         case WM_CAPTURECHANGED:
+            tryTrace("card capture changed", pressedButton_.has_value());
             // Another window has taken the pointer, so nothing comes of the press.
             if (press_) {
                 press_.reset();

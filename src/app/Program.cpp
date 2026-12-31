@@ -1,5 +1,6 @@
 #include "app/Program.h"
 
+#include "win/TryTrace.h"
 #include "app/HandOver.h"
 #include "app/Inbox.h"
 #include "app/RecorderSide.h"
@@ -135,6 +136,7 @@ public:
         }
         auto editor = std::make_unique<Open>(Open{.recording = recording, .isSnip = isSnip, .process = std::move(process), .later = &later_});
         const DWORD number = GetProcessId(editor->process.get());
+        tryTrace("editors: waiting for", number);
         editor->shown.reset(SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, onShown, number, 0, WINEVENT_OUTOFCONTEXT));
         if (!RegisterWaitForSingleObject(&editor->wait, editor->process.get(), onEnd, editor.get(), INFINITE,
                                          WT_EXECUTEONLYONCE)) {
@@ -174,6 +176,7 @@ private:
         for (const auto& each : all_->open_) {
             if (each->shown && GetProcessId(each->process.get()) == process) {
                 each->shown.reset();
+                tryTrace("editors: shown", process);
                 all_->opened_(each->recording, each->isSnip);
                 return;
             }
@@ -197,6 +200,7 @@ private:
             stopWaiting(*each);
             DWORD code = 0;
             GetExitCodeProcess(each->process.get(), &code);
+            tryTrace("editors: ended, code", GetProcessId(each->process.get()), code);
             ended_(each->recording, each->isSnip, code != 0);
         }
     }
