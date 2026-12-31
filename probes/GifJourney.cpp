@@ -1427,6 +1427,17 @@ void goAllTheWay(Journey& journey, bool isShort = false) {
     }
     sleepFor(1500);
     journey.step("Record, and Stop on the bar", [&] { recordsWithTheMouse(journey); });
+    if (GetEnvironmentVariableW(L"SNIP_ROUNDS", nullptr, 0) > 0) {
+        for (int i = 0; i < 40; ++i) {
+            journey.step("Cancel, and Undo", [&] { cancelsAndTakesItBack(journey); });
+        }
+        for (int i = 0; i < 15; ++i) {
+            journey.step("Pause, Resume, and Stop with the keys", [&] { pausesAndGoesOn(journey); });
+        }
+        endProgram(journey.app);
+        endProgram(journey.clip);
+        return;
+    }
     if (isShort) {
         journey.step("Edit with the mouse", [&] { editsWithTheMouse(journey); });
         journey.step("Hide a part", [&] { hidesAPart(journey); });
