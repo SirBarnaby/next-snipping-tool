@@ -12,10 +12,7 @@
 namespace snip::recorder::editor {
 namespace {
 
-struct Names {
-    Text words;
-    Text name;
-};
+using Names = editing::ToolNames;
 
 Names namesOf(Command command) {
     switch (command) {
@@ -62,28 +59,6 @@ Names namesOf(Command command) {
         case Command::Save: break;
     }
     return {Text::Save, Text::Save};
-}
-
-Names namesOf(Tool tool) {
-    switch (tool) {
-        case Tool::Select: return {Text::SelectTool, Text::SelectTool};
-        case Tool::Hand: return {Text::HandTool, Text::HandTool};
-        case Tool::Zoom: return {Text::ZoomTool, Text::ZoomTool};
-        case Tool::PickColor: return {Text::PickColorTool, Text::PickColorTool};
-        case Tool::Crop: return {Text::Crop, Text::Crop};
-        case Tool::Freeze: return {Text::Freeze, Text::FreezePart};
-        case Tool::Blur: return {Text::BlurTool, Text::BlurPart};
-        case Tool::Words: return {Text::TextTool, Text::AddText};
-        case Tool::Pen: return {Text::PenTool, Text::PenTool};
-        case Tool::Highlighter: return {Text::HighlighterTool, Text::HighlighterTool};
-        case Tool::Line: return {Text::LineTool, Text::LineTool};
-        case Tool::Arrow: return {Text::ArrowTool, Text::ArrowTool};
-        case Tool::Box: return {Text::BoxTool, Text::BoxTool};
-        case Tool::Ellipse: return {Text::CircleTool, Text::CircleTool};
-        case Tool::Step: return {Text::NumbersTool, Text::NumbersTool};
-        case Tool::Fill: break;
-    }
-    return {Text::FillTool, Text::FillPart};
 }
 
 std::wstring words(Text what) { return std::wstring(text(what)); }
@@ -457,7 +432,7 @@ void EditorModel::togglePlaying(Time now) {
 
 std::optional<std::int32_t> EditorModel::value(Setting setting) const {
     if (isForMarks(setting)) {
-        return marks_.value(setting);
+        return marks_.looks().value(setting);
     }
     const View& view = clip().view;
     const ColorChoice& colors = view.colors;
@@ -520,17 +495,17 @@ Limits EditorModel::limits(Setting setting) const {
         case Setting::CropHeight: return {1, number(whole.bottom - cropFrame_.top)};
         case Setting::Brush: return BrushLimits;
         case Setting::KeptPicture: break;
-        default: return MarkDesk::limits(setting);
+        default: return editing::MarkLooks::limits(setting);
     }
     return {static_cast<std::int32_t>(KeptPicture::Before), static_cast<std::int32_t>(KeptPicture::Shown)};
 }
 
 // Colors are for Fill too.
-bool EditorModel::isForMarks(Setting setting) const { return MarkDesk::isMine(setting) && (setting != Setting::Color || marks_.isOn(setting)); }
+bool EditorModel::isForMarks(Setting setting) const { return editing::MarkLooks::isMine(setting) && (setting != Setting::Color || marks_.looks().isOn(setting)); }
 
 bool EditorModel::isOn(Setting setting) const {
     if (isForMarks(setting)) {
-        return marks_.isOn(setting);
+        return marks_.looks().isOn(setting);
     }
     const ColorChoice& colors = clip().view.colors;
     switch (setting) {
@@ -646,7 +621,7 @@ void EditorModel::setCrop(Setting setting, std::int32_t next) {
 // ---- Tools ----
 
 CommandLook EditorModel::look(Tool tool) const {
-    const Names names = namesOf(tool);
+    const Names names = editing::namesOf(tool);
     return {.words = words(names.words), .name = words(names.name), .isOn = isOn(tool), .isChecked = tool == tool_};
 }
 

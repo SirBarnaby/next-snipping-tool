@@ -86,7 +86,7 @@ void ToolOptions::refresh() {
     }
     show(L"BrushOptions", tool == Tool::Freeze);
     show(L"KeptOptions", tool == Tool::Freeze && model_.isOn(Setting::KeptPicture));
-    show(L"ColorOptions", tool == Tool::Fill || tool == Tool::PickColor || model_.marks().isOn(Setting::Color));
+    show(L"ColorOptions", tool == Tool::Fill || tool == Tool::PickColor || model_.marks().looks().isOn(Setting::Color));
     show(L"GroundOptions", model_.isOn(Setting::Ground));
     show(L"ThicknessOptions", model_.isOn(Setting::Thickness));
     show(L"TextSizeOptions", model_.isOn(Setting::TextSize));

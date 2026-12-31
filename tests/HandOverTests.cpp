@@ -82,10 +82,10 @@ Handed handOver() {
              .pointer = i == 3 ? PointerPlace{} : PointerPlace{.shape = pointer, .left = i * 9 - 10, .top = 40},
              .delay = Hundredths{2 + i}});
     }
-    clip.view = {.crop = {.left = 3, .top = 5, .right = 95, .bottom = 66},
-                 .isSharp = true,
-                 .colors = {.mode = snip::recorder::ColorMode::Grayscale, .most = 40, .dithering = snip::recorder::Dithering::Pattern,
-                            .amount = 30, .ignored = 3, .brightness = -7, .contrast = 8, .saturation = 9}};
+    clip.view.crop = {.left = 3, .top = 5, .right = 95, .bottom = 66};
+    clip.view.isSharp = true;
+    clip.view.colors = {.mode = snip::recorder::ColorMode::Grayscale, .most = 40, .dithering = snip::recorder::Dithering::Pattern,
+                        .amount = 30, .ignored = 3, .brightness = -7, .contrast = 8, .saturation = 9};
     clip.view.resize({.width = 70, .height = 80});
     clip.playsBackAndForth = true;
     clip.repeats = 3;

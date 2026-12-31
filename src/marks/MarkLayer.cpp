@@ -199,7 +199,7 @@ xaml::FrameworkElement MarkLayer::make(const Mark& mark) {
         return step;
     }
     if (const auto* const shape = std::get_if<Shape>(&mark.what)) {
-        if (shape->kind == Shape::Kind::Box) {
+        if (shape->kind == Shape::Kind::Box || isEffect(*shape)) {
             return xaml::Shapes::Rectangle();
         }
         if (shape->kind == Shape::Kind::Ellipse) {

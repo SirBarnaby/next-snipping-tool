@@ -88,6 +88,12 @@ add_library(snip_core STATIC
   src/core/WaitingNote.cpp
   src/draw/DrawLife.cpp
   src/draw/Drawing.cpp
+  src/editing/Framing.cpp
+  src/editing/Keys.cpp
+  src/editing/MarkLooks.cpp
+  src/editing/Places.cpp
+  src/editing/Settings.cpp
+  src/editing/Tools.cpp
   src/link/Message.cpp
   src/marks/Grip.cpp
   src/marks/Mark.cpp

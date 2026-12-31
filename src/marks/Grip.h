@@ -33,6 +33,10 @@ struct Handle {
 // everything moves straight.
 [[nodiscard]] Mark dragged(const Mark& from, Grip grip, int right, int down, bool isEven = false);
 
+// With a frame of another size, whose upper left corner stays. Only the width of words can be chosen, which is
+// where they break, and numbers have no other size than that of their font.
+[[nodiscard]] Mark sized(const Mark& mark, int width, int height);
+
 inline constexpr int SmallestFont = 6;
 inline constexpr int LargestFont = 400;
 

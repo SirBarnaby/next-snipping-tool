@@ -14,8 +14,8 @@
 
 namespace snip::marks {
 
-enum class Tool : std::uint8_t { Choose, Words, Pen, Highlighter, Line, Arrow, Box, Ellipse, Step };
-inline constexpr std::size_t Tools = 9;
+enum class Tool : std::uint8_t { Choose, Words, Pen, Highlighter, Line, Arrow, Box, Ellipse, Step, Blur, Dim };
+inline constexpr std::size_t Tools = 11;
 
 // The one that made it.
 [[nodiscard]] Tool toolOf(const Mark& mark) noexcept;
@@ -36,7 +36,7 @@ public:
         std::function<void(const std::vector<MarkId>& ids)> remove;
         std::function<MarkId()> newId;
         std::function<Mark(Mark mark)> measured;  // words, with the room that they take
-        // Something that is no mark lies over it there, so nobody can take hold of it. May be left out.
+        // Nobody can see it there, so nobody can take hold of it. May be left out.
         std::function<bool(MarkId id, double x, double y)> isHidden = {};
     };
 

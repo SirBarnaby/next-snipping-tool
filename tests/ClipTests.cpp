@@ -339,7 +339,7 @@ void showsCropPointerAndSize() {
 }
 
 void sizesTheGif() {
-    View view{.crop = {.left = 10, .top = 20, .right = 210, .bottom = 120}};
+    snip::editing::Framing view{.crop = {.left = 10, .top = 20, .right = 210, .bottom = 120}};
     CHECK(view.width() == 200 && view.height() == 100 && view.percent() == 100);
     view.resize({.width = 150, .height = 90});  // any shape
     CHECK(view.width() == 150 && view.height() == 90 && view.percent() == 75);
@@ -350,7 +350,7 @@ void sizesTheGif() {
     view.cropTo({.left = 0, .top = 0, .right = 50, .bottom = 50});
     CHECK(!view.size && view.width() == 50);
     view.scaleTo(9999);
-    CHECK(view.width() == 200 && view.percent() == View::LargestPercent);
+    CHECK(view.width() == 200 && view.percent() == snip::editing::Framing::LargestPercent);
     view.resize({.width = 0, .height = 7});
     CHECK(view.width() == 1 && view.height() == 7);
     CHECK(view.isPossible({.width = 200, .height = 1}) && !view.isPossible({.width = 201, .height = 1}) && !view.isPossible({.width = 1, .height = 0}));
@@ -411,10 +411,10 @@ void saysWhereAPictureDiffers() {
             }
             clip.frames.push_back({.picture = std::make_shared<const StoredPicture>(clip.store->add(screen)), .pointer = place, .delay = Hundredths{4}});
         }
-        clip.view = {.crop = {.left = random.below(100), .top = random.below(80), .right = 150 + random.below(151), .bottom = 100 + random.below(101)},
-                     .isSharp = round % 5 == 0,
-                     .showsPointer = random.below(4) != 0,
-                     .colors = {.saturation = round % 3 == 0 ? 40 : 0}};
+        clip.view.crop = {.left = random.below(100), .top = random.below(80), .right = 150 + random.below(151), .bottom = 100 + random.below(101)};
+        clip.view.isSharp = round % 5 == 0;
+        clip.view.showsPointer = random.below(4) != 0;
+        clip.view.colors = {.saturation = round % 3 == 0 ? 40 : 0};
         clip.view.scaleTo(round % 2 == 0 ? 100U : 25 + random.below(125));
         for (std::uint32_t id = 1; round % 4 != 0 && id < 5; ++id) {
             const auto left = static_cast<int>(random.below(320)) - 20;

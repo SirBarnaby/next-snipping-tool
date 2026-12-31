@@ -54,7 +54,7 @@ bool isNearInk(const Ink& ink, double x, double y, double reach) {
 
 bool isNearShape(const Shape& shape, const Style& style, double x, double y, double reach) {
     const Rect frame = Rect::between(shape.from, shape.to);
-    const double most = style.width / 2.0 + reach;
+    const double most = (isEffect(shape) ? 0 : style.width / 2.0) + reach;
     if (shape.kind == Shape::Kind::Ellipse) {
         const double halfWidth = std::max(frame.width() / 2.0, 0.5);
         const double halfHeight = std::max(frame.height() / 2.0, 0.5);
@@ -64,7 +64,7 @@ bool isNearShape(const Shape& shape, const Style& style, double x, double y, dou
         const double away = ratio > 0 ? std::hypot(across, down) * std::abs(1 - 1 / ratio) : std::min(halfWidth, halfHeight);
         return away <= most || (style.fill && ratio <= 1);
     }
-    if (shape.kind == Shape::Kind::Box && style.fill && isInside(frame, x, y, most)) {
+    if (((shape.kind == Shape::Kind::Box && style.fill) || shape.kind == Shape::Kind::Blur) && isInside(frame, x, y, most)) {
         return true;
     }
     const std::vector<Spot> line = lineOf(shape, style.width);
@@ -171,6 +171,24 @@ std::vector<Handle> handlesOf(const Mark& mark) {
         handles.push_back({All[i], placeOf(All[i], frame)});
     }
     return handles;
+}
+
+Mark sized(const Mark& mark, int width, int height) {
+    const Rect frame = frameOf(mark);
+    const int wide = std::max(width, 0);
+    const int tall = std::max(height, 0);
+    if (isStraight(mark)) {
+        Mark line = mark;
+        Shape& shape = std::get<Shape>(line.what);
+        const auto fit = [](int& from, int& to, int length) { (to < from ? from : to) = std::min(from, to) + length; };
+        Shape next = shape;
+        fit(next.from.x, next.to.x, wide);
+        fit(next.from.y, next.to.y, tall);
+        shape = isFlat(next) ? shape : next;
+        return line;
+    }
+    const Mark wider = dragged(mark, Grip::Right, wide - frame.width(), 0);
+    return dragged(wider, Grip::Bottom, 0, tall - frame.height());
 }
 
 std::optional<Grip> handleAt(const Mark& mark, double x, double y, double reach) {
