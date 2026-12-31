@@ -424,7 +424,7 @@ void RecorderBar::setCloaked(bool cloaked) {
 }
 
 void RecorderBar::updateTooltips() {
-    const auto wordsOf = [this](Text words, const std::wstring& shortcut = {}) {
+    const auto wordsOf = [](Text words, const std::wstring& shortcut = {}) {
         return shortcut.empty() ? std::wstring(text(words)) : text(Text::TooltipWithShortcut, {text(words), shortcut});
     };
     std::vector<ui::Tips::Tip> tips{{layout_.buttons[0].place, wordsOf(wasPaused_ ? Text::Resume : Text::Pause)},
