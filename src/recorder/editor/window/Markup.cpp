@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <iterator>
+#include <span>
 #include <string_view>
 
 namespace snip::recorder::editor {
@@ -167,12 +168,14 @@ Words row(Setting setting, View beside = {}) {
     return row(partOf(setting).name, label(setting), beside.empty() ? inside : L"<StackPanel Orientation=\"Horizontal\" Spacing=\"8\">" + inside + Words(beside) + L"</StackPanel>");
 }
 
-using Alias = const wchar_t* [2];
+struct Alias {
+    const wchar_t* key;
+    const wchar_t* brush;
+};
 
 // Brushes and measures of our own in every look of Windows: brushes that are another one there, ones that
 // can't be seen, and what only one of the looks has.
-template <std::size_t Aliases, std::size_t Clear>
-Words themes(const Alias (&aliases)[Aliases], const wchar_t* const (&clear)[Clear], View inHighContrast = {}, View otherwise = {}) {
+Words themes(std::span<const Alias> aliases, std::span<const wchar_t* const> clear, View inHighContrast = {}, View otherwise = {}) {
     Words all;
     for (const View theme : {L"Light", L"Default", L"HighContrast"}) {
         all += L"<ResourceDictionary x:Key=\"" + Words(theme) + L"\">";
