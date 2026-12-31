@@ -1,6 +1,6 @@
 # State on 31 December 2026
 
-"The Next Snipping Tool" is out, and this is version 1.2.0. `.\Build.ps1` builds it and runs 99 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+"The Next Snipping Tool" is out, and this is version 1.3.0. `.\Build.ps1` builds it and runs 104 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -23,8 +23,11 @@ New in 1.2.0:
 - The card gives way where it is pressed, by the angles and the times of Windows' own notification, and after a click it leaves like that one. Windows' own always turns as if its upper left was pressed. A swipe that wasn't far enough glides back, and a card that is swiped stays under a real mouse, which it didn't before. Every button goes back a little while it is held down, also the cross and the one that plays. A small picture of the snip hangs on the pointer while it is dragged out, and a freeform one keeps its shape there and in the menu of recent snips.
 - A snip that was just moved can go back to its old folder at once, also if the new one is slow to answer.
 
-After 1.2.0:
+New in 1.3.0:
 
+- The GIF editor is a tool with everything in sight: color modes, frame rate, speed and size, Freeze, Blur and Fill, and words, lines and shapes that can be changed later. `gif-recorder.md` says all of it.
+- The recorded area can be moved while it records, also to another screen, and the bar along it says more.
+- Snips are drawn on with the same marks as GIFs. Each one can be chosen, moved, resized and copied until the window is closed.
 - The card comes up two redraws later, once Windows has its new picture for certain. On another screen a strip of the last snip could be on it before.
 - Around a freeform snip the card shows, where it was black.
 - The buttons of the card stay while the mouse rests on it after a click. They could fade until it moved again.
