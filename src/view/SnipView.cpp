@@ -6,6 +6,7 @@
 #include "ui/Sample.h"
 #include "ui/Tips.h"
 #include "ui/WindowAutomation.h"
+#include "win/ClickThrough.h"
 #include "win/CrossPointer.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
@@ -147,15 +148,6 @@ public:
     void reveal() const {
         raise();
         require(cloak(window_.get(), false), "DWMWA_CLOAK");
-    }
-    // Whether the mouse goes on to whatever lies behind it, as if it weren't there. Windows does that only for
-    // windows with both of these styles.
-    void letMouseThrough(bool isThrough) const {
-        constexpr LONG_PTR Both = WS_EX_TRANSPARENT | WS_EX_LAYERED;
-        const LONG_PTR style = GetWindowLongPtrW(window_.get(), GWL_EXSTYLE);
-        if (((style & Both) != 0) != isThrough) {
-            SetWindowLongPtrW(window_.get(), GWL_EXSTYLE, isThrough ? style | Both : style & ~Both);
-        }
     }
 
     [[nodiscard]] const Rect& area() const noexcept { return area_; }
@@ -521,7 +513,7 @@ void SnipView::start(Purpose purpose) {
         ScreenLayers& layers = *panes_[i]->layers;
         if (goneAt_) {
             layers.clear();  // the one before was still fading
-            panes_[i]->letMouseThrough(false);
+            letMouseThrough(panes_[i]->window(), false);
         }
         const auto lines = linesFor(sights_[i].dpi);
         layers.setLines(lines);
@@ -601,7 +593,7 @@ void SnipView::leave(End end) {
             layers.flash(*open_->scene.area(), look::scaled(look::FlashEdge, sights_[i].dpi));
         }
         layers.show();
-        panes_[i]->letMouseThrough(true);
+        letMouseThrough(panes_[i]->window(), true);
         panes_[i]->automation->update({});  // nor is there anything left for Narrator
         if (panes_[i]->tips) {
             panes_[i]->tips->hide();
@@ -616,7 +608,7 @@ void SnipView::takeOff() {
     goneAt_.reset();
     for (const auto& pane : panes_) {
         (void)cloak(pane->window(), true);
-        pane->letMouseThrough(false);
+        letMouseThrough(pane->window(), false);
     }
     try {
         for (const auto& pane : panes_) {

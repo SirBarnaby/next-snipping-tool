@@ -10,7 +10,6 @@
 #include <windows.h>
 
 #include <functional>
-#include <future>
 #include <optional>
 
 namespace snip::ui {
@@ -85,8 +84,7 @@ private:
 
     ShowCard showCard_;
     bool isUnseen_;
-    std::future<graphics::Device> coming_;
-    std::optional<graphics::Device> device_;
+    graphics::DeviceAhead device_;
     std::optional<Shown> shown_;
     CardSway sway_;
     Stage stage_ = Stage::Over;

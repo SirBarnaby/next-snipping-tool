@@ -163,13 +163,18 @@ void pinsOne(const Journey& journey) {
         expect(false, "a snip over a pin is saved");
     }
     // Where neither the preview nor anything else lies over it
-    glideTo({moved.left + 30, moved.top + 30});
+    const Point corner{moved.left + 30, moved.top + 30};
+    glideTo(corner);
     for (int i = 0; i < 2; ++i) {
         sendMouse(MOUSEEVENTF_LEFTDOWN);
         sendMouse(MOUSEEVENTF_LEFTUP);
-        sleepFor(60);
     }
+    const Time began = snip::now();
+    const bool isThrough = waitUntil([&] { return WindowFromPoint({corner.x, corner.y}) == FindWindowW(L"ProbePaper", nullptr); }, 3000);
+    say("        after a double click on it the mouse is for the paper within %.0f ms\n",
+        std::chrono::duration<double, std::milli>(snip::now() - began).count());
     expect(waitUntil([] { return seenWindow(L"SnippingPin") == nullptr; }, 3000), "a double click closes it");
+    expect(isThrough && !IsWindow(shadow), "with its shadow, and the mouse is for what lies there");
 }
 
 void dragsOutOfThePreview(const Journey& journey) {

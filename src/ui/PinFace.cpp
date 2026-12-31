@@ -9,6 +9,8 @@
 #include <d2d1_1.h>
 
 #include <algorithm>
+#include <cstring>
+#include <functional>
 #include <system_error>
 #include <utility>
 
@@ -25,16 +27,9 @@ ID2D1DCRenderTarget& PinPainter::target() {
     return *target_.Get();
 }
 
-const graphics::Device& PinPainter::chip() {
-    if (!chip_) {
-        chip_ = graphics::createDevice();
-    }
-    return *chip_;
-}
-
 void PinPainter::makeAgain() noexcept {
     target_.Reset();
-    chip_.reset();
+    chip_.forget();
     ++round_;
 }
 
@@ -57,59 +52,94 @@ void paintPin(const Canvas& canvas, ID2D1RenderTarget& target, ID2D1Bitmap* pict
     }
 }
 
-// ---- one that stays as it is
-
 namespace {
 
 BLENDFUNCTION blendOf(int opacity) {
     return {AC_SRC_OVER, 0, static_cast<BYTE>(opacity * 255 / 100), AC_SRC_ALPHA};
 }
 
+ComPtr<ID2D1Bitmap> forDrawing(PinPainter& painter, const Image& picture) {
+    return toBitmap(painter.target(), picture.isOpaque() ? picture : multipliedByAlpha(picture));
+}
+
+// A pin drawn into memory, from where Windows takes it for a layered window. `bring` is asked for the picture as
+// Direct2D has it.
+class InMemory {
+public:
+    InMemory(PinPainter& painter, Size size, int edge, look::Color color, const std::function<ID2D1Bitmap*()>& bring)
+        : size_{size.width + 2 * edge, size.height + 2 * edge}, bitmap_(size_.cx, size_.cy), device_(CreateCompatibleDC(nullptr)) {
+        if (!bitmap_.handle || !device_) {
+            throwLastError("memory for a pin");
+        }
+        before_ = SelectObject(device_.get(), bitmap_.handle.get());
+        const auto paint = [&] {
+            ID2D1Bitmap* const picture = bring();
+            ID2D1DCRenderTarget& target = painter.target();
+            const RECT whole{0, 0, size_.cx, size_.cy};
+            require(target.BindDC(device_.get(), &whole), "BindDC");
+            target.BeginDraw();
+            paintPin(Canvas(target, painter.fonts()), target, picture, size, edge, color);
+            require(target.EndDraw(), "EndDraw");
+        };
+        try {
+            paint();
+        } catch (const std::system_error&) {
+            painter.makeAgain();  // the graphics chip was reset meanwhile, which any of the steps can notice
+            paint();
+        }
+        GdiFlush();
+    }
+    ~InMemory() { SelectObject(device_.get(), before_); }
+    InMemory(const InMemory&) = delete;
+    InMemory& operator=(const InMemory&) = delete;
+
+    [[nodiscard]] HDC device() const noexcept { return device_.get(); }
+    [[nodiscard]] SIZE size() const noexcept { return size_; }
+    [[nodiscard]] const void* pixels() const noexcept { return bitmap_.pixels; }
+
+private:
+    SIZE size_;
+    Bitmap bitmap_;
+    Owned<HDC, DeleteDC> device_;
+    HGDIOBJ before_ = nullptr;
+};
+
 }  // namespace
+
+Image drawnPin(PinPainter& painter, const Image& picture, Size size, int edge, look::Color color) {
+    ComPtr<ID2D1Bitmap> bitmap;
+    const InMemory drawn(painter, size, edge, color, [&] {
+        bitmap = forDrawing(painter, picture);
+        return bitmap.Get();
+    });
+    Image result(static_cast<std::uint32_t>(drawn.size().cx), static_cast<std::uint32_t>(drawn.size().cy));
+    std::memcpy(result.pixels().data(), drawn.pixels(), result.pixels().size());
+    return result;
+}
+
+// ---- one that stays as it is
 
 void StillFace::setPicture(std::shared_ptr<const Image> picture) {
     picture_ = std::move(picture);
     bitmap_.Reset();
 }
 
-void StillFace::bringPicture() {
+ID2D1Bitmap* StillFace::bringPicture() {
     if (!bitmap_ || bitmapRound_ != painter_.round()) {
-        bitmap_ = toBitmap(painter_.target(), picture_->isOpaque() ? *picture_ : multipliedByAlpha(*picture_));
+        bitmap_ = forDrawing(painter_, *picture_);
         bitmapRound_ = painter_.round();
     }
+    return bitmap_.Get();
 }
 
 void StillFace::draw(const PinShape& shape, int edge, look::Color color) {
     const Rect area = shape.area();
-    SIZE size{area.width() + 2 * edge, area.height() + 2 * edge};
-    const Bitmap bitmap(size.cx, size.cy);
-    const Owned<HDC, DeleteDC> memory(CreateCompatibleDC(nullptr));
-    if (!bitmap.handle || !memory) {
-        throwLastError("memory for a pin");
-    }
-    const HGDIOBJ before = SelectObject(memory.get(), bitmap.handle.get());
-    const auto paint = [&] {
-        bringPicture();
-        ID2D1DCRenderTarget& target = painter_.target();
-        const RECT whole{0, 0, size.cx, size.cy};
-        require(target.BindDC(memory.get(), &whole), "BindDC");
-        target.BeginDraw();
-        paintPin(Canvas(target, painter_.fonts()), target, bitmap_.Get(), {area.width(), area.height()}, edge, color);
-        require(target.EndDraw(), "EndDraw");
-    };
-    try {
-        paint();
-    } catch (const std::system_error&) {
-        painter_.makeAgain();  // the graphics chip was reset meanwhile, which any of the steps can notice
-        paint();
-    }
-    GdiFlush();
+    const InMemory drawn(painter_, {area.width(), area.height()}, edge, color, [this] { return bringPicture(); });
     POINT place{area.left - edge, area.top - edge};
+    SIZE size = drawn.size();
     POINT start{};
     BLENDFUNCTION blend = blendOf(shape.opacity());
-    const BOOL worked = UpdateLayeredWindow(window_, nullptr, &place, &size, memory.get(), &start, 0, &blend, ULW_ALPHA);
-    SelectObject(memory.get(), before);
-    if (!worked) {
+    if (!UpdateLayeredWindow(window_, nullptr, &place, &size, drawn.device(), &start, 0, &blend, ULW_ALPHA)) {
         throwLastError("UpdateLayeredWindow");
     }
 }
@@ -140,7 +170,7 @@ void PlayingFace::onChip(Work work) {
         }
         if (!layers_ || round_ != painter_.round()) {
             layers_.reset();
-            layers_.emplace(painter_.chip(), window_);
+            layers_.emplace(painter_.chip().get(), window_);
             round_ = painter_.round();
             bringPicture();
             if (shape_) {

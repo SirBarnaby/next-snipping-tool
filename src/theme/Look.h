@@ -122,9 +122,9 @@ inline constexpr int MinimalBelow = 8;
 inline constexpr int FromScreenEdge = 16;
 }  // namespace panel
 
-// The list of recent snips, in a menu of Windows' own
 inline constexpr int DraggedPicture = 96;  // that hangs on the pointer, as File Explorer's own
 
+// The list of recent snips, in a menu of Windows' own
 namespace menu {
 inline constexpr int PictureWidth = 64;
 inline constexpr int PictureHeight = 40;

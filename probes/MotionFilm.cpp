@@ -9,6 +9,8 @@
 #include "win/Bitmap.h"
 #include "win/Handle.h"
 
+#include <uxtheme.h>
+
 #include <cstdint>
 #include <format>
 #include <functional>
@@ -138,6 +140,50 @@ void letWindowsMove(const Journey&) {
     sleepFor(3000);
 }
 
+// ---- What Windows says itself about how things fade
+
+void saysItsOwn(const Journey&) {
+    HTHEME const animations = OpenThemeData(nullptr, L"Animations");
+    HTHEME const timing = OpenThemeData(nullptr, L"TimingFunction");
+    say("        themes %s %s\n", animations ? "there" : "missing", timing ? "there" : "missing");
+    for (int story = 1; story <= 50; ++story) {
+        for (int target = 1; target <= 6; ++target) {
+            DWORD count = 0;
+            DWORD size = 0;
+            if (FAILED(GetThemeAnimationProperty(animations, story, target, TAP_TRANSFORMCOUNT, &count, sizeof count, &size))) {
+                continue;
+            }
+            for (DWORD i = 0; i < count; ++i) {
+                std::vector<std::byte> room(256);
+                auto* const transform = reinterpret_cast<TA_TRANSFORM*>(room.data());
+                if (FAILED(GetThemeAnimationTransform(animations, story, target, i, transform, static_cast<DWORD>(room.size()), &size))) {
+                    continue;
+                }
+                std::string values;
+                if (transform->eTransformType == TATT_OPACITY) {
+                    const auto& opacity = *reinterpret_cast<const TA_TRANSFORM_OPACITY*>(transform);
+                    values = std::format("opacity {} to {}", opacity.rOpacity, opacity.rInitialOpacity);
+                } else {
+                    const auto& two = *reinterpret_cast<const TA_TRANSFORM_2D*>(transform);
+                    values = std::format("{} {} {} from {} {}", transform->eTransformType == TATT_SCALE_2D ? "scale" : "move or clip", two.rX, two.rY, two.rInitialX, two.rInitialY);
+                }
+                std::vector<std::byte> curve(256);
+                auto* const function = reinterpret_cast<TA_TIMINGFUNCTION*>(curve.data());
+                std::string shape = "straight";
+                if (SUCCEEDED(GetThemeTimingFunction(timing, static_cast<int>(transform->dwTimingFunctionId), function, static_cast<DWORD>(curve.size()), &size)) &&
+                    function->eTimingFunctionType == TTFT_CUBIC_BEZIER) {
+                    const auto& bezier = *reinterpret_cast<const TA_CUBIC_BEZIER*>(function);
+                    shape = std::format("{} {} {} {}", bezier.rX0, bezier.rY0, bezier.rX1, bezier.rY1);
+                }
+                say("        story %d, target %d: from %lu ms for %lu ms, %s, curve %s\n", story, target, transform->dwStartTime, transform->dwDurationTime,
+                    values.c_str(), shape.c_str());
+            }
+        }
+    }
+    CloseThemeData(animations);
+    CloseThemeData(timing);
+}
+
 // ---- The snipping bar
 
 constexpr Rect Upper{0, 0, 1920, 520};
@@ -225,6 +271,76 @@ void showsACard() {
     pump(1500);
 }
 
+// Only ours has these.
+void showsAPin(const Journey& journey) {
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    pump(1200);
+    glideTo({Drawn.left, Drawn.top});
+    sendMouse(MOUSEEVENTF_LEFTDOWN);
+    glideTo({Drawn.right, Drawn.bottom}, 200);
+    sendMouse(MOUSEEVENTF_LEFTUP);
+    pump(1500);
+    tapWith({VK_LWIN, VK_LSHIFT}, 'D');
+    HWND const pin = journey.window(L"SnippingPin", "the pin doesn't come");
+    drag(middleOf(Drawn), {middleOf(Drawn).x + 200, middleOf(Drawn).y - 60});
+    pump(500);
+    const Rect place = placeOf(pin);
+    const Point middle = middleOf(place);
+    glideTo({place.left + 30, place.top + 30});
+    pump(300);
+    int all = 0;
+    const auto tell = [&](const Image& seen) {
+        const auto away = [&](int x) { return std::abs(greenOf(pixelOf(seen, x, middle.y)) - greenOf(colorAt(x, middle.y))); };
+        if (all == 0) {
+            all = away(middle.x);
+        }
+        int left = place.left - 40;
+        int right = place.right + 40;
+        while (left < middle.x && away(left) < 12) {
+            ++left;
+        }
+        while (right > middle.x && away(right) < 12) {
+            --right;
+        }
+        return std::format("there {:3} %  from {} to {}  shadow {:06X}", away(middle.x) * 100 / std::max(all, 1), left, right,
+                           pixelOf(seen, middle.x, place.bottom + 6));
+    };
+    const auto twice = [] {
+        press();
+        letGo();
+        press();
+        letGo();
+    };
+    say("    a pin at %d to %d\n", place.left, place.right);
+    film("a pin, and a double click", Upper, {{"double click", 900, twice}}, tell);
+}
+
+void showsStrips(const Journey& journey) {
+    glideTo({960, 420});
+    tapWith({VK_LWIN, VK_LSHIFT}, 'S');
+    pump(1200);
+    glideTo({Drawn.left, Drawn.top});
+    sendMouse(MOUSEEVENTF_LEFTDOWN);
+    glideTo({Drawn.right, Drawn.bottom}, 200);
+    sendMouse(MOUSEEVENTF_LEFTUP);
+    pump(1500);
+    const Rect card = placeOf(journey.window(L"SnippingPreview", "the card doesn't come"));
+    const auto tell = [&](const Image& seen) {
+        const int column = middleOf(card).x - Lower.left;
+        const auto isPaper = [&](int y) { return pixelOf(seen, column, y) == (colorAt(Lower.left + column, Lower.top + y) & 0xFFFFFF); };
+        int top = 0;
+        while (top + 1 < static_cast<int>(seen.height()) && isPaper(top)) {
+            ++top;
+        }
+        const int bottom = card.bottom - Lower.top;
+        return std::format("{:3} high  {:06X} at the top, {:06X} in the middle, {:06X} at the bottom", bottom - top, pixelOf(seen, column, top + 6),
+                           pixelOf(seen, column, bottom - card.height() / 2), pixelOf(seen, column - 100, bottom - 6));
+    };
+    film("the strips", Lower,
+         {{"pointed at", 700, [&] { glideTo(middleOf(card)); }}, {"not any more", 700, [&] { glideTo({card.left - 200, card.top}); }}}, tell);
+    pump(6500);
+}
+
 void beside(const Journey& journey) {
     const snip::SettingsStore store(L"Software\\Snipping");
     const Settings before = store.load();
@@ -234,6 +350,8 @@ void beside(const Journey& journey) {
     showsAView(journey, true);
     pump(6000);
     showsACard();
+    showsAPin(journey);
+    showsStrips(journey);
     say("  Windows' own\n");
     store.save(before, windows);
     pump(1000);
@@ -244,5 +362,5 @@ void beside(const Journey& journey) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    return play(argc, argv, {{"Animations on", letWindowsMove}, {"Ours and Windows' own", beside}}, 0);
+    return play(argc, argv, {{"What Windows says", saysItsOwn}, {"Animations on", letWindowsMove}, {"Ours and Windows' own", beside}}, 0);
 }

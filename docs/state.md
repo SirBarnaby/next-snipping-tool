@@ -17,6 +17,10 @@ New in 1.1.0:
 - The notification sound that is set in Windows, with each card. Windows' own tool brings a shutter, but nothing in its code plays it.
 - A thin line in the accent color and the shadow of a window around pins. The line can be thick, gray or none.
 
+After 1.1.0:
+
+- The dimming, the toolbar and the flash of a snip of the whole screen come and go as in Windows' own tool, and the card as its notification does. The strips on the card fade. A closed pin shrinks and fades with its shadow, as Windows closes a window. None of it holds anything up, and none of it happens if animations are off in Windows. On GitHub's machine the screen began to dim 44 ms after S, and Windows' own tool took 360 ms there.
+
 ## Waits for the real screen
 
 The PC has to be unlocked with nobody using it, and not under load for anything that is timed.

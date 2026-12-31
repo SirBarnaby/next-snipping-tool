@@ -115,6 +115,10 @@ namespace card {
 inline constexpr Path Comes{1, {Length(430), 0, Slowing}};
 inline constexpr Path Goes{0, {Length(1000), 1, Slowing}};
 
+// The strips with everything that can be pressed. 1 is all of them, and 0 the picture alone with its label.
+inline constexpr Path StripsCome{0, {Length(167), 1}};
+inline constexpr Path StripsGo{1, {Length(167), 0}};
+
 // When it is pressed and clicked. It turns around its middle, in degrees.
 inline constexpr Length Sways(200);      // there, and as long back again, both evenly
 inline constexpr Length LeastPress(120);  // ours: a quick tap is answered too, and goes on so long before it turns back
@@ -127,5 +131,12 @@ inline constexpr Path ClickedFades{1, {Length(300), 0, {0.9, 0.1, 1, 0.2}}};
 // Pushed aside, but not far enough to go. Windows' own is back with one jump, which looks like a mistake.
 inline constexpr Path SwipeReturns{1, {Length(200), 0, Slowing}};
 }  // namespace card
+
+// A pin that is closed, and its shadow with it. Windows 10 closes its own windows like this, which it doesn't do for
+// one without a caption. Its curves aren't in any file, so these are read from film and hit it to about a hundredth.
+namespace pin {
+inline constexpr Path Shrinks{1, {Length(200), 0.94, {0.42, 0, 0.58, 1}}};
+inline constexpr Path Fades{1, {Length(200), 0, {0.61, 1, 0.88, 1}}};
+}  // namespace pin
 
 }  // namespace snip::motion

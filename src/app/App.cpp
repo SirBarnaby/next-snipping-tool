@@ -199,7 +199,7 @@ void App::finish() {
 void App::letGo() {
     link_.reset();  // so that nobody talks to this one any more
     tray_.reset();
-    pins_.closeAll();
+    pins_.end();
     cardGif_.reset();
     preview_.setSnipping(true);  // off the screen at once
 }

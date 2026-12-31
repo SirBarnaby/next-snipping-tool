@@ -19,7 +19,7 @@ class PinPainter {
 public:
     [[nodiscard]] ID2D1DCRenderTarget& target();
     [[nodiscard]] Fonts& fonts() noexcept { return fonts_; }
-    [[nodiscard]] const graphics::Device& chip();  // for those that play
+    [[nodiscard]] graphics::DeviceAhead& chip() noexcept { return chip_; }  // for those that play, or leave
     // The graphics chip was reset, and everything on it is gone.
     void makeAgain() noexcept;
     // Changes with that. Pictures from before can't be used any more.
@@ -27,7 +27,7 @@ public:
 
 private:
     ComPtr<ID2D1DCRenderTarget> target_;
-    std::optional<graphics::Device> chip_;
+    graphics::DeviceAhead chip_;
     Fonts fonts_;
     unsigned round_ = 1;
 };
@@ -62,7 +62,7 @@ public:
     void fade(const PinShape& shape) override;
 
 private:
-    void bringPicture();
+    [[nodiscard]] ID2D1Bitmap* bringPicture();
 
     PinPainter& painter_;
     HWND window_;
@@ -110,6 +110,9 @@ private:
     int edge_ = 0;
     look::Color color_;
 };
+
+// The same as any face shows it, in memory and with its alpha multiplied in. `edge` is part of its size.
+[[nodiscard]] Image drawnPin(PinPainter& painter, const Image& picture, Size size, int edge, look::Color color);
 
 // What a pin looks like: the picture at this size with the line around it, or nothing around a
 // freeform one.
