@@ -166,7 +166,8 @@ void filmCard(const std::filesystem::path& folder) {
           {"down", 400, [] { sendMouse(MOUSEEVENTF_LEFTDOWN); }},
           {"to the right", 300, [&] { glideTo({pushed.x + 60, pushed.y}, 400); }},
           {"up", 700, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
-    // As it looks with a real snip on it
+    // As it looks with a real snip on it, and on a desktop
+    const PaperWindow desktop(part, RGB(0x0B, 0x4A, 0x8A));
     for (const Place& place : {Place{"page upper left", 0.2, 0.3}, Place{"page lower right", 0.85, 0.65}, Place{"page middle", 0.5, 0.5}}) {
         const Point at = showAt(snip::ui::samplePage(960, 600), place.right, place.down);
         say(std::format("{} at {},{}", place.name, at.x - part.left, at.y - part.top));
@@ -182,7 +183,15 @@ void filmCard(const std::filesystem::path& folder) {
                sendMouse(MOUSEEVENTF_LEFTDOWN);
            }},
           {"away", 700, [&] { glideTo({work.left + 500, work.top + 250}, 700); }},
-          {"on", 500, [&] { glideTo({work.left + 540, work.top + 270}, 200); }},
+          {"on", 500, [&] {
+               glideTo({work.left + 540, work.top + 270}, 200);
+               for (HWND each = nullptr; (each = FindWindowExW(nullptr, each, L"SysDragImage", nullptr)) != nullptr;) {
+                   RECT there{};
+                   GetWindowRect(each, &there);
+                   say(std::format("  what hangs there: {},{} {}x{}, {}", there.left, there.top, there.right - there.left, there.bottom - there.top,
+                                   IsWindowVisible(each) ? "to be seen" : "hidden"));
+               }
+           }},
           {"up", 700, [] { sendMouse(MOUSEEVENTF_LEFTUP); }}});
 }
 

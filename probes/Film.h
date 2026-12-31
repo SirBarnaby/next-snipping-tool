@@ -161,16 +161,16 @@ inline void film(const std::filesystem::path& folder, const std::string& name, c
 // back while a program fills it.
 class PaperWindow {
 public:
-    explicit PaperWindow(const Rect& place) {
+    explicit PaperWindow(const Rect& place, COLORREF color = Paper) {
         WNDCLASSW description{};
-        description.lpfnWndProc = DefWindowProcW;
+        description.lpfnWndProc = handle;
         description.hInstance = GetModuleHandleW(nullptr);
         description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        description.hbrBackground = CreateSolidBrush(Paper);
         description.lpszClassName = L"SnippingProbePaper";
         RegisterClassW(&description);
         window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, description.lpszClassName, L"", WS_POPUP, place.left,
                                   place.top, place.width(), place.height(), nullptr, nullptr, description.hInstance, nullptr);
+        SetWindowLongPtrW(window_, GWLP_USERDATA, static_cast<LONG_PTR>(color));
         ShowWindow(window_, SW_SHOWNOACTIVATE);
         UpdateWindow(window_);
     }
@@ -179,6 +179,17 @@ public:
     PaperWindow& operator=(const PaperWindow&) = delete;
 
 private:
+    static LRESULT CALLBACK handle(HWND window, UINT message, WPARAM wide, LPARAM data) {
+        if (message != WM_ERASEBKGND) {
+            return DefWindowProcW(window, message, wide, data);
+        }
+        RECT all{};
+        GetClientRect(window, &all);
+        SetDCBrushColor(reinterpret_cast<HDC>(wide), static_cast<COLORREF>(GetWindowLongPtrW(window, GWLP_USERDATA)));
+        FillRect(reinterpret_cast<HDC>(wide), &all, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        return 1;
+    }
+
     HWND window_ = nullptr;
 };
 
@@ -190,6 +201,9 @@ inline void letWindowsMove() {
     ANIMATIONINFO windows{.cbSize = sizeof windows, .iMinAnimate = TRUE};
     SystemParametersInfoW(SPI_SETANIMATION, sizeof windows, &windows, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
     say(std::format("animations were {}", before ? "on" : "off"));
+    SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS, 0, &before, 0);
+    SystemParametersInfoW(SPI_SETDRAGFULLWINDOWS, TRUE, nullptr, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    say(std::format("windows were dragged as {}", before ? "a whole" : "a frame"));
 }
 
 inline void sayWhichScreen() {
