@@ -13,10 +13,6 @@ namespace snip::ui {
 
 namespace {
 
-Rect around(const Rect& place, int room) noexcept {
-    return {place.left - room, place.top - room, place.right + room, place.bottom + room};
-}
-
 void draw(graphics::Composition& all, graphics::Composition::Layer& layer, const Image& picture) {
     const Rect whole = picture.whole();
     all.makeRoom(layer, whole.width(), whole.height(), false);
@@ -28,7 +24,7 @@ void draw(graphics::Composition& all, graphics::Composition::Layer& layer, const
 LeavingPins::Leaving::Leaving(std::unique_ptr<PinWindow> closed, const graphics::Device& device, bool unseen)
     : pin(std::move(closed)),
       seen(pin->seen()),
-      window(makePictureWindow(around(seen.place, seen.aroundIt), Clicks::GoToAnyone, unseen)),
+      window(makePictureWindow(seen.place.grown(seen.aroundIt), Clicks::GoToAnyone, unseen)),
       all(device, window.get()) {
     if (!unseen) {
         markOutOfPictures(window.get());

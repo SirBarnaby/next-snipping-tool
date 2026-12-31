@@ -150,7 +150,7 @@ void PinWindow::stopHearing() noexcept {
 
 PinWindow::Seen PinWindow::seen() const {
     const Rect area = shape_.area();
-    return {.place = {area.left - edge(), area.top - edge(), area.right + edge(), area.bottom + edge()},
+    return {.place = area.grown(edge()),
             .picture = drawnPin(painter_, *picture_, {area.width(), area.height()}, edge(), borderColor()),
             .shadow = shadow_ ? shadow_->picture() : Image{},
             .aroundIt = shadow_ ? shadow_->margin() : 0,

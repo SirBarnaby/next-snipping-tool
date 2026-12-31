@@ -14,17 +14,13 @@ namespace {
 
 constexpr int Room = 12;  // around the card at 100%. The corner that comes nearest needs 8, and its soft edge 1.
 
-Rect around(const Rect& place, int room) noexcept {
-    return {place.left - room, place.top - room, place.right + room, place.bottom + room};
-}
-
 }  // namespace
 
 SwayWindow::Shown::Shown(const graphics::Device& device, const Card& card, bool unseen)
     : place(card.place),
       room(look::scaled(Room, card.dpi)),
       distance(look::scaled(static_cast<int>(motion::card::SeenFrom), card.dpi)),
-      window(makePictureWindow(around(card.place, room), Clicks::GoToOurs, unseen)),
+      window(makePictureWindow(card.place.grown(room), Clicks::GoToOurs, unseen)),
       all(device, window.get()) {
     if (!unseen) {
         markOutOfPictures(window.get());
@@ -151,7 +147,7 @@ void SwayWindow::setPicture(const Image& picture) {
 void SwayWindow::moveTo(const Rect& place) {
     if (shown_ && shown_->place != place) {
         shown_->place = place;
-        const Rect all = around(place, shown_->room);
+        const Rect all = place.grown(shown_->room);
         SetWindowPos(shown_->window.get(), nullptr, all.left, all.top, all.width(), all.height(), SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }

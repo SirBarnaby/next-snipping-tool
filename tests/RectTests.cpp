@@ -37,6 +37,7 @@ void unites() {
     CHECK(area.united({}) == area);
     CHECK(Rect{}.united(area) == area);
     CHECK((area.moved(-30, 5) == Rect{-20, 15, -10, 25}));
+    CHECK((area.grown(3) == Rect{area.left - 3, area.top - 3, area.right + 3, area.bottom + 3}) && area.grown(3).grown(-3) == area);
 }
 
 void knowsWhenEmpty() {

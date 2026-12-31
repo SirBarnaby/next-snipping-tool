@@ -36,6 +36,9 @@ const Device& DeviceAhead::get(std::optional<std::chrono::milliseconds> longest)
 
 void DeviceAhead::forget() noexcept {
     device_.reset();
+    if (coming_.valid() && coming_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        coming_ = {};
+    }
 }
 
 namespace {

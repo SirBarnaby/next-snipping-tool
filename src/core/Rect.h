@@ -44,6 +44,10 @@ struct Rect {
         return {left + x, top + y, right + x, bottom + y};
     }
 
+    [[nodiscard]] constexpr Rect grown(std::int32_t by) const noexcept {  // to every side
+        return {left - by, top - by, right + by, bottom + by};
+    }
+
     // The smallest area that holds both.
     [[nodiscard]] constexpr Rect united(const Rect& other) const noexcept {
         if (empty() || other.empty()) {
