@@ -39,6 +39,13 @@ on:
       film:
         description: A commit whose card is filmed at the edge between two screens
         default: ""
+      checked:
+        description: With and without the check of addresses
+        default: '["ON", "OFF"]'
+      all:
+        description: All tests once as well
+        type: boolean
+        default: true
       moving:
         description: A commit whose journeys are gone through while Windows moves its windows
         default: ""
@@ -364,7 +371,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        checked: ["ON", "OFF"]
+        checked: ${{ fromJSON(inputs.checked) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -376,6 +383,7 @@ jobs:
           cmake --build build --config Release --parallel
           exit $LASTEXITCODE
       - name: All tests
+        if: ${{ inputs.all }}
         run: |
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
