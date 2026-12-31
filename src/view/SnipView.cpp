@@ -37,6 +37,11 @@ constexpr UINT PressMessage = WM_APP;  // a button, by Narrator
 // lines follow the pointer with every redraw all the same.
 constexpr Time BetweenPanels = 8ms;
 
+// The hint waits until the toolbar has come, and comes only if nothing has happened by then.
+constexpr Time BeforeTip = 500ms;
+// Long enough to read it, or at least to see what it is about
+constexpr Time LongForATip = 1500ms;
+
 // A picture that doesn't come by then never will, as when the PC was locked in the middle of it.
 constexpr Time LongestWait = 3s;
 
@@ -256,7 +261,7 @@ void SnipView::run(std::promise<void> started) noexcept {
 void SnipView::loop() {
     while (!isEnding_) {
         DWORD wait = isDirty_ ? 0 : INFINITE;
-        for (const auto& due : {opensAt_, looksAgainAt_, goneAt_, panelDue_, noteUntil_}) {
+        for (const auto& due : {opensAt_, looksAgainAt_, goneAt_, panelDue_, noteUntil_, tipAt_}) {
             wait = due ? std::min(wait, msUntil(*due)) : wait;
         }
         for (const Pending& each : pending_) {
@@ -286,6 +291,9 @@ void SnipView::loop() {
         deliver();
         if (noteUntil_ && time >= *noteUntil_) {
             dropNote();
+        }
+        if (tipAt_ && time >= *tipAt_) {
+            offerFolder();
         }
         if (isDirty_ || (panelDue_ && time >= *panelDue_)) {
             update();
@@ -377,6 +385,10 @@ void SnipView::know(Known known) {
             return;
         }
         const bool isOtherFolder = known.folder != known_.folder;
+        if (known.look != known_.look) {
+            help_.reset();  // drawn once more, in other colors
+            tip_.reset();
+        }
         known_ = known;
         if (open_ && isOtherFolder) {
             open_->scene.setFolder(known_.folder);
@@ -406,6 +418,7 @@ void SnipView::act(const KeyAction& action) {
         return;
     }
     dropNote();
+    tipAt_.reset();
     const Point before = open_->scene.pointer();
     const auto wish = action.kind == Kind::Color ? open_->scene.copyColor(colorsHere()) : open_->scene.act(action);
     if (open_->scene.pointer() != before) {
@@ -528,6 +541,9 @@ void SnipView::start(Purpose purpose) {
         }
     }
     owesClosed_ = false;
+    if (purpose == Purpose::Snip && known_.seriesUntil && now() < *known_.seriesUntil) {
+        tipAt_ = now() + BeforeTip;
+    }
     doors_.open(true);
     doors_.hears(true);
 }
@@ -546,6 +562,9 @@ void SnipView::hide(End end, bool snipComes) {
     if (!goneAt_) {
         takeOff();
     }
+    help_.reset();
+    tipAt_.reset();
+    showTip();
     if (HWND const before = std::exchange(inFrontBefore_, nullptr); before && !panes_.empty() && GetForegroundWindow() == panes_.front()->window()) {
         SetForegroundWindow(before);
     }
@@ -714,6 +733,7 @@ void SnipView::mouse(UINT message, Point at) {
     scene.moveTo(at);
     if (message == WM_LBUTTONDOWN || message == WM_RBUTTONUP) {
         dropNote();
+        tipAt_.reset();
     }
     std::optional<SnipScene::Wish> wish;
     switch (message) {
@@ -725,7 +745,10 @@ void SnipView::mouse(UINT message, Point at) {
             scene.press();
             break;
         case WM_LBUTTONUP:
+            // It is only still there if that was where the button went down.
+            isTipUsed_ = scene.tip().has_value();
             wish = scene.release();
+            isTipUsed_ = isTipUsed_ && !scene.tip();
             ReleaseCapture();
             break;
         case WM_RBUTTONUP: wish = scene.pressRight(); break;
@@ -751,7 +774,8 @@ void SnipView::handleWish(const std::optional<SnipScene::Wish>& wish) {
         showNote(std::wstring(text(Text::NoLastArea)));
         return;
     }
-    if (wish->what != Do::FolderMenu && wish->what != Do::DelayMenu && wish->what != Do::ToolbarMenu) {
+    const auto opensSomething = {Do::FolderMenu, Do::DelayMenu, Do::ToolbarMenu, Do::ChooseFolder};
+    if (std::ranges::find(opensSomething, wish->what) == opensSomething.end()) {
         if (wish->what == Do::KeepPanel) {
             known_.settings.showPanel = open_->scene.settings().showPanel;
         }
@@ -810,6 +834,8 @@ void SnipView::update() {
     showToolbar();
     showNames();
     showPanel();
+    showHelp();
+    showTip();
     for (const auto& pane : panes_) {
         pane->layers->show();
     }
@@ -878,6 +904,12 @@ void SnipView::showNames() {
             pane->tips->setDark(known_.look.darkApps);
             pane->tips->set(std::move(tips));
         }
+        if (const auto& tip = scene.tip(); isHere && tip) {
+            // In the order of ui::TipLayout::Part
+            for (const auto& [part, name] : {std::pair(tip->button, tip->buttonWords), std::pair(tip->close, std::wstring(text(Text::Close)))}) {
+                items.push_back({.name = name, .value = {}, .isButton = true, .isChosen = false, .place = part.moved(tip->place.left - screen.left, tip->place.top - screen.top)});
+            }
+        }
         if (scene.showsToolbar()) {
             pane->automation->update(std::move(items));
         }
@@ -904,10 +936,18 @@ void SnipView::showNames() {
 }
 
 void SnipView::pressed(std::size_t button) {
-    if (open_ && !isInMenu_) {
-        handleWish(open_->scene.pressButton(button));
-        goOnAfter();
+    if (!open_ || isInMenu_) {
+        return;
     }
+    SnipScene& scene = open_->scene;
+    const std::size_t buttons = scene.toolbar().buttons.size();
+    if (button < buttons) {
+        handleWish(scene.pressButton(button));
+    } else if (scene.tip()) {
+        isTipUsed_ = true;
+        handleWish(scene.pressTip(static_cast<ui::TipLayout::Part>(button - buttons)));
+    }
+    goOnAfter();
 }
 
 // After an arrow key, for someone who can't see the lines.
@@ -956,6 +996,84 @@ void SnipView::showPanel() {
     for (const auto& pane : panes_) {
         pane->layers->placePanel(panel ? std::optional(Point{panel->place.left, panel->place.top}) : std::nullopt);
     }
+}
+
+// These too are only drawn when they come.
+void SnipView::showHelp() {
+    auto help = open_->scene.help();
+    if (help == help_) {
+        return;
+    }
+    if (help) {
+        ui::Painter painter;
+        const Image& picture = painter.paint({help->place.width(), help->place.height()}, *fonts_,
+                                             [&](const ui::Canvas& canvas, ID2D1RenderTarget&) { ui::paint(canvas, *help, colors()); });
+        for (const auto& pane : panes_) {
+            if (!pane->area().intersected(help->place).empty()) {
+                pane->layers->drawHelp(picture);
+                pane->layers->placeHelp(Point{help->place.left, help->place.top});
+            }
+        }
+        panes_.front()->automation->say(ui::spoken(open_->scene.helpKeys()));
+    } else {
+        for (const auto& pane : panes_) {
+            pane->layers->placeHelp(std::nullopt);
+        }
+    }
+    help_ = std::move(help);
+}
+
+void SnipView::offerFolder() {
+    tipAt_.reset();
+    if (!open_ || isInMenu_ || noteUntil_) {
+        return;
+    }
+    open_->scene.offerFolder();
+    if (const auto& tip = open_->scene.tip()) {
+        isTipUsed_ = false;
+        tipSince_ = now();
+        isDirty_ = true;
+        for (const auto& pane : panes_) {
+            pane->layers->fadeTip(motion::view::TipComes.onlyIf(known_.look.animations));
+        }
+        panes_.front()->automation->say(tip->titleWords + L" " + tip->saidWords);
+    }
+}
+
+// Also right after the view is closed, for it goes with that.
+void SnipView::showTip() {
+    if (!tipSince_) {
+        return;
+    }
+    if (!open_ || !open_->scene.tip()) {
+        const Time since = *std::exchange(tipSince_, std::nullopt);
+        tip_.reset();
+        if (open_) {  // or all of it goes anyway
+            for (const auto& pane : panes_) {
+                pane->layers->placeTip(std::nullopt);
+            }
+        }
+        doors_.tipSeen(isTipUsed_ || now() - since >= LongForATip);
+        return;
+    }
+    const SnipScene& scene = open_->scene;
+    const auto part = scene.hoveredPart();
+    Tip tip{.layout = *scene.tip(), .pointed = {.button = part ? std::optional(static_cast<std::size_t>(*part)) : std::nullopt, .pressed = scene.isPartPressed(), .focused = {}}};
+    if (tip == tip_) {
+        return;
+    }
+    const Rect& place = tip.layout.place;
+    ui::Painter painter;
+    const Image& picture = painter.paint({place.width(), place.height()}, *fonts_, [&](const ui::Canvas& canvas, ID2D1RenderTarget&) {
+        ui::paint(canvas, tip.layout, colors(), tip.pointed);
+    });
+    for (const auto& pane : panes_) {
+        if (!pane->area().intersected(place).empty()) {
+            pane->layers->drawTip(picture);
+            pane->layers->placeTip(Point{place.left, place.top});
+        }
+    }
+    tip_ = std::move(tip);
 }
 
 // Only drawn when it comes, so that nothing has to be kept ready for it.

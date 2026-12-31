@@ -31,7 +31,10 @@ ScreenLayers::ScreenLayers(graphics::Device device, HWND window, const Rect& scr
     addAll(outline_, areaEdge_);
     addAll(windowsEdge_, areaEdge_);
     layers_.add(freeform_, areaEdge_);
+    layers_.add(help_);
     layers_.add(panel_);
+    layers_.add(tipFades_);
+    layers_.add(tip_, tipFades_);
     layers_.add(note_);
     layers_.add(light_);
     layers_.add(flash_, light_);
@@ -194,7 +197,7 @@ void ScreenLayers::flash(const Rect& area, int width) {
 }
 
 void ScreenLayers::clearStill() {
-    for (Layer* const layer : {&picture_, &panel_, &note_}) {
+    for (Layer* const layer : {&picture_, &help_, &panel_, &tip_, &note_}) {
         layers_.remove(*layer);
     }
     guide(std::nullopt);

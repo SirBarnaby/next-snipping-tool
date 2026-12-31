@@ -74,7 +74,7 @@ SnipSide::~SnipSide() {
 }
 
 SnipView::Known SnipSide::known() const {
-    return {.settings = app_.settings(), .folder = app_.trayState().chosen, .look = app_.look(), .areaBefore = app_.areaBefore()};
+    return {.settings = app_.settings(), .folder = app_.trayState().chosen, .look = app_.look(), .areaBefore = app_.areaBefore(), .seriesUntil = app_.seriesUntil()};
 }
 
 SnipView::Doors SnipSide::viewDoors() {
@@ -105,6 +105,7 @@ SnipView::Doors SnipSide::viewDoors() {
                         SetCursorPos(to.x, to.y);
                     }
                 },
+            .tipSeen = [this](bool wasLong) { app_.later([this, wasLong] { app_.hintShown(Hint::Folder, wasLong); }); },
             .drawPointer =
                 [](Image& picture, const capture::Pointer& pointer) {
                     recorder::PointerTracker tracker(picture.whole());
@@ -186,6 +187,10 @@ Answer SnipSide::fromApp(std::function<Answer()> find) {
 // On the view's thread, which waits for the menu.
 void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
     using Do = SnipScene::Wish::Do;
+    if (wish.what == Do::ChooseFolder) {
+        askForFolder(owner);
+        return;
+    }
     TrayState state;
     bool isDark = false;
     {
@@ -214,20 +219,22 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
             }
             return;
         case ViewItem::Do::ExplorerFolder: app_.later([this] { doWish({.what = Do::ExplorerFolder}); }); return;
-        case ViewItem::Do::ChooseFolder:
-            // Over the dimmed screen, so that the snip goes on afterwards. This window needs all keys itself.
-            setHearing(false);
-            takeForeground(owner);
-            if (const auto path = pickFolder(owner)) {
-                app_.later([this, folder = folderAt(*path)] { app_.addFolder(folder); });
-            }
-            return;
+        case ViewItem::Do::ChooseFolder: askForFolder(owner); return;
         case ViewItem::Do::Recent:
             view_->close();
             app_.later([this, snip = static_cast<SnipNumber>(item.number)] { app_.bringBack(snip); });
             return;
         case ViewItem::Do::SnipLater: view_->openLater(std::chrono::seconds(item.number)); return;
         default: app_.later([this] { doWish({.what = Do::OpenSettings}); }); return;
+    }
+}
+
+// Over the dimmed screen, so that the snip goes on afterwards. This window needs all keys itself.
+void SnipSide::askForFolder(HWND owner) {
+    setHearing(false);
+    takeForeground(owner);
+    if (const auto path = pickFolder(owner)) {
+        app_.later([this, folder = folderAt(*path)] { app_.addFolder(folder); });
     }
 }
 

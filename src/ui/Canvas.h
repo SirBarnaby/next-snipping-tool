@@ -17,7 +17,7 @@ namespace snip::ui {
 [[nodiscard]] D2D1_RECT_F toF(const Rect& rect) noexcept;
 [[nodiscard]] D2D1_COLOR_F toF(look::Color color) noexcept;
 
-enum class Font { Words, Icons };
+enum class Font { Words, Strong, Icons };
 enum class Align { Left, Center };
 enum class Lines { Break, OneWithDots };  // what happens to words that are too long
 
@@ -49,6 +49,8 @@ public:
     void picture(const Rect& place, ID2D1Bitmap* bitmap) const;
     void words(const Rect& place, std::wstring_view words, int size, look::Color color, Align align = Align::Left,
                Lines lines = Lines::Break) const;
+    void strong(const Rect& place, std::wstring_view words, int size, look::Color color) const;  // a title
+    void beak(const Rect& place, look::Color color) const;  // a triangle that points up
     void icon(const Rect& place, wchar_t icon, int size, look::Color color) const;
 
     // A button that is held down goes back a little, as Windows' own do. All of it that is drawn while this lives

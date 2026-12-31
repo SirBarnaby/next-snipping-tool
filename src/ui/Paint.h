@@ -3,8 +3,10 @@
 #include "theme/AccentLine.h"
 #include "theme/Look.h"
 #include "ui/Canvas.h"
+#include "ui/HelpLayout.h"
 #include "ui/PanelLayout.h"
 #include "ui/PreviewLayout.h"
+#include "ui/TipLayout.h"
 #include "ui/ToolbarLayout.h"
 
 #include <cstddef>
@@ -34,5 +36,8 @@ void paint(const Canvas& canvas, const PreviewLayout& layout, const Colors& colo
 void paint(const Canvas& canvas, const ToolbarLayout& layout, const Colors& colors, const Pointed& pointed = {});
 void paint(const Canvas& canvas, const PanelLayout& layout, const Colors& colors);
 void paint(const Canvas& canvas, const NoteLayout& layout, const Colors& colors);
+void paint(const Canvas& canvas, const HelpLayout& layout, const Colors& colors);
+// Its buttons are pointed at by TipLayout::Part.
+void paint(const Canvas& canvas, const TipLayout& layout, const Colors& colors, const Pointed& pointed = {});
 
 }  // namespace snip::ui

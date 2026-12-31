@@ -74,6 +74,7 @@ struct Tested {
                                              }
                                          },
                                      .movePointer = [this](Point to) { note([&] { moved.push_back(to); }); },
+                                     .tipSeen = [this](bool wasLong) { note([&] { tipsSeen.push_back(wasLong); }); },
                                      .drawPointer =
                                          [](Image& picture, const capture::Pointer& pointer) {
                                              constexpr std::uint32_t Green = 0xFF00FF00;
@@ -178,6 +179,7 @@ struct Tested {
     bool wasOpenThen = false;    // when the last snip came
     std::vector<SnipScene::Wish> wishes;
     std::vector<Point> moved;
+    std::vector<bool> tipsSeen;  // the hint about folders came and went, and how long it was there
     std::function<void()> inMenu;
     std::optional<SnipView> view;
 
@@ -710,6 +712,68 @@ void saysWhyAKeyDidNothing(const graphics::Device& device) {
     CHECK(tested.until(isThere) && tested.until([&] { return !isThere(); }, 5000) && tested.isOpen);
 }
 
+void namesEverythingWithF1(const graphics::Device& device) {
+    Tested tested(device);
+    tested.key(Kind::Snip);
+    tested.showBoth();
+    // Nothing else is white below the toolbar.
+    const auto letters = [&] {
+        const Image screen = tested.print(0);
+        int white = 0;
+        for (int y = 60; y < 300; ++y) {
+            for (int x = 500; x < 1400; ++x) {
+                white += (pixelOf(screen, x, y) & 0xFFFFFF) == 0xFFFFFF ? 1 : 0;
+            }
+        }
+        return white;
+    };
+    CHECK(tested.until([&] { return (pixelOf(tested.print(0), 100, 500) & 0xFFFFFF) != 0; }) && letters() == 0);
+    tested.key(Kind::Help);
+    CHECK(tested.until([&] { return letters() > 300; }));
+    tested.key(Kind::Color);  // which it lists, so it still copies one
+    CHECK(tested.until([&] { return letters() == 0; }) && tested.until([&] { return tested.wishes.size() == 1; }));
+    CHECK(tested.wishes[0].what == Do::CopyColor && tested.isOpen);
+    // It is in the way of nobody.
+    tested.key(Kind::Help);
+    tested.drag({6500, 160}, {6900, 300});
+    CHECK(tested.until([&] { return tested.taken.size() == 1; }) && pixelOf(*tested.taken[0].picture, 100, 50) == colorAt(6600, 210));
+}
+
+void offersAFolderInASeries(const graphics::Device& device) {
+    Tested tested(device);
+    const auto snipSoon = [&] { tested.view->know({.settings = {}, .folder = {}, .look = {}, .seriesUntil = now() + std::chrono::minutes(1)}); };
+    // In its upper right corner nothing is written.
+    const auto isThere = [&] { return (pixelOf(tested.print(0), Left.width() / 2, 64) & 0xFFFFFF) == 0xF2F2F2; };
+    const auto isInTime = [&](DWORD ms) { return tested.until(isThere, ms); };
+    tested.key(Kind::Snip);
+    CHECK(!isInTime(900) && tested.isOpen);  // not for a single snip
+    tested.key(Kind::Close);
+
+    snipSoon();
+    tested.key(Kind::Snip);
+    tested.showBoth();
+    CHECK(tested.until(isThere));
+    const auto names = test::namesIn(tested.view->windows()[0]);
+    CHECK(names.size() == 12 && names[10] == L"Choose a folder" && names[11] == L"Close");
+    CHECK(test::pressIn(tested.view->windows()[0], L"Choose a folder"));
+    CHECK(tested.until([&] { return tested.wishes.size() == 1; }) && tested.wishes[0].what == Do::ChooseFolder);
+    CHECK(tested.until([&] { return !isThere() && tested.tipsSeen == std::vector{true}; }) && tested.isOpen);
+    tested.key(Kind::Close);
+
+    // Whoever knows what to do never sees it.
+    tested.key(Kind::Snip);
+    tested.key(Kind::Unused);
+    CHECK(!isInTime(900));
+    tested.key(Kind::Close);
+    CHECK(tested.tipsSeen.size() == 1);
+    // One that has only just come goes with the view, and wasn't read.
+    tested.key(Kind::Snip);
+    CHECK(tested.until([&] { return test::namesIn(tested.view->windows()[0]).size() == 12; }));
+    tested.key(Kind::Close);
+    CHECK(tested.until([&] { return tested.tipsSeen.size() == 2; }));
+    std::printf("the hint was there for %s\n", tested.tipsSeen.back() ? "long enough to be read" : "a moment");
+}
+
 void comesBackAfterAFault(const graphics::Device& device) {
     Tested tested(device);
     tested.view->know({.settings = {}, .folder = L"Client work", .look = {}});
@@ -816,6 +880,8 @@ int main() {
         staysAboveAfterItsMenu(device);
         hasAnEdgeInHighContrast(device);
         saysWhyAKeyDidNothing(device);
+        namesEverythingWithF1(device);
+        offersAFolderInASeries(device);
         comesBackAfterAFault(device);
         choosesForARecording(device);
         saysHowQuickItIs(device);

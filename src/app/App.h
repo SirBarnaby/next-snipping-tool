@@ -7,6 +7,7 @@
 #include "app/TrayIcon.h"
 #include "clipboard/Board.h"
 #include "core/FileNames.h"
+#include "core/Hints.h"
 #include "core/RecentSnips.h"
 #include "core/Saving.h"
 #include "core/Settings.h"
@@ -17,6 +18,7 @@
 #include "ui/PreviewWindow.h"
 #include "text/Text.h"
 #include "win/Alarm.h"
+#include "win/Clock.h"
 #include "win/WindowsLook.h"
 #include "win/Worker.h"
 
@@ -167,6 +169,15 @@ public:
     // The process of an editor is gone. One that ended by a fault has lost what was changed.
     void editorEnded(std::uint64_t recording, bool crashed, bool wasSnip = false);
 
+    // ---- for someone new
+    // The app has just been installed, so none of its hints was seen yet.
+    void startHintsOver();
+    // Shows the first of them, if it is wanted.
+    [[nodiscard]] bool welcome();
+    void hintShown(Hint hint, bool wasLong);
+    // Whoever begins a snip before then may be offered a folder for all of them.
+    [[nodiscard]] std::optional<Time> seriesUntil() const;
+
     [[nodiscard]] const Saving& saving() const noexcept { return saving_; }
     [[nodiscard]] const Settings& settings() const noexcept { return settings_; }
     [[nodiscard]] const WindowsLook& look() const noexcept { return look_.look(); }
@@ -309,6 +320,7 @@ private:
     void showLook();
     void refreshTray();
     void keepFolders();
+    void changeHints(const std::function<void(Hints&)>& how);  // and what was seen is remembered
     void cleanUpDaily(std::uint64_t now);
     void dropUnneeded();
     [[nodiscard]] bool needsOwnCopy(SnipNumber snip, const Known& known) const;
@@ -332,6 +344,7 @@ private:
     SettingsStore store_;
     Settings settings_;
     FolderSettings folders_;
+    Hints hints_{store_.loadHints()};
     WindowsLookWatch look_;
     EventWatch settingsChange_{store_.watch().changed(), [this] { inbox_.add([this] { readSettingsAgain(); }); }};
     EventWatch lookChange_{look_.changed(), [this] { inbox_.add([this] { readLookAgain(); }); }};

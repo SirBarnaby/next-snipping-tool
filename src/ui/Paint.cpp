@@ -233,4 +233,57 @@ void paint(const Canvas& canvas, const NoteLayout& layout, const Colors& colors)
     paintEdge(canvas, wholeOf(layout.size), layout.fontSize, colors);
 }
 
+void paint(const Canvas& canvas, const HelpLayout& layout, const Colors& colors) {
+    namespace help = look::help;
+    // White on what is dimmed, whatever Windows looks like. In high contrast it has the colors of that, on their own
+    // ground, or some of them couldn't be read there.
+    const look::Palette& palette = colors.palette;
+    const bool isContrast = isHighContrast(palette);
+    canvas.clear({0, 0, 0, 0});
+    canvas.fill(layout.ground, isContrast ? palette.surface : help::Ground);
+    if (isContrast) {
+        canvas.frame(layout.ground, look::contrastEdge(layout.fontSize), palette.edge);
+        std::ranges::for_each(layout.lines, [&](const Rect& line) { canvas.fill(line.grown(look::EdgeWidth), palette.surface); });
+        std::ranges::for_each(layout.words, [&](const HelpLayout::Words& each) { canvas.fill(each.place.grown(look::EdgeWidth), palette.surface); });
+    }
+    std::ranges::for_each(layout.lines, [&](const Rect& line) { canvas.fill(line, isContrast ? palette.text : help::Line); });
+    for (const HelpLayout::Words& each : layout.words) {
+        if (isContrast) {
+            canvas.words(each.place, each.words, layout.fontSize, palette.text);
+        } else {
+            paintOnAnything(canvas, each.place, each.words, layout.fontSize, each.isQuiet ? help::QuietWords : help::Words, help::WordsEdge);
+        }
+    }
+    for (const HelpLayout::Key& each : layout.keys) {
+        canvas.fill(each.place, isContrast ? palette.surface : help::Ground);
+        canvas.frame(each.place, layout.line, isContrast ? palette.text : help::KeyEdge);
+        canvas.words(each.place, each.words, layout.keySize, isContrast ? palette.text : help::Words, Align::Center);
+    }
+}
+
+void paint(const Canvas& canvas, const TipLayout& layout, const Colors& colors, const Pointed& pointed) {
+    using Part = TipLayout::Part;
+    const look::Palette& palette = colors.palette;
+    const bool isContrast = isHighContrast(palette);
+    const int line = isContrast ? look::contrastEdge(layout.fontSize) : layout.line;
+    const look::Color edge = isContrast ? palette.edge : palette.panelEdge;
+    const auto isPointed = [&](Part part) { return pointed.button == static_cast<std::size_t>(part); };
+    canvas.clear({0, 0, 0, 0});
+    canvas.fill(layout.box, palette.menu);
+    canvas.frame(layout.box, line, edge);
+    const Rect beak{layout.beak.x - layout.beakSide, layout.beak.y, layout.beak.x + layout.beakSide, layout.box.top};
+    canvas.beak(beak, edge);
+    canvas.beak(beak.moved(0, line), palette.menu);  // over the line below it, so that both are one
+    canvas.strong(layout.title, layout.titleWords, layout.fontSize, palette.text);
+    canvas.words(layout.words, layout.saidWords, layout.fontSize, palette.text);
+    // This one only gets brighter, as on the preview.
+    canvas.icon(layout.close, look::icon::Close, layout.closeIconSize, isPointed(Part::Close) ? palette.text : palette.quietText);
+    const bool isHeld = isPointed(Part::Button) && pointed.pressed;
+    const Canvas::Held held(canvas, layout.button, isHeld);
+    canvas.fill(layout.button, palette.button);
+    paintEdge(canvas, layout.button, layout.fontSize, colors);
+    paintPointed(canvas, layout.button, static_cast<std::size_t>(Part::Button), 2 * layout.line, colors, pointed);
+    canvas.words(layout.button, layout.buttonWords, layout.fontSize, inkOn(false, isHeld, palette), Align::Center);
+}
+
 }  // namespace snip::ui

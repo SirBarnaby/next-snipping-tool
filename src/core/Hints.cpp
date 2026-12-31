@@ -27,18 +27,18 @@ bool Hints::wants(Hint hint, const Settings& settings) const noexcept {
     return settings.hints && (seen_ & bit(hint)) == 0 && isTrue(hint, settings);
 }
 
-void Hints::shown(Hint hint, bool wasLong) noexcept {
-    if (wasLong || ++glimpses_ >= Glimpses) {
+void Hints::shown(Hint hint, bool wasLong) {
+    if (wasLong || ++glimpses_[hint] >= Glimpses) {
         done(hint);
     }
 }
 
-void Hints::settingsChanged(const Settings& before, const Settings& after) noexcept {
+void Hints::settingsChanged(const Settings& before, const Settings& after) {
     Settings onlyThis = before;
     onlyThis.hints = true;
     if (!before.hints && after == onlyThis) {
         seen_ = bit(Hint::Welcome);
-        glimpses_ = 0;
+        glimpses_.clear();
     }
 }
 

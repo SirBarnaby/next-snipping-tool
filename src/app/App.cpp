@@ -223,6 +223,7 @@ void App::playSound() const {
 SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& where, bool isForbidden, bool isByTouch) {
     const SnipNumber snip = next_++;
     begin(snip);
+    hints_.snipTaken(now());
     const files::Moment taken = files::Moment::now();
     const std::wstring stem = names_.next(FileKind::Snip, taken.wall);
     known_[snip] = {.taken = taken.fileTime, .stem = stem, .place = where, .isByTouch = isByTouch, .picture = picture};
@@ -1569,6 +1570,31 @@ void App::keepFolders() {
     }
     store_.saveFolders(now, folders_);
     folders_ = std::move(now);
+    if (!folders_.other.empty() || std::ranges::any_of(folders_.numbered, [](const std::wstring& path) { return !path.empty(); })) {
+        changeHints([](Hints& hints) { hints.done(Hint::Folder); });  // whoever has one knows about them
+    }
+}
+
+// ---- hints for someone new
+
+void App::changeHints(const std::function<void(Hints&)>& how) {
+    const std::uint32_t before = hints_.seen();
+    how(hints_);
+    if (hints_.seen() != before) {
+        store_.saveHints(hints_.seen());
+    }
+}
+
+void App::startHintsOver() {
+    changeHints([](Hints& hints) { hints.startOver(); });
+}
+
+void App::hintShown(Hint hint, bool wasLong) {
+    changeHints([&](Hints& hints) { hints.shown(hint, wasLong); });
+}
+
+std::optional<Time> App::seriesUntil() const {
+    return hints_.wants(Hint::Folder, settings_) ? hints_.seriesUntil() : std::nullopt;
 }
 
 // ---- settings, Windows' look, and the person coming and going
@@ -1576,11 +1602,11 @@ void App::keepFolders() {
 void App::readSettingsAgain() {
     store_.watch().listenAgain();
     settingsChange_.again();
-    const bool wasInExplorer = settings_.explorerMenu;
-    settings_ = store_.load();
-    if (settings_.explorerMenu != wasInExplorer) {
+    const Settings before = std::exchange(settings_, store_.load());
+    if (settings_.explorerMenu != before.explorerMenu) {
         doors_.showInExplorer(settings_.explorerMenu);
     }
+    changeHints([&](Hints& hints) { hints.settingsChanged(before, settings_); });
     doors_.useShortcuts(settings_);
     const FolderSettings now = store_.loadFolders();
     const bool isOther = now.chosen != folders_.chosen;

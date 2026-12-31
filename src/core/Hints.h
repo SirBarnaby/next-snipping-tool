@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <optional>
 
 namespace snip {
@@ -33,10 +34,10 @@ public:
     [[nodiscard]] bool wants(Hint hint, const Settings& settings) const noexcept;
     void done(Hint hint) noexcept { seen_ |= static_cast<std::uint32_t>(hint); }
     // It was there, but maybe not for long enough. After a few times it is done all the same.
-    void shown(Hint hint, bool wasLong) noexcept;
+    void shown(Hint hint, bool wasLong);
     void startOver() noexcept { seen_ = 0; }  // for someone who has just installed the app
     // Turned on again by hand, all of them show once more. A look that brings back everything doesn't mean that.
-    void settingsChanged(const Settings& before, const Settings& after) noexcept;
+    void settingsChanged(const Settings& before, const Settings& after);
 
     void snipTaken(Time now) noexcept;
     // Whoever starts another snip before then is taking several. Nothing after only a few.
@@ -44,7 +45,7 @@ public:
 
 private:
     std::uint32_t seen_;
-    int glimpses_ = 0;
+    std::map<Hint, int> glimpses_;
     int inARow_ = 0;
     Time lastSnip_{};
 };

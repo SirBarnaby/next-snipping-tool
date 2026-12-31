@@ -41,6 +41,10 @@ public:
     void placeToolbar(std::optional<Point> corner) { place(toolbar_, corner); }
     void drawPanel(const Image& picture) { layers_.drawWhole(panel_, picture, false); }
     void placePanel(std::optional<Point> corner) { place(panel_, corner); }
+    void drawHelp(const Image& picture) { layers_.drawWhole(help_, picture, false); }
+    void placeHelp(std::optional<Point> corner) { place(help_, corner); }
+    void drawTip(const Image& picture) { layers_.drawWhole(tip_, picture, false); }
+    void placeTip(std::optional<Point> corner) { place(tip_, corner); }
     void drawNote(const Image& picture) { layers_.drawWhole(note_, picture, false); }
     void placeNote(std::optional<Point> corner) { place(note_, corner); }
     // Part of a line that is drawn by hand, see-through around it. It replaces what was there and
@@ -58,11 +62,12 @@ public:
     void fadeEdge(const motion::Path& path) { layers_.fade(areaEdge_, path); }  // of the area, and a line by hand
     // From its place, which it must have already.
     void moveToolbar(const motion::Path& way, const motion::Path& opacity);
+    void fadeTip(const motion::Path& path) { layers_.fade(tipFades_, path); }
     // Lights up the area for a moment, with an edge that is `width` pixels wide.
     void flash(const Rect& area, int width);
     [[nodiscard]] Time restsAt() const noexcept { return layers_.restsAt(); }  // when all of it is over
-    // Takes off what never fades, so that all the rest can go by itself: the picture, the guide lines, the panel
-    // and the note.
+    // Takes off what never goes slowly, so that all the rest can go by itself: the picture, the guide lines, the
+    // panel and whatever there is to read.
     void clearStill();
 
     [[nodiscard]] const Rect& screen() const noexcept { return screen_; }
@@ -96,7 +101,10 @@ private:
     std::array<Layer, 8> outline_;  // four sides, and their edges
     std::array<Layer, 8> windowsEdge_;  // as look::windowsEdgeAround() has them
     Layer freeform_;
+    Layer help_;
     Layer panel_;
+    Group tipFades_;
+    Layer tip_;
     Layer note_;
     Group light_;
     Layer flash_;

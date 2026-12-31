@@ -34,7 +34,8 @@ IDWriteTextFormat* Fonts::get(Font font, int size, Align align, Lines lines) {
     if (!format) {
         ComPtr<IDWriteTextFormat> made;
         require(factory_->CreateTextFormat(font == Font::Icons ? look::font::Icons : look::font::Words, nullptr,
-                                           DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                           font == Font::Strong ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                                           DWRITE_FONT_STYLE_NORMAL,
                                            DWRITE_FONT_STRETCH_NORMAL, static_cast<float>(size), L"en-us", &made),
                 "CreateTextFormat");
         if (align == Align::Center) {
@@ -111,6 +112,27 @@ void Canvas::picture(const Rect& place, ID2D1Bitmap* bitmap) const {
 void Canvas::words(const Rect& place, std::wstring_view words, int size, look::Color color, Align align,
                    Lines lines) const {
     write(place, words, fonts_.get(Font::Words, size, align, lines), color);
+}
+
+void Canvas::strong(const Rect& place, std::wstring_view words, int size, look::Color color) const {
+    write(place, words, fonts_.get(Font::Strong, size, Align::Left, Lines::Break), color);
+}
+
+void Canvas::beak(const Rect& place, look::Color color) const {
+    const D2D1_RECT_F edges = toF(place);
+    ComPtr<ID2D1Factory> factory;
+    target_.GetFactory(&factory);
+    ComPtr<ID2D1PathGeometry> path;
+    ComPtr<ID2D1GeometrySink> sink;
+    require(factory->CreatePathGeometry(&path), "a beak");
+    require(path->Open(&sink), "a beak");
+    sink->BeginFigure({edges.left, edges.bottom}, D2D1_FIGURE_BEGIN_FILLED);
+    sink->AddLine({(edges.left + edges.right) / 2, edges.top});
+    sink->AddLine({edges.right, edges.bottom});
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    require(sink->Close(), "a beak");
+    brush_->SetColor(toF(color));
+    target_.FillGeometry(path.Get(), brush_.Get());
 }
 
 void Canvas::icon(const Rect& place, wchar_t icon, int size, look::Color color) const {

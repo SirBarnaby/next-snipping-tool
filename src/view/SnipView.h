@@ -54,6 +54,7 @@ public:
         // `owner`, because nothing may rely on being in front.
         std::function<void(const SnipScene::Wish& wish, HWND owner)> ask;
         std::function<void(Point to)> movePointer;  // after an arrow key
+        std::function<void(bool wasLong)> tipSeen;  // the hint about folders is gone, and was there long enough to be read
         Shot::DrawPointer drawPointer;              // on the thread that reads pictures
     };
     // What the app knows and the view shows.
@@ -63,6 +64,8 @@ public:
         WindowsLook look;
         // The last one of before the app was started. After that the view knows it by itself.
         std::optional<Rect> areaBefore = {};
+        // One that is opened before then is one of several snips, and may offer a folder for them.
+        std::optional<Time> seriesUntil = {};
 
         friend bool operator==(const Known&, const Known&) = default;
     };
@@ -157,6 +160,9 @@ private:
     void showArea();
     void showToolbar();
     void showPanel();
+    void showHelp();
+    void offerFolder();
+    void showTip();
     void showNote(std::wstring words);
     void dropNote();
     void showLine();
@@ -207,6 +213,17 @@ private:
     Time panelDrawn_{};
     std::optional<Time> panelDue_;
     std::optional<Time> noteUntil_;
+    std::optional<ui::HelpLayout> help_;
+    std::optional<Time> tipAt_;     // it is about to be offered
+    std::optional<Time> tipSince_;  // it is there
+    bool isTipUsed_ = false;        // one of its buttons was pressed
+    struct Tip {
+        ui::TipLayout layout;
+        ui::Pointed pointed;
+
+        friend bool operator==(const Tip&, const Tip&) = default;
+    };
+    std::optional<Tip> tip_;
     std::optional<std::size_t> saidFocus_;
     std::optional<SnipKind> saidKind_;
     bool saidRecording_ = false;

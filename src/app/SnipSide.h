@@ -42,6 +42,7 @@ private:
     [[nodiscard]] view::SnipView::Doors viewDoors();
     [[nodiscard]] view::SnipView::Known known() const;
     void ask(const view::SnipScene::Wish& wish, HWND owner);
+    void askForFolder(HWND owner);
     void setHearing(bool isHearing);  // whether the keys are for the view
     template <typename Answer>
     [[nodiscard]] Answer fromApp(std::function<Answer()> find);
