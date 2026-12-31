@@ -322,6 +322,120 @@ void writesOverOnlyTheSameFile(const test::OwnFolder& test) {
     CHECK(waiting == 1);
 }
 
+// Says which format and which shade, in place of a real file.
+std::vector<std::byte> packed(const Image& picture, PictureFormat format) {
+    return {static_cast<std::byte>(format), picture.pixels()[0]};
+}
+bool isPacked(const std::wstring& file, PictureFormat format, std::uint8_t shade) {
+    return readWhole(file) == std::vector{static_cast<std::byte>(format), std::byte{shade}};
+}
+
+void keepsTheFormatThatWasChosen(const test::OwnFolder& test) {
+    const fs::path own = test / L"own formats";
+    const fs::path work = test / L"formats";
+    const fs::path other = test / L"other formats";
+    const fs::path missing = test / L"no such folder";
+    fs::create_directories(work);
+    fs::create_directories(other);
+    const auto finished = [&](std::uint8_t shade) {
+        const std::wstring path = (test / L"drawn.png").wstring();
+        CHECK(writeNew(path, toPng(*picture(shade))) == ERROR_SUCCESS);
+        return path;
+    };
+    const std::wstring there = (work / L"mine.jpg").wstring();
+    {
+        Report report;
+        SnipFiles files(own.wstring(), report.events(), writeNew, {}, packed);
+        const auto settle = [&] {
+            files.settle(10s);
+            const std::scoped_lock lock(report.mutex);
+            return std::pair(report.saved[1], report.failed);
+        };
+        files.add(1, picture(1), L"one", Moment::now(), std::nullopt);
+        (void)settle();
+        files.saveOwnAs(1, 0, report.kept[1], there);
+        const Saved jpg = settle().first;
+        CHECK(jpg.place == there && isPacked(there, PictureFormat::Jpg, 1) && isWholePng(own / L"one.png"));
+        CHECK((namesIn(own) == std::vector<std::wstring>{L"one.png"}));  // and no note
+
+        // Drawn on and saved once more
+        files.saveAgain(1, 0, finished(2), jpg, Moment::now());
+        const Saved drawn = settle().first;
+        CHECK(drawn.place == there && isPacked(there, PictureFormat::Jpg, 2) && namesIn(work).size() == 1);
+        CHECK(isWholePng(report.kept[1]));
+
+        files.move(1, folderAt(other));
+        CHECK(settle().first.place == (other / L"mine.jpg").wstring() && isPacked((other / L"mine.jpg").wstring(), PictureFormat::Jpg, 2));
+        CHECK(namesIn(work).empty());
+
+        // Over a file that is there, which Windows' window has asked about
+        CHECK(writeNew((work / L"theirs.gif").wstring(), std::as_bytes(std::span("theirs"))) == ERROR_SUCCESS);
+        files.saveOwnAs(1, 0, report.kept[1], (work / L"theirs.gif").wstring());
+        CHECK(settle().first.place == (work / L"theirs.gif").wstring() && isPacked((work / L"theirs.gif").wstring(), PictureFormat::Gif, 2));
+        CHECK(namesIn(other).size() == 1);  // the earlier file stays
+
+        // An editor has made a newer one only for the clipboard, and that is what shows.
+        files.addCopy(1, 0, finished(3), L"one", Moment::now());
+        (void)settle();
+        files.saveOwnAs(1, 0, report.kept[1], (work / L"newer.JPEG").wstring());
+        CHECK(settle().first.place == (work / L"newer.JPEG").wstring() && isPacked((work / L"newer.JPEG").wstring(), PictureFormat::Jpg, 3));
+
+        files.saveOwnAs(1, 0, report.kept[1], (missing / L"late.gif").wstring());
+        const auto failed = settle().second;
+        CHECK(failed.contains(1) && failed.at(1) == SaveFailure::FolderGone);
+        CHECK(files.finish(10s));
+    }
+    {
+        Report report;
+        SnipFiles files(own.wstring(), report.events(), writeNew, {}, packed);  // as after a restart
+        CHECK(files.leftFromBefore().size() == 1 && files.leftFromBefore()[0].stem == L"late");
+        fs::create_directories(missing);
+        files.save({.snip = 1, .folder = folderAt(missing)});
+        CHECK(files.finish(10s));
+        CHECK(report.saved[1].place == (missing / L"late.gif").wstring() && isPacked(report.saved[1].place, PictureFormat::Gif, 3));
+    }
+    {
+        // Ours is gone, and it is brought back from the person's own file. The clipboard needs a PNG.
+        Report report;
+        std::vector<std::byte> made;  // the same picture again would be a worse JPG each time
+        SnipFiles files(own.wstring(), report.events(), writeNew, {}, [&made](const Image& shown, PictureFormat) {
+            made = made.empty() ? toPng(shown) : std::vector{std::byte{0}};
+            return made;
+        });
+        files.add(1, picture(6), L"six", Moment::now(), std::nullopt);
+        files.settle(10s);
+        files.saveOwnAs(1, 0, report.kept[1], (work / L"six.jpg").wstring());
+        files.dropOwn(1, {report.kept[1]});
+        files.settle(10s);
+        CHECK(!fs::exists(report.kept[1]) && fs::exists(work / L"six.jpg"));
+        files.keepCopy(1, 0, report.saved[1]);
+        files.settle(10s);
+        CHECK(report.kept[1].ends_with(L"six.png") && isWholePng(report.kept[1]));
+        files.move(1, folderAt(other));
+        CHECK(files.finish(10s));
+        CHECK(report.saved[1].place == (other / L"six.jpg").wstring() && !fs::exists(work / L"six.jpg"));
+        CHECK(isWholePng(other / L"six.jpg"));  // the very same bytes
+    }
+    {
+        // One that can't be packed is no reason to lose anything.
+        Report report;
+        SnipFiles files(own.wstring(), report.events());
+        files.add(9, picture(5), L"nine", Moment::now(), std::nullopt);
+        files.settle(10s);
+        files.saveOwnAs(9, 0, report.kept[9], (work / L"nine.jpg").wstring());
+        files.settle(10s);
+        CHECK(report.failed.contains(9) && !fs::exists(work / L"nine.jpg") && fs::exists(own / L"nine.png.waiting"));
+        // Our own copy of a recording is a GIF already.
+        const std::wstring gif = (test / L"made.gif").wstring();
+        CHECK(writeNew(gif, std::as_bytes(std::span("GIF"))) == ERROR_SUCCESS);
+        files.addFile(8, 80, gif, L"eight", Moment::now(), std::nullopt);
+        files.settle(10s);
+        files.saveOwnAs(8, 80, report.kept[8], (work / L"eight.gif").wstring());
+        CHECK(files.finish(10s));
+        CHECK(sizeOf((work / L"eight.gif").wstring()) == 4 && report.saved[8].place.ends_with(L"eight.gif"));
+    }
+}
+
 // The editor could read only the start of a GIF that breaks off. What was made of that is never in its place.
 void keepsTheWholeOneBesideAPart(const test::OwnFolder& test) {
     const fs::path own = test / L"own part";
@@ -396,6 +510,48 @@ void keepsTheWholeOneBesideAPart(const test::OwnFolder& test) {
         files->save({.snip = part, .folder = folderAt(late)});
         files->settle(10s);
         CHECK(waiting() == 0 && hasBoth(late, "whole", "part, changed"));
+    }
+}
+
+// The person agrees to write over a file of theirs, and then it doesn't work.
+void leavesTheirsAloneAfterAFailure(const test::OwnFolder& test) {
+    const std::wstring own = (test / L"own theirs").wstring();
+    const fs::path work = test / L"theirs";
+    const fs::path full = test / L"full disk";
+    for (const fs::path& each : {work, full, test / L"new home"}) {
+        fs::create_directories(each);
+    }
+    const std::wstring theirs = (full / L"theirs.jpg").wstring();
+    CHECK(writeNew(theirs, std::as_bytes(std::span("theirs"))) == ERROR_SUCCESS);
+    const auto drawn = [&](std::uint8_t shade) {
+        const std::wstring path = (test / L"drawn.png").wstring();
+        CHECK(writeNew(path, toPng(*picture(shade))) == ERROR_SUCCESS);
+        return path;
+    };
+    Report report;
+    SnipFiles files(
+        own, report.events(),
+        [&](const std::wstring& path, std::span<const std::byte> bytes) {
+            return path.starts_with(full.wstring()) ? static_cast<DWORD>(ERROR_DISK_FULL) : writeNew(path, bytes);
+        },
+        {}, packed);
+    for (const SnipNumber snip : {1, 2}) {
+        const std::wstring name = L"snip " + std::to_wstring(snip);
+        files.add(snip, picture(1), name, Moment::now(), folderAt(work));
+        files.settle(10s);
+        const Saved before = report.saved[snip];
+        snip == 1 ? files.saveAs(snip, 0, drawn(2), theirs, Moment::now()) : files.saveOwnAs(snip, 0, report.kept[snip], theirs);
+        files.settle(10s);
+        CHECK(report.failed.contains(snip) && readWhole(theirs)->size() == sizeof "theirs");
+        // What is saved after that goes where the snip really is.
+        files.saveAgain(snip, 0, drawn(3), before, Moment::now());
+        files.settle(10s);
+        CHECK(report.saved[snip].place == before.place && isWholePng(before.place));
+        snip == 1 ? files.saveAs(snip, 0, drawn(4), theirs, Moment::now()) : files.saveOwnAs(snip, 0, report.kept[snip], theirs);
+        files.move(snip, folderAt(test / L"new home"));
+        files.settle(10s);
+        CHECK(fs::path(report.saved[snip].place).parent_path() == test / L"new home" && !fs::exists(before.place));
+        CHECK(fs::exists(theirs) && readWhole(theirs)->size() == sizeof "theirs");
     }
 }
 
@@ -512,17 +668,20 @@ void cleansUp(const test::OwnFolder& test) {
     files.add(2, picture(2), L"on the clipboard", old, std::nullopt);
     files.add(3, picture(3), L"waits", old, folderAt(test / L"not there"));
     files.add(4, picture(4), L"new", Moment::now(), std::nullopt);
+    // Somebody has opened a copy of ours and saved another picture beside it.
+    CHECK(writeNew((own / L"theirs.jpg").wstring(), toPng(*picture(9))) == ERROR_SUCCESS);
+    fs::last_write_time(own / L"theirs.jpg", fs::file_time_type::clock::now() - 25h);
     files.cleanUp(false, {(own / L"on the clipboard.png").wstring()});
     files.add(5, picture(5), L"after", old, std::nullopt);
     CHECK(files.finish(10s));
-    CHECK((namesIn(own) == std::vector<std::wstring>{L"after.png", L"new.png", L"on the clipboard.png", L"waits.png",
-                                                     L"waits.png.waiting"}));
+    CHECK((namesIn(own) == std::vector<std::wstring>{L"after.png", L"new.png", L"on the clipboard.png", L"theirs.jpg",
+                                                     L"waits.png", L"waits.png.waiting"}));
 
     // Everything goes that isn't needed, but not what has only just come.
     SnipFiles again(own.wstring(), report.events());
     again.cleanUp(true, {});
     CHECK(again.finish(10s));
-    CHECK((namesIn(own) == std::vector<std::wstring>{L"new.png", L"waits.png", L"waits.png.waiting"}));
+    CHECK((namesIn(own) == std::vector<std::wstring>{L"new.png", L"theirs.jpg", L"waits.png", L"waits.png.waiting"}));
 }
 
 void remembersTheRecentOnes(const test::OwnFolder& test) {
@@ -851,6 +1010,8 @@ int wmain(int argc, wchar_t** argv) {
     survivesAFullDisk(test);
     writesOverOnlyTheSameFile(test);
     keepsTheWholeOneBesideAPart(test);
+    keepsTheFormatThatWasChosen(test);
+    leavesTheirsAloneAfterAFailure(test);
     movesAndCopies(test);
     putsAQuickChangeOverTheFirst(test);
     copiesLeaveTheRestAlone(test);

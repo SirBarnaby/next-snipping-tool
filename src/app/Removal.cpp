@@ -1,5 +1,6 @@
 #include "app/Removal.h"
 
+#include "app/PictureFormats.h"
 #include "app/Shell.h"
 #include "controls/WindowClass.h"
 #include "core/FileNames.h"
@@ -116,7 +117,7 @@ bool saveWhatWaits(const Setup& setup, const std::optional<Folder>& folder) {
                             .saved = [](auto&&...) {},
                             .failed = [&](auto&&...) { isAllSaved = false; },
                             .refused = [&](auto&&...) { isAllSaved = false; }},
-                           files::writeNew, setup.places.usualFolder.path);
+                           files::writeNew, setup.places.usualFolder.path, packAs);
     for (const Left& left : files.leftFromBefore()) {
         files.save({.snip = left.snip, .folder = folder.value_or(left.folder)});
     }

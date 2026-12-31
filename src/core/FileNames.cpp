@@ -30,6 +30,37 @@ std::wstring nextName(const std::wstring& stem) {
     return stem + L"_2";
 }
 
+std::wstring endingOf(const std::wstring& path) {
+    const std::size_t dot = path.rfind(L'.');
+    const std::size_t line = path.rfind(L'\\');
+    return dot == std::wstring::npos || (line != std::wstring::npos && dot < line) ? std::wstring{} : path.substr(dot);
+}
+
+std::wstring stemOf(const std::wstring& path) {
+    const std::size_t start = path.rfind(L'\\') + 1;  // 0 if there is none
+    return path.substr(start, path.size() - endingOf(path).size() - start);
+}
+
+std::optional<PictureFormat> formatOf(std::wstring_view path) {
+    std::wstring ending = endingOf(std::wstring(path));
+    std::ranges::transform(ending, ending.begin(), [](wchar_t letter) { return letter >= L'A' && letter <= L'Z' ? static_cast<wchar_t>(letter + (L'a' - L'A')) : letter; });
+    if (ending == L".png") {
+        return PictureFormat::Png;
+    }
+    if (ending == L".jpg" || ending == L".jpeg") {
+        return PictureFormat::Jpg;
+    }
+    return ending == L".gif" ? std::optional(PictureFormat::Gif) : std::nullopt;
+}
+
+std::wstring usualEnding(PictureFormat format) {
+    switch (format) {
+        case PictureFormat::Jpg: return L".jpg";
+        case PictureFormat::Gif: return L".gif";
+        default: return L".png";
+    }
+}
+
 std::wstring folderOf(const std::wstring& path) {
     const std::size_t end = path.rfind(L'\\');
     const bool isDrive = end == 2 && path[1] == L':';

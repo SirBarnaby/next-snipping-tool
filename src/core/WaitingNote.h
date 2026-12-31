@@ -19,6 +19,7 @@ struct WaitingNote {
     // The recorder's own number for a GIF, or 0. It stands here and not in the file's name,
     // because the name is what people see when they paste the file.
     std::uint64_t recording = 0;
+    std::wstring ending = {};  // of its file, such as ".jpg", if that isn't the one of our own copy
 
     friend bool operator==(const WaitingNote&, const WaitingNote&) = default;
 };

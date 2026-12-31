@@ -75,6 +75,7 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 - Everything happens on the main thread. What other threads report comes through `Inbox`, in order.
 - Whatever opens something, such as a folder picker or another process, is a door that is handed in. So tests go through whole journeys without anything appearing.
+- `files::SnipFiles` keeps our own copy of a snip as a PNG, whatever its file in the person's folder is. The ending of that file says its format, and `app::packAs()` makes the bytes. Whoever calls `choosePlace()` with `Offers::AllFormats` has to be able to write all of them.
 - Each version of a snip or GIF says what it is: as it was taken, a new one to save, or one only for the clipboard. The last kind never changes where the snip is saved or waits to be.
 - `ui/PreviewLayout` has the card twice: at rest and open. The window goes from one to the other when the pointer comes and goes. While that fades, everything lies where it does in the open one, so a button works before it is all there. `hold()` keeps it open for a menu, and Narrator always hears of everything. Windows says nothing when a finger or a pen goes, and leaves the pointer where they were, so the card then looks for itself (`win/PointerOn.h`). It is placed where the open one has room, so it only grows upward.
 - `app/Sounds` plays the notification sound that is set in Windows. No sound file belongs in this repository.

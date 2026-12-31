@@ -35,6 +35,13 @@ void knowsTheFolderOfAFile() {
     CHECK(folderOf(L"\\\\server\\share\\a.png") == L"\\\\server\\share" && folderOf(L"a.png").empty());
 }
 
+void knowsTheEndingOfAFile() {
+    CHECK(endingOf(L"D:\\a.b\\one.two.PNG") == L".PNG" && stemOf(L"D:\\a.b\\one.two.PNG") == L"one.two");
+    CHECK(endingOf(L"D:\\a.b\\one").empty() && stemOf(L"D:\\a.b\\one") == L"one" && endingOf(L"").empty() && stemOf(L"one.gif") == L"one");
+    CHECK(formatOf(L"D:\\one.PNG") == PictureFormat::Png && formatOf(L"one.jpeg") == PictureFormat::Jpg && formatOf(L"one.Jpg") == PictureFormat::Jpg);
+    CHECK(formatOf(L"one.gif") == PictureFormat::Gif && !formatOf(L"one.png.waiting") && !formatOf(L"png") && !formatOf(L"D:\\one.gif\\two"));
+}
+
 void notesComeBack() {
     const WaitingNote note{.folder = {.path = std::wstring(L"D:\\") + wchar_t{0x00D5} + L"ue", .name = L"R&D"},
                            .stem = L"Screenshot 2026-12-22 211529_2",
@@ -42,11 +49,16 @@ void notesComeBack() {
                            .recording = 7};
     const auto back = readNote(write(note));
     CHECK(back == note && back->folder.name == note.folder.name);
-    const std::wstring whole = write(note);
-    for (std::size_t length = 0; length < whole.size(); ++length) {
-        CHECK(!readNote(whole.substr(0, length)));  // cut off anywhere
+    WaitingNote asJpg = note;
+    asJpg.ending = L".jpg";
+    CHECK(readNote(write(asJpg)) == asJpg);
+    CHECK(write(note).starts_with(L"to be saved, 2\n"));  // an earlier version of the app knows only these
+    for (const std::wstring& whole : {write(note), write(asJpg)}) {
+        for (std::size_t length = 0; length < whole.size(); ++length) {
+            CHECK(!readNote(whole.substr(0, length)));  // cut off anywhere
+        }
+        CHECK(!readNote(whole + L"\nmore"));
     }
-    CHECK(!readNote(whole + L"\nmore"));
     CHECK(!readNote(std::wstring(200, L'\0')));
 }
 
@@ -86,6 +98,7 @@ void theRecentOnesComeBack() {
 int main() {
     namesKeepTheirOrder();
     knowsTheFolderOfAFile();
+    knowsTheEndingOfAFile();
     notesComeBack();
     theRecentOnesComeBack();
     return snip::test::checkResult();

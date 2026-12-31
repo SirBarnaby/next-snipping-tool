@@ -378,6 +378,7 @@ SNIP_TEXT(EscKey, L"Esc")
 SNIP_TEXT(TabKey, L"Tab")
 // The kinds of files in Windows' own window for saving
 SNIP_TEXT(PngPicture, L"PNG picture")
+SNIP_TEXT(JpgPicture, L"JPG picture")
 SNIP_TEXT(GifPicture, L"GIF")
 SNIP_TEXT(SaveSnipQuestion, L"Do you want to save changes to this snip?")
 SNIP_TEXT(DontSave, L"Don't save")

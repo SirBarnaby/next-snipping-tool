@@ -266,8 +266,8 @@ private:
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     // Whether an editor of ours can have put it there. It is moved away, so nothing else may be named.
     [[nodiscard]] bool isFromEditor(const std::wstring& file, bool isSnip) const;
-    // Whether it can be saved there: nowhere, or a whole path to a file of the same kind.
-    [[nodiscard]] static bool isPlaceFor(const std::wstring& target, const std::wstring& file);
+    // Whether it can be saved there: nowhere, or a whole path to a file of the same kind. A snip can be any picture.
+    [[nodiscard]] static bool isPlaceFor(const std::wstring& target, const std::wstring& file, bool isSnip);
     void saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited);
     void showUnchanged(SnipNumber snip, Known& known);  // of a GIF, everywhere that it shows
     void copyFromEditor(const link::Message& message, HWND from);
