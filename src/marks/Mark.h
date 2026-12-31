@@ -150,6 +150,8 @@ struct Spot {
 // The number in it is black or white, whatever can be read better there, and gets smaller with three digits.
 [[nodiscard]] std::uint32_t numberColor(const Style& style) noexcept;
 [[nodiscard]] int numberFont(const Step& step, const Style& style) noexcept;
+// Digits lie lower than the middle of their line, by this much of their size.
+constexpr float DigitsBelowMiddle = 0.064f;
 // How round the corners of that place can be.
 [[nodiscard]] float roundness(const Style& style, const Rect& place) noexcept;
 // How much what words stand on is wider than they are, on both sides.

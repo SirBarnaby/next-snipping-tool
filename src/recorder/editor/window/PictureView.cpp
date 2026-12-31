@@ -118,7 +118,9 @@ PictureView::PictureView(const xaml::FrameworkElement& window, EditorModel& mode
       hiding_(part<xaml::Controls::Canvas>(window, L"Hiding")),
       brush_{part<xaml::Shapes::Ellipse>(window, L"BrushEdge"), part<xaml::Shapes::Ellipse>(window, L"BrushOuterEdge")},
       layer_(part<xaml::Controls::Canvas>(window, L"Marks"),
-             {.changed = [this] { doors_.typed(); }, .ended = [this] { doors_.later([this] { endWriting(); focus(); }); }}),
+             {.changed = [this] { doors_.typed(); },
+              .ended = [this] { doors_.later([this] { endWriting(); focus(); }); },
+              .left = [this] { whole_.Focus(xaml::FocusState::Pointer); }}),
       cropFrame_(part<xaml::Controls::Canvas>(window, L"CropFrame")),
       maker_(PicturesKept, [this, later = doors_.later] { later([this] { showLatest(); }); }) {
     whole_ = putIntoControl(part<xaml::Controls::Border>(window, L"PicturePlace"));

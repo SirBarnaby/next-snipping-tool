@@ -27,6 +27,7 @@ public:
     struct Doors {
         std::function<void()> changed;  // the words that are being written
         std::function<void()> ended;    // somebody has pressed Esc there
+        std::function<void()> left;     // they are about to go, and the keys were for them
     };
 
     MarkLayer(const controls::xaml::Controls::Canvas& canvas, Doors doors);

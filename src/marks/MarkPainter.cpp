@@ -293,9 +293,7 @@ void MarkPainter::draw(const Step& step, const Style& style) {
     const std::wstring number = std::to_wstring(step.number);
     const int font = numberFont(step, style);
     const ui::Size size = fonts_.measure(number, font, 10'000);
-    // Digits lie lower than the middle of their line, by this much of their size.
-    constexpr float Lower = 0.064f;
-    const float top = middle.y - static_cast<float>(size.height) / 2 - Lower * static_cast<float>(font);
+    const float top = middle.y - static_cast<float>(size.height) / 2 - DigitsBelowMiddle * static_cast<float>(font);
     const D2D1_RECT_F room{middle.x - 2 * reach, top, middle.x + 2 * reach, top + static_cast<float>(size.height)};
     context_->DrawText(number.data(), static_cast<UINT32>(number.size()), fonts_.get(ui::Font::Words, font, ui::Align::Center, ui::Lines::OneWithDots),
                        room, brush(numberColor(style)).Get());

@@ -124,7 +124,9 @@ void showStep(const xaml::Controls::Grid& all, const Step& step, const Style& st
     all.Children().GetAt(0).as<xaml::Shapes::Ellipse>().Fill(brush(style.color));
     const auto number = all.Children().GetAt(1).as<xaml::Controls::TextBlock>();
     number.Text(std::to_wstring(step.number));
-    number.FontSize(numberFont(step, style));
+    const int font = numberFont(step, style);
+    number.FontSize(font);
+    number.Margin({0, 0, 0, 2.0 * DigitsBelowMiddle * font});
     number.Foreground(brush(numberColor(style)));
 }
 
@@ -286,6 +288,10 @@ void MarkLayer::showChosen(const Marks& marks) {
 void MarkLayer::write(const Mark* words) {
     if (!words) {
         if (writing_) {
+            // Otherwise Windows gives the keys to whatever comes first in the window.
+            if (writing_.FocusState() != xaml::FocusState::Unfocused) {
+                doors_.left();
+            }
             if (std::uint32_t place = 0; marks_.Children().IndexOf(ground_, place)) {
                 marks_.Children().RemoveAt(place);
             }
