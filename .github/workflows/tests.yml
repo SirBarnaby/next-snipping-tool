@@ -77,10 +77,6 @@ on:
       drawn:
         description: Which others
         default: "E759 E7C2"
-      output:
-        description: Only say what Windows says about turned screens
-        type: boolean
-        default: false
       gif:
         description: Also the journey of GIFs
         type: boolean
@@ -203,7 +199,7 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
   undo:
-    if: inputs.film == '' && inputs.moving == '' && inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && inputs.crash == '' && inputs.recording == '' && inputs.glyphs == '' && !inputs.desktops && inputs.trace == ''
+    if: inputs.film == '' && inputs.moving == '' && inputs.ref == '' && inputs.journeys == '' && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && inputs.crash == '' && inputs.recording == '' && inputs.glyphs == '' && !inputs.desktops && inputs.trace == ''
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -317,32 +313,6 @@ jobs:
         run: |
           build\probes\Release\ScreensJourney.exe screens build\Release\Snipping.exe
           exit $LASTEXITCODE
-
-  output:
-    if: inputs.output
-    runs-on: windows-2022
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        turn: [0, 90, 180, 270]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Add a second screen
-        timeout-minutes: 10
-        run: |
-          git show c3b817c43504fcfbb5beb6e107b2eb9e792235c3:probes/screens/Add-Screen.ps1 > Add-Turned.ps1
-          copy Add-Turned.ps1 probes\screens\Add-Screen.ps1
-          .\probes\screens\Add-Screen.ps1 -Side right -Percent 100 -Turn ${{ matrix.turn }}
-      - name: What Windows says
-        timeout-minutes: 5
-        shell: cmd
-        run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-          cl /nologo /std:c++20 /EHsc /DUNICODE probes\TurnedOutput.cpp /link d2d1.lib d3d11.lib dxgi.lib user32.lib gdi32.lib
-          TurnedOutput.exe
 
   speed:
     if: inputs.speed != ''
