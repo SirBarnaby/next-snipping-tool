@@ -4,7 +4,9 @@
 #include "core/Rect.h"
 #include "core/Settings.h"
 #include "core/SnipKeys.h"
+#include "ui/HelpLayout.h"
 #include "ui/PanelLayout.h"
+#include "ui/TipLayout.h"
 #include "ui/ToolbarLayout.h"
 
 #include <array>
@@ -51,6 +53,7 @@ public:
             CopyColor,    // `number` is the color, as look::rgb() takes it
             SayNoLastArea,
             OpenSettings,
+            ChooseFolder,  // with the button on the hint about them
         };
         Do what{};
         int number = 0;
@@ -62,7 +65,7 @@ public:
     explicit SnipScene(Facts facts);
 
     // ---- what happens
-    void moveTo(Point at) { choosing_.moveTo(at); }
+    void moveTo(Point at);
     void press();
     [[nodiscard]] std::optional<Wish> release();
     [[nodiscard]] std::optional<Wish> pressRight();
@@ -73,6 +76,11 @@ public:
         return button < toolbar_.buttons.size() ? choose(button) : std::nullopt;
     }
     void setFolder(std::optional<std::wstring> name);
+    // The hint about folders, below their button. It goes with the next key or press, and a drag that begins on it
+    // is one like any other. Does nothing if that button isn't there, or if something else is going on.
+    void offerFolder();
+    // On the hint, as if it had been clicked.
+    [[nodiscard]] std::optional<Wish> pressTip(ui::TipLayout::Part part);
 
     // ---- what comes of it
     [[nodiscard]] Choosing::State state() const noexcept { return choosing_.state(); }
@@ -91,7 +99,7 @@ public:
     // Our own cross goes with the guide lines, on which Windows' own is hard to see.
     enum class Pointer { Arrow, WindowsCross, OwnCross };
     [[nodiscard]] Pointer pointerShape() const noexcept {
-        return isOnToolbar() ? Pointer::Arrow : facts_.settings.guideLines ? Pointer::OwnCross : Pointer::WindowsCross;
+        return isOnToolbar() || isOnTip() ? Pointer::Arrow : facts_.settings.guideLines ? Pointer::OwnCross : Pointer::WindowsCross;
     }
 
     // It is out of the way while an area is drawn.
@@ -109,6 +117,13 @@ public:
     };
     [[nodiscard]] Note note(std::wstring words) const;
 
+    // What F1 has brought up, until the next key or press.
+    [[nodiscard]] std::optional<ui::HelpLayout> help() const;
+    [[nodiscard]] std::vector<ui::KeyMeaning> helpKeys() const;  // those without a button
+    [[nodiscard]] const std::optional<ui::TipLayout>& tip() const noexcept { return tip_; }
+    [[nodiscard]] std::optional<ui::TipLayout::Part> hoveredPart() const noexcept { return tip_ ? tip_->partAt(pointer()) : std::nullopt; }
+    [[nodiscard]] bool isPartPressed() const noexcept { return pressedPart_ && pressedPart_ == hoveredPart(); }
+
     struct Panel {
         Rect place;
         ui::PanelLayout layout;
@@ -123,12 +138,15 @@ public:
     [[nodiscard]] std::optional<Wish> copyColor(const ColorsAround& colorsAround);
 
 private:
+    // Whether the panel says which color it is.
+    [[nodiscard]] bool hasColor() const noexcept { return facts_.settings.panelColor && !facts_.settings.panelMinimal; }
     // Whether what lies there is seen as it is, and is rather light.
     [[nodiscard]] bool isBright(const Rect& place, const ColorsAround& colorsAround) const;
     [[nodiscard]] const Screen& screenAt(Point at) const noexcept;
     void layOutToolbar();
     [[nodiscard]] Point belowEdge(Point at) const noexcept;
     [[nodiscard]] bool isOnToolbar() const noexcept;
+    [[nodiscard]] bool isOnTip() const noexcept { return tip_ && tip_->isOnBox(pointer()); }
     [[nodiscard]] std::optional<Wish> choose(std::size_t button);
     [[nodiscard]] std::optional<Wish> actInToolbar(KeyAction::Kind action);
     void moveFocus(int by) noexcept;
@@ -140,6 +158,10 @@ private:
     std::optional<Point> pressedAt_;
     std::optional<std::size_t> pressed_;
     std::optional<std::size_t> focused_;  // the keys are for the toolbar as long as there is one
+    bool showsHelp_ = false;
+    std::optional<ui::TipLayout> tip_;
+    std::optional<Point> pressedOnTip_;  // where, until it is let go or becomes a drag
+    std::optional<ui::TipLayout::Part> pressedPart_;
 };
 
 }  // namespace snip::view

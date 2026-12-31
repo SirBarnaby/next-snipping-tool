@@ -22,6 +22,20 @@ SNIP_TEXT(NoFolderOpen, L"No folder is open in File Explorer.")
 SNIP_TEXT(NoFolderWithNumber, L"No folder has the number {0}.")
 SNIP_TEXT(NoLastArea, L"There's no last area yet.")
 
+// After F1 while an area is chosen, below the toolbar's folder button and in a list of keys
+SNIP_TEXT(FolderHelp, L"Where snips go")
+SNIP_TEXT(FolderHelpMore, L"Clipboard only, or a folder")
+SNIP_TEXT(AgainHelp, L"Take the last area again")
+SNIP_TEXT(ColorHelp, L"Copy the color")
+SNIP_TEXT(NumberKeys, L"1 to 9")
+SNIP_TEXT(NumberHelp, L"Save to a folder")
+SNIP_TEXT(ExplorerHelp, L"Save to the folder open in File Explorer")
+SNIP_TEXT(KeyAndMeaning, L"{0}: {1}")  // the same for Narrator
+
+// Hints for someone new. Each shows once
+SNIP_TEXT(SeveralTitle, L"Taking several?")
+SNIP_TEXT(SeveralHint, L"Choose a folder, and every snip is saved there until you stop.")
+
 // Panel
 SNIP_TEXT(PanelPosition, L"Position")
 SNIP_TEXT(PanelSize, L"Size")

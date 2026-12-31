@@ -247,6 +247,130 @@ void showsOnlyTwoLinesIfAsked() {
     CHECK(!scene.panel(White));  // Tab, as with the full one
 }
 
+void namesEverythingWithF1() {
+    SnipScene scene(factsFor());
+    CHECK(!scene.help());
+    CHECK(!scene.act({.kind = Kind::Help}) && scene.help());
+    scene.moveTo({300, 700});
+    CHECK(scene.help() && scene.guides());  // while someone looks for what they need
+    (void)scene.act({.kind = Kind::Help});
+    CHECK(!scene.help());
+
+    // Whatever comes next takes it away, and does what it always does.
+    (void)scene.act({.kind = Kind::Help});
+    CHECK(scene.act({.kind = Kind::Folder, .folder = 2})->number == 2 && !scene.help());
+    (void)scene.act({.kind = Kind::Help});
+    CHECK(click(scene, ToolbarButton::Folder)->what == Do::FolderMenu && !scene.help());
+    (void)scene.act({.kind = Kind::Help});
+    scene.moveTo({300, 700});
+    scene.press();
+    scene.moveTo({400, 800});
+    CHECK(!scene.help() && scene.area() == (Rect{300, 700, 400, 800}));
+    CHECK(!scene.act({.kind = Kind::Help}) && !scene.help());  // it would lie over what is chosen now
+    CHECK(!scene.release() && scene.state() == State::Done);
+
+    SnipScene closed(factsFor());
+    (void)closed.act({.kind = Kind::Help});
+    (void)closed.act({.kind = Kind::Close});
+    CHECK(closed.state() == State::Closed);  // as it says beside that button
+
+    // Only keys that do something
+    const auto hasColor = [](const SnipScene& of) {
+        const auto keys = of.helpKeys();
+        return std::ranges::any_of(keys, [](const ui::KeyMeaning& each) { return each.key == L"C"; });
+    };
+    SnipScene other(factsFor());
+    CHECK(hasColor(other));
+    (void)other.act({.kind = Kind::Panel});
+    CHECK(!hasColor(other));
+    auto facts = factsFor();
+    facts.settings.panelMinimal = true;
+    CHECK(!hasColor(SnipScene(facts)));
+    SnipScene like(factsFor(Look::LikeWindows));
+    CHECK(!like.act({.kind = Kind::Help}) && !like.help());
+}
+
+void offersAFolder() {
+    using Part = ui::TipLayout::Part;
+    const auto offered = [] {
+        SnipScene scene(factsFor());
+        scene.offerFolder();
+        CHECK(scene.tip().has_value());
+        return scene;
+    };
+    const auto partOf = [](const SnipScene& scene, Part part) {
+        const ui::TipLayout& tip = *scene.tip();
+        const Rect place = (part == Part::Button ? tip.button : tip.close).moved(tip.place.left, tip.place.top);
+        return Point{(place.left + place.right) / 2, (place.top + place.bottom) / 2};
+    };
+    // Below its button, and nothing of the area shows through
+    SnipScene scene = offered();
+    const ui::TipLayout tip = *scene.tip();
+    CHECK(tip.place.left + tip.beak.x == middleOf(scene, ToolbarButton::Folder).x && tip.place.top == scene.toolbarPlace().bottom);
+    const Point onWords{tip.place.left + 40, tip.place.top + 60};
+    scene.moveTo(onWords);
+    CHECK(scene.pointerShape() == Shape::Arrow && !scene.guides() && !scene.panel(White) && !scene.hoveredPart());
+
+    // A click on it isn't one on what lies below it, which would close the view.
+    scene.press();
+    CHECK(!scene.release() && scene.tip() && scene.state() == State::Open);
+    CHECK(!scene.pressRight() && scene.tip() && scene.state() == State::Open);
+    // But a drag is a drag.
+    scene.press();
+    scene.moveTo({onWords.x + 2, onWords.y});
+    CHECK(scene.tip().has_value());
+    scene.moveTo({onWords.x + 200, onWords.y + 300});
+    CHECK(!scene.tip() && scene.area() == (Rect{onWords.x, onWords.y, onWords.x + 200, onWords.y + 300}));
+    CHECK(!scene.release() && scene.state() == State::Done);
+
+    SnipScene used = offered();
+    used.moveTo(partOf(used, Part::Button));
+    CHECK(used.hoveredPart() == Part::Button);
+    used.press();
+    CHECK(used.isPartPressed());
+    used.moveTo(onWords);
+    CHECK(!used.isPartPressed() && !used.release() && used.tip());  // moving away takes it back
+    used.moveTo(partOf(used, Part::Button));
+    used.press();
+    CHECK((used.release() == SnipScene::Wish{.what = Do::ChooseFolder}) && !used.tip() && used.state() == State::Open);
+
+    SnipScene closed = offered();
+    closed.moveTo(partOf(closed, Part::Close));
+    closed.press();
+    CHECK(!closed.release() && !closed.tip() && closed.state() == State::Open);
+
+    // Everything else goes first.
+    SnipScene pressed = offered();
+    CHECK(pressed.act({.kind = Kind::Folder, .folder = 1}) && !pressed.tip());
+    SnipScene chosen = offered();
+    chosen.setFolder(L"Client work");
+    CHECK(!chosen.tip());
+    SnipScene dragged = offered();
+    dragged.moveTo({300, 700});
+    dragged.press();
+    CHECK(!dragged.tip() && !dragged.showsToolbar());
+    dragged.offerFolder();
+    CHECK(!dragged.tip());
+    SnipScene helped(factsFor());
+    (void)helped.act({.kind = Kind::Help});
+    helped.offerFolder();
+    CHECK(!helped.tip());
+    auto facts = factsFor();
+    facts.settings.folderButton = false;
+    SnipScene without(facts);
+    without.offerFolder();
+    CHECK(!without.tip());
+
+    // In the middle of choosing a window it is in the way, and not a window.
+    SnipScene window = offered();
+    (void)window.pressButton(2);
+    window.offerFolder();
+    window.moveTo(onWords);
+    window.press();
+    window.moveTo({onWords.x + 50, onWords.y});
+    CHECK(!window.release() && window.state() == State::Open && window.tip());
+}
+
 void likeWindowsHasNoExtras() {
     SnipScene scene(factsFor(Look::LikeWindows));
     CHECK(!scene.guides() && !scene.panel(White) && scene.toolbar().buttons.size() == 5);
@@ -325,6 +449,8 @@ int main() {
     takesTheLastAreaAgain();
     copiesTheColor();
     showsOnlyTwoLinesIfAsked();
+    namesEverythingWithF1();
+    offersAFolder();
     likeWindowsHasNoExtras();
     followsTheFolder();
     fitsEachScreen();

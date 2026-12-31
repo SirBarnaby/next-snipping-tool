@@ -111,6 +111,43 @@ inline constexpr int Above = 7;
 inline constexpr int FromToolbar = 8;
 }  // namespace note
 
+// What F1 shows on the dimmed screen: names of buttons on lines from them, and a list of keys
+namespace help {
+inline constexpr Color Line = rgb(0xFFFFFF, 0.7);
+inline constexpr Color KeyEdge = rgb(0xFFFFFF, 0.65);
+inline constexpr Color Words = rgb(0xFFFFFF);
+inline constexpr Color QuietWords = rgb(0xFFFFFF, 0.75);
+inline constexpr Color WordsEdge = rgb(0x000000, 0.6);  // around them, for whatever is bright below the dimming
+inline constexpr Color Ground = rgb(0x000000, 0.55);    // behind the list
+inline constexpr int FromToolbar = 1;  // where the lines begin
+inline constexpr int FirstName = 23;   // the middle of the first, from the toolbar
+inline constexpr int BetweenNames = 11;
+inline constexpr int Arm = 10;  // of a line, toward its name
+inline constexpr int BesideArm = 7;
+inline constexpr int AboveFolder = 9;  // the name in the middle, which lies below all others
+inline constexpr int BelowLine = 4;    // and below the end of its line
+inline constexpr int BesideKey = 10;
+inline constexpr int Key = 20;    // how high the box around one is, at least
+inline constexpr int InKey = 8;   // on both sides of the words in it
+inline constexpr int AfterKey = 14;
+inline constexpr int BetweenKeys = 11;
+inline constexpr int ListBeside = 24;
+inline constexpr int ListAbove = 18;
+inline constexpr int ListFromBottom = 72;
+}  // namespace help
+
+// A hint with a beak
+namespace tip {
+inline constexpr int Width = 300;
+inline constexpr int Padding = 12;
+inline constexpr int Beak = 9;
+inline constexpr int BeakSide = 10;
+inline constexpr int BelowTitle = 2;
+inline constexpr int BesideWords = 20;  // in its button
+inline constexpr int Close = 38;
+inline constexpr int Drag = 4;  // from there on it is no click any more, as in Windows
+}  // namespace tip
+
 namespace panel {
 inline constexpr int Cell = 12;  // one pixel in the magnifier
 inline constexpr int Padding = 8;

@@ -100,8 +100,10 @@ add_library(snip_core STATIC
   src/theme/AccentLine.cpp
   src/theme/Motion.cpp
   src/theme/WindowsEdge.cpp
+  src/ui/HelpLayout.cpp
   src/ui/PanelLayout.cpp
   src/ui/PreviewLayout.cpp
+  src/ui/TipLayout.cpp
   src/ui/ToolbarLayout.cpp
   src/view/SnipScene.cpp)
 target_include_directories(snip_core PUBLIC src)
