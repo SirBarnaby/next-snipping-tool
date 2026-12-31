@@ -105,6 +105,16 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - Without a file of its own, Save asks with Windows' own window, and Save as always does. The answer is the message's `target`, and the app writes exactly there. Whatever the snip was saved as before stays.
 - `core/CropFrame` is the frame for cropping, for the GIF editor as well.
 
+### Hints for someone new
+
+`core/Hints` knows which of them somebody has yet to see, and when one helps. The app stores that beside the settings, in `Hints`. Nothing stored means that the app was there before it had any, and then only the one about folders can still come.
+
+- Setup starts the app with `--installed`, which begins them again. A start by hand opens the settings.
+- Each shows once, or a few times if it was gone before anybody could read it. One is done as well once the person does what it is about.
+- A hint never takes a click that was meant for something else, never waits for an answer and never delays a snip. The first press, key or drag takes the one below the toolbar away.
+- `App` has the card after setup and the first snip's, `ui::PinHint` the line below a pin, and `SnipView` the one below the toolbar, which the app only tells until when a series lasts (`seriesUntil()`).
+- What F1 shows (`ui/HelpLayout`) is no hint. It comes only when it is asked for, in every look.
+
 ### Pins
 
 `app::Pins` holds a `ui::PinWindow` for each pinned snip or GIF. A `ui::PinFace` brings the picture onto the screen: `StillFace` for a snip, `PlayingFace` for what changes many times a second. `app::ShownGif` plays a GIF there, and on the card, and lets it rest while `SeenWatch` says that nobody sees it. Where it is and how large follows from `core/PinShape`, which is tested without a window. `ui::PinShadow` is a window of its own right below the pin, so that clicks go through it. A closed pin goes to `ui::LeavingPins`, which fades a picture of it. Unlike the rest of our windows a pin is in later snips and recordings, since it is part of what people see.

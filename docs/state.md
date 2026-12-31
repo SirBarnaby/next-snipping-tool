@@ -35,6 +35,8 @@ New in 1.3.0:
 After 1.3.0:
 
 - After a tap with a finger or a pen the card goes when its time is over. It stayed until something else was touched, and so did a card that came up where the finger had been. Its buttons stay until then, for another tap.
+- Whoever installs the app gets hints, each once and only when it helps. After setup a card names the keys for a snip, in place of the settings window. The first snip's card says that there is more to it, and a line below the first pin what the mouse does with it. After three snips in a row the toolbar offers a folder for them, also to those who had the app before and never chose one. None of it takes a click or holds up a snip. "Show hints" under General turns them off, and Like Windows has none.
+- F1 while an area is chosen shows the names of the buttons and what the other keys do, and hides them again.
 
 ## Waits for the real screen
 

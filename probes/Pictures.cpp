@@ -35,6 +35,22 @@ Colors colorsFor(bool dark) {
     return {dark ? look::Dark : look::Light, look::rgb(0x0078D7)};  // the accent of the PC
 }
 
+// As in Windows' own high contrast themes "Black" and "White".
+Colors contrast(bool black) {
+    look::Palette palette{.surface = look::rgb(0x000000), .menu = look::rgb(0x000000),
+        .menuEdge = look::rgb(0xFFFFFF), .text = look::rgb(0xFFFFFF), .quietText = look::rgb(0xFFFFFF),
+        .separator = look::rgb(0xFFFFFF), .button = look::rgb(0x000000), .chosen = look::rgb(0x1AEBFF),
+        .panelEdge = look::rgb(0xFFFFFF), .chosenText = look::rgb(0x000000), .edge = look::rgb(0xFFFFFF)};
+    if (!black) {
+        palette.surface = palette.menu = palette.button = look::rgb(0xFFFFFF);
+        palette.menuEdge = palette.separator = look::rgb(0x000000);
+        palette.text = palette.quietText = palette.panelEdge = palette.edge = look::rgb(0x000000);
+        palette.chosen = look::rgb(0x37006E);
+        palette.chosenText = look::rgb(0xFFFFFF);
+    }
+    return {palette, black ? look::rgb(0x1AEBFF) : look::rgb(0x37006E)};
+}
+
 struct Shot {
     Card card;
     PreviewSettings settings;
@@ -207,16 +223,6 @@ void saveBars(const std::filesystem::path& file) {
     using recorder::BarFacts;
     using recorder::BarLayout;
     using recorder::BarSettings;
-    // As in Windows' own high contrast themes "Black" and "White".
-    const look::Palette contrastBlack{.surface = look::rgb(0x000000), .menu = look::rgb(0x000000),
-        .menuEdge = look::rgb(0xFFFFFF), .text = look::rgb(0xFFFFFF), .quietText = look::rgb(0xFFFFFF),
-        .separator = look::rgb(0xFFFFFF), .button = look::rgb(0x000000), .chosen = look::rgb(0x1AEBFF),
-        .panelEdge = look::rgb(0xFFFFFF), .chosenText = look::rgb(0x000000), .edge = look::rgb(0xFFFFFF)};
-    look::Palette contrastWhite = contrastBlack;
-    contrastWhite.surface = look::rgb(0xFFFFFF);
-    contrastWhite.text = contrastWhite.quietText = contrastWhite.panelEdge = contrastWhite.edge = look::rgb(0x000000);
-    contrastWhite.chosen = look::rgb(0x37006E);
-    contrastWhite.chosenText = look::rgb(0xFFFFFF);
     const look::Color blue = look::rgb(0x0078D7);
     struct Row {
         Colors colors;
@@ -224,8 +230,8 @@ void saveBars(const std::filesystem::path& file) {
     };
     const std::vector<Row> rows{{{look::Dark, blue}, {}},
                                 {{look::Light, blue}, {}},
-                                {{contrastBlack, look::rgb(0x1AEBFF)}, {}},
-                                {{contrastWhite, look::rgb(0x37006E)}, {}},
+                                {contrast(true), {}},
+                                {contrast(false), {}},
                                 {{look::Dark, look::rgb(0x2D2D30)}, {}},   // an accent that is nearly the surface
                                 {{look::Light, look::rgb(0xFFF100)}, {}},  // and a very light one
                                 {{look::Dark, blue}, {.dpi = 144}},
@@ -344,6 +350,70 @@ void savePins(const std::filesystem::path& file) {
     probe::require(files::writeNew(file.wstring(), files::toPng(page)) == ERROR_SUCCESS ? S_OK : E_FAIL, "writing the pins");
 }
 
+// What F1 shows on the dimmed screen, the hint about folders there, and the line below a pin.
+void saveHints(const std::filesystem::path& file) {
+    struct Look {
+        Colors colors;
+        unsigned dpi = 96;
+        int textPercent = 100;
+        bool isHelp = true;
+    };
+    const std::vector<Look> looks{{.colors = colorsFor(true)},
+                                  {.colors = colorsFor(false), .isHelp = false},
+                                  {.colors = contrast(true)},
+                                  {.colors = contrast(false), .isHelp = false},
+                                  {.colors = colorsFor(false), .dpi = 144},
+                                  {.colors = colorsFor(true), .dpi = 144, .isHelp = false},
+                                  {.colors = colorsFor(true), .textPercent = 200},
+                                  {.colors = colorsFor(true), .textPercent = 200, .isHelp = false}};
+    constexpr Size Screen{1366, 768};
+    constexpr int Below = 90;  // for the line about pins
+    constexpr int PerRow = 2;
+    const int rows = static_cast<int>(looks.size()) / PerRow;
+    Fonts fonts;
+    const auto measure = [&](std::wstring_view words, int size, int width) { return fonts.measure(words, size, width); };
+    const std::vector<KeyMeaning> keys{{L"R", Text::AgainHelp},
+                                       {L"C", Text::ColorHelp},
+                                       {std::wstring(text(Text::NumberKeys)), Text::NumberHelp},
+                                       {L"0", Text::ClipboardOnly},
+                                       {L"E", Text::ExplorerHelp}};
+    const Image page = drawImage({PerRow * (Screen.width + 20), rows * (Screen.height + Below + 20)}, fonts, [&](const Canvas& canvas, ID2D1RenderTarget& target) {
+        const auto put = [&](const Rect& place, const Painter::Draw& draw) {
+            canvas.picture(place, toBitmap(target, drawImage({place.width(), place.height()}, fonts, draw)).Get());
+        };
+        for (std::size_t i = 0; i < looks.size(); ++i) {
+            const Look& look = looks[i];
+            const int left = static_cast<int>(i) % PerRow * (Screen.width + 20);
+            const int top = static_cast<int>(i) / PerRow * (Screen.height + Below + 20);
+            const Rect screen{left, top, left + Screen.width, top + Screen.height};
+            canvas.fill(screen, look::rgb(0x666666));  // white under Windows' dim
+            const auto bar = layOutToolbar(toolbarButtons({}, false), {}, pickedStyle(), look.dpi, look.textPercent, measure);
+            const Rect barPlace = Rect{0, 0, bar.size.width, bar.size.height}.moved(left + (Screen.width - bar.size.width) / 2, top + bar.fromTop);
+            put(barPlace, [&](const Canvas& on, ID2D1RenderTarget&) { paint(on, bar, look.colors); });
+            if (look.isHelp) {
+                const auto help = layOutHelp({.toolbar = bar, .toolbarPlace = barPlace, .screen = screen, .gifKeys = L"Win+Shift+G", .keys = keys, .dpi = look.dpi, .textPercent = look.textPercent}, measure);
+                put(help.place, [&](const Canvas& on, ID2D1RenderTarget&) { paint(on, help, look.colors); });
+            } else {
+                const auto folder = std::ranges::find(bar.buttons, ToolbarButton::Folder, &ToolbarLayout::ButtonPlace::button)->place;
+                const auto tip = layOutTip({.at = {barPlace.left + (folder.left + folder.right) / 2, barPlace.bottom},
+                                            .screen = screen,
+                                            .title = Text::SeveralTitle,
+                                            .words = Text::SeveralHint,
+                                            .button = Text::ChooseFolder,
+                                            .dpi = look.dpi,
+                                            .textPercent = look.textPercent},
+                                           measure);
+                put(tip.place, [&](const Canvas& on, ID2D1RenderTarget&) { paint(on, tip, look.colors); });
+            }
+            const Rect under{left, screen.bottom, screen.right, screen.bottom + Below};
+            canvas.fill(under, look::rgb(0xF0F0F0));
+            const auto line = layOutPinHint({.pin = {left + 20, top, left + 420, screen.bottom + 10}, .screen = under, .words = Text::FirstPin, .dpi = look.dpi, .textPercent = look.textPercent}, measure);
+            put(line.place, [&](const Canvas& on, ID2D1RenderTarget&) { paint(on, line, look.colors); });
+        }
+    });
+    probe::require(files::writeNew(file.wstring(), files::toPng(page)) == ERROR_SUCCESS ? S_OK : E_FAIL, "writing the hints");
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -407,6 +477,17 @@ int wmain(int argc, wchar_t** argv) {
         saveCrosses(folder / L"pointer.png");
         saveBars(folder / L"recording-bar.png");
         savePins(folder / L"pins.png");
+        saveHints(folder / L"hints.png");
+        Card first{.lines = {std::wstring(text(Text::Copied))}, .atRest = std::wstring(text(Text::CopiedAndMore))};
+        std::vector<Shot> greeting;
+        for (const bool isDark : {true, false}) {
+            greeting.push_back({welcomeCard(L"Win+Shift+S"), {.isOpen = true}, isDark});
+            greeting.push_back({first, {}, isDark});
+        }
+        greeting.push_back({welcomeCard(L"Win+Shift+S"), {144, 100, false, true}, true});
+        greeting.push_back({welcomeCard(L"Ctrl+Win+Alt+Shift+S"), {96, 200, false, true}, true});
+        greeting.push_back({first, {96, 200}, true});
+        save(greeting, {1920, 1080}, folder / L"preview-greeting.png");
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;

@@ -759,6 +759,88 @@ void showLines(const Journey& journey, const std::wstring& name) {
     }
 }
 
+// Everything that the app says by itself to somebody new, each at its time, and what F1 shows.
+void showHints(const Journey& journey, const std::wstring& name) {
+    const Unchanged before;
+    journey.start(snip::EndWord);
+    if (!waitUntil([] { return Link::find(Role::App) == nullptr; }, 20000)) {
+        throw Missing("the app doesn't end");
+    }
+    journey.start(snip::NewWord);  // as setup starts it
+    HWND const card = journey.window(L"SnippingPreview", "after setup there is no card", 20000);
+    sleepFor(1500);
+    expect(!seenSettings(), "after setup a card says how to take a snip, and no window opens");
+    expect(isIn(keepCard(journey, L"welcome " + name), workArea()), "all of it is on the screen");
+    journey.click(card, L"Take a snip");
+    (void)journey.window(L"SnippingView", "its button doesn't take a snip");
+    sleepFor(700);
+    expect(!seenWindow(L"SnippingPreview"), "the card is gone while an area is chosen");
+
+    const auto changed = [](const Image& one, const Image& other) {
+        int count = 0;
+        for (int y = 0; y < static_cast<int>(one.height()); ++y) {
+            for (int x = 0; x < static_cast<int>(one.width()); ++x) {
+                count += pixelOf(one, x, y) != pixelOf(other, x, y) ? 1 : 0;
+            }
+        }
+        return count;
+    };
+    const Image without = pictureOfTheScreen();
+    tap(VK_F1);
+    sleepFor(500);
+    const int shown = changed(without, pictureOfTheScreen());
+    keepView(journey, L"names and keys " + name);
+    tap(VK_F1);
+    sleepFor(500);
+    const int left = changed(without, pictureOfTheScreen());
+    say("        F1 changes %d pixels, and once more leaves %d of them\n", shown, left);
+    expect(shown > 10000 && left < 100, "F1 shows the names of the buttons and what the keys do, and hides them again");
+    (void)takeAndKeep(journey, L"first snip " + name);
+
+    tapWith({VK_LWIN, VK_LSHIFT}, 'D');
+    HWND const pin = journey.window(L"SnippingPin", "the pin doesn't come");
+    HWND const line = journey.window(L"SnippingPinHint", "nothing says what the mouse does with the first pin");
+    sleepFor(500);
+    keep(journey, L"first pin " + name, {400, 320, 1300, 1000});
+    const Rect words = placeOf(line);
+    const Point middle = middleOf(words);
+    expect(isIn(words, workArea()) && words.intersected(placeOf(pin)).empty(), "below the first pin a line says what the mouse does with it");
+    expect(WindowFromPoint({middle.x, middle.y}) != line, "and clicks go through that");
+    const Point from = middleOf(placeOf(pin));
+    drag(from, {from.x + 60, from.y - 40});
+    sleepFor(700);
+    expect(!seenWindow(L"SnippingPinHint"), "it goes once the pin is moved");
+    tap(VK_ESCAPE);  // the pin has the keyboard
+    sleepFor(500);
+
+    for (int i = 0; i < 2; ++i) {
+        journey.take({500, 420, 900, 700}, 100);
+        sleepFor(500);
+    }
+    openView(journey);
+    const auto button = onTheToolbar(journey, L"Choose a folder");
+    sleepFor(500);
+    keepView(journey, L"folder hint " + name);
+    expect(button.has_value(), "after some snips in a row a hint offers a folder for them");
+    if (button) {
+        clickAt(middleOf(button->place));
+        const auto dialog = [] { return FindWindowW(L"#32770", nullptr) != nullptr; };
+        expect(waitUntil(dialog, 8000), "its button opens Windows' own window for that");
+        sleepFor(1000);
+    }
+    tap(VK_ESCAPE);
+    sleepFor(700);
+    if (seenWindow(L"SnippingView")) {
+        tap(VK_ESCAPE);
+        sleepFor(500);
+    }
+    openView(journey);
+    sleepFor(700);
+    expect(!onTheToolbar(journey, L"Choose a folder", 500), "and it comes only once");
+    tap(VK_ESCAPE);
+    sleepFor(500);
+}
+
 // Windows has another list of colors in high contrast, and chooses the first of them by itself once the menu
 // of a tool opens. What a person has chosen stays all the same, and so does what they choose there.
 void keepsTheColor(const Journey& journey) {
@@ -849,6 +931,13 @@ int wmain(int argc, wchar_t** argv) {
                       showLines(journey, L"light");
                       inLook([] { setDark(true, true); }, asNew, [&] { showLines(journey, L"dark"); });
                       inLook([] { setHighContrast(true); }, [] { setHighContrast(false); }, [&] { showLines(journey, L"high contrast"); });
+                  }},
+                 {"Somebody new", [=](const Journey& journey) {
+                      inLook(asNew, asNew, [&] { showHints(journey, L"light"); });
+                      inLook([] { setDark(true, true); }, asNew, [&] { showHints(journey, L"dark"); });
+                      inLook([] { setHighContrast(true); }, [] { setHighContrast(false); }, [&] { showHints(journey, L"high contrast"); });
+                      inLook([] { setTextPercent(225); }, [] { setTextPercent(100); }, [&] { showHints(journey, L"largest text"); });
+                      inLook([] { setScaling(150); }, [] { setScaling(100); }, [&] { showHints(journey, L"150"); });
                   }},
                  {"Beside Windows' own toolbar", [=](const Journey& journey) {
                       const WithoutTransparency plain;
