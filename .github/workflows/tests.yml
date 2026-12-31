@@ -71,6 +71,12 @@ on:
       speed:
         description: A commit whose RecordingSpeed is measured beside that of adeecd0
         default: ""
+      glyphs:
+        description: A commit whose letters of Windows' font for icons are looked up, and these drawn as well, with spaces between them
+        default: ""
+      drawn:
+        description: Which others
+        default: "E759 E7C2"
       output:
         description: Only say what Windows says about turned screens
         type: boolean
@@ -197,7 +203,7 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
   undo:
-    if: inputs.film == '' && inputs.moving == '' && inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && inputs.crash == '' && inputs.recording == '' && !inputs.desktops && inputs.trace == ''
+    if: inputs.film == '' && inputs.moving == '' && inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && inputs.crash == '' && inputs.recording == '' && inputs.glyphs == '' && !inputs.desktops && inputs.trace == ''
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -710,6 +716,47 @@ jobs:
             & $cdb -o -g -G -lines -c "kn 80; !analyze -v; q" build\tests\Release\${{ inputs.traced }}.exe 2>&1 | Select-Object -Last 260
           }
           exit 0
+
+  glyphs:
+    if: inputs.glyphs != ''
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.glyphs }}
+      - name: Look them up and draw them
+        shell: powershell
+        env:
+          DRAWN: ${{ inputs.drawn }}
+        run: |
+          Add-Type -AssemblyName PresentationCore, WindowsBase, System.Drawing
+          $file = "$env:WINDIR\Fonts\segmdl2.ttf"
+          $font = New-Object System.Windows.Media.GlyphTypeface (New-Object Uri $file)
+          "font: $((Get-Item $file).Length) bytes, version $($font.Version), $($font.CharacterToGlyphMap.Count) letters"
+          $used = @{}
+          Get-ChildItem src -Recurse -Include *.h, *.cpp, *.inc | ForEach-Object {
+            $name = $_.Name
+            foreach ($m in [regex]::Matches([IO.File]::ReadAllText($_.FullName), '(?:0x|\\u|&#x)([EF][0-9A-F]{3})(?![0-9A-Fa-f])')) { $used[$m.Groups[1].Value] = $name }
+          }
+          $also = -split $env:DRAWN
+          foreach ($each in ($used.Keys + $also | Sort-Object -Unique)) {
+            $code = [Convert]::ToInt32($each, 16)
+            "{0} {1} {2}" -f $each, $(if ($font.CharacterToGlyphMap.ContainsKey($code)) { 'there' } else { 'MISSING' }), $used[$each]
+          }
+          $picture = New-Object System.Drawing.Bitmap (90 * [Math]::Min(12, $also.Count)), (90 * [Math]::Ceiling($also.Count / 12))
+          $on = [System.Drawing.Graphics]::FromImage($picture); $on.Clear([System.Drawing.Color]::White); $on.TextRenderingHint = 'AntiAliasGridFit'
+          $icons = New-Object System.Drawing.Font 'Segoe MDL2 Assets', 24
+          $words = New-Object System.Drawing.Font 'Segoe UI', 9
+          for ($i = 0; $i -lt $also.Count; ++$i) {
+            $x = 90 * ($i % 12); $y = 90 * [Math]::Floor($i / 12)
+            $on.DrawString([string][char][Convert]::ToInt32($also[$i], 16), $icons, [System.Drawing.Brushes]::Black, $x + 15, $y + 10)
+            $on.DrawString($also[$i], $words, [System.Drawing.Brushes]::Gray, $x + 22, $y + 62)
+          }
+          mkdir drawn | Out-Null; $picture.Save("$PWD\drawn\glyphs.png")
+          Compress-Archive drawn\* drawn.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\drawn.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { "zip:" + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
 
   recording:
     if: inputs.recording != ''
