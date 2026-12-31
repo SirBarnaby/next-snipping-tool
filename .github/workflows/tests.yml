@@ -194,7 +194,7 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel $env:NUMBER_OF_PROCESSORS
           exit $LASTEXITCODE
   undo:
-    if: inputs.film == '' && inputs.moving == '' && inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && inputs.crash == '' && inputs.recording == '' && !inputs.desktops
+    if: inputs.film == '' && inputs.moving == '' && inputs.ref == '' && inputs.journeys == '' && !inputs.output && inputs.speed == '' && inputs.often == '' && inputs.looks == '' && inputs.stays == '' && inputs.editor == '' && inputs.crash == '' && inputs.recording == '' && !inputs.desktops && inputs.trace == ''
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
