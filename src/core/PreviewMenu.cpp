@@ -27,7 +27,7 @@ std::vector<PreviewItem> previewMenu(bool hasSnip, bool isSaved, bool canRead) {
 }
 
 std::wstring borderName(int width) {
-    return std::wstring(text(width == 0 ? Text::NoBorder : width == 1 ? Text::ThinBorder : width == 2 ? Text::MediumBorder : Text::ThickBorder));
+    return std::wstring(text(width == 0 ? Text::NoBorder : width == 1 ? Text::ThinBorder : Text::ThickBorder));
 }
 
 std::vector<PinItem> pinMenu(const PinFacts& facts) {

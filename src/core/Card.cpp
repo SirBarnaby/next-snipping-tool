@@ -21,4 +21,12 @@ void keepWantedButtons(Card& card, const Settings& settings) {
     });
 }
 
+bool isForItsButtons(const Card& card) noexcept {
+    using Button = Card::Button;
+    return std::ranges::any_of(card.offers, [](const Card::Offer& offer) {
+        return offer.button == Button::ChooseFolder || offer.button == Button::Undo || offer.button == Button::UndoCancel ||
+               offer.button == Button::SaveTheseToo || offer.button == Button::EditAgain || offer.button == Button::Copy;
+    });
+}
+
 }  // namespace snip

@@ -447,8 +447,8 @@ std::optional<Card> Saving::card() const {
             if (chosen_) {
                 offer(card, Button::StopSaving, std::wstring(text(Text::StopSaving)), true);
             }
+            offer(card, Button::Move, std::wstring(text(Text::MoveElsewhere)), false);
             offerPinAndDraw(card);
-            offer(card, Button::Move, std::wstring(text(Text::Move)), false);
             break;
         case Showing::Stopped: {
             const auto since = static_cast<std::size_t>(
@@ -512,10 +512,10 @@ Card Saving::cardOf(const BackCard& back) const {
     if (state == State::Kept && !back.isSaved) {
         offerToSave(card, lastUsed_);
     }
-    offerPinAndDraw(card);
     if (state == State::Saved || back.isSaved || isOnItsWay) {
-        offer(card, Button::Move, std::wstring(text(Text::Move)), false);
+        offer(card, Button::Move, std::wstring(text(Text::MoveElsewhere)), false);
     }
+    offerPinAndDraw(card);
     return card;
 }
 

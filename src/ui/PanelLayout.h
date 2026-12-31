@@ -55,6 +55,9 @@ struct PanelLayout {
     std::vector<Cell> cells;
     look::DoubleOutline middle;  // around the pixel that points
     std::vector<Row> rows;
+    // Two lines without a box, on whatever lies there. They are black on something bright.
+    bool isMinimal = false;
+    bool isOnBright = false;
 
     friend bool operator==(const PanelLayout&, const PanelLayout&) = default;
 };

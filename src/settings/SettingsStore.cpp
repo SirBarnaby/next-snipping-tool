@@ -8,6 +8,7 @@ namespace {
 
 constexpr wchar_t Chosen[] = L"Chosen";
 constexpr wchar_t LastUsed[] = L"LastUsed";
+constexpr wchar_t Other[] = L"Other";
 constexpr wchar_t Custom[] = L"Custom";
 
 RegistryKey open(HKEY parent, const std::wstring& place) {
@@ -73,6 +74,7 @@ FolderSettings SettingsStore::loadFolders() const {
     }
     folders.chosen = readWords(folders_.get(), nullptr, Chosen);
     folders.lastUsed = readWords(folders_.get(), nullptr, LastUsed);
+    folders.other = readWords(folders_.get(), nullptr, Other);
     return folders;
 }
 
@@ -87,6 +89,7 @@ void SettingsStore::saveFolders(const FolderSettings& folders, const FolderSetti
     }
     write(Chosen, folders.chosen, before.chosen);
     write(LastUsed, folders.lastUsed, before.lastUsed);
+    write(Other, folders.other, before.other);
 }
 
 }  // namespace snip

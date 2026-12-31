@@ -4,17 +4,14 @@
 
 namespace snip::app {
 
-enum class Sound {
-    Shutter,       // for a snip of the whole screen, as in Windows' own tool
-    Notification,  // as with every notification of Windows
-};
-
-// Plays the sounds of Windows' own snipping tool from the files that Windows has. None of them is ours.
-// They follow the sounds that are set in Windows, and its switch for those of notifications.
+// Plays what is heard with a notification of Windows, as after a snip with Windows' own tool. It is the sound that
+// is set in Windows, and follows Windows' switch for the sounds of notifications.
+//
+// Windows' own tool brings a shutter too, but nothing in it ever plays that (ScreenClipping.dll of build 19045).
 class Sounds {
 public:
-    // One after the other, but a new notification doesn't wait for the one before. Never keeps anybody waiting.
-    void play(Sound sound);
+    // Ends the one before. Never keeps anybody waiting.
+    void play();
 
 private:
     Worker worker_;

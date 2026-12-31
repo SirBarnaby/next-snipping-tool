@@ -139,10 +139,10 @@ void offersWhatMakesSense() {
     CHECK(!pinMenu({})[0].startsGroup && pinMenu({})[2].startsGroup && pinMenu({}).back().startsGroup);
 
     // What is around all pins, and how it is now
-    const auto items = pinMenu({.frame = {.border = 2, .hasShadow = false}});
+    const auto items = pinMenu({.frame = {.border = 3, .hasShadow = false}});
     CHECK(items[2].words == L"Border" && !items[2].isInside && !items[2].isChosen && items[3].words == L"None" && items[3].isInside);
-    CHECK(items[5].words == L"Medium" && items[5].number == 2 && items[5].isChosen && !items[4].isChosen && items[6].words == L"Thick");
-    CHECK(items[7].what == What::Shadow && !items[7].isChosen && !items[7].isInside && !items[7].startsGroup);
+    CHECK(items[4].words == L"Thin" && !items[4].isChosen && items[5].words == L"Thick" && items[5].number == 3 && items[5].isChosen);
+    CHECK(items[6].what == What::Shadow && !items[6].isChosen && !items[6].isInside && !items[6].startsGroup);
     const auto freeform = pinMenu({.canHaveBorder = false});
     CHECK((kinds(freeform) == std::vector{What::Copy, What::Draw, What::Shadow, What::Close}) && freeform[2].isChosen && freeform[2].startsGroup);
 }

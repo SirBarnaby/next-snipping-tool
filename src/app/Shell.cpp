@@ -2,6 +2,7 @@
 
 #include "core/StartOrder.h"
 #include "text/Text.h"
+#include "win/Bitmap.h"
 #include "win/Com.h"
 #include "win/Registry.h"
 
@@ -13,6 +14,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
+#include <cstring>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -78,14 +80,16 @@ std::optional<std::wstring> pickFolder(HWND owner) {
     return pickedIn(*dialog.Get(), FOS_PICKFOLDERS, owner);
 }
 
-std::optional<std::wstring> pickPicturePlace(HWND owner, const std::wstring& folder, const std::wstring& stem) {
+std::optional<std::wstring> pickPlace(HWND owner, FileKind kind, const std::wstring& folder, const std::wstring& stem) {
     ComPtr<IFileSaveDialog> dialog;
     require(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileSaveDialog");
-    const std::wstring kind(text(Text::PngPicture));
-    const COMDLG_FILTERSPEC kinds[]{{kind.c_str(), L"*.png"}};
+    const std::wstring words(text(kind == FileKind::Gif ? Text::GifPicture : Text::PngPicture));
+    const std::wstring ending = kind == FileKind::Gif ? L"gif" : L"png";
+    const std::wstring all = L"*." + ending;
+    const COMDLG_FILTERSPEC kinds[]{{words.c_str(), all.c_str()}};
     require(dialog->SetFileTypes(1, kinds), "the kinds of files");
-    require(dialog->SetDefaultExtension(L"png"), "the ending of the file");
-    require(dialog->SetFileName((stem + L".png").c_str()), "the name of the file");
+    require(dialog->SetDefaultExtension(ending.c_str()), "the ending of the file");
+    require(dialog->SetFileName((stem + L"." + ending).c_str()), "the name of the file");
     // Without that folder Windows begins where it did last time.
     if (ComPtr<IShellItem> place; SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&place)))) {
         require(dialog->SetFolder(place.Get()), "the folder to begin in");
@@ -177,11 +181,37 @@ bool recycle(const std::wstring& path) {
     return GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES;
 }
 
-void dragOut(const std::wstring& path) {
+namespace {
+
+// As with a file from File Explorer, whose own pictures stand above the pointer too. It is no reason to fail.
+void hangOnPointer(IDataObject& data, const Image& shown) {
+    const auto width = static_cast<int>(shown.width());
+    const auto height = static_cast<int>(shown.height());
+    ComPtr<IDragSourceHelper2> helper;
+    if (shown.empty() || FAILED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&helper)))) {
+        return;
+    }
+    Bitmap bitmap(width, height);
+    if (!bitmap.handle) {
+        return;
+    }
+    const Image picture = multipliedByAlpha(shown);
+    std::memcpy(bitmap.pixels, picture.pixels().data(), picture.pixels().size());
+    (void)helper->SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT);  // "Copy to Documents" beside it
+    SHDRAGIMAGE how{.sizeDragImage = {width, height}, .ptOffset = {width / 2, height}, .hbmpDragImage = bitmap.handle.get(), .crColorKey = CLR_NONE};
+    if (SUCCEEDED(helper->InitializeFromBitmap(&how, &data))) {
+        (void)bitmap.handle.release();  // it belongs to Windows now
+    }
+}
+
+}  // namespace
+
+void dragOut(const std::wstring& path, const Image& shown) {
     ComPtr<IShellItem> file;
     ComPtr<IDataObject> data;
     require(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&file)), "the file to drag");
     require(file->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data)), "the file to drag");
+    hangOnPointer(*data.Get(), shown);
     DWORD effect = 0;
     // Only ever a copy, because the clipboard still names this file.
     (void)SHDoDragDrop(nullptr, data.Get(), nullptr, DROPEFFECT_COPY, &effect);

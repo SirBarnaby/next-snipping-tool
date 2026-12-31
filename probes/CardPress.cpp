@@ -47,15 +47,18 @@ public:
     CardThread(const CardThread&) = delete;
     CardThread& operator=(const CardThread&) = delete;
 
-    // Gives back where it is.
+    // Gives back where it is once it has come in.
     Rect show(Image snip) {
         const auto picture = std::make_shared<const Image>(std::move(snip));
         std::promise<Rect> place;
-        tell([&](PreviewWindow& card) {
+        tell([picture](PreviewWindow& card) {
             snip::Saving saving({L"C:\\Screenshots", L"Screenshots"});
             (void)saving.snipTaken(1);
             card.setAside(false);
             card.show(saving.card().value(), picture, {100, 100, 464, 320});
+        });
+        sleepFor(600);
+        tell([&](PreviewWindow& card) {
             RECT there{};
             GetWindowRect(card.window(), &there);
             place.set_value({there.left, there.top, there.right, there.bottom});
@@ -87,7 +90,7 @@ private:
                                            .draggedOut =
                                                [this] {
                                                    say("  dragged out");
-                                                   snip::app::dragOut(dragged_);
+                                                   snip::app::dragOut(dragged_, snip::ui::samplePage(96, 60));
                                                },
                                            .menuWanted = [](POINT) {},
                                            .closed = [] { say("  closed"); },
@@ -130,8 +133,9 @@ void filmCard(const std::filesystem::path& folder) {
         double right;
         double down;
     };
-    for (const Place& place : {Place{"upper left", 0.06, 0.08}, Place{"upper right", 0.94, 0.08}, Place{"lower left", 0.06, 0.92},
-                               Place{"lower right", 0.94, 0.92}, Place{"middle", 0.5, 0.5}, Place{"left", 0.06, 0.5}}) {
+    // Beside the buttons, which come with the pointer
+    for (const Place& place : {Place{"upper left", 0.06, 0.08}, Place{"upper right", 0.85, 0.08}, Place{"lower left", 0.06, 0.7},
+                               Place{"lower right", 0.94, 0.7}, Place{"middle", 0.5, 0.5}, Place{"left", 0.06, 0.5}}) {
         glideTo(away);
         const Rect seen = card.show(checkers(364, 220, 26));
         const Rect picture = card.picture();

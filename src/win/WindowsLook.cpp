@@ -1,6 +1,8 @@
 #include "win/WindowsLook.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 
 namespace snip {
 
@@ -12,6 +14,23 @@ constexpr wchar_t Accessibility[] = L"Software\\Microsoft\\Accessibility";
 constexpr wchar_t HighContrast[] = L"Control Panel\\Accessibility\\HighContrast";
 constexpr wchar_t SystemColors[] = L"Control Panel\\Colors";
 constexpr wchar_t Desktop[] = L"Control Panel\\Desktop";
+
+constexpr wchar_t Accent[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent";
+
+// Eight colors with four bytes each: three lighter ones, the lightest first, the accent itself, three darker ones,
+// and one that has nothing to do with them.
+look::AccentShades readShades(const look::AccentShades& usual) noexcept {
+    std::array<std::uint8_t, 32> bytes{};
+    DWORD size = sizeof bytes;
+    if (RegGetValueW(HKEY_CURRENT_USER, Accent, L"AccentPalette", RRF_RT_REG_BINARY, nullptr, bytes.data(), &size) != ERROR_SUCCESS ||
+        size != sizeof bytes) {
+        return usual;
+    }
+    const auto at = [&](std::size_t place) {
+        return look::rgb(static_cast<std::uint32_t>(bytes[place * 4]) << 16 | static_cast<std::uint32_t>(bytes[place * 4 + 1]) << 8 | bytes[place * 4 + 2]);
+    };
+    return {.lighter = {at(2), at(1), at(0)}, .darker = {at(4), at(5), at(6)}};
+}
 
 look::Color systemColor(int index) noexcept { return fromBlueFirst(GetSysColor(index)); }
 
@@ -54,6 +73,7 @@ WindowsLook readWindowsLook() noexcept {
     if (const auto accent = readUserNumber(Dwm, L"AccentColor")) {
         result.accent = fromBlueFirst(*accent);
     }
+    result.shades = readShades(result.shades);
     result.textPercent = static_cast<int>(
         std::clamp<std::uint32_t>(readUserNumber(Accessibility, L"TextScaleFactor").value_or(100), 100, 225));
     BOOL animations = TRUE;
@@ -73,7 +93,7 @@ WindowsLook readWindowsLook() noexcept {
 }
 
 RegistryWatch watchWindowsLook() {
-    return RegistryWatch({Personalize, Dwm, Accessibility, HighContrast, SystemColors, Desktop});
+    return RegistryWatch({Personalize, Dwm, Accent, Accessibility, HighContrast, SystemColors, Desktop});
 }
 
 bool WindowsLookWatch::readAgain() {

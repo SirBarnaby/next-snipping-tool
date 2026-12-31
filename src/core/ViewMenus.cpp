@@ -28,8 +28,8 @@ std::vector<ViewItem> folderMenu(const TrayState& state, bool isFolderOpen) {
         // In use, but without a number. The menu must still say where snips go.
         addFolder(*state.chosen).isChosen = true;
     }
-    if (state.lastUsed) {
-        addFolder(*state.lastUsed);
+    if (state.other) {
+        addFolder(*state.other);
     }
     if (isFolderOpen) {
         add(Do::ExplorerFolder, std::wstring(text(Text::ExplorerFolder)), L"E").startsGroup = true;

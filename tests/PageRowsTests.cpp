@@ -31,9 +31,9 @@ void hasEachSettingOnce() {
         const auto rows = rowsOf(static_cast<SettingsPage>(i));
         looks += static_cast<int>(std::ranges::count(rows, Kind::Look, &PageRow::kind));
         rates += static_cast<int>(std::ranges::count(rows, Kind::GifRate, &PageRow::kind));
-        borders += static_cast<int>(std::ranges::count(rows, Kind::PinBorder, &PageRow::kind));
+        borders += static_cast<int>(std::ranges::count(rows, Kind::PinBorder, &PageRow::kind) + std::ranges::count(rows, Kind::PinBorderColor, &PageRow::kind));
     }
-    CHECK(looks == 1 && rates == 1 && borders == 1);
+    CHECK(looks == 1 && rates == 1 && borders == 2);
 }
 
 void readsWell() {

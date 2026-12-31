@@ -2,6 +2,8 @@
 
 #include "core/Image.h"
 #include "core/Saving.h"
+#include "theme/Look.h"
+#include "ui/Measure.h"
 #include "win/Worker.h"
 
 #include <chrono>
@@ -38,7 +40,7 @@ private:
     Worker worker_;  // goes first
 };
 
-// So that it fits into a menu at any scaling. One that is small already stays as it is.
-[[nodiscard]] Image smallPicture(const Image& picture);
+// So that it fits into a menu at any scaling, or into this many pixels. One that is small already stays as it is.
+[[nodiscard]] Image smallPicture(const Image& picture, ui::Size most = {2 * look::menu::PictureWidth, 2 * look::menu::PictureHeight});
 
 }  // namespace snip::app

@@ -67,6 +67,16 @@ struct Tested {
         send(WM_LBUTTONDOWN, at);
         send(WM_LBUTTONUP, at);
     }
+    // The pointer comes onto the card, so that its buttons are there.
+    void point() {
+        RECT area{};
+        GetClientRect(window.window(), &area);
+        send(WM_MOUSEMOVE, {area.right / 2, area.bottom / 2});
+    }
+    void show(Card card, std::shared_ptr<const Image> shown, const Rect& snipped) {
+        window.show(std::move(card), std::move(shown), snipped);
+        point();
+    }
     static Point middle(const Rect& rect) { return {(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2}; }
 
     // On the desktop, where the card is now.
@@ -76,8 +86,10 @@ struct Tested {
         return {at.x + place.left, at.y + place.top};
     }
     void clickOnDesktop(Point at) {
-        const Point corner = onDesktop({0, 0});
-        click({at.x - corner.x, at.y - corner.y});
+        for (const UINT message : {WM_LBUTTONDOWN, WM_LBUTTONUP}) {
+            const Point corner = onDesktop({0, 0});  // it may grow with the first
+            send(message, {at.x - corner.x, at.y - corner.y});
+        }
     }
 
     std::vector<std::wstring> heard;
@@ -122,40 +134,41 @@ void isNoOrdinaryWindow() {
 
 void hearsEachButtonOnce() {
     Tested tested;
-    tested.window.show(seriesCard(), picture(), Snipped);
+    tested.show(seriesCard(), picture(), Snipped);
     const auto buttons = tested.window.layout().buttons;
     CHECK(buttons.size() == 4);
     for (const auto& button : buttons) {
         tested.click(Tested::middle(button.place));
     }
-    CHECK((tested.heard == std::vector{buttonName(Card::Button::StopSaving), buttonName(Card::Button::Pin),
-                                       buttonName(Card::Button::Draw), buttonName(Card::Button::Move)}));
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::StopSaving), buttonName(Card::Button::Move),
+                                       buttonName(Card::Button::Pin), buttonName(Card::Button::Draw)}));
     tested.heard.clear();
     tested.send(WM_LBUTTONDOWN, Tested::middle(buttons[0].place));
     tested.send(WM_LBUTTONUP, Tested::middle(buttons[1].place));  // slid off, so it doesn't count
     CHECK(tested.heard.empty());
 
     // The same buttons again, as during a series, can be pressed right away.
-    tested.window.show(seriesCard(), picture(), Snipped);
-    tested.click(Tested::middle(buttons[1].place));
+    tested.show(seriesCard(), picture(), Snipped);
+    tested.click(Tested::middle(buttons[2].place));
     CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
 }
 
 // Somebody who is quick, or knows already where Edit will be.
 void hearsAQuickClick() {
     Tested tested;
-    tested.window.show(seriesCard(), picture(), Snipped);
+    tested.show(seriesCard(), picture(), Snipped);
     handleMessages(100ms);
+    tested.point();
     const auto buttons = tested.window.layout().buttons;
-    tested.click(Tested::middle(buttons[2].place));
+    tested.click(Tested::middle(buttons[3].place));
     CHECK((tested.heard == std::vector{buttonName(Card::Button::Draw)}));
 
     // From another button, too.
     tested.pointer = tested.onDesktop(Tested::middle(buttons[1].place));
     tested.window.hide();
     tested.heard.clear();
-    tested.window.show(seriesCard(), picture(), Snipped);
-    tested.click(Tested::middle(buttons[2].place));
+    tested.show(seriesCard(), picture(), Snipped);
+    tested.click(Tested::middle(buttons[3].place));
     CHECK((tested.heard == std::vector{buttonName(Card::Button::Draw)}));
 }
 
@@ -163,16 +176,16 @@ void hearsAQuickClick() {
 // under the pointer, and the second click isn't for any of its buttons.
 void doesntHearTheSecondOfTwoClicks() {
     Tested tested;
-    tested.window.show(seriesCard(), picture(), Snipped);
+    tested.show(seriesCard(), picture(), Snipped);
     const auto buttons = tested.window.layout().buttons;
-    const Rect draw = buttons[2].place;
+    const Rect draw = buttons[3].place;
     const Point corner = tested.onDesktop({0, 0});  // it always comes up there
     const auto comesUpUnder = [&](Point at) {
         tested.window.hide();
         handleMessages(300ms);  // until it has slid away
         tested.heard.clear();
         tested.pointer = {at.x + corner.x, at.y + corner.y};
-        tested.window.show(seriesCard(), picture(), Snipped);
+        tested.show(seriesCard(), picture(), Snipped);
     };
     const Point middle = Tested::middle(draw);
     struct Clicks {
@@ -185,7 +198,7 @@ void doesntHearTheSecondOfTwoClicks() {
         comesUpUnder(first);
         tested.click(second);
         CHECK(tested.heard.empty());
-        tested.click(Tested::middle(buttons[1].place));  // this one is meant
+        tested.click(Tested::middle(buttons[2].place));  // this one is meant
         CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
     }
     // After the time that Windows gives two clicks it is one of its own.
@@ -205,9 +218,9 @@ void doesntHearTheSecondOfTwoClicks() {
 // has the pointer still on the button.
 void hearsAClickAsItComesBack() {
     Tested tested;
-    tested.window.show(seriesCard(), picture(), Snipped);
-    const Point draw = Tested::middle(tested.window.layout().buttons[2].place);
-    tested.pointer = tested.onDesktop(draw);
+    tested.show(seriesCard(), picture(), Snipped);
+    const Point draw = Tested::middle(tested.window.layout().buttons[3].place);
+    const Point onScreen = tested.pointer = tested.onDesktop(draw);
     Sleep(GetDoubleClickTime() + 30);
     for (const auto stepAside : {&PreviewWindow::setAside, &PreviewWindow::setSnipping}) {
         tested.heard.clear();
@@ -216,7 +229,7 @@ void hearsAClickAsItComesBack() {
         CHECK(!tested.window.isVisible());
         (tested.window.*stepAside)(false);
         CHECK(tested.window.isVisible());
-        tested.click(draw);
+        tested.clickOnDesktop(onScreen);
         CHECK((tested.heard == std::vector{buttonName(Card::Button::Draw)}));
     }
 }
@@ -235,12 +248,12 @@ void doesntHitWhatTookThePlace() {
     two.offers.resize(2);  // so that the buttons of both cards lie in the same places
     for (const Card& before : {series, two}) {
         Tested tested;
-        tested.window.show(before, picture(), Snipped);
+        tested.show(before, picture(), Snipped);
         const Point stop = tested.pointer = tested.onDesktop(Tested::middle(tested.window.layout().buttons[0].place));
         Sleep(GetDoubleClickTime() + 30);
         tested.clickOnDesktop(stop);
         CHECK((tested.heard == std::vector{buttonName(Card::Button::StopSaving)}));
-        tested.window.show(stopped, nullptr, Snipped);
+        tested.show(stopped, nullptr, Snipped);
         tested.clickOnDesktop(stop);
         CHECK(tested.heard.size() == 1);
         const auto buttons = tested.window.layout().buttons;
@@ -253,13 +266,13 @@ void doesntHitWhatTookThePlace() {
 void keepsAPressThatIsUnderWay() {
     Tested tested;
     const Card card = seriesCard();
-    tested.window.show(card, picture(), Snipped);
-    const Point draw = Tested::middle(tested.window.layout().buttons[2].place);
+    tested.show(card, picture(), Snipped);
+    const Point draw = Tested::middle(tested.window.layout().buttons[3].place);
     const auto pressWhile = [&](const Card& next, std::shared_ptr<const Image> shown) {
-        tested.window.show(card, picture(), Snipped);
+        tested.show(card, picture(), Snipped);
         tested.heard.clear();
         tested.send(WM_LBUTTONDOWN, draw);
-        tested.window.show(next, std::move(shown), Snipped);
+        tested.show(next, std::move(shown), Snipped);
         tested.send(WM_LBUTTONUP, draw);
         return !tested.heard.empty();
     };
@@ -273,7 +286,7 @@ void keepsAPressThatIsUnderWay() {
 
 void tellsClicksSwipesAndDrags() {
     Tested tested;
-    tested.window.show(seriesCard(), picture(), Snipped);
+    tested.show(seriesCard(), picture(), Snipped);
     const Point on = Tested::middle(tested.window.layout().picture);
     tested.click(on);
     tested.send(WM_RBUTTONUP, on);
@@ -307,7 +320,7 @@ void tellsClicksSwipesAndDrags() {
     CHECK((tested.heard == std::vector<std::wstring>{L"closed"}) && !tested.window.isVisible());
 
     tested.heard.clear();
-    tested.window.show(seriesCard(), picture(), Snipped);
+    tested.show(seriesCard(), picture(), Snipped);
     GetWindowRect(tested.window.window(), &place);
     CHECK(place.left == home);
     tested.click(Tested::middle(tested.window.layout().close));
@@ -384,7 +397,7 @@ void goesWhenItsTimeIsUp() {
 
 void tellsNarratorWhatThereIs() {
     Tested tested;
-    tested.window.show(seriesCard(), std::make_shared<const Image>(300, 200), Snipped);
+    tested.show(seriesCard(), std::make_shared<const Image>(300, 200), Snipped);
     std::vector<std::wstring> names;
     std::vector<std::wstring> expected;
     for (const auto& line : tested.window.layout().lines) {
@@ -449,7 +462,7 @@ void hasAnEdge() {
     contrast.highContrast = true;
     contrast.windows.surface = contrast.windows.button = look::rgb(0x000000);
     contrast.windows.edge = look::rgb(0xFFFF00);
-    tested.window.setLook(contrast, false);
+    tested.window.setLook(contrast, true);
     tested.window.show(seriesCard(), plain(0xFF3060A0, 300, 200), Snipped);
     const Image card = test::drawnIn(tested.window.window());
     const auto at = [&](int x, int y) { return test::pixelOf(card, x, y) & 0xFFFFFF; };
@@ -459,7 +472,7 @@ void hasAnEdge() {
     const Rect button = tested.window.layout().buttons.front().place;
     CHECK(at(button.left, button.top) == 0xFFFF00 && at(button.left - 3, button.top) == 0);
     // Otherwise it is as quiet as the panel's, and the buttons have none.
-    tested.window.setLook(WindowsLook{}, false);
+    tested.window.setLook(WindowsLook{}, true);
     const Image usual = test::drawnIn(tested.window.window());
     const auto usualAt = [&](int x, int y) { return test::pixelOf(usual, x, y) & 0xFFFFFF; };
     CHECK(usualAt(0, 0) == 0x484848 && usualAt(right, bottom) == 0x484848 && usualAt(1, 1) == 0x1F1F1F && usualAt(right - 1, bottom - 1) == 0x1F1F1F);
@@ -513,6 +526,7 @@ void slidesInAndOut() {
     CHECK(left() == usual && colorNow() == 0x20A040);
 
     // Out again, to where nothing of it shows. Clicks go through it at once.
+    tested.point();
     tested.click(Tested::middle(window.layout().close));
     CHECK(tested.heard == std::vector<std::wstring>{L"closed"} && !window.isVisible());
     window.hide();  // as the app says too, once it has heard of it
@@ -677,6 +691,7 @@ void showsAGif() {
     window.show(seriesCard(), plain(0xFF202020, 300, 200), Snipped);
     const auto colorAt = [&](Point at) {
         handleMessages(1ms);
+        SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);  // or its strips would lie there
         return test::pixelOf(test::drawnIn(window.window()), at.x, at.y) & 0xFFFFFF;
     };
     const Rect picture = window.layout().picture;
@@ -704,6 +719,94 @@ void showsAGif() {
     window.show(seriesCard(), plain(0xFF202020, 300, 200), Snipped);
     const Point middle = Tested::middle(window.layout().picture);
     CHECK(colorAt(middle) == 0x202020);
+}
+
+// Close and play show it too when they are pointed at and held down, not only the buttons with an icon.
+void whateverCanBePressedShowsIt() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    WindowsLook look = readWindowsLook();
+    look.highContrast = false;
+    look.windows = look::Dark;
+    window.setLook(look, false);
+    window.show(seriesCard(), plain(0xFF202020, 364, 200), Snipped);
+    window.setGif(L"GIF, 3 seconds", true);
+    tested.point();
+    const auto blueAt = [&](Point at) { return test::pixelOf(test::drawnIn(window.window()), at.x, at.y) & 0xFF; };
+    const auto answers = [&](const Rect& place) {
+        const Point corner{place.left + 4, place.top + 4};
+        const Point middle = Tested::middle(place);
+        tested.point();
+        tested.send(WM_MOUSEMOVE, {2, window.layout().above.bottom + 2});
+        const auto usual = blueAt(corner);
+        tested.send(WM_MOUSEMOVE, middle);
+        const auto pointed = blueAt(corner);
+        tested.send(WM_LBUTTONDOWN, middle);
+        const auto held = blueAt(corner);
+        tested.send(WM_MOUSEMOVE, {2, window.layout().above.bottom + 2});  // off it, so nothing comes of it
+        const bool isUsual = blueAt(corner) == usual;
+        tested.send(WM_LBUTTONUP, {2, window.layout().above.bottom + 2});
+        return usual < pointed && pointed < held && isUsual;
+    };
+    CHECK(answers(window.layout().close) && answers(window.layout().play) && answers(window.layout().buttons[0].place));
+    CHECK(tested.heard.empty() && window.isVisible());
+    tested.click(Tested::middle(window.layout().play));
+    tested.click(Tested::middle(window.layout().close));
+    CHECK((tested.heard == std::vector<std::wstring>{L"play", L"closed"}));
+}
+
+// Only the picture and its label, until something points at it.
+void opensUnderThePointer() {
+    Tested tested;
+    PreviewWindow& window = tested.window;
+    const auto place = [&] {
+        RECT now{};
+        GetWindowRect(window.window(), &now);
+        return Rect{now.left, now.top, now.right, now.bottom};
+    };
+    window.show(seriesCard(), plain(0xFF3060A0, 364, 100), Snipped);
+    const Rect rest = place();
+    CHECK(window.layout().buttons.empty() && window.placeOf(Card::Button::Pin).width() > 0);
+    tested.point();
+    const Rect open = place();
+    CHECK(window.layout().buttons.size() == 4 && open.bottom == rest.bottom && open.top < rest.top && open.left == rest.left && open.right == rest.right);
+    const Rect pin = window.layout().buttons[2].place;
+    CHECK(window.placeOf(Card::Button::Pin) == pin.moved(open.left, open.top));
+    CHECK((test::pixelOf(test::drawnIn(window.window()), 5, 5) & 0xFFFFFF) != 0x3060A0);
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(place() == rest && window.layout().buttons.empty());
+    // A press where a button comes up is for that button.
+    tested.clickOnDesktop({pin.left + open.left + 5, pin.top + open.top + 5});
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
+    // It stays open for its menu, although the pointer is somewhere else.
+    window.hold(true);
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
+    CHECK(place() == open);
+    window.hold(false);
+    CHECK(place() == rest);
+
+    // What it is there for has to be in sight, and so has everything if nothing can point.
+    Card undo = seriesCard();
+    undo.offers = {{.button = Card::Button::Undo, .words = L"Undo", .aboutSaving = true}};
+    window.show(undo, plain(0xFF3060A0, 364, 100), Snipped);
+    CHECK(window.layout().buttons.size() == 1);
+    Card byTouch = seriesCard();
+    byTouch.showsButtons = true;
+    window.show(byTouch, plain(0xFF3060A0, 364, 100), Snipped);
+    CHECK(window.layout().buttons.size() == 4);
+    window.show(seriesCard(), plain(0xFF3060A0, 364, 100), Snipped);
+    CHECK(window.layout().buttons.empty());
+
+    // In high contrast nothing shows through the strips.
+    WindowsLook contrast;
+    contrast.highContrast = true;
+    contrast.windows.surface = look::rgb(0x000000);
+    contrast.windows.text = contrast.windows.panelEdge = look::rgb(0xFFFFFF);
+    contrast.windows.edge = look::rgb(0xFFFF00);
+    window.setLook(contrast, false);
+    tested.point();
+    CHECK((test::pixelOf(test::drawnIn(window.window()), 200, 60) & 0xFFFFFF) == 0x3060A0);
+    CHECK((test::pixelOf(test::drawnIn(window.window()), 8, 34) & 0xFFFFFF) == 0x000000);
 }
 
 // The first one in a process, while Windows still loads what it draws with.
@@ -737,11 +840,13 @@ int main() {
     tellsNarratorWhatThereIs();
     isDrawnAtOnce();
     hasAnEdge();
+    opensUnderThePointer();
     slidesInAndOut();
     swaysWhenPressed();
     staysBelowWhatOpensOverIt();
     keepsClearOfTheRecordingBar();
     showsAGif();
+    whateverCanBePressedShowsIt();
     isNoOrdinaryWindow();
     hearsEachButtonOnce();
     hearsAQuickClick();

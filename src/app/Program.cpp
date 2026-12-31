@@ -6,6 +6,7 @@
 #include "app/Removal.h"
 #include "app/Session.h"
 #include "app/Shell.h"
+#include "app/SmallPictures.h"
 #include "app/SnipSide.h"
 #include "app/Sounds.h"
 #include "clipboard/Clipboard.h"
@@ -21,7 +22,9 @@
 #include "keys/KeyChooser.h"
 #include "settings/SettingsWindow.h"
 #include "text/Text.h"
+#include "theme/Look.h"
 #include "win/Clock.h"
+#include "win/Dpi.h"
 
 #include <ole2.h>
 
@@ -292,7 +295,13 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    },
                    .openFolder = openFolder,
                    .recycle = recycle,
-                   .dragOut = dragOut,
+                   .dragOut =
+                       [](const std::wstring& path, const Image& picture) {
+                           POINT at{};
+                           GetCursorPos(&at);
+                           const int most = look::scaled(look::DraggedPicture, dpiOf(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST)));
+                           dragOut(path, picture.empty() ? Image() : smallPicture(picture, {most, most}));
+                       },
                    .showMenu =
                        [&session, &app](POINT at, const auto& lines) {
                            return showMenu(session->window(), at, lines, {.isDark = hasDarkMenus(app->look(), app->look().darkWindows)});
@@ -307,9 +316,9 @@ int runApp(const StartOrder& order, const Setup& setup) {
                        },
                    .openSettings = [&settings] { settings.open(); },
                    .play =
-                       [&sounds, isTest = setup.places.isTest](Sound sound) {
+                       [&sounds, isTest = setup.places.isTest] {
                            if (!isTest) {
-                               sounds.play(sound);
+                               sounds.play();
                            }
                        },
                    .startSnip =
@@ -483,7 +492,7 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
             const std::wstring folder = !place.empty() ? folderOf(place) : last.empty() ? setup.places.usualFolder.path : last;
             const std::wstring stem = std::filesystem::path(place.empty() ? snip.file : place).stem().wstring();
             // In a test nobody is there who could choose.
-            return setup.places.isTest ? folder + L"\\" + stem + L".png" : pickPicturePlace(owner, folder, stem);
+            return setup.places.isTest ? folder + L"\\" + stem + L".png" : pickPlace(owner, FileKind::Snip, folder, stem);
         }});
     window->run();
     controls::Controls::endProcess(0);

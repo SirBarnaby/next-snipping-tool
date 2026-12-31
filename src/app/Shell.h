@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/FileNames.h"
+#include "core/Image.h"
 #include "core/Saving.h"
 #include "win/Handle.h"
 
@@ -16,9 +18,9 @@ namespace snip::app {
 
 // Windows' own window for choosing a folder. Nothing if it was closed. COM must be initialized.
 [[nodiscard]] std::optional<std::wstring> pickFolder(HWND owner);
-// The one for saving a PNG under a name. It begins in this folder with this name, and asks before a file that is
-// there is written over. The same goes for it.
-[[nodiscard]] std::optional<std::wstring> pickPicturePlace(HWND owner, const std::wstring& folder, const std::wstring& stem);
+// The one for saving a snip or a GIF under a name. It begins in this folder with this name, and asks before a file
+// that is there is written over. The same goes for it.
+[[nodiscard]] std::optional<std::wstring> pickPlace(HWND owner, FileKind kind, const std::wstring& folder, const std::wstring& stem);
 // Brings a window of ours to the front, also after a key, when Windows alone wouldn't let it.
 void takeForeground(HWND window) noexcept;
 // Closes those that this process has open, on whatever thread, as Cancel does. Until then nothing that
@@ -31,8 +33,9 @@ void openFolder(const std::wstring& path);
 // Into the Recycle Bin. Where there is none, as on a network drive, Windows asks first. False if
 // the file is still there.
 [[nodiscard]] bool recycle(const std::wstring& path);
-// The button of the mouse is held down. Whatever it is dropped on gets a copy of the file.
-void dragOut(const std::wstring& path);
+// The button of the mouse is held down. Whatever it is dropped on gets a copy of the file, and `shown` hangs on
+// the pointer until then, if there is one.
+void dragOut(const std::wstring& path, const Image& shown);
 
 // Where copied snips are kept for a day, and what isn't saved yet.
 [[nodiscard]] std::wstring ownFolder();

@@ -27,7 +27,6 @@ constexpr SettingSwitch Switches[] = {
     {L"FolderButton", &Settings::folderButton, Page::General, true},
     {L"SettingsButton", &Settings::settingsButton, Page::General, true},
     {L"PointerInSnips", &Settings::pointerInSnips, Page::General},
-    {L"Sounds", &Settings::sounds, Page::General},
     {L"DrawTools", &Settings::drawTools, Page::General, true},
     {L"TrayIcon", &Settings::trayIcon, Page::General, true},
     {L"ExplorerMenu", &Settings::explorerMenu, Page::Folders, true},
@@ -40,9 +39,11 @@ constexpr SettingSwitch Switches[] = {
     {L"PanelFolder", &Settings::panelFolder, Page::Panel, true, &Settings::showPanel},
     {L"UseAccent", &Settings::useAccent, Page::Panel},
     {L"PanelInCorner", &Settings::panelInCorner, Page::Panel},
+    {L"PanelMinimal", &Settings::panelMinimal, Page::Panel},
     {L"PreviewPin", &Settings::previewPin, Page::Preview, true},
     {L"PreviewDraw", &Settings::previewDraw, Page::Preview, true},
     {L"PreviewMove", &Settings::previewMove, Page::Preview, true},
+    {L"Sound", &Settings::sound, Page::Preview},
     {L"PinOnEveryDesktop", &Settings::pinOnEveryDesktop, Page::Pins},
     {L"PinShadow", &Settings::pinShadow, Page::Pins},
     {L"KeepSnipsForADay", &Settings::keepSnipsForADay, Page::Folders},
@@ -51,9 +52,11 @@ constexpr SettingSwitch Switches[] = {
 
 // GIF counts time in hundredths of a second, and only these rates fit it evenly.
 constexpr int GifRates[] = {10, 20, 33, 50};
-constexpr int PinBorders[] = {0, 1, 2, 4};
+constexpr int PinBorders[] = {0, 1, 3};
+constexpr int PinBorderColors[] = {0, 1};
 constexpr Choice Choices[] = {
     {L"PinBorder", &Settings::pinBorder, Page::Pins, PinBorders},
+    {L"PinBorderColor", &Settings::pinBorderColor, Page::Pins, PinBorderColors},
     {L"GifFramesPerSecond", &Settings::gifFramesPerSecond, Page::Gif, GifRates},
 };
 
@@ -92,6 +95,10 @@ Shortcut Settings::* otherWithSameKeys(const Settings& settings, Shortcut Settin
 
 std::span<const int> pinBorders() noexcept {
     return PinBorders;
+}
+
+std::span<const int> pinBorderColors() noexcept {
+    return PinBorderColors;
 }
 
 std::span<const int> gifRates() noexcept {
@@ -200,9 +207,13 @@ void saveSettings(const Settings& settings, const Settings& before, const WriteV
     }
 }
 
+bool FolderSettings::hasNumber(const std::wstring& path) const {
+    return std::ranges::find(numbered, path) != numbered.end();
+}
+
 bool FolderSettings::add(const std::wstring& path) {
     const auto free = std::ranges::find_if(numbered, &std::wstring::empty);
-    if (free == numbered.end() || std::ranges::find(numbered, path) != numbered.end()) {
+    if (free == numbered.end() || hasNumber(path)) {
         return false;
     }
     *free = path;

@@ -6,6 +6,11 @@ namespace {
 
 using Kind = PageRow::Kind;
 
+constexpr PageRow full(PageRow row) {
+    row.isForFullPanel = true;
+    return row;
+}
+
 constexpr PageRow General[] = {
     {Kind::StartAtSignIn, Text::StartAtSignIn},
     {Kind::Heading, Text::LookGroup},
@@ -18,7 +23,6 @@ constexpr PageRow General[] = {
     {Kind::Switch, Text::Settings, &Settings::settingsButton},
     {Kind::Heading, Text::SnipsGroup},
     {Kind::Switch, Text::PointerInSnips, &Settings::pointerInSnips},
-    {Kind::Switch, Text::PlaySounds, &Settings::sounds, Text::PlaySoundsHelp},
     {Kind::Heading, Text::DrawingGroup},
     {Kind::Switch, Text::DrawTools, &Settings::drawTools},
     {Kind::Heading, Text::TrayGroup},
@@ -33,20 +37,23 @@ constexpr PageRow Folders[] = {
 constexpr PageRow Panel[] = {
     {Kind::LivePanel},
     {Kind::Switch, Text::ShowPanel, &Settings::showPanel, Text::ShowPanelHelp},
-    {Kind::Heading, Text::InPanelGroup},
-    {Kind::Switch, Text::Magnifier, &Settings::panelMagnifier},
-    {Kind::Switch, Text::PanelPosition, &Settings::panelPosition},
-    {Kind::Switch, Text::PanelColor, &Settings::panelColor, Text::PanelColorHelp},
-    {Kind::Switch, Text::PanelFolder, &Settings::panelFolder},
-    {Kind::Switch, Text::PanelSize, &Settings::panelSize},
-    {Kind::Heading, Text::PanelPlaceGroup},
-    {Kind::TwoChoices, Text::BesidePointer, &Settings::panelInCorner, {}, Text::InCorner},
+    {Kind::Heading, Text::PanelStyleGroup},
+    {Kind::TwoChoices, Text::PanelFull, &Settings::panelMinimal, {}, Text::PanelMinimal},
+    full({Kind::Heading, Text::InPanelGroup}),
+    full({Kind::Switch, Text::Magnifier, &Settings::panelMagnifier}),
+    full({Kind::Switch, Text::PanelPosition, &Settings::panelPosition}),
+    full({Kind::Switch, Text::PanelColor, &Settings::panelColor, Text::PanelColorHelp}),
+    full({Kind::Switch, Text::PanelFolder, &Settings::panelFolder}),
+    full({Kind::Switch, Text::PanelSize, &Settings::panelSize}),
+    full({Kind::Heading, Text::PanelPlaceGroup}),
+    full({Kind::TwoChoices, Text::BesidePointer, &Settings::panelInCorner, {}, Text::InCorner}),
     {Kind::Heading, Text::LinesGroup},
     {Kind::Switch, Text::GuideLines, &Settings::guideLines},
     {Kind::Switch, Text::UseAccent, &Settings::useAccent, Text::UseAccentHelp},
 };
 constexpr PageRow Preview[] = {
     {Kind::LivePreview},
+    {Kind::Switch, Text::PlaySound, &Settings::sound},
     {Kind::Heading, Text::ButtonsGroup},
     {Kind::Switch, Text::Pin, &Settings::previewPin},
     {Kind::Switch, Text::Draw, &Settings::previewDraw},
@@ -56,7 +63,8 @@ constexpr PageRow Pins[] = {
     {Kind::Help, Text::PinsHelp},
     {Kind::Switch, Text::PinEverywhere, &Settings::pinOnEveryDesktop},
     {Kind::PinBorder, Text::PinBorder},
-    {Kind::Switch, Text::PinShadow, &Settings::pinShadow, Text::PinShadowHelp},
+    {Kind::PinBorderColor, Text::PinBorderColor},
+    {Kind::Switch, Text::PinShadow, &Settings::pinShadow},
 };
 constexpr PageRow Gif[] = {
     {Kind::Switch, Text::GifPointer, &Settings::gifPointer, Text::GifPointerHelp},

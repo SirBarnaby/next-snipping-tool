@@ -2,15 +2,30 @@
 
 #include "core/Image.h"
 
+#include <algorithm>
+#include <array>
+
 namespace snip {
 
-struct ShadowStyle {
+struct ShadowLayer {
     int blur = 0;         // how far each of its three passes goes
     int down = 0;         // below the thing itself
     double strength = 0;  // from 0 to 1, where it is darkest
 
-    // The room that it needs on each side.
-    [[nodiscard]] constexpr int margin() const noexcept { return 3 * blur + down; }
+    friend bool operator==(const ShadowLayer&, const ShadowLayer&) = default;
+};
+// Windows 10 gives its windows a wide one and a narrow one, which lie over each other.
+struct ShadowStyle {
+    std::array<ShadowLayer, 2> layers;
+
+    // The room that they need on each side.
+    [[nodiscard]] constexpr int margin() const noexcept {
+        int most = 0;
+        for (const ShadowLayer& layer : layers) {
+            most = std::max(most, 3 * layer.blur + layer.down);
+        }
+        return most;
+    }
 
     friend bool operator==(const ShadowStyle&, const ShadowStyle&) = default;
 };

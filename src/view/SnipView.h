@@ -36,7 +36,7 @@ public:
     struct Snip {
         std::shared_ptr<const Image> picture;
         Rect where;  // on the desktop
-        bool isFullScreen = false;  // chosen as such, and not drawn
+        bool isByTouch = false;  // with a finger or a pen
     };
 
     // All of these are called on the view's thread. But for `ask` they may only pass it on.
@@ -107,7 +107,7 @@ private:
         std::shared_ptr<Shot> shot;
         Rect area;
         std::vector<Point> line;
-        bool isFullScreen;
+        bool isByTouch;
         Time until;
     };
 
@@ -149,6 +149,7 @@ private:
     [[nodiscard]] std::shared_ptr<Shot> makeShot();
 
     void mouse(UINT message, Point at);
+    bool isByTouch_ = false;  // the last press
     void handleWish(const std::optional<SnipScene::Wish>& wish);
     void goOnAfter();  // whatever has just happened to the scene
 
@@ -165,7 +166,7 @@ private:
     [[nodiscard]] ScreenLayers::Lines linesFor(unsigned dpi) const;
     // The path, or only where it ends if nothing moves in Windows.
     [[nodiscard]] motion::Path moving(const motion::Path& path) const { return known_.look.animations ? path : motion::staysAt(path.to()); }
-    [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.apps, .accent = known_.look.accent}; }
+    [[nodiscard]] ui::Colors colors() const { return {.palette = known_.look.apps, .accent = known_.look.accent, .shades = known_.look.shades}; }
 
     FindSights findSights_;
     Doors doors_;

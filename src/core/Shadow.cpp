@@ -39,15 +39,16 @@ Line across(int length, int before, int whole, int radius) {
     return line;
 }
 
-std::byte alphaOf(double part) {
-    return static_cast<std::byte>(static_cast<int>(std::clamp(part, 0.0, 1.0) * 255 + 0.5));
+// Puts one more layer over what is there already.
+void darken(std::byte& alpha, double part) {
+    const double before = std::to_integer<int>(alpha) / 255.0;
+    alpha = static_cast<std::byte>(static_cast<int>((1 - (1 - before) * (1 - std::clamp(part, 0.0, 1.0))) * 255 + 0.5));
 }
 
-void drawSolid(Image& picture, int width, int height, const ShadowStyle& style) {
-    const int margin = style.margin();
+void drawSolid(Image& picture, int width, int height, int margin, const ShadowLayer& layer) {
     const int whole = width + 2 * margin;
-    const Line columns = across(width, margin, whole, style.blur);
-    const Line rows = across(height, margin + style.down, height + 2 * margin, style.blur);
+    const Line columns = across(width, margin, whole, layer.blur);
+    const Line rows = across(height, margin + layer.down, height + 2 * margin, layer.blur);
     for (int y = 0; y < height + 2 * margin; ++y) {
         const auto row = picture.row(static_cast<std::uint32_t>(y));
         const bool isBeside = y >= margin && y < margin + height;
@@ -55,8 +56,8 @@ void drawSolid(Image& picture, int width, int height, const ShadowStyle& style) 
             if (isBeside && x == margin) {
                 x += width;
             }
-            row[static_cast<std::size_t>(x) * Image::BytesPerPixel + 3] =
-                alphaOf(style.strength * columns[static_cast<std::size_t>(x)] * rows[static_cast<std::size_t>(y)]);
+            darken(row[static_cast<std::size_t>(x) * Image::BytesPerPixel + 3],
+                   layer.strength * columns[static_cast<std::size_t>(x)] * rows[static_cast<std::size_t>(y)]);
         }
     }
 }
@@ -92,8 +93,7 @@ void blurColumns(Line& dark, std::size_t wide, int radius) {
     }
 }
 
-void drawShaped(Image& picture, int width, int height, const ShadowStyle& style, const Image& shape) {
-    const int margin = style.margin();
+void drawShaped(Image& picture, int width, int height, int margin, const ShadowStyle& style, const Image& shape) {
     const auto wide = static_cast<std::size_t>(width + 2 * margin);
     // Which column of the shape stands at each place
     std::vector<std::size_t> columns(static_cast<std::size_t>(width));
@@ -101,31 +101,34 @@ void drawShaped(Image& picture, int width, int height, const ShadowStyle& style,
         columns[x] = x * shape.width() / columns.size() * Image::BytesPerPixel + 3;
     }
     const auto rowOf = [&](int y) { return shape.row(static_cast<std::uint32_t>(std::int64_t{y} * shape.height() / height)); };
-    Line dark(wide * static_cast<std::size_t>(height + 2 * margin));
     Line line(wide);
-    for (int y = 0; y < height; ++y) {
-        std::ranges::fill(line, 0.0F);
-        const auto from = rowOf(y);
-        for (std::size_t x = 0; x < columns.size(); ++x) {
-            line[static_cast<std::size_t>(margin) + x] = static_cast<float>(std::to_integer<int>(from[columns[x]])) / 255.0F;
-        }
-        blur(line, style.blur);
-        std::ranges::copy(line, dark.begin() + static_cast<std::ptrdiff_t>(wide * static_cast<std::size_t>(margin + style.down + y)));
-    }
-    blurColumns(dark, wide, style.blur);
-    for (int y = 0; y < height + 2 * margin; ++y) {
-        const auto to = picture.row(static_cast<std::uint32_t>(y));
-        const float* const from = dark.data() + static_cast<std::size_t>(y) * wide;
-        for (std::size_t x = 0; x < wide; ++x) {
-            to[x * Image::BytesPerPixel + 3] = alphaOf(style.strength * from[x]);
-        }
-        if (y >= margin && y < margin + height) {
-            // Less of it where the thing itself lies over it
-            const auto over = rowOf(y - margin);
+    for (const ShadowLayer& layer : style.layers) {
+        Line dark(wide * static_cast<std::size_t>(height + 2 * margin));
+        for (int y = 0; y < height; ++y) {
+            std::ranges::fill(line, 0.0F);
+            const auto from = rowOf(y);
             for (std::size_t x = 0; x < columns.size(); ++x) {
-                std::byte& alpha = to[(static_cast<std::size_t>(margin) + x) * Image::BytesPerPixel + 3];
-                alpha = static_cast<std::byte>(std::to_integer<int>(alpha) * (255 - std::to_integer<int>(over[columns[x]])) / 255);
+                line[static_cast<std::size_t>(margin) + x] = static_cast<float>(std::to_integer<int>(from[columns[x]])) / 255.0F;
             }
+            blur(line, layer.blur);
+            std::ranges::copy(line, dark.begin() + static_cast<std::ptrdiff_t>(wide * static_cast<std::size_t>(margin + layer.down + y)));
+        }
+        blurColumns(dark, wide, layer.blur);
+        for (int y = 0; y < height + 2 * margin; ++y) {
+            const auto to = picture.row(static_cast<std::uint32_t>(y));
+            const float* const from = dark.data() + static_cast<std::size_t>(y) * wide;
+            for (std::size_t x = 0; x < wide; ++x) {
+                darken(to[x * Image::BytesPerPixel + 3], layer.strength * from[x]);
+            }
+        }
+    }
+    // Less of it where the thing itself lies over it
+    for (int y = 0; y < height; ++y) {
+        const auto over = rowOf(y);
+        const auto to = picture.row(static_cast<std::uint32_t>(margin + y));
+        for (std::size_t x = 0; x < columns.size(); ++x) {
+            std::byte& alpha = to[(static_cast<std::size_t>(margin) + x) * Image::BytesPerPixel + 3];
+            alpha = static_cast<std::byte>(std::to_integer<int>(alpha) * (255 - std::to_integer<int>(over[columns[x]])) / 255);
         }
     }
 }
@@ -135,9 +138,11 @@ void drawShaped(Image& picture, int width, int height, const ShadowStyle& style,
 Image shadowOf(int width, int height, const ShadowStyle& style, const Image* shape) {
     Image picture(static_cast<std::uint32_t>(width + 2 * style.margin()), static_cast<std::uint32_t>(height + 2 * style.margin()));
     if (shape) {
-        drawShaped(picture, width, height, style, *shape);
-    } else {
-        drawSolid(picture, width, height, style);
+        drawShaped(picture, width, height, style.margin(), style, *shape);
+        return picture;
+    }
+    for (const ShadowLayer& layer : style.layers) {
+        drawSolid(picture, width, height, style.margin(), layer);
     }
     return picture;
 }

@@ -109,7 +109,7 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
         snipped_ = snipped;
         bitmap_.Reset();
         gifName_.clear();
-        play_ = {};
+        standsStill_ = false;
     }
     if (!isAboutTheSame) {  // or what is pressed just now still counts
         press_.reset();
@@ -132,8 +132,8 @@ void PreviewWindow::show(Card card, std::shared_ptr<const Image> picture, const 
 
 void PreviewWindow::setGif(std::wstring name, bool standsStill) {
     gifName_ = std::move(name);
-    play_ = standsStill ? placeOfPlay(layout_.picture, dpi_) : Rect{};
-    tellNarrator();
+    standsStill_ = standsStill;
+    layOut();
     InvalidateRect(window_, nullptr, FALSE);
 }
 
@@ -160,6 +160,8 @@ void PreviewWindow::setPicture(std::shared_ptr<const Image> picture) {
 void PreviewWindow::goAtOnce() {
     stopSliding();
     stay_.close();
+    isPointedAt_ = false;  // Windows says no more about the pointer
+    stay_.setPointedAt(now(), isHeld_);
     sway_.end();
     refresh();
     // What was snipped is nobody's business any more, and takes memory.
@@ -283,12 +285,12 @@ void PreviewWindow::keepClearOf(const Rect& other) {
     }
 }
 
-void PreviewWindow::setLook(const WindowsLook& look, bool sizeOfWindowsOwn) {
-    if (look == look_ && sizeOfWindowsOwn == sizeOfWindowsOwn_) {
+void PreviewWindow::setLook(const WindowsLook& look, bool likeWindows) {
+    if (look == look_ && likeWindows == likeWindows_) {
         return;
     }
     look_ = look;
-    sizeOfWindowsOwn_ = sizeOfWindowsOwn;
+    likeWindows_ = likeWindows;
     if (stay_.isOpen()) {
         layOut();
         refresh();
@@ -304,42 +306,46 @@ void PreviewWindow::layOut() {
     const unsigned dpi = dpiOf(screen);
 
     const Size size = picture_ ? Size{static_cast<int>(picture_->width()), static_cast<int>(picture_->height())} : Size{};
-    layout_ = layOutPreview(card_, size, {.dpi = dpi, .textPercent = look_.textPercent, .sizeOfWindowsOwn = sizeOfWindowsOwn_},
-                            [this](std::wstring_view words, int fontSize, int width) {
-                                return fonts_.measure(words, fontSize, width);
-                            });
+    const auto layOutAs = [&](bool isOpen) {
+        const PreviewSettings settings{
+            .dpi = dpi, .textPercent = look_.textPercent, .likeWindows = likeWindows_, .isOpen = isOpen, .standsStill = standsStill_};
+        return layOutPreview(card_, size, settings,
+                             [this](std::wstring_view words, int fontSize, int width) { return fonts_.measure(words, fontSize, width); });
+    };
+    open_ = layOutAs(true);
+    layout_ = isOpen() ? open_ : layOutAs(false);
     dpi_ = dpi;
-    if (!play_.empty()) {
-        play_ = placeOfPlay(layout_.picture, dpi);
-    }
     tellNarrator();
     setTips();
     const RECT& work = about.rcWork;
-    place_ = placePreview({work.left, work.top, work.right, work.bottom}, layout_.size.width, layout_.size.height,
+    // Where it has room for everything. It grows upward then, so nothing moves under the pointer.
+    place_ = placePreview({work.left, work.top, work.right, work.bottom}, open_.size.width, open_.size.height,
                           look::scaled(look::preview::FromScreenEdge, dpi), keepClearOf_);
     edge_ = work.right;
+    place_.top = place_.bottom - layout_.size.height;
 }
 
 void PreviewWindow::tellNarrator() {
     std::vector<WindowAutomation::Item> items;
     presses_.clear();
+    const int down = layout_.size.height - open_.size.height;
     const auto add = [&](const std::wstring& name, const Rect& place, std::function<void()> press = {}) {
-        items.push_back({.name = name, .value = {}, .isButton = static_cast<bool>(press), .place = place});
+        items.push_back({.name = name, .value = {}, .isButton = static_cast<bool>(press), .place = place.moved(0, down)});
         presses_.push_back(std::move(press));
     };
-    for (const PreviewLayout::Words& line : layout_.lines) {
+    for (const PreviewLayout::Words& line : open_.lines) {
         add(line.words, line.place);
     }
     if (!gifName_.empty()) {
-        add(gifName_, layout_.picture);
+        add(gifName_, open_.picture);
     }
-    if (!play_.empty()) {
-        add(std::wstring(text(Text::Play)), play_, [this] { events_.playWanted(); });
+    if (!open_.play.empty()) {
+        add(std::wstring(text(Text::Play)), open_.play, [this] { events_.playWanted(); });
     }
-    for (const PreviewLayout::ButtonPlace& button : layout_.buttons) {
+    for (const PreviewLayout::ButtonPlace& button : open_.buttons) {
         add(button.words, button.place, [this, which = button.button] { events_.pressed(which); });
     }
-    add(std::wstring(text(Text::Close)), layout_.close, [this] { close(); });
+    add(std::wstring(text(Text::Close)), open_.close, [this] { close(); });
     automation_->update(std::move(items));
 }
 
@@ -353,7 +359,7 @@ void PreviewWindow::setTips() {
             tips.push_back({.place = button.place, .words = button.words});
         }
     }
-    tips_->setDark(look_.darkWindows && !look_.highContrast);
+    tips_->setDark((look_.darkWindows || layout_.isOnPicture) && !look_.highContrast);
     tips_->set(std::move(tips));
 }
 
@@ -457,10 +463,6 @@ bool PreviewWindow::draw(HDC device) {
         target_->BeginDraw();
         const Canvas canvas(*target_.Get(), fonts_);
         ui::paint(canvas, layout_, {.palette = look_.windows, .accent = look_.accent}, bitmap_.Get(), pointed_);
-        if (!play_.empty()) {
-            canvas.fill(play_, look::preview::BehindPlay);
-            canvas.icon(play_, look::icon::Play, look::scaled(look::preview::PlayIcon, dpi_), look::rgb(0xFFFFFF));
-        }
         require(target_->EndDraw(), "EndDraw");
         return true;
     } catch (const std::system_error&) {
@@ -485,8 +487,42 @@ void PreviewWindow::moveTo(int offset) {
     sway_.moveTo(place_.moved(offset, 0));
 }
 
+bool PreviewWindow::isOpen() const noexcept {
+    BOOL isReaderThere = FALSE;  // Narrator, which can't point at anything
+    SystemParametersInfoW(SPI_GETSCREENREADER, 0, &isReaderThere, 0);
+    return likeWindows_ || isPointedAt_ || isHeld_ || card_.showsButtons || isForItsButtons(card_) || isReaderThere;
+}
+
+Point PreviewWindow::setPointedAt(bool on, Point at) {
+    stay_.setPointedAt(now(), on || isHeld_);
+    if (std::exchange(isPointedAt_, on) == on || !stay_.isOpen()) {
+        return at;
+    }
+    const int before = place_.top;
+    const bool wasOpen = !layout_.close.empty();
+    if (wasOpen != isOpen()) {
+        layOut();
+        refresh();
+    }
+    return {at.x, at.y + before - place_.top};
+}
+
+void PreviewWindow::hold(bool on) {
+    isHeld_ = on;
+    stay_.setPointedAt(now(), on || isPointedAt_);
+    if (stay_.isOpen()) {
+        layOut();
+        refresh();
+    }
+}
+
+Rect PreviewWindow::placeOf(Card::Button button) const {
+    const auto found = std::ranges::find(open_.buttons, button, &PreviewLayout::ButtonPlace::button);
+    return found == open_.buttons.end() ? Rect{} : found->place.moved(place_.left, place_.bottom - open_.size.height);
+}
+
 void PreviewWindow::pointerMoved(Point at) {
-    stay_.setPointedAt(now(), true);
+    at = setPointedAt(true, at);
     KillTimer(window_, TimeUp);
     TRACKMOUSEEVENT leave{.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = window_, .dwHoverTime = 0};
     TrackMouseEvent(&leave);
@@ -512,7 +548,7 @@ void PreviewWindow::pointerMoved(Point at) {
         }
         return;
     }
-    const auto button = buttonAt(layout_.buttons, at);
+    const auto button = layout_.pressableAt(at);
     // A button that was pressed shows it only while the pointer is still on it.
     const Pointed next{.button = pressedButton_ && button != pressedButton_ ? std::nullopt : button,
                        .pressed = pressedButton_.has_value() && button == pressedButton_};
@@ -547,14 +583,13 @@ bool PreviewWindow::wasAlreadyThere(Point at) const {
 }
 
 void PreviewWindow::pointerPressed(Point at) {
+    at = setPointedAt(true, at);
     SetCapture(window_);
     halt();  // what is under the pointer stays there until it is let go
     pressedAt_ = offset();
     isMeant_ = !wasAlreadyThere(at);
-    pressedButton_ = buttonAt(layout_.buttons, at);
-    isOnClose_ = layout_.close.contains(at);
-    isOnPlay_ = play_.contains(at);
-    if (!pressedButton_ && !isOnClose_ && !isOnPlay_) {
+    pressedButton_ = layout_.pressableAt(at);
+    if (!pressedButton_) {
         // Measured on the desktop, because the window follows the pointer.
         press_.emplace(onDesktop(at), GetSystemMetrics(SM_CXDRAG));
         if (look_.animations && isMeant_) {
@@ -567,10 +602,8 @@ void PreviewWindow::pointerPressed(Point at) {
 void PreviewWindow::pointerReleased(Point at) {
     const auto press = std::exchange(press_, std::nullopt);
     const auto button = std::exchange(pressedButton_, std::nullopt);
-    const bool wasOnClose = std::exchange(isOnClose_, false);
-    const bool wasOnPlay = std::exchange(isOnPlay_, false);
     ReleaseCapture();
-    pointed_ = {.button = buttonAt(layout_.buttons, at), .pressed = false};
+    pointed_ = {.button = layout_.pressableAt(at), .pressed = false};
     InvalidateRect(window_, nullptr, FALSE);
 
     // Where the second click of two lands is chance: on the Undo that has taken the place of "Stop saving", or on
@@ -578,16 +611,15 @@ void PreviewWindow::pointerReleased(Point at) {
     if (!isMeant_ && (!press || press->kind() == PreviewPress::Kind::Click)) {
         return;
     }
-    if (wasOnClose) {
-        if (layout_.close.contains(at)) {
+    if (button) {
+        if (button != pointed_.button) {
+            return;  // slid off it
+        }
+        if (button == layout_.numberOfClose()) {
             close();
-        }
-    } else if (wasOnPlay) {
-        if (play_.contains(at)) {
+        } else if (button == layout_.numberOfPlay()) {
             events_.playWanted();
-        }
-    } else if (button) {
-        if (button == buttonAt(layout_.buttons, at)) {
+        } else {
             events_.pressed(layout_.buttons[*button].button);
         }
     } else if (press && press->kind() == PreviewPress::Kind::Click) {
@@ -625,7 +657,7 @@ LRESULT PreviewWindow::handle(UINT message, WPARAM wide, LPARAM data) {
         case WM_MOUSELEAVE:
             pointed_ = {};
             InvalidateRect(window_, nullptr, FALSE);
-            stay_.setPointedAt(now(), false);
+            (void)setPointedAt(false);
             refresh();
             return 0;
         case WM_CAPTURECHANGED:

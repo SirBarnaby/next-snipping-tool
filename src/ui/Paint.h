@@ -16,9 +16,10 @@ namespace snip::ui {
 struct Colors {
     look::Palette palette;
     look::Color accent;
+    look::AccentShades shades = {};
 };
 
-// The button under the pointer, and whether it is held down.
+// The button under the pointer, by its number, and whether it is held down.
 struct Pointed {
     std::optional<std::size_t> button;
     bool pressed = false;

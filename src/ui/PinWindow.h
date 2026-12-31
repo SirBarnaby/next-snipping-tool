@@ -79,6 +79,7 @@ private:
     [[nodiscard]] bool press(WPARAM key);
     void scroll(int delta, bool fades, Point at);
     [[nodiscard]] int edge() const;  // how wide the line around it is, on each side
+    [[nodiscard]] look::Color borderColor() const noexcept;
     void draw();
     void drawShadow();
     void placeWindow() const;

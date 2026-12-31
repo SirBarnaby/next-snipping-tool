@@ -10,7 +10,8 @@ namespace snip {
 
 // What is around a pin.
 struct PinFrame {
-    int border = 1;  // how wide the line in the accent color is, or 0 for none
+    int border = 1;  // how wide the line around it is, or 0 for none
+    bool isAccent = true;  // or gray
     bool hasShadow = true;
 
     friend bool operator==(const PinFrame&, const PinFrame&) = default;

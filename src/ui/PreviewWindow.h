@@ -68,12 +68,16 @@ public:
     void setAway(bool away);
     // Steps aside for another window about the same thing, and then comes back for its usual time.
     void setAside(bool aside);
-    void setLook(const WindowsLook& look, bool sizeOfWindowsOwn);
+    void setLook(const WindowsLook& look, bool likeWindows);
+    // Something that belongs to it is open, such as a menu. It waits as if the pointer was on it.
+    void hold(bool on);
     // Another window of ours that has to stay in reach, or an empty place if there is none.
     void keepClearOf(const Rect& other);
 
     [[nodiscard]] HWND window() const noexcept { return window_; }
     [[nodiscard]] const PreviewLayout& layout() const noexcept { return layout_; }
+    // On the desktop, once it can be pressed. Empty if there is none.
+    [[nodiscard]] Rect placeOf(Card::Button button) const;
     [[nodiscard]] bool isVisible() const noexcept { return stay_.isVisible(); }
     [[nodiscard]] const std::shared_ptr<const Image>& picture() const noexcept { return picture_; }
     [[nodiscard]] const SwayWindow& sway() const noexcept { return sway_; }
@@ -81,7 +85,10 @@ public:
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
 
+    [[nodiscard]] bool isOpen() const noexcept;  // or only the picture with its label
     void layOut();
+    // The pointer is on it, or not any more. Returns the same place in the window as it is now.
+    Point setPointedAt(bool on, Point at = {});
     void tellNarrator();
     void setTips();
     void refresh();  // shows, hides and sets the timer as stay_ says
@@ -120,10 +127,13 @@ private:
     std::shared_ptr<const Image> picture_;
     Rect snipped_;
     WindowsLook look_;
-    bool sizeOfWindowsOwn_ = false;
+    bool likeWindows_ = false;
     PreviewLayout layout_;
+    PreviewLayout open_;  // with everything that can be pressed, which Narrator always hears of
+    bool isPointedAt_ = false;
+    bool isHeld_ = false;
     std::wstring gifName_;  // empty for a snip
-    Rect play_;             // empty if there is nothing to play
+    bool standsStill_ = false;  // and can be played
     unsigned dpi_ = 96;
     std::vector<std::function<void()>> presses_;  // what Narrator can press, by its number. Empty for the rest
     Rect place_;
@@ -137,8 +147,6 @@ private:
     Redraws eachRedraw_;  // on that way
     SwayWindow sway_;
     Pointed pointed_;
-    bool isOnClose_ = false;
-    bool isOnPlay_ = false;
     std::optional<PreviewPress> press_;
     int pressedAt_ = 0;  // how far to the right of its place it was then
     std::optional<std::size_t> pressedButton_;

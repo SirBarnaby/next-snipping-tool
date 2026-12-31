@@ -57,15 +57,13 @@ bool SwayWindow::tryTo(Work work) {
 bool SwayWindow::comeUp(const Card& card) {
     if (shown_) {
         if (stage_ == Stage::Under) {
-            stage_ = Stage::Over;
-            redraws_ = 0;
+            enter(Stage::Over);
         }
         return true;
     }
     return tryTo([&] {
         const graphics::Device& device = device_.get(LongestWaitForChip);
-        stage_ = Stage::Over;
-        redraws_ = 0;
+        enter(Stage::Over);
         shown_.emplace(device, card, isUnseen_);
         draw(card.picture);
         shown_->all.show();
@@ -91,6 +89,11 @@ void SwayWindow::go(const CardMotion& motion) {
         shown_->all.show();
         eachRedraw_.start();
     });
+}
+
+void SwayWindow::enter(Stage stage) noexcept {
+    stage_ = stage;
+    redraws_ = 0;
 }
 
 void SwayWindow::press(const Card& card, Point at) {
@@ -158,7 +161,7 @@ void SwayWindow::redrawn() {
     switch (stage_) {
         case Stage::Over:
             if (redraws_ >= UntilSeen) {
-                stage_ = Stage::Alone;
+                enter(Stage::Alone);
                 showCard_(false);
                 if (isLeaving_) {
                     go(sway_.leave(now()));
@@ -166,17 +169,17 @@ void SwayWindow::redrawn() {
             }
             return;
         case Stage::Alone:
-            if (sway_.left(now()) > motion::Since{}) {
+            if (shown_->all.isLost()) {
+                end();  // nobody would see either of the two
+            } else if (sway_.left(now()) > motion::Since{}) {
                 return;
-            }
-            if (isLeaving_) {
+            } else if (isLeaving_) {
                 goAway();
                 device_.forget();
             } else if (isHeld_) {
                 eachRedraw_.stop();  // nothing moves until it is let go
             } else {
-                stage_ = Stage::Under;
-                redraws_ = 0;
+                enter(Stage::Under);
                 showCard_(true);
             }
             return;
