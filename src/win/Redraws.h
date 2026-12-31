@@ -3,9 +3,7 @@
 #include <windows.h>
 
 #include <atomic>
-#include <condition_variable>
 #include <functional>
-#include <mutex>
 #include <optional>
 #include <thread>
 
@@ -26,18 +24,18 @@ public:
 
     void start();
     void stop() noexcept;  // no call comes after this
-    [[nodiscard]] bool isRunning() const noexcept { return isRunning_; }
+    [[nodiscard]] bool isRunning() const noexcept { return state_ == State::Running; }
 
 private:
     [[nodiscard]] LRESULT handle(UINT message, WPARAM wide, LPARAM data);
-    void wait(const std::stop_token& stop);
+    void watch();  // on a thread of its own
+
+    enum class State { Idle, Running, Over };
 
     std::function<void()> each_;
     HWND window_ = nullptr;
-    std::atomic<bool> isRunning_ = false;
+    std::atomic<State> state_ = State::Idle;
     std::atomic<bool> isOnItsWay_ = false;  // a call that hasn't been dealt with yet
-    std::mutex mutex_;
-    std::condition_variable_any changed_;
     std::optional<std::jthread> thread_;  // from the first start() on
 };
 

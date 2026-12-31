@@ -22,45 +22,41 @@ Redraws::Redraws(std::function<void()> each)
 
 Redraws::~Redraws() {
     stop();
+    state_ = State::Over;
+    state_.notify_one();
     thread_.reset();  // waits for one redraw at most
     DestroyWindow(window_);
 }
 
 void Redraws::start() {
-    if (isRunning_) {
+    if (isRunning()) {
         return;
     }
     if (!thread_) {
-        thread_.emplace([this](const std::stop_token& stop) { wait(stop); });
+        thread_.emplace([this] { watch(); });
     }
     SetTimer(window_, Timer, AtLeastEvery, nullptr);
-    {
-        const std::scoped_lock lock(mutex_);
-        isRunning_ = true;
-    }
-    changed_.notify_one();
+    state_ = State::Running;
+    state_.notify_one();
 }
 
 void Redraws::stop() noexcept {
-    if (isRunning_.exchange(false)) {
+    if (isRunning()) {
+        state_ = State::Idle;
         KillTimer(window_, Timer);
     }
 }
 
-void Redraws::wait(const std::stop_token& stop) {
+void Redraws::watch() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);  // it only ever waits
-    while (!stop.stop_requested()) {
-        {
-            std::unique_lock lock(mutex_);
-            if (!changed_.wait(lock, stop, [this] { return isRunning_.load(); })) {
-                return;
-            }
-        }
+    state_.wait(State::Idle);
+    while (state_ != State::Over) {
         if (FAILED(DwmFlush())) {
             Sleep(AtLeastEvery);
         } else if (!isOnItsWay_.exchange(true)) {
             PostMessageW(window_, Redrawn, 0, 0);
         }
+        state_.wait(State::Idle);
     }
 }
 
@@ -72,7 +68,7 @@ LRESULT Redraws::handle(UINT message, WPARAM wide, LPARAM data) {
         isOnItsWay_ = false;
     }
     // It may have been stopped while the message was on its way.
-    if (isRunning_) {
+    if (isRunning()) {
         each_();
     }
     return 0;
