@@ -1,5 +1,7 @@
 #include "recorder/editor/window/Dense.h"
 
+#include <algorithm>
+#include <cmath>
 #include <string_view>
 
 namespace snip::recorder::editor {
@@ -66,6 +68,18 @@ void makeDense(const xaml::Controls::MenuFlyoutItemBase& item) {
     item.FontSize(12);
     item.MinHeight(0);
     item.Padding({11, 4, 11, 5});
+}
+
+void fitWords(const xaml::Controls::CheckBox& box, int textPercent) {
+    constexpr double WordSize = 12;
+    constexpr double LineOfFont = 1.33;
+    constexpr double Height = 32;  // that Windows gives the square, which is in the middle of it
+    constexpr double Spare = 4;    // of it above and below, where the rows beside it can be
+    const double line = std::ceil(controls::enlarged(WordSize, textPercent) * LineOfFont);
+    const double above = (Height - line) / 2;
+    box.Content().as<xaml::FrameworkElement>().Margin({0, above, 0, above});
+    const double around = std::max(-above, -Spare);
+    box.Margin({0, around, 0, around});
 }
 
 }  // namespace snip::recorder::editor

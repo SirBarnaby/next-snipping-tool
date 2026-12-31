@@ -37,6 +37,10 @@ public:
     void settle();
     // How large Windows shows text, in percent.
     void fit(int textPercent) const;
+    // As many groups beside each other as there is room for, and the others below them.
+    void standIn(double room) const;
+    // Another number when others show.
+    [[nodiscard]] std::size_t groups() const noexcept { return groups_; }
 
     [[nodiscard]] ColorBox& color() noexcept { return color_; }
 
@@ -55,6 +59,7 @@ private:
     ColorBox color_;
     ColorBox ground_;
     std::optional<Tool> shown_;
+    std::size_t groups_ = 0;
     xaml::Controls::MenuFlyout zooms_{nullptr};  // open now, or the last one that was
 };
 

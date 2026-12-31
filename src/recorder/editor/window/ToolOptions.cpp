@@ -7,6 +7,7 @@
 #include "recorder/editor/window/Markup.h"
 #include "text/Text.h"
 
+#include <limits>
 #include <tuple>
 #include <utility>
 
@@ -78,9 +79,15 @@ void ToolOptions::refresh() {
     if (const Tool shown = model_.marks().shownTool().value_or(tool); shown_ != shown) {
         showTool(shown);
     }
-    const auto show = [this](const wchar_t* group, bool shows) { part<xaml::UIElement>(content_, group).Visibility(visibleIf(shows)); };
+    groups_ = 0;
+    const auto show = [this](const wchar_t* group, bool shows) {
+        part<xaml::UIElement>(content_, group).Visibility(visibleIf(shows));
+        groups_ = groups_ * 2 + (shows ? 1 : 0);
+    };
     show(L"ZoomOptions", tool == Tool::Zoom || tool == Tool::Hand);
-    show(L"CropOptions", tool == Tool::Crop);
+    for (const wchar_t* const group : {L"CropPlaceOptions", L"CropSizeOptions", L"CropOptions"}) {
+        show(group, tool == Tool::Crop);
+    }
     show(L"BrushOptions", tool == Tool::Freeze);
     show(L"KeptOptions", tool == Tool::Freeze && model_.isOn(Setting::KeptPicture));
     show(L"ColorOptions", tool == Tool::Fill || tool == Tool::PickColor || model_.marks().isOn(Setting::Color));
@@ -157,6 +164,43 @@ void ToolOptions::openZooms(const xaml::FrameworkElement& at) {
 void ToolOptions::fit(int textPercent) const {
     color_.fit(textPercent);
     ground_.fit(textPercent);
+    fitWords(part<xaml::Controls::CheckBox>(content_, L"OnlyChosen"), textPercent);
+}
+
+// By their margins, since a part that was taken out and put back somewhere else would lose the keys.
+void ToolOptions::standIn(double room) const {
+    constexpr float Unlimited = std::numeric_limits<float>::infinity();
+    constexpr double Between = 10;
+    constexpr double AboveRow = 4;
+    constexpr double AroundRows = 3;
+    const auto all = part<xaml::Controls::Grid>(content_, L"Options");
+    const int last = static_cast<int>(all.RowDefinitions().Size()) - 1;
+    int row = 0;
+    double right = 0;
+    for (const auto& child : all.Children()) {
+        const auto group = child.as<xaml::FrameworkElement>();
+        if (group.Visibility() == xaml::Visibility::Collapsed) {
+            continue;
+        }
+        group.Margin({});
+        group.Measure({Unlimited, Unlimited});
+        const double width = group.DesiredSize().Width;
+        const bool startsRow = right > 0 && right + Between + width > room && row < last;
+        row += startsRow ? 1 : 0;
+        double left = right > 0 && !startsRow ? right + Between : 0;
+        // What divides it from the group before it has nothing to divide at the start of a row.
+        if (const auto parts = group.try_as<xaml::Controls::StackPanel>()) {
+            if (const auto line = parts.Children().GetAt(0).try_as<xaml::Shapes::Rectangle>()) {
+                line.Opacity(startsRow ? 0 : 1);
+                left -= startsRow ? line.DesiredSize().Width + parts.Spacing() : 0;
+            }
+        }
+        group.Margin({left, row > 0 ? AboveRow : 0, 0, 0});
+        xaml::Controls::Grid::SetRow(group, row);
+        right = left + width;
+    }
+    const double around = row > 0 ? AroundRows : 0;
+    all.Margin({0, around, 0, around});
 }
 
 }  // namespace snip::recorder::editor

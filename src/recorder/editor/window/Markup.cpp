@@ -167,11 +167,62 @@ Words row(Setting setting, View beside = {}) {
     return row(partOf(setting).name, label(setting), beside.empty() ? inside : L"<StackPanel Orientation=\"Horizontal\" Spacing=\"8\">" + inside + Words(beside) + L"</StackPanel>");
 }
 
+using Alias = const wchar_t* [2];
+
+// Brushes and measures of our own in every look of Windows: brushes that are another one there, ones that
+// can't be seen, and what only one of the looks has.
+template <std::size_t Aliases, std::size_t Clear>
+Words themes(const Alias (&aliases)[Aliases], const wchar_t* const (&clear)[Clear], View inHighContrast = {}, View otherwise = {}) {
+    Words all;
+    for (const View theme : {L"Light", L"Default", L"HighContrast"}) {
+        all += L"<ResourceDictionary x:Key=\"" + Words(theme) + L"\">";
+        for (const auto& [key, brush] : aliases) {
+            all += L"<StaticResource x:Key=\"" + Words(key) + L"\" ResourceKey=\"" + brush + L"\"/>";
+        }
+        for (const wchar_t* const key : clear) {
+            all += L"<SolidColorBrush x:Key=\"" + Words(key) + L"\" Color=\"Transparent\"/>";
+        }
+        all += Words(theme == L"HighContrast" ? inHighContrast : otherwise) + L"</ResourceDictionary>";
+    }
+    return L"<ResourceDictionary.ThemeDictionaries>" + all + L"</ResourceDictionary.ThemeDictionaries>";
+}
+
+// What is switched on. Windows' blue would be far too loud on so many buttons.
+Words windowThemes() {
+    constexpr Alias On[] = {
+        {L"ToggleButtonBackgroundChecked", L"SystemControlHighlightListAccentLowBrush"},
+        {L"ToggleButtonBackgroundCheckedPointerOver", L"SystemControlHighlightListAccentMediumBrush"},
+        {L"ToggleButtonBackgroundCheckedPressed", L"SystemControlHighlightListAccentHighBrush"},
+        {L"ToggleButtonForegroundChecked", L"SystemControlHighlightAltBaseHighBrush"},
+        {L"ToggleButtonForegroundCheckedPointerOver", L"SystemControlHighlightAltBaseHighBrush"},
+        {L"ToggleButtonForegroundCheckedPressed", L"SystemControlHighlightAltBaseHighBrush"},
+    };
+    constexpr const wchar_t* Off[] = {L"ButtonBackgroundDisabled", L"RepeatButtonBackgroundDisabled", L"ToggleButtonBackgroundDisabled",
+                                      L"ToggleButtonBackgroundCheckedDisabled"};
+    // In a chosen frame the words have the color of its words, so they get quieter by getting paler. The bar
+    // has the color of what is chosen in high contrast, so there it needs an edge.
+    return themes(On, Off,
+                  LR"(<x:Double x:Key="QuietInFrame">1</x:Double><StaticResource x:Key="EdgeOfBar" ResourceKey="SystemControlHighlightAltBaseHighBrush"/>)",
+                  LR"(<x:Double x:Key="QuietInFrame">0.6</x:Double><SolidColorBrush x:Key="EdgeOfBar" Color="Transparent"/>)");
+}
+
+// The header of an open group looks like that of a closed one. Only its arrow tells them apart.
+Words headerThemes() {
+    constexpr Alias Open[] = {
+        {L"ToggleButtonBackgroundCheckedPointerOver", L"SystemControlBackgroundBaseLowBrush"},
+        {L"ToggleButtonBackgroundCheckedPressed", L"SystemControlBackgroundBaseMediumLowBrush"},
+        {L"ToggleButtonForegroundChecked", L"SystemControlForegroundBaseHighBrush"},
+        {L"ToggleButtonForegroundCheckedPointerOver", L"SystemControlHighlightBaseHighBrush"},
+        {L"ToggleButtonForegroundCheckedPressed", L"SystemControlHighlightBaseHighBrush"},
+    };
+    constexpr const wchar_t* Resting[] = {L"ToggleButtonBackgroundChecked"};
+    return L"<ResourceDictionary>" + themes(Open, Resting) + L"</ResourceDictionary>";
+}
+
 Words group(const wchar_t* title, View rows, View atTheRight = {}) {
     const Words name = title;
     return L"<StackPanel Padding=\"10,0,12,6\" BorderThickness=\"0,0,0,1\" BorderBrush=\"{ThemeResource SystemControlForegroundBaseLowBrush}\"><Grid>"
-           L"<ToggleButton" + named(name + L"Header") + L" Style=\"{StaticResource Heading}\"><ToggleButton.Resources>"
-           L"<SolidColorBrush x:Key=\"ToggleButtonBackgroundChecked\" Color=\"Transparent\"/>"
+           L"<ToggleButton" + named(name + L"Header") + L" Style=\"{StaticResource Heading}\"><ToggleButton.Resources>" + headerThemes() +
            L"</ToggleButton.Resources><StackPanel Orientation=\"Horizontal\" Spacing=\"6\">"
            L"<FontIcon" + named(name + L"Arrow") + L" FontSize=\"10\" IsTextScaleFactorEnabled=\"False\"/>"
            L"<TextBlock" + named(name + L"Words") + L" FontWeight=\"SemiBold\" VerticalAlignment=\"Center\"/></StackPanel></ToggleButton>" + Words(atTheRight) +
@@ -202,7 +253,7 @@ Words panel() {
 
 Words options() {
     const auto some = [](View name, View inside) {
-        return L"<StackPanel" + named(name) + L" Orientation=\"Horizontal\" Spacing=\"6\">" + Words(inside) + L"</StackPanel>";
+        return L"<StackPanel" + named(name) + L" Orientation=\"Horizontal\" Spacing=\"6\" HorizontalAlignment=\"Left\" VerticalAlignment=\"Center\">" + Words(inside) + L"</StackPanel>";
     };
     const auto labeled = [](Setting setting) { return label(setting) + control(setting); };
     // Its box comes first here, since the slider is the less exact of the two.
@@ -219,46 +270,22 @@ Words options() {
     const Words zoom = button(L"Button", L"ZoomFit", {.letter = 0xE9A6}, Shows::IconAndWords) + button(L"Button", L"ZoomReal", {}, Shows::Words) +
                        button(L"Button", L"ZoomOut", {.letter = 0xE71F}, Shows::Icon) + button(L"Button", L"ZoomIn", {.letter = 0xE8A3}, Shows::Icon);
     const Words chosen = Line + L"<CheckBox" + named(L"OnlyChosen") + L" Style=\"{StaticResource Check}\"><TextBlock" + named(L"OnlyChosenWords") + L"/></CheckBox>";
-    return L"<StackPanel" + named(L"Options") + L" Orientation=\"Horizontal\" Spacing=\"10\" VerticalAlignment=\"Center\">"
-           L"<ContentControl" + named(L"ToolIcon") + L" IsTabStop=\"False\" VerticalAlignment=\"Center\" AutomationProperties.AccessibilityView=\"Raw\"/>"
-           L"<TextBlock" + named(L"ToolWords") + L" FontWeight=\"SemiBold\" VerticalAlignment=\"Center\"/>" +
+    const Words rows = L"<RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition/>";
+    // Where each group stands is up to ToolOptions, since it depends on how many have room beside each other.
+    return L"<Grid" + named(L"Options") + L" VerticalAlignment=\"Center\"><Grid.RowDefinitions>" + rows + L"</Grid.RowDefinitions>"
+           L"<ContentControl" + named(L"ToolIcon") + L" IsTabStop=\"False\" HorizontalAlignment=\"Left\" VerticalAlignment=\"Center\" AutomationProperties.AccessibilityView=\"Raw\"/>"
+           L"<TextBlock" + named(L"ToolWords") + L" FontWeight=\"SemiBold\" HorizontalAlignment=\"Left\" VerticalAlignment=\"Center\"/>" +
            some(L"ZoomOptions", zoom) +
-           some(L"CropOptions", labeled(Setting::CropLeft) + labeled(Setting::CropTop) + labeled(Setting::CropWidth) + labeled(Setting::CropHeight) + Line +
-                                    command(Command::ApplyCrop, Shows::IconAndWords) + command(Command::CancelCrop, Shows::IconAndWords)) +
+           some(L"CropPlaceOptions", labeled(Setting::CropLeft) + labeled(Setting::CropTop)) +
+           some(L"CropSizeOptions", labeled(Setting::CropWidth) + labeled(Setting::CropHeight)) +
+           some(L"CropOptions", Line + command(Command::ApplyCrop, Shows::IconAndWords) + command(Command::CancelCrop, Shows::IconAndWords)) +
            some(L"BrushOptions", brush) + some(L"ColorOptions", color(L"Color")) + some(L"GroundOptions", color(L"Fill")) +
            some(L"ThicknessOptions", labeled(Setting::Thickness)) + some(L"TextSizeOptions", labeled(Setting::TextSize)) +
            some(L"OpacityOptions", labeled(Setting::Opacity)) + some(L"CornerOptions", labeled(Setting::Corner)) + some(L"ChosenOptions", chosen) +
-           some(L"KeptOptions", Line + labeled(Setting::KeptPicture)) + L"</StackPanel>";
+           some(L"KeptOptions", Line + labeled(Setting::KeptPicture)) + L"</Grid>";
 }
 
 // ---- The rest ----
-
-// Our own colors for what is switched on, in every look of Windows. Its blue would be far too loud on so
-// many buttons.
-Words themes() {
-    constexpr const wchar_t* Aliases[][2] = {
-        {L"ToggleButtonBackgroundChecked", L"SystemControlHighlightListAccentLowBrush"},
-        {L"ToggleButtonBackgroundCheckedPointerOver", L"SystemControlHighlightListAccentMediumBrush"},
-        {L"ToggleButtonBackgroundCheckedPressed", L"SystemControlHighlightListAccentHighBrush"},
-        {L"ToggleButtonForegroundChecked", L"SystemControlHighlightAltBaseHighBrush"},
-        {L"ToggleButtonForegroundCheckedPointerOver", L"SystemControlHighlightAltBaseHighBrush"},
-        {L"ToggleButtonForegroundCheckedPressed", L"SystemControlHighlightAltBaseHighBrush"},
-    };
-    constexpr const wchar_t* Disabled[] = {L"ButtonBackgroundDisabled", L"RepeatButtonBackgroundDisabled", L"ToggleButtonBackgroundDisabled",
-                                           L"ToggleButtonBackgroundCheckedDisabled"};
-    Words all;
-    for (const wchar_t* const theme : {L"Light", L"Default", L"HighContrast"}) {
-        all += L"<ResourceDictionary x:Key=\"" + Words(theme) + L"\">";
-        for (const auto& [key, brush] : Aliases) {
-            all += L"<StaticResource x:Key=\"" + Words(key) + L"\" ResourceKey=\"" + brush + L"\"/>";
-        }
-        for (const wchar_t* const key : Disabled) {
-            all += L"<SolidColorBrush x:Key=\"" + Words(key) + L"\" Color=\"Transparent\"/>";
-        }
-        all += L"</ResourceDictionary>";
-    }
-    return L"<ResourceDictionary.ThemeDictionaries>" + all + L"</ResourceDictionary.ThemeDictionaries>";
-}
 
 constexpr View Styles = LR"(
     <x:Double x:Key="ComboBoxMinHeight">22</x:Double>
@@ -281,6 +308,7 @@ constexpr View Styles = LR"(
       <Setter Property="MinHeight" Value="26"/>
       <Setter Property="HorizontalAlignment" Value="Stretch"/>
       <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="FocusVisualMargin" Value="-4,0"/>
     </Style>
     <Style x:Key="Quiet" TargetType="TextBlock">
       <Setter Property="FontSize" Value="12"/>
@@ -330,7 +358,7 @@ constexpr View Styles = LR"(
       <Setter Property="MinWidth" Value="0"/>
       <Setter Property="MinHeight" Value="32"/>
       <Setter Property="Margin" Value="0,-4"/>
-      <Setter Property="Padding" Value="6,8,0,8"/>
+      <Setter Property="Padding" Value="6,0,0,0"/>
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="AllowFocusOnInteraction" Value="False"/>
     </Style>
@@ -442,13 +470,14 @@ constexpr View Strip = LR"(
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <TextBlock FontSize="11" HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw"
-                       Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
+                       Opacity="{ThemeResource QuietInFrame}"/>
             <Image Grid.Row="1" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
                    AutomationProperties.AccessibilityView="Raw"/>
-            <Rectangle Grid.Row="2" VerticalAlignment="Bottom" Opacity="0.5"
+            <Rectangle Grid.Row="2" VerticalAlignment="Bottom" Opacity="0.5" Stroke="{ThemeResource EdgeOfBar}"
                        Fill="{ThemeResource SystemControlHighlightAccentBrush}"/>
-            <TextBlock Grid.Row="3" FontSize="11" HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw"
-                       Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
+            <Border Grid.Row="3" Opacity="{ThemeResource QuietInFrame}">
+              <TextBlock FontSize="11" HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+            </Border>
             <TextBlock Grid.Row="4" FontSize="11" HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
           </Grid>
         </DataTemplate>
@@ -550,7 +579,7 @@ std::wstring windowMarkup() {
     const Words rows = L"<Grid.RowDefinitions><RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition/>"
                        L"<RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/><RowDefinition Height=\"Auto\"/></Grid.RowDefinitions>";
     return L"<Grid xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">"
-           L"<Grid.Resources><ResourceDictionary>" + themes() + Words(Styles) + L"</ResourceDictionary></Grid.Resources>" + rows + commandRow() + optionsRow() +
+           L"<Grid.Resources><ResourceDictionary>" + windowThemes() + Words(Styles) + L"</ResourceDictionary></Grid.Resources>" + rows + commandRow() + optionsRow() +
            Words(Problem) + middleRow() + playingRow() + Words(Strip) + statusRow() + L"</Grid>";
 }
 

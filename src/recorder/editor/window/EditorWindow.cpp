@@ -617,6 +617,7 @@ void EditorWindow::showFinished() {
                                       L"WidestPosition", L"WidestMoment", L"Chosen", L"ToolHelp", L"OnlyChosenWords"}) {
         letters = letters * 31 + part<TextBlock>(content_, name).Text().size();
     }
+    letters = letters * 31 + options_.groups();
     if (std::exchange(lettersInRows_, letters) != letters) {
         fitRows();
     }
@@ -696,22 +697,25 @@ void EditorWindow::fitText() {
 }
 
 void EditorWindow::fitRows() {
+    if (content_.ActualWidth() <= 0) {
+        return;
+    }
     static constexpr const wchar_t* Commands[] = {L"PlayBackAndForthWords", L"ReverseWords", L"DeleteEveryOtherWords", L"ShowChangesWords",
                                                   L"ShowPointerWords",      L"SaveAsWords",  L"CopyGifWords",          L"SaveWords"};
     static constexpr const wchar_t* Options[] = {L"ToolHelp"};
     static constexpr const wchar_t* Playing[] = {L"Chosen", L"StripSize", L"MomentPlace", L"PositionPlace"};
     static constexpr const wchar_t* Status[] = {L"SizeAsRecorded", L"PointPlace", L"PointColor", L"ColorsOfGif", L"RateOfGif", L"LengthOfGif", L"FramesOfGif", L"PixelsOfGif"};
     leaveOut(L"CommandRow", Commands);
+    options_.standIn(std::numeric_limits<double>::infinity());
     leaveOut(L"OptionsRow", Options);
+    const xaml::Thickness around = part<xaml::Controls::Grid>(content_, L"OptionsRow").Padding();
+    options_.standIn(content_.ActualWidth() - around.Left - around.Right);
     leaveOut(L"PlayingRow", Playing);
     leaveOut(L"StatusRow", Status);
 }
 
 // What matters least goes until the rest has room, whatever the size of the text.
 void EditorWindow::leaveOut(const wchar_t* row, std::span<const wchar_t* const> leastFirst) {
-    if (content_.ActualWidth() <= 0) {
-        return;
-    }
     constexpr float Unlimited = std::numeric_limits<float>::infinity();
     for (const wchar_t* const name : leastFirst) {
         part<xaml::UIElement>(content_, name).Visibility(xaml::Visibility::Visible);

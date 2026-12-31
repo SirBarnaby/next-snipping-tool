@@ -229,7 +229,9 @@ void SettingBoxes::fit(int textPercent) {
         xaml::Controls::Grid::SetRow(holder, isBeside ? 0 : 1);
         xaml::Controls::Grid::SetColumn(holder, isBeside ? 1 : 0);
         xaml::Controls::Grid::SetColumnSpan(holder, isBeside ? 1 : 2);
-        xaml::Controls::Grid::SetColumnSpan(part<xaml::FrameworkElement>(content_, name + L"Label"), isBeside ? 1 : 2);
+        const auto label = part<xaml::Controls::TextBlock>(content_, name + L"Label");
+        xaml::Controls::Grid::SetColumnSpan(label, isBeside ? 1 : 2);
+        label.Visibility(visibleIf(isBeside || !label.Text().empty()));
     };
     for (const Row& row : rows_) {
         fitRow(row.part->name);
@@ -237,6 +239,7 @@ void SettingBoxes::fit(int textPercent) {
     for (const wchar_t* const name : OtherRows) {
         fitRow(name);
     }
+    fitWords(part<xaml::Controls::CheckBox>(content_, L"Sharp"), textPercent);
     part<xaml::FrameworkElement>(content_, L"Panel").Width(panelWidthFor(textPercent));
 }
 

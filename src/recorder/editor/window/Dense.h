@@ -11,4 +11,7 @@ void makeDense(const xaml::Controls::ComboBox& list);
 void makeDense(const xaml::Controls::CheckBox& box);
 void makeDense(const xaml::Controls::MenuFlyoutItemBase& item);
 
+// The square of a check box stays at its top, so its words have to start higher the larger Windows shows them.
+void fitWords(const xaml::Controls::CheckBox& box, int textPercent);
+
 }  // namespace snip::recorder::editor

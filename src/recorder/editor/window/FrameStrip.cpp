@@ -311,7 +311,7 @@ void FrameStrip::fillSize(const xaml::Controls::Grid& parts, std::size_t frame) 
     const auto bar = parts.Children().GetAt(2).as<xaml::Shapes::Rectangle>();
     bar.Height(bytes && *bytes > 0 ? std::max(Least, std::round(Bar * sizes_.share(frame))) : 0);
     bar.Opacity(sizes_.areOld() ? Pale / 2 : 0.5);
-    const auto words = parts.Children().GetAt(3).as<xaml::Controls::TextBlock>();
+    const auto words = parts.Children().GetAt(3).as<xaml::Controls::Border>().Child().as<xaml::Controls::TextBlock>();
     words.Text(bytes ? sizeWords(*bytes, decimalPoint()) : std::wstring{});
     words.Opacity(sizes_.areOld() ? Pale : 1);
 }
