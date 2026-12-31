@@ -186,7 +186,7 @@ inline constexpr int BetweenFolders = 12;
 inline constexpr int AboveHelp = 4;
 inline constexpr int LeastBelow = 240;  // what scrolls below an example that stays in place
 inline constexpr int FolderName = 380;
-inline constexpr int Choice = 120;
+inline constexpr int Choice = 160;  // wide enough for the words above it, or two lists would differ
 inline constexpr int Keys = 200;  // the button with a shortcut on it
 }  // namespace settings
 
