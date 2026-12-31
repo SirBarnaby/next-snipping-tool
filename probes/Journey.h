@@ -445,7 +445,13 @@ inline int play(int argc, wchar_t** argv, const std::vector<Step>& steps, std::s
         journey.start();
         expect(waitUntil([] { return Link::find(Role::App) != nullptr; }, 20000), "the program starts");
         sleepFor(2000);
+        char names[512]{};  // of steps, with | between them
+        const bool only = GetEnvironmentVariableA("SNIP_ONLY", names, 512) != 0;
+        const std::string chosen = '|' + std::string(names) + '|';
         for (const auto& [name, step] : steps) {
+            if (only && chosen.find('|' + std::string(name) + '|') == std::string::npos) {
+                continue;
+            }
             say("%s\n", name);
             try {
                 step(journey);
@@ -462,7 +468,7 @@ inline int play(int argc, wchar_t** argv, const std::vector<Step>& steps, std::s
         sleepFor(1000);
         journey.start(std::wstring(snip::CleanUpWord) + L" " + snip::QuietWord);
         sleepFor(2000);
-        expect(journey.filesIn(journey.saved).size() >= leastFiles, "and all snips are still there after it has cleaned up");
+        expect(journey.filesIn(journey.saved).size() >= (only ? 0 : leastFiles), "and all snips are still there after it has cleaned up");
     }
     say("%d failed\ndone\n", failures);
     CoUninitialize();
