@@ -328,7 +328,11 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
 }
 
 void ControlsWindow::placeOnScreen() {
-    options_.place && !options_.unseen ? restorePlace(*options_.place) : keepOnScreen(options_.size);
+    if (options_.place && !options_.unseen) {
+        restorePlace(*options_.place);
+    } else {
+        keepOnScreen(options_.place ? options_.place->size : options_.size);
+    }
     RECT area{};
     GetWindowRect(window_, &area);
     beforeZoom_ = {.corner = {area.left, area.top}, .size = unscaled(area)};

@@ -25,7 +25,8 @@ namespace {
 
 struct Pro : Drawer {
     explicit Pro(Image picture = plain(400, 200)) : Drawer(Mode::Pro, std::move(picture)) {
-        CHECK(until([this] { return view().shown() != nullptr; }));
+        resize(window.window().window(), 1700, 800);  // so that no option is behind "..."
+        CHECK(until([this] { return content().ActualWidth() > 1600 && view().shown() != nullptr; }));
     }
     [[nodiscard]] ProFace& face() { return static_cast<ProFace&>(window.face()); }
     [[nodiscard]] SheetView& view() { return face().picture(); }
