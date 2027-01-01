@@ -513,7 +513,9 @@ jobs:
           ref: ${{ inputs.editor }}
       - name: Build
         id: build
-        run: .\Build.ps1 -SkipTests
+        run: |
+          if ('${{ matrix.part }}' -match '^stuck') { $env:CL = '/Z7'; $env:LINK = '/DEBUG /INCREMENTAL:NO' }
+          .\Build.ps1 -SkipTests
       # One part that can't be compiled keeps back all that needs it, but the others say what they have too.
       - name: What else can't be compiled
         if: ${{ failure() }}
@@ -603,6 +605,14 @@ jobs:
             build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
           }
           exit 0
+      - name: Setup comes while a folder is being chosen, many times
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'stuck') }}
+        timeout-minutes: 50
+        run: |
+          $env:_NT_SYMBOL_PATH = "$PWD\build\Release;srv*$PWD\symbols*https://msdl.microsoft.com/download/symbols"
+          '"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -pv -lines -p %1 -c "~*kn 60; q"' | Set-Content -Encoding ascii stacks.cmd
+          build\probes\Release\SeriesJourney.exe snips build\Release\Snipping.exe
+          exit $LASTEXITCODE
       - name: Draw the window for drawing
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'draw' }}
         timeout-minutes: 12
