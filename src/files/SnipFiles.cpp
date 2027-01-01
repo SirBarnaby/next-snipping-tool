@@ -648,10 +648,13 @@ void SnipFiles::dropVersions(std::vector<std::wstring> versions) {
     });
 }
 
-void SnipFiles::forgetSaved(SnipNumber snip) {
-    hand([this, snip] {
+void SnipFiles::forgetSaved(SnipNumber snip, bool isDeleted) {
+    hand([this, snip, isDeleted] {
         if (const auto found = items_.find(snip); found != items_.end()) {
             found->second.saved = {};
+            if (isDeleted && !found->second.ownFile.empty()) {
+                dropNote(found->second.ownFile);
+            }
         }
     });
 }

@@ -61,6 +61,8 @@ void isTheSameOnBoth() {
 
 void leavesOutWhatCantBeDone() {
     CHECK_MENU(SnipFacts{.isThere = false}, L"Settings");
+    // A pin of a GIF that couldn't be made can still be closed.
+    CHECK_MENU(onPin({.isThere = false}), L"Border (None, Thin*, Thick), Shadow* | Settings | Close [Esc]");
     // Without a list there is nothing to choose from, so the line itself opens Windows' window.
     const auto alone = snipMenu({.isSaved = true});
     const auto move = std::ranges::find(alone, Do::Move, &SnipItem::what);

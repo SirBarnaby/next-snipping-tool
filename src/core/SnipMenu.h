@@ -57,7 +57,7 @@ struct SnipFacts {
         std::size_t pins = 1;       // all there are
     };
     std::optional<Pin> pin;  // or it is the card
-    bool isThere = true;     // false for a card that is about something else
+    bool isThere = true;     // false for a card that is about something else, or a pin of what has come to nothing
     bool isGif = false;
     bool isFinishing = false;       // a GIF that has no file yet, so little can be done with it
     std::optional<bool> isPlaying;  // one that can be stopped

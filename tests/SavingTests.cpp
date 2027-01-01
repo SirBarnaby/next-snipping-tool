@@ -274,6 +274,63 @@ void hidesOnlyWhatIsSwitchedOff() {
     CHECK(card.offers.size() == 2);
 }
 
+// What the menu of a pin can ask for at any time
+void saysWhatBecomesOfAnother() {
+    {
+        // The card that was there comes again, with its Undo.
+        Saving saving(Screenshots);
+        saving.choose(ClientWork);
+        (void)take(saving, 1);
+        saving.choose({});
+        saving.cameBack(1, false, true);
+        saving.hasNoFile(1);
+        CHECK(saving.saveTo(1, Receipts) && shown(saving).starts_with(L" |"));
+        saving.saved(1);
+        CHECK(shown(saving) == L"Saved to Receipts | Move to another folder, Pin, Draw");
+        saving.cardClosed();
+        CHECK(shown(saving) == L"Saving stopped | Undo, Open folder");
+    }
+    {
+        // Moved on while it still waits for the folder before. The card names the one where it is.
+        Saving saving(Screenshots);
+        saving.choose(ClientWork);
+        (void)saving.snipTaken(1);
+        saving.failed(1, SaveFailure::DriveGone);
+        saving.moved(1, Receipts);
+        CHECK(saving.waiting() == 0 && !shown(saving).starts_with(L"Couldn't"));
+        saving.saved(1);
+        CHECK(shown(saving).starts_with(L"Saved to Receipts |"));
+        // Deleted, it waits for nothing any more.
+        saving.saveAgain(1, Receipts);
+        saving.failed(1, SaveFailure::DriveGone);
+        CHECK(saving.waiting() == 1);
+        saving.deleted(1);
+        CHECK(saving.waiting() == 0 && saving.waitedFor().empty() && !saving.saveLast() && !shown(saving).starts_with(L"Couldn't"));
+    }
+    {
+        // A GIF with a card of its own is saved under a name. That card doesn't come again.
+        Saving saving(Screenshots);
+        (void)saving.gifFound(1, {});
+        CHECK(shown(saving) == L"Recording found | Copy, Save to Screenshots, Pin, Draw");
+        CHECK((saving.saveOnceTo(1, Receipts) == SaveJob{1, Receipts}));
+        saving.saved(1);
+        CHECK(shown(saving) == L"Saved to Receipts | Move to another folder, Pin, Draw");
+        saving.cardClosed();
+        CHECK(shown(saving) == L"nothing");
+    }
+    {
+        // One that is still being finished, from its pin
+        Saving saving(Screenshots);
+        saving.gifStopped(1, {});
+        (void)saving.snipTaken(2);
+        saving.cameBack(1, false, true);
+        CHECK(!saving.saveTo(1, Receipts) && shown(saving) == L"Finishing the GIF | Move to another folder, Pin, Draw");
+        CHECK((saving.gifFinished(1, Saving::Clipboard::HasNewer) == SaveJob{1, Receipts}));
+        saving.saved(1);
+        CHECK(shown(saving) == L"Saved to Receipts | Move to another folder, Pin, Draw");
+    }
+}
+
 void goesOnAfterARestart() {
     Saving saving(Screenshots);
     saving.goOn({1, ClientWork});
@@ -612,6 +669,7 @@ int main() {
     aFailureHidesNothingElse();
     offersOnlySnipsTakenAfterStopping();
     hidesOnlyWhatIsSwitchedOff();
+    saysWhatBecomesOfAnother();
     goesOnAfterARestart();
     savesOnceForTheEditor();
     aFastSeriesNeverWaits();

@@ -18,6 +18,7 @@
 #include "ui/PreviewWindow.h"
 #include "text/Text.h"
 #include "win/Alarm.h"
+#include "win/Clock.h"
 #include "win/WindowsLook.h"
 #include "win/Worker.h"
 
@@ -194,13 +195,22 @@ private:
     // ---- the menu of a snip or a GIF
     [[nodiscard]] SnipFacts factsOf(SnipNumber snip, bool isOnPin) const;
     [[nodiscard]] Folder folderToSave(bool isOnPin) const;
+    // Whether Save would do something: it has no file, and isn't on its way to one.
+    [[nodiscard]] bool canSave(SnipNumber snip, const Known& known) const;
     // The person's own folders, without the one where this is or is on its way to.
     [[nodiscard]] std::vector<Folder> foldersFor(const Known& known) const;
     void doFromMenu(SnipNumber snip, const SnipItem& item, const std::vector<Folder>& folders, bool isOnPin);
     void saveAs(SnipNumber snip);
     void move(SnipNumber snip, const Folder& folder);
-    // To another program, through one of Windows' own windows. `window` is where it was asked for.
-    void give(SnipNumber snip, StartOrder::Give::To to, HWND window);
+    // To another program, through one of Windows' own windows. `window` is where it was asked for, at this moment.
+    struct Gives {
+        SnipNumber snip;
+        StartOrder::Give::To to;
+        HWND window;
+        Time since;
+    };
+    void give(const Gives& wish);
+    void couldNotGive(StartOrder::Give::To to);
     // A pin says nothing itself. What becomes of its snip is told on a card, over the one that is there.
     void showCardOf(SnipNumber snip);
     // The keys go back to whoever had them, unless the person has gone on elsewhere.
@@ -233,6 +243,7 @@ private:
         // the version before, which it must not take for its own.
         bool isChangeHere = false;
         bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
+        bool isNotKept = false;    // there is no room for that
         bool isDeleted = false;    // by the person, from its card
         // Only for a GIF
         files::Moment stopped;
@@ -344,12 +355,14 @@ private:
     void dropWhatWasHidden();
     void readSettingsAgain();
     void readLookAgain();
-    [[nodiscard]] std::optional<Folder> pickFolder();
+    // `snip` is the one that it is for, if there is one. What we have of it stays as long as the window is open.
+    [[nodiscard]] std::optional<Folder> pickFolder(SnipNumber snip = 0);
 
     Places places_;
     Doors doors_;
     bool isClosed_ = false;
     bool isPicking_ = false;
+    SnipNumber picksFor_ = 0;
     bool isSnipping_ = false;  // an area is being chosen
     Inbox inbox_;  // before everything that reports to it
 
@@ -370,11 +383,6 @@ private:
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
     std::optional<SnipNumber> toEdit_;  // the same, as soon as what an editor has saved is here
     std::optional<SnipNumber> toBringBack_;       // the same
-    struct Gives {
-        SnipNumber snip;
-        StartOrder::Give::To to;
-        HWND window;
-    };
     std::optional<Gives> toGive_;  // the same
     // What the card says for once, instead of where the snip is.
     struct Said {
@@ -391,6 +399,11 @@ private:
     Alarm takesLong_{[this] {
         saving_.gifTakesLong();
         refreshCard();
+    }};
+    // Copies that other programs got have to go also while no snips are taken.
+    Alarm givenEnds_{[this] {
+        files_->dropOldGiven();
+        givenEnds_.set(std::chrono::hours(1));
     }};
     Alarm looksAgain_{[this] { releaseUnneeded(); }};  // whether recordings that only a recent GIF needs may stay
 

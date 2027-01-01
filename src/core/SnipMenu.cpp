@@ -125,10 +125,10 @@ std::vector<SnipItem> snipMenu(const SnipFacts& facts) {
         if (facts.isSaved) {
             lines.add(Do::Delete, Text::Delete);
         }
-        lines.startGroup();
-        if (facts.pin) {
-            addLook(lines, *facts.pin);
-        }
+    }
+    lines.startGroup();
+    if (facts.pin) {
+        addLook(lines, *facts.pin);
     }
     lines.startGroup();
     lines.add(Do::Settings, Text::Settings);

@@ -757,6 +757,7 @@ void givesCopiesAway(const test::OwnFolder& test) {
     (void)giveCopy(own, L"f.png", bytes);
     SetFileAttributesW((opened + L"\\f.png").c_str(), FILE_ATTRIBUTE_NORMAL);
     fs::rename(opened + L"\\f.png", opened + L"\\f.png.1234.tmp");
+    makeOlder(noteOf(L"f.png"), Hour);
     Report report;
     {
         SnipFiles files(own, report.events());
@@ -767,7 +768,8 @@ void givesCopiesAway(const test::OwnFolder& test) {
 
     // The person deletes the snip, or hides something in it. What was given a while ago goes at once. Something may still
     // read what came just now, so that waits for its hour.
-    (void)giveCopy(own, L"d_2.png", bytes);
+    // It is known by the name that was asked for, whatever number it got.
+    CHECK(giveCopy(own, L"d.png", toPng(*picture(2))).path.ends_with(L"d_2.png"));
     (void)giveCopy(own, L"dd.png", bytes);
     makeOlder(noteOf(L"d.png"), 2 * Hour);
     dropGiven(own, L"d");
@@ -776,6 +778,30 @@ void givesCopiesAway(const test::OwnFolder& test) {
     makeOlder(noteOf(L"dd.png"), Hour);
     cleanGiven(own);
     CHECK((there() == Names{L"b.png", L"dd.png", L"e.png", L"keep.png", L"mine.png"}));
+    // Somebody has it open just then. It goes with the next clean-up, and not only after its day.
+    {
+        const Handle reading(CreateFileW((opened + L"\\dd.png").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+        dropGiven(own, L"dd");
+    }
+    CHECK(fs::exists(opened + L"\\dd.png"));
+    cleanGiven(own);
+    CHECK((there() == Names{L"b.png", L"e.png", L"keep.png", L"mine.png"}));
+
+    // A clean-up while a large one is being written leaves it alone, and another with that name gets a number.
+    std::wstring beside;
+    const Written slow = giveCopy(own, L"g.png", bytes, Day, [&](const std::wstring& path, std::span<const std::byte> part) {
+        if (path.find(L"g.png.") != std::wstring::npos && !path.ends_with(L".given.tmp") && beside.empty()) {
+            cleanGiven(own);
+            beside = giveCopy(own, L"g.png", toPng(*picture(2))).path;
+        }
+        return writeNew(path, part);
+    });
+    CHECK(slow.path.ends_with(L"\\g.png") && beside.ends_with(L"\\g_2.png") && fs::exists(noteOf(L"g.png")) && fs::exists(noteOf(L"g_2.png")));
+    for (const wchar_t* const name : {L"g.png", L"g_2.png"}) {
+        makeOlder(noteOf(name), Day);
+    }
+    cleanGiven(own);
+    CHECK((there() == Names{L"b.png", L"e.png", L"keep.png", L"mine.png"}));
 
     // A name that is too long for Windows with our folder before it
     const std::wstring longName(240, L'x');

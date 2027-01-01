@@ -29,8 +29,8 @@ inline constexpr std::uint64_t ShortestGiven = Hour;
 
 // Removes those whose time is over.
 void cleanGiven(const std::wstring& ownFolder);
-// The person has deleted this picture or hidden something in it. What others got of it goes too, as soon as they have
-// certainly read it. `stem` is its name, and a number may follow it.
+// The person has deleted this picture or hidden something in it. What others got of it under this name goes too, as
+// soon as they have certainly read it.
 void dropGiven(const std::wstring& ownFolder, const std::wstring& stem);
 // Before the program is removed: all of them, whatever their time. Tries for a while if somebody has one open. True if
 // something else is left there, which is the person's own.

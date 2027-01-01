@@ -32,9 +32,11 @@
 #include <chrono>
 #include <cstdint>
 #include <exception>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -247,11 +249,15 @@ private:
     }
 
     void lookAfterSharing(Time time) {
-        const bool isOurs = GetForegroundWindow() == window_;
-        hasLeft_ = hasLeft_ || !isOurs;  // Windows' window has come, and it takes the keys
+        HWND const front = GetForegroundWindow();
+        const bool isOurs = front == window_;
+        wchar_t kind[40]{};
+        GetClassNameW(front, kind, static_cast<int>(std::size(kind)));
+        // Windows' window has come, and it takes the keys. Any other in front is one that the person uses meanwhile.
+        hasCome_ = hasCome_ || std::wstring_view(kind) == L"Windows.UI.Core.CoreWindow";
         // Once it has gone, the keys are here again, where nobody could see what they do. Windows doesn't always tell
         // that it was closed: not if that was before it had asked for the picture.
-        looksInFront_ = hasLeft_ && isOurs ? looksInFront_ + 1 : 0;
+        looksInFront_ = hasCome_ && isOurs ? looksInFront_ + 1 : 0;
         if (looksInFront_ >= LooksUntilGone) {
             giveBack();
             looksInFront_ = 0;
@@ -260,8 +266,8 @@ private:
                 return;
             }
         }
-        isOver_ = time - began_ > (isAsked_ ? LongestShare : LongestUntilAsked);
-        hasFailed_ = isOver_ && !hasLeft_;
+        isOver_ = time - began_ > (isAsked_ || hasCome_ ? LongestShare : LongestUntilAsked);
+        hasFailed_ = isOver_ && !isAsked_ && !hasCome_;
     }
 
     // "Print Pictures" and what it opens belong to this process, but it tells nobody when it is done.
@@ -274,13 +280,15 @@ private:
                 takeForeground(windows.front());
             }
             if (isAbove_) {
-                // Above a pin as long as it is used, and below it again like any other window after that. The one in front
-                // comes last, since each goes above all others.
-                const bool isInFront = std::ranges::find(windows, GetForegroundWindow()) != windows.end();
+                // Above a pin as long as it is used. After that right below the window that is used instead, like any other.
+                // The one in front comes last when they are raised, since each goes above all others.
+                HWND const front = GetForegroundWindow();
+                const auto isOnTop = [](HWND each) { return (GetWindowLongPtrW(each, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; };
+                const bool isInFront = std::ranges::find(windows, front) != windows.end();
                 for (HWND const each : windows | std::views::reverse) {
-                    const bool isRaised = (GetWindowLongPtrW(each, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-                    if (isRaised != isInFront) {
-                        SetWindowPos(each, isInFront ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    if (isOnTop(each) != isInFront) {
+                        SetWindowPos(each, isInFront ? HWND_TOPMOST : front && !isOnTop(front) ? front : HWND_NOTOPMOST, 0, 0, 0, 0,
+                                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     }
                 }
             }
@@ -323,7 +331,7 @@ private:
     Time seenAt_{};
     bool isEnding_ = false;
     bool isTargetChosen_ = false;
-    bool hasLeft_ = false;
+    bool hasCome_ = false;
     int looksInFront_ = 0;
 };
 

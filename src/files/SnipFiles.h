@@ -122,8 +122,9 @@ public:
     // Copies of our own that a newer one has taken the place of, and what other programs got of them. Something may be
     // hidden in the newer one.
     void dropVersions(std::vector<std::wstring> versions);
-    // The person has deleted the file that it was saved as.
-    void forgetSaved(SnipNumber snip);
+    // The file that it was saved as is gone, or another snip has taken its place. `isDeleted` if the person wants
+    // nothing of it any more, so it isn't saved into a folder that it waits for either.
+    void forgetSaved(SnipNumber snip, bool isDeleted = false);
 
     // Writes the list of what can still be brought back, for the next start.
     void remember(std::vector<RecentSnip> recent);

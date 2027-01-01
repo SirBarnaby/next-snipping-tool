@@ -190,10 +190,10 @@ void Saving::dropOwnCard(SnipNumber number) {
     }
 }
 
-void Saving::cameBack(SnipNumber snip, bool isSaved) {
+void Saving::cameBack(SnipNumber snip, bool isSaved, bool keepsOther) {
     dropOwnCard(snip);
     back_ = {.snip = snip, .isSaved = isSaved};
-    if (!failureOpen_) {
+    if (!failureOpen_ && !keepsOther) {
         showing_ = Showing::Nothing;  // it would come up again once this one is closed
     }
 }
@@ -246,7 +246,11 @@ std::optional<SaveJob> Saving::saveTo(SnipNumber number, const Folder& folder) {
     Snip& snip = findOrAdd(number, State::Kept);
     if (snip.state == State::Unfinished && snip.folder.path.empty()) {
         snip.folder = folder;  // as soon as its file is there
-        startCount(number, folder);
+        if (back_ && back_->snip == number) {
+            back_->goesTo = folder;
+        } else {
+            startCount(number, folder);
+        }
         return std::nullopt;
     }
     // One that is saved, or on its way, gets no second file.
@@ -275,6 +279,7 @@ SaveJob Saving::saveOnceTo(SnipNumber number, const Folder& folder) {
     if (back_ && back_->snip == number) {
         back_->goesTo = folder;  // its card is there, and says what becomes of it
     } else {
+        dropOwnCard(number);
         open(number, folder);
     }
     return save(snip, folder);
@@ -316,21 +321,39 @@ void Saving::moved(SnipNumber snip, const Folder& folder) {
         findOrAdd(snip, State::Saved).folder = folder;  // if that fails, it is told like any other
         return;
     }
+    Snip* const known = find(snip);
+    if (known && known->state == State::Waiting) {
+        known->state = State::Writing;  // for that one now
+        known->folder = folder;
+        known->isTried = false;
+        failureOpen_ = failureOpen_ && waiting() > 0;
+        if (showing_ != Showing::Stopped) {
+            startCount(snip, folder);
+        }
+    }
     // Another one may have been taken while the folder was chosen, and the card is about that then.
-    if (Snip* const known = find(snip); known && known->state == State::Saved && shownBelow_ == snip) {
+    if (known && known->state == State::Saved && shownBelow_ == snip) {
         known->folder = folder;
         startCount(snip, folder);
         count_ = 1;
     }
 }
 
-void Saving::fileGone(SnipNumber number) noexcept {
+void Saving::hasNoFile(SnipNumber number) noexcept {
     if (Snip* const snip = find(number); snip && snip->state == State::Saved) {
         snip->state = State::Kept;
     }
     if (back_ && back_->snip == number) {
         back_->isSaved = false;
         back_->goesTo.reset();
+    }
+}
+
+void Saving::deleted(SnipNumber number) noexcept {
+    if (Snip* const snip = find(number); snip && snip->state == State::Waiting) {
+        snip->state = State::Saved;  // there is nothing left to do about it
+        snip->isTried = false;
+        failureOpen_ = failureOpen_ && waiting() > 0;
     }
 }
 
@@ -527,8 +550,10 @@ Card Saving::cardOf(const BackCard& back) const {
     Card card;
     const auto found = std::ranges::find(snips_, back.snip, &Snip::number);
     const State state = found != snips_.end() ? found->state : back.isSaved ? State::Saved : State::Kept;
-    const bool isOnItsWay = back.goesTo && state == State::Writing;
-    if (!isOnItsWay) {
+    const bool isOnItsWay = back.goesTo && (state == State::Writing || state == State::Unfinished);
+    if (state == State::Unfinished) {
+        card.lines.emplace_back(text(Text::FinishingGif));  // nothing is copied yet either
+    } else if (!isOnItsWay) {
         card.lines.push_back(back.goesTo ? countedText(1, Text::SavedOne, Text::SavedOther, back.goesTo->name)
                                          : std::wstring(text(back.isCopied ? Text::Copied : Text::CouldNotCopy)));
     }
