@@ -35,7 +35,9 @@ std::wstring shown(const Saving& saving, bool likeWindows = false) {
     for (const auto& offer : card->offers) {
         // The folder beside Save is always there, and so it isn't in the words.
         CHECK((offer.button == Card::Button::SaveElsewhere) == (&offer != &card->offers.front() && (&offer - 1)->button == Card::Button::SaveTo));
-        if (offer.button == Card::Button::SaveElsewhere) {
+        // Nor are the three dots, which are always last beside Pin and Draw.
+        CHECK((offer.button == Card::Button::More) == (&offer == &card->offers.back() && card->offers.size() > 1 && (&offer - 1)->button == Card::Button::Draw));
+        if (offer.button == Card::Button::SaveElsewhere || offer.button == Card::Button::More) {
             continue;
         }
         result += (&offer == &card->offers.front() ? L" " : L", ") + offer.words;
@@ -265,8 +267,11 @@ void hidesOnlyWhatIsSwitchedOff() {
     auto card = saving.card().value();
     CHECK(card.hasMark);
     snip::keepWantedButtons(card, settings);
-    CHECK(card.offers.size() == 2 && card.offers[0].button == Card::Button::StopSaving &&
-          card.offers[1].button == Card::Button::Draw);
+    CHECK(card.offers.size() == 3 && card.offers[0].button == Card::Button::StopSaving && card.offers[1].button == Card::Button::Draw &&
+          card.offers[2].button == Card::Button::More);
+    settings.previewMore = false;
+    snip::keepWantedButtons(card, settings);
+    CHECK(card.offers.size() == 2);
 }
 
 void goesOnAfterARestart() {

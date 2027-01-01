@@ -336,6 +336,12 @@ SNIP_TEXT(Copy, L"Copy")
 SNIP_TEXT(Delete, L"Delete")
 SNIP_TEXT(Save, L"Save")
 SNIP_TEXT(SaveAs, L"Save as")
+// To other programs, as in Windows' own tool. Each opens a window of Windows
+SNIP_TEXT(Share, L"Share")
+SNIP_TEXT(Print, L"Print")
+SNIP_TEXT(OpenWith, L"Open with")
+// The button with three dots
+SNIP_TEXT(SeeMore, L"See more")
 SNIP_TEXT(Cancel, L"Cancel")
 SNIP_TEXT(Close, L"Close")
 SNIP_TEXT(Settings, L"Settings")

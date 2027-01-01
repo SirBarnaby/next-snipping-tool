@@ -37,7 +37,10 @@ After 1.3.0:
 - After a tap with a finger or a pen the card goes when its time is over. It stayed until something else was touched, and so did a card that came up where the finger had been. Its buttons stay until then, for another tap.
 - A snip can be saved as JPG and as GIF too, and stays that when it is moved, drawn on and saved again, or waits for its folder. Our own copy is a PNG in every case. What is see-through around a freeform snip is white in a JPG and stays see-through in a GIF.
 - "Save as" over a file of the person's that failed, as on a full disk, no longer makes the next "Move to another folder" delete that file.
-- Share, Print and Open with are there for whoever offers them. Nothing does yet. They were tried on Windows 10 (19045) with a window and with a pin: each comes to the front and above the pin, "Print Pictures" goes below it again once something else is used, and a page was printed into a file.
+- A snip has one menu, on its card and on its pin, with the same commands in the same order and the keys beside them: Save, Save as, Move, Share, Print, Open with and the rest. A pin had no way to save. "..." on the card opens it too, and has a switch under Preview. A pin hears Ctrl+S, Ctrl+Shift+S, Ctrl+P and Ctrl+0 besides Ctrl+C.
+- After a menu of the card the keys are back where they were. They went to a window of ours that nobody sees. Windows' own windows for files come above pins now.
+- If a snip is saved over the file of another one, deleting that other one no longer deletes the file.
+- Share, Print and Open with were tried on Windows 10 (19045) with a window and with a pin: each comes to the front and above the pin, "Print Pictures" goes below it again once something else is used, and a page was printed into a file.
 
 ## Waits for the real screen
 

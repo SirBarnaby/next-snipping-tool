@@ -38,7 +38,11 @@ struct Tested {
     explicit Tested(std::shared_ptr<const Image> picture = plain(0xFF336699), bool plays = false)
         : pin(painter, {.closed = [this] { heard.emplace_back(L"closed"); },
                .menuWanted = [this](POINT at) { heard.push_back(L"menu " + std::to_wstring(at.x) + L" " + std::to_wstring(at.y)); },
-               .copyWanted = [this] { heard.emplace_back(L"copy"); },
+               .keyWithCtrl =
+                   [this](std::uint8_t key, bool) {
+                       heard.push_back(std::wstring(L"Ctrl+") + static_cast<wchar_t>(key));
+                       return true;
+                   },
                .clicked = [this] { heard.emplace_back(L"click"); }},
               std::move(picture), Snipped, readWindowsLook(), {.name = L"Screenshot 1", .plays = plays, .unseen = true}) {}
 
@@ -289,7 +293,7 @@ void saysHowQuickItIs() {
         const Tested tested(picture);
         std::printf("a pin of %u x %u is there after %.0f ms\n", picture->width(), picture->height(), ms(start));
     }
-    PinWindow large(Tested::painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .copyWanted = [] {}, .clicked = [] {}}, screen, {0, 0, 1920, 1080},
+    PinWindow large(Tested::painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .keyWithCtrl = [](std::uint8_t, bool) { return false; }, .clicked = [] {}}, screen, {0, 0, 1920, 1080},
                     readWindowsLook(), {.name = L"large", .unseen = true});
     for (const int direction : {-1, 1}) {
         start = Clock::now();
@@ -304,7 +308,7 @@ void saysHowQuickItIs() {
     }
     std::printf("fading it takes %.1f ms for each step\n", ms(start) / 5);
 
-    PinWindow playing(Tested::painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .copyWanted = [] {}, .clicked = [] {}}, screen,
+    PinWindow playing(Tested::painter, {.closed = [] {}, .menuWanted = [](POINT) {}, .keyWithCtrl = [](std::uint8_t, bool) { return false; }, .clicked = [] {}}, screen,
                       {0, 0, 1920, 1080}, readWindowsLook(), {.name = L"playing", .plays = true, .unseen = true});
     const auto other = plain(0xFF336699, 1920, 1080);
     constexpr int Frames = 50;

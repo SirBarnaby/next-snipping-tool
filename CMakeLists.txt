@@ -74,7 +74,6 @@ add_library(snip_core STATIC
   src/core/KeptRecordings.cpp
   src/core/Panel.cpp
   src/core/PinShape.cpp
-  src/core/PreviewMenu.cpp
   src/core/PreviewStay.cpp
   src/core/RecentSnips.cpp
   src/core/Saving.cpp
@@ -82,6 +81,7 @@ add_library(snip_core STATIC
   src/core/Shadow.cpp
   src/core/Shortcut.cpp
   src/core/SnipKeys.cpp
+  src/core/SnipMenu.cpp
   src/core/StartOrder.cpp
   src/core/TrayMenu.cpp
   src/core/ViewMenus.cpp

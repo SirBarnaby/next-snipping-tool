@@ -44,6 +44,7 @@ struct Settings {
     bool previewPin = true;
     bool previewDraw = true;
     bool previewMove = true;
+    bool previewMore = true;
     bool sound = true;  // that of a notification, as after a snip with Windows' own tool
 
     // Shows anyway while a GIF is recorded or a snip waits to be saved.

@@ -20,9 +20,10 @@ void offerToSave(Card& card, const Folder& folder) {
     offer(card, Button::SaveElsewhere, std::wstring(text(Text::SaveElsewhere)), true);
 }
 
-void offerPinAndDraw(Card& card) {
+void offerTheRest(Card& card) {
     offer(card, Button::Pin, std::wstring(text(Text::Pin)), false);
     offer(card, Button::Draw, std::wstring(text(Text::Draw)), false);
+    offer(card, Button::More, std::wstring(text(Text::SeeMore)), false);
 }
 
 }  // namespace
@@ -155,6 +156,11 @@ bool Saving::isWaiting(SnipNumber snip) const noexcept {
     return found != snips_.end() && found->state != State::Kept && found->state != State::Saved;
 }
 
+bool Saving::canSave(SnipNumber snip) const noexcept {
+    const auto found = std::ranges::find(snips_, snip, &Snip::number);
+    return found == snips_.end() || found->state == State::Kept || (found->state == State::Unfinished && found->folder.path.empty());
+}
+
 bool Saving::isFinishing(SnipNumber gif) const noexcept {
     const auto found = std::ranges::find(snips_, gif, &Snip::number);
     return found != snips_.end() && found->state == State::Unfinished;
@@ -266,7 +272,11 @@ SaveJob Saving::saveOnce(SnipNumber number) {
 SaveJob Saving::saveOnceTo(SnipNumber number, const Folder& folder) {
     Snip& snip = findOrAdd(number, State::Kept);
     snip.before = snip.state;
-    open(number, folder);
+    if (back_ && back_->snip == number) {
+        back_->goesTo = folder;  // its card is there, and says what becomes of it
+    } else {
+        open(number, folder);
+    }
     return save(snip, folder);
 }
 
@@ -286,6 +296,9 @@ void Saving::takenBack(SnipNumber number) {
     }
     snip->state = snip->before;
     snip->isAgain = false;
+    if (back_ && back_->snip == number) {
+        back_->goesTo.reset();
+    }
     if (showing_ == Showing::Counting && count_ == 0) {
         showing_ = Showing::Nothing;  // it was opened for this one, and has nothing to say
     }
@@ -308,6 +321,16 @@ void Saving::moved(SnipNumber snip, const Folder& folder) {
         known->folder = folder;
         startCount(snip, folder);
         count_ = 1;
+    }
+}
+
+void Saving::fileGone(SnipNumber number) noexcept {
+    if (Snip* const snip = find(number); snip && snip->state == State::Saved) {
+        snip->state = State::Kept;
+    }
+    if (back_ && back_->snip == number) {
+        back_->isSaved = false;
+        back_->goesTo.reset();
     }
 }
 
@@ -439,7 +462,7 @@ std::optional<Card> Saving::card() const {
         case Showing::Copied:
             write(card, std::wstring(text(isCopied_ ? Text::Copied : Text::CouldNotCopy)));
             offerToSave(card, lastUsed_);
-            offerPinAndDraw(card);
+            offerTheRest(card);
             break;
         case Showing::Counting:
             write(card, count_ > 0 ? countedText(count_, Text::SavedOne, Text::SavedOther, countFolder_.name) : std::wstring{});
@@ -448,7 +471,7 @@ std::optional<Card> Saving::card() const {
                 offer(card, Button::StopSaving, std::wstring(text(Text::StopSaving)), true);
             }
             offer(card, Button::Move, std::wstring(text(Text::MoveElsewhere)), false);
-            offerPinAndDraw(card);
+            offerTheRest(card);
             break;
         case Showing::Stopped: {
             const auto since = static_cast<std::size_t>(
@@ -460,7 +483,7 @@ std::optional<Card> Saving::card() const {
             } else {
                 write(card, std::wstring(text(isCopied_ ? Text::CopiedSavingOff : Text::CouldNotCopy)));
                 offer(card, Button::SaveTheseToo, countedText(since, Text::SaveThisToo, Text::SaveTheseToo), true);
-                offerPinAndDraw(card);
+                offerTheRest(card);
             }
             break;
         }
@@ -496,7 +519,7 @@ Card Saving::cardOf(const OwnCard& own) const {
         offer(card, Button::Copy, std::wstring(text(Text::Copy)), true);
     }
     offerToSave(card, lastUsed_);
-    offerPinAndDraw(card);
+    offerTheRest(card);
     return card;
 }
 
@@ -515,7 +538,7 @@ Card Saving::cardOf(const BackCard& back) const {
     if (state == State::Saved || back.isSaved || isOnItsWay) {
         offer(card, Button::Move, std::wstring(text(Text::MoveElsewhere)), false);
     }
-    offerPinAndDraw(card);
+    offerTheRest(card);
     return card;
 }
 

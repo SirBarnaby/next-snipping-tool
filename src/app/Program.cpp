@@ -293,9 +293,15 @@ int runApp(const StartOrder& order, const Setup& setup) {
     app = std::make_unique<App>(
         setup.places,
         App::Doors{.pickFolder = []() -> std::optional<Folder> {
-                       const auto path = pickFolder(nullptr);
+                       const DialogOwner owner;
+                       const auto path = pickFolder(owner.window());
                        return path ? std::optional(folderAt(*path)) : std::nullopt;
                    },
+                   .pickPlace = [&setup](FileKind kind, const std::wstring& place, const std::wstring& stem) -> std::optional<std::wstring> {
+                       const DialogOwner owner;
+                       return choosePlace(setup.places, owner.window(), kind, place, stem, Offers::AllFormats);
+                   },
+                   .give = [&setup](const StartOrder::Give& give) { return setup.startSelf(wordsFor(give)) != nullptr; },
                    .openFolder = openFolder,
                    .recycle = recycle,
                    .dragOut =

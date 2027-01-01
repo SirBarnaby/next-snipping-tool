@@ -4,6 +4,7 @@
 #include "text/Text.h"
 #include "theme/Look.h"
 #include "win/Bitmap.h"
+#include "win/ClearWindow.h"
 #include "win/Com.h"
 #include "win/Registry.h"
 
@@ -76,6 +77,31 @@ std::optional<std::wstring> pickedIn(IFileDialog& dialog, FILEOPENDIALOGOPTIONS 
 }
 
 }  // namespace
+
+DialogOwner::DialogOwner() : before_(GetForegroundWindow()) {
+    POINT at{};
+    GetCursorPos(&at);
+    MONITORINFO its{.cbSize = sizeof(MONITORINFO)};
+    GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &its);
+    window_ = makeClearWindow(L"SnippingOwner", std::wstring(text(Text::AppName)).c_str(), DefWindowProcW, nullptr,
+                              {its.rcWork.left, its.rcWork.top, its.rcWork.right, its.rcWork.bottom}, true);
+    ShowWindow(window_, SW_SHOWNOACTIVATE);
+    takeForeground(window_);
+}
+
+DialogOwner::~DialogOwner() {
+    const bool wasInFront = isInFront();  // or the person has gone on elsewhere
+    DestroyWindow(window_);
+    if (wasInFront && before_) {
+        SetForegroundWindow(before_);
+    }
+}
+
+bool isInFront() noexcept {
+    DWORD process = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &process);
+    return process == GetCurrentProcessId();
+}
 
 std::optional<std::wstring> pickFolder(HWND owner) {
     ComPtr<IFileOpenDialog> dialog;

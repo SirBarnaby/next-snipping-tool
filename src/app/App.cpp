@@ -1,11 +1,12 @@
 #include "app/App.h"
 
 #include "app/PictureFormats.h"
+#include "app/Shell.h"
 #include "clipboard/MemoryBoard.h"
 #include "core/FileNames.h"
 #include "core/KeptRecordings.h"
 #include "core/OwnFiles.h"
-#include "core/PreviewMenu.h"
+#include "files/GivenCopies.h"
 #include "files/Png.h"
 #include "recorder/gif/GifFrames.h"
 #include "text/Text.h"
@@ -53,6 +54,20 @@ bool isOnThisPc(const std::wstring& path) {
     return path.size() > 2 && path[1] == L':' && GetDriveTypeW(path.substr(0, 2).append(L"\\").c_str()) == DRIVE_FIXED;
 }
 
+// As long as a menu of the card is open. Or its buttons would go as soon as the pointer is on the menu.
+class Held {
+public:
+    explicit Held(ui::PreviewWindow& card) : card_(card) { card_.hold(true); }
+    ~Held() {
+        evenIfItFails([this] { card_.hold(false); });
+    }
+    Held(const Held&) = delete;
+    Held& operator=(const Held&) = delete;
+
+private:
+    ui::PreviewWindow& card_;
+};
+
 std::wstring timeWords(const WallTime& time) {
     // Windows only looks at the hour and the minute, but wants a day that there is.
     const SYSTEMTIME local{.wYear = static_cast<WORD>(time.year),
@@ -93,7 +108,7 @@ App::App(Places places, Doors doors)
                     }},
                {.unseen = places_.isTest}),
       pins_({.openMenu = [this](SnipNumber snip, POINT at) { openPinMenu(snip, at); },
-             .copy = [this](SnipNumber snip) { copyAgain(snip); },
+             .press = [this](SnipNumber snip, std::uint8_t key, bool isShift) { return pressOnPin(snip, key, isShift); },
              .later = [this](std::function<void()> work) { inbox_.add(std::move(work)); },
              .closed =
                  [this] {
@@ -537,6 +552,9 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
     if (toEdit_ == snip) {
         edit(snip);
     }
+    if (const auto wanted = toGive_; wanted && wanted->snip == snip) {
+        give(snip, wanted->to, wanted->window);
+    }
     rememberRecent();
     dropPictures();
 }
@@ -552,6 +570,14 @@ void App::showChanged(SnipNumber snip, const std::shared_ptr<const Image>& pictu
 }
 
 void App::saved(SnipNumber snip, const SavedFile& where, const std::wstring& ownFile) {
+    for (auto& [other, its] : known_) {
+        if (other != snip && !its.saved.place.empty() && _wcsicmp(its.saved.place.c_str(), where.place.c_str()) == 0) {
+            // The person has put this one in its place. Or deleting the other would delete this file.
+            its.saved = {};
+            files_->forgetSaved(other);
+            saving_.fileGone(other);
+        }
+    }
     Known& known = known_[snip];
     known.saved = where;
     if (known.movesTo == folderOf(where.place)) {  // or it was moved once more meanwhile
@@ -1036,57 +1062,241 @@ void App::pin(SnipNumber snip) {
     }
 }
 
+// ---- the menu of a snip or a GIF, the same on its card and on its pin
+
+Folder App::folderToSave(bool isOnPin) const {
+    // As the button on the card says, or as the window for drawing would do it.
+    return isOnPin && saving_.chosen() ? *saving_.chosen() : saving_.lastUsed();
+}
+
+std::vector<Folder> App::foldersFor(const Known& known) const {
+    const std::wstring path = known.movesTo.empty() ? folderOf(known.saved.place) : known.movesTo;
+    std::vector<Folder> folders;
+    for (const std::wstring& each : folders_.numbered) {
+        if (!each.empty() && each != path) {
+            folders.push_back(folderAt(each));
+        }
+    }
+    return folders;
+}
+
+SnipFacts App::factsOf(SnipNumber snip, bool isOnPin) const {
+    const auto found = known_.find(snip);
+    if (found == known_.end()) {
+        return {.isThere = false};
+    }
+    const Known& known = found->second;
+    const bool isGif = known.recording != 0;
+    SnipFacts facts{.isGif = isGif,
+                    .isFinishing = saving_.isFinishing(snip),
+                    .canRead = !isGif && doors_.canRead(),
+                    .canEdit = canEdit(snip),
+                    .isSaved = !known.saved.place.empty(),
+                    .isFolderChosen = saving_.chosen().has_value()};
+    if (const ui::PinWindow* const pin = isOnPin ? pins_.find(snip) : nullptr) {
+        facts.pin = {.isActualSize = pin->shape().isRealSize(), .canHaveBorder = pin->canHaveBorder(), .frame = pinFrame(), .pins = pins_.count()};
+        facts.isPlaying = pins_.isPlaying(snip);
+    }
+    if (!facts.isSaved && saving_.canSave(snip)) {
+        facts.savesTo = folderToSave(isOnPin).name;
+        facts.saveKeys = settings_.saveKeys.isOn && saving_.isLast(snip) ? keysOf(settings_.saveKeys) : std::wstring{};
+    }
+    facts.pinKeys = settings_.pinKeys.isOn && snip == newest_ ? keysOf(settings_.pinKeys) : std::wstring{};
+    return facts;
+}
+
+std::optional<std::size_t> App::showMenu(POINT at, const std::vector<MenuLine>& lines) const {
+    HWND const before = places_.isTest ? nullptr : GetForegroundWindow();
+    const auto chosen = doors_.showMenu(at, lines);
+    if (before && GetForegroundWindow() != before && isInFront()) {
+        SetForegroundWindow(before);
+    }
+    return chosen;
+}
+
+void App::openMenu(POINT at) {
+    const SnipNumber snip = onCard().value_or(0);  // another may be taken while the menu is open
+    SnipFacts facts = factsOf(snip, false);
+    const auto folders = facts.isSaved ? foldersFor(known_[snip]) : std::vector<Folder>{};
+    std::ranges::transform(folders, std::back_inserter(facts.folders), &Folder::name);
+    const auto items = snipMenu(facts);
+    const Held held(preview_);
+    if (const auto chosen = showMenu(at, linesOf(items))) {
+        doFromMenu(snip, items[*chosen], folders, false);
+    }
+}
+
 void App::openPinMenu(SnipNumber snip, POINT at) {
-    using Do = PinItem::Do;
-    const ui::PinWindow* const window = pins_.find(snip);
-    if (!window) {
+    if (!pins_.find(snip)) {
         return;
     }
-    const auto items = pinMenu({.isPlaying = pins_.isPlaying(snip),
-                                .canEdit = canEdit(snip),
-                                .isActualSize = window->shape().isRealSize(),
-                                .canHaveBorder = window->canHaveBorder(),
-                                .frame = pinFrame(),
-                                .pins = pins_.count()});
-    const bool hadFocus = GetForegroundWindow() == window->window();
-    const auto chosen = doors_.showMenu(at, linesOf(items));
-    if (hadFocus) {
-        pins_.focus(snip);  // the menu took it, and the arrow keys are for the pin again
+    SnipFacts facts = factsOf(snip, true);
+    const auto folders = facts.isSaved ? foldersFor(known_[snip]) : std::vector<Folder>{};
+    std::ranges::transform(folders, std::back_inserter(facts.folders), &Folder::name);
+    const auto items = snipMenu(facts);
+    if (const auto chosen = showMenu(at, linesOf(items))) {
+        // Not at once, because this comes from inside a message to the pin, which may go meanwhile.
+        inbox_.add([this, snip, item = items[*chosen], folders] { doFromMenu(snip, item, folders, true); });
     }
-    if (!chosen) {
+}
+
+bool App::pressOnPin(SnipNumber snip, std::uint8_t key, bool isShift) {
+    const auto item = itemFor(snipMenu(factsOf(snip, true)), key, isShift);
+    if (item) {
+        inbox_.add([this, snip, item = *item] { doFromMenu(snip, item, {}, true); });
+    }
+    return item.has_value();
+}
+
+void App::doFromMenu(SnipNumber snip, const SnipItem& item, const std::vector<Folder>& folders, bool isOnPin) {
+    using Do = SnipItem::Do;
+    using To = StartOrder::Give::To;
+    const ui::PinWindow* const pin = isOnPin ? pins_.find(snip) : nullptr;
+    if (item.what == Do::Settings) {
+        doors_.openSettings();
         return;
     }
-    switch (items[*chosen].what) {
-        case Do::Copy: copyAgain(snip); return;
-        case Do::Draw: draw(snip); return;
-        case Do::Edit: edit(snip); return;
+    if (!known_.contains(snip) || (isOnPin && !pin)) {
+        return;
+    }
+    const auto closeUnneeded = [this] {
+        releaseUnneeded();
+        dropUnneeded();
+    };
+    HWND const window = pin ? pin->window() : preview_.window();
+    switch (item.what) {
         case Do::Pause:
         case Do::Play: pins_.playOrPause(snip); return;
+        case Do::Copy:
+            copyAgain(snip);
+            if (onCard() == snip) {
+                saving_.ownCardCopied();
+                refreshCard();
+            }
+            return;
+        case Do::CopyText: copyWords(snip); return;
+        case Do::Pin: this->pin(snip); return;
+        case Do::Draw: draw(snip); return;
+        case Do::Edit: edit(snip); return;
+        case Do::Save:
+            showCardOf(snip);
+            if (const auto job = saving_.saveTo(snip, folderToSave(isOnPin))) {
+                save({*job});
+            }
+            update();
+            return;
+        case Do::SaveAs: saveAs(snip); return;
+        case Do::Move: {
+            std::optional<Folder> folder;
+            if (static_cast<std::size_t>(item.number) < folders.size()) {
+                folder = folders[static_cast<std::size_t>(item.number)];
+            } else if ((folder = pickFolder())) {
+                number(*folder);
+            }
+            if (folder && known_.contains(snip)) {
+                showCardOf(snip);
+                move(snip, *folder);
+                update();
+            }
+            return;
+        }
+        case Do::OpenFolder: doors_.openFolder(folderOf(known_[snip].saved.place)); return;
+        case Do::Share: give(snip, To::Share, window); return;
+        case Do::Print: give(snip, To::Print, window); return;
+        case Do::OpenWith: give(snip, To::OpenWith, window); return;
+        case Do::Delete:
+            remove(snip);
+            if (isOnPin && known_[snip].isDeleted) {
+                pins_.close(snip);
+                closeUnneeded();
+            }
+            return;
         case Do::ActualSize: pins_.toRealSize(snip); return;
         case Do::Border:
-            changeSettings([width = items[*chosen].number](Settings& settings) { settings.pinBorder = width; });
+            changeSettings([width = item.number](Settings& settings) { settings.pinBorder = width; });
             showLook();
             return;
         case Do::Shadow:
             changeSettings([](Settings& settings) { settings.pinShadow = !settings.pinShadow; });
             showLook();
             return;
-        // Not at once, because this comes from inside a message to the pin.
         case Do::Close:
-            inbox_.add([this, snip] {
-                pins_.close(snip);
-                releaseUnneeded();
-                dropUnneeded();
-            });
+            pins_.close(snip);
+            closeUnneeded();
             return;
         default:
-            inbox_.add([this] {
-                pins_.closeAll();
-                releaseUnneeded();
-                dropUnneeded();
-            });
+            pins_.closeAll();
+            closeUnneeded();
             return;
     }
+}
+
+void App::showCardOf(SnipNumber snip) {
+    if (onCard() != snip) {
+        dropNotice();
+        said_.reset();
+        saving_.cameBack(snip, !known_[snip].saved.place.empty());
+    }
+}
+
+void App::saveAs(SnipNumber snip) {
+    if (std::exchange(isPicking_, true)) {
+        return;  // one of Windows' windows for files is open already
+    }
+    const Known& known = known_[snip];
+    const bool isSnip = known.recording == 0;
+    const auto place = doors_.pickPlace(isSnip ? FileKind::Snip : FileKind::Gif, known.saved.place,
+                                        known.saved.place.empty() ? known.stem : stemOf(known.saved.place));
+    isPicking_ = false;
+    if (!place || place->empty() || !known_.contains(snip) || !isPlaceFor(*place, isSnip ? L".png" : L".gif", isSnip)) {
+        return;
+    }
+    showCardOf(snip);
+    (void)saving_.saveOnceTo(snip, folderAt(folderOf(*place)));
+    known_[snip].stem = stemOf(*place);
+    files_->saveOwnAs(snip, known_[snip].recording, known_[snip].ownFile, *place);
+    update();
+}
+
+void App::move(SnipNumber snip, const Folder& folder) {
+    known_[snip].movesTo = folder.path;
+    files_->move(snip, folder);
+    saving_.moved(snip, folder);
+}
+
+void App::give(SnipNumber snip, StartOrder::Give::To to, HWND window) {
+    const Known& known = known_[snip];
+    if (known.ownFile.empty() && known.saved.place.empty()) {
+        toGive_ = {.snip = snip, .to = to, .window = window};  // it is still being written, which is over in a moment
+        return;
+    }
+    toGive_.reset();
+    // The saved file itself if it shows the same, so that what another program changes in it isn't lost on a copy.
+    const bool isAsSaved = known.ownFile.empty() || known.ownFile == known.unchangedFile;
+    const std::uint64_t lasts = settings_.keepSnipsForADay ? files::Day : files::ShortestGiven;
+    reading_.add([this, to, window, saved = isAsSaved ? known.saved : SavedFile{}, own = known.ownFile, lasts, since = now()] {
+        std::wstring file;
+        try {
+            if (isOnThisPc(saved.place) && files::stampOf(saved.place) == saved.stamp) {
+                file = saved.place;
+            } else if (const auto bytes = files::readWhole(own.empty() ? saved.place : own)) {
+                const std::wstring name = std::filesystem::path(own.empty() ? saved.place : own).filename().wstring();
+                file = files::giveCopy(places_.ownFolder, name, *bytes, lasts).path;
+            }
+        } catch (const std::exception&) {
+            file.clear();  // too little memory, which is told in the same way
+        }
+        inbox_.add([this, to, window, file, since] {
+            constexpr Time Longest = std::chrono::seconds(5);
+            if (isSnipping_ || now() - since > Longest) {
+                return;  // the person has gone on, and nothing may come up in the middle of that
+            }
+            if (file.empty() || !doors_.give({.to = to, .file = file, .window = reinterpret_cast<std::uintptr_t>(window)})) {
+                const Text what = to == StartOrder::Give::To::Share ? Text::CouldNotShare : to == StartOrder::Give::To::Print ? Text::CouldNotPrint : Text::CouldNotOpenWith;
+                show({.card = noticeCard(what, std::nullopt), .picture = {}, .where = {}});
+            }
+        });
+    });
 }
 
 std::shared_ptr<const Image> App::pictureOf(SnipNumber snip) const {
@@ -1320,7 +1530,7 @@ void App::pressed(Button button) {
             break;
         case Button::SaveElsewhere: {
             const auto snip = onCard();  // another may be taken while the folder is chosen
-            const auto folder = snip ? chooseForCard(button) : std::nullopt;
+            const auto folder = snip ? chooseForCard(button, *snip) : std::nullopt;
             if (folder && known_.contains(*snip)) {
                 if (const auto job = saving_.saveTo(*snip, *folder)) {
                     save({*job});
@@ -1366,14 +1576,16 @@ void App::pressed(Button button) {
             return;
         case Button::Move: {
             const SnipNumber snip = shown_;  // another may be taken while the folder is chosen
-            const Known& known = known_[snip];
-            const auto folder = chooseForCard(button, known.movesTo.empty() ? folderOf(known.saved.place) : known.movesTo);
+            const auto folder = chooseForCard(button, snip);
             if (folder && known_.contains(snip)) {
-                known_[snip].movesTo = folder->path;
-                files_->move(snip, *folder);
-                saving_.moved(snip, *folder);
+                move(snip, *folder);
             }
             break;
+        }
+        case Button::More: {
+            const Rect at = preview_.placeOf(button);
+            openMenu({at.left, at.top});
+            return;
         }
         default: return;
     }
@@ -1401,26 +1613,6 @@ void App::cardClosed() {
     dropUnneeded();
 }
 
-void App::openMenu(POINT at) {
-    using Do = PreviewItem::Do;
-    const auto about = onCard();
-    const SnipNumber snip = about.value_or(0);  // another may be taken while the menu is open
-    const bool hasSnip = about && !saving_.isFinishing(snip);
-    const auto items = previewMenu(hasSnip, hasSnip && !known_[snip].saved.place.empty(),
-                                   hasSnip && known_[snip].recording == 0 && doors_.canRead());
-    const auto chosen = doors_.showMenu(at, linesOf(items));
-    if (!chosen) {
-        return;
-    }
-    switch (items[*chosen].what) {
-        case Do::OpenFolder: doors_.openFolder(folderOf(known_[snip].saved.place)); return;
-        case Do::Copy: copyAgain(snip); return;
-        case Do::CopyText: copyWords(snip); return;
-        case Do::Delete: remove(snip); return;
-        default: doors_.openSettings(); return;
-    }
-}
-
 void App::dragOut() {
     if (const auto snip = onCard(); snip && !known_[*snip].ownFile.empty()) {
         const auto picture = preview().picture();
@@ -1434,6 +1626,7 @@ void App::remove(SnipNumber snip) {
         known_[snip].saved = {};
         known_[snip].isDeleted = true;
         files_->forgetSaved(snip);
+        saving_.fileGone(snip);
         rememberRecent();
         if (snip == shown_) {
             saving_.cardClosed();  // there is nothing left that the card could say or do
@@ -1474,28 +1667,17 @@ void App::addFolder(const Folder& folder) {
     chooseFolder(folder);
 }
 
-std::optional<Folder> App::chooseForCard(Button button, const std::wstring& without) {
+std::optional<Folder> App::chooseForCard(Button button, SnipNumber snip) {
     std::vector<MenuLine> lines;
-    std::vector<Folder> folders;
-    for (const std::wstring& path : folders_.numbered) {
-        if (!path.empty() && path != without) {
-            folders.push_back(folderAt(path));
-            lines.push_back({.words = folders.back().name});
-        }
+    const std::vector<Folder> folders = foldersFor(known_[snip]);
+    for (const Folder& folder : folders) {
+        lines.push_back({.words = folder.name});
     }
-    // Or its buttons would go as soon as the pointer is on the menu.
-    struct Held {
-        explicit Held(ui::PreviewWindow& card) : card(card) { card.hold(true); }
-        ~Held() { evenIfItFails([this] { card.hold(false); }); }
-        Held(const Held&) = delete;
-        Held& operator=(const Held&) = delete;
-        ui::PreviewWindow& card;
-    };
     const Held held(preview_);
     if (!folders.empty()) {
         lines.push_back({.words = std::wstring(text(Text::ChooseFolderMenu)), .startsGroup = true});
         const Rect at = preview_.placeOf(button);
-        const auto line = doors_.showMenu({at.left, at.top}, lines);
+        const auto line = showMenu({at.left, at.top}, lines);
         if (!line || *line < folders.size()) {
             return line ? std::optional(folders[*line]) : std::nullopt;
         }
@@ -1641,6 +1823,7 @@ TrayState App::trayState() const {
         state.other = folderName(other);
     }
     state.waiting = saving_.waiting();
+    state.newSnipKeys = settings_.takeKeys.isOn ? keysOf(settings_.takeKeys) : std::wstring{};
     state.recorder = doors_.recorder.trayLines();
     return state;
 }

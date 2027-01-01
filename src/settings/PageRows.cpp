@@ -58,6 +58,7 @@ constexpr PageRow Preview[] = {
     {Kind::Switch, Text::Pin, &Settings::previewPin},
     {Kind::Switch, Text::Draw, &Settings::previewDraw},
     {Kind::Switch, Text::Move, &Settings::previewMove},
+    {Kind::Switch, Text::SeeMore, &Settings::previewMore},
 };
 constexpr PageRow Pins[] = {
     {Kind::Help, Text::PinsHelp},

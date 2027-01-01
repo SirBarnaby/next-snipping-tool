@@ -43,6 +43,7 @@ constexpr SettingSwitch Switches[] = {
     {L"PreviewPin", &Settings::previewPin, Page::Preview, true},
     {L"PreviewDraw", &Settings::previewDraw, Page::Preview, true},
     {L"PreviewMove", &Settings::previewMove, Page::Preview, true},
+    {L"PreviewMore", &Settings::previewMore, Page::Preview, true},
     {L"Sound", &Settings::sound, Page::Preview},
     {L"PinOnEveryDesktop", &Settings::pinOnEveryDesktop, Page::Pins},
     {L"PinShadow", &Settings::pinShadow, Page::Pins},
