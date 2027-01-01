@@ -277,8 +277,9 @@ std::span<const SettingPart> settingParts() noexcept { return Settings; }
 std::wstring windowMarkup() {
     constexpr int Rows = 7;
     constexpr std::size_t ToolGroups[] = {4, 4, 8};
-    return window(EndOfGif, Rows, commands() + optionsRow(options()),
-                  middleRow(tools(Tools, ToolGroups, command(Command::AddPicture, Shows::Icon, L"Button", L" HorizontalAlignment=\"Left\"")), picture(InPicture, {}, OverPicture), panel()) + playingRow() + Words(Strip) + status());
+    const Words addPicture = command(Command::AddPicture, Shows::Icon, L"Button", L" HorizontalAlignment=\"Left\"");
+    const Words middle = middleRow(tools(Tools, ToolGroups, addPicture), picture(InPicture, {}, OverPicture), panel());
+    return window(EndOfGif, Rows, commands() + optionsRow(options()), middle + playingRow() + Words(Strip) + status());
 }
 
 }  // namespace snip::recorder::editor

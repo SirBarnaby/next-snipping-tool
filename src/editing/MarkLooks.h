@@ -9,6 +9,9 @@
 
 namespace snip::editing {
 
+// Whether it makes something in a color of its own. An effect changes what lies under it.
+[[nodiscard]] bool isColored(marks::Tool tool) noexcept;
+
 // How marks look, as settings: those that are chosen or being written, and otherwise what the tool makes next.
 class MarkLooks {
 public:

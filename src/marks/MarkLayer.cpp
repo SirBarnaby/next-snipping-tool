@@ -151,13 +151,9 @@ void showWords(const xaml::Controls::Border& all, const Words& words, const Styl
     all.CornerRadius({style.corner * 1.0, style.corner * 1.0, style.corner * 1.0, style.corner * 1.0});
 }
 
-// It turns around its middle, so its sides change places before.
 void showPhoto(const xaml::Controls::Image& all, const Photo& photo) {
-    const Rect& place = photo.place;
-    const bool isSideways = photo.turns % 2 != 0;
-    const double wide = isSideways ? place.height() : place.width();
-    const double tall = isSideways ? place.width() : place.height();
-    controls::place(all, (place.left + place.right - wide) / 2, (place.top + place.bottom - tall) / 2, wide, tall);
+    const auto [middle, width, height] = uprightOf(photo);
+    controls::place(all, middle.x - width / 2, middle.y - height / 2, width, height);
     xaml::Media::RotateTransform turn;
     turn.Angle(90.0 * photo.turns);
     all.RenderTransform(turn);

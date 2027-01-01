@@ -16,9 +16,6 @@ bool isWritten(marks::Tool tool) noexcept { return tool == marks::Tool::Words ||
 // These change the picture under them.
 bool isEffect(marks::Tool tool) noexcept { return tool == marks::Tool::Blur || tool == marks::Tool::Dim; }
 
-// Whether it makes something in a color of its own.
-bool isColored(marks::Tool tool) noexcept { return tool != marks::Tool::Choose && tool != marks::Tool::Photo && !isEffect(tool); }
-
 // Whether that means anything for what the tool makes.
 bool has(marks::Tool tool, Setting setting) noexcept {
     using enum marks::Tool;
@@ -55,6 +52,8 @@ Style with(Style style, Setting setting, std::int32_t value) noexcept {
 }
 
 }  // namespace
+
+bool isColored(marks::Tool tool) noexcept { return tool != marks::Tool::Choose && tool != marks::Tool::Photo && !isEffect(tool); }
 
 Marks MarkLooks::meant() const {
     if (const Mark* const writing = hand_.writing()) {

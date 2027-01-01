@@ -26,12 +26,6 @@ bool isLine(const Mark& mark) noexcept {
     return shape && marks::isStraight(*shape);
 }
 
-// Whether it draws in a color. What changes the picture under it has none.
-bool drawsInColor(std::optional<marks::Tool> tool) noexcept {
-    using enum marks::Tool;
-    return tool && *tool != Choose && *tool != Blur && *tool != Dim && *tool != Photo;
-}
-
 }  // namespace
 
 DrawModel::DrawModel(Extent picture, bool isChanged, Doors doors)
@@ -86,7 +80,7 @@ bool DrawModel::isOn(Command command) const {
         case Command::Delete: return !chosen.empty();
         case Command::ToFront:
         case Command::ToBack: return std::ranges::any_of(chosen, [](const Mark& mark) { return !marks::isDim(mark); });
-        case Command::UseLook: return chosenOne() && drawsInColor(marks::toolOf(*chosenOne()));
+        case Command::UseLook: return chosenOne() && editing::isColored(marks::toolOf(*chosenOne()));
         case Command::ChooseAll: return !sheet().marks.empty();
         case Command::ApplyCrop: return hasCropToApply();
         case Command::CancelCrop: return tool_ == Tool::Crop;
@@ -306,7 +300,7 @@ void DrawModel::choose(Tool tool) {
     before_ = tool_;
     tool_ = tool;
     const std::optional<marks::Tool> same = editing::handTool(tool);
-    drewLast_ = drawsInColor(same) ? *same : drewLast_;
+    drewLast_ = same && editing::isColored(*same) ? *same : drewLast_;
     hand_.use(same.value_or(marks::Tool::Choose));
     // To look around, or for a color of theirs. Everything else is about something new.
     if (!same && tool != Tool::Hand && tool != Tool::Zoom && tool != Tool::PickColor) {
@@ -320,7 +314,7 @@ void DrawModel::pickColor(std::uint32_t color) {
         return;
     }
     const std::vector<MarkId> chosen = hand_.chosen();
-    choose(!chosen.empty() || drawsInColor(editing::handTool(before_)) ? before_ : editing::toolOf(drewLast_));
+    choose(!chosen.empty() || editing::isColored(editing::handTool(before_).value_or(marks::Tool::Choose)) ? before_ : editing::toolOf(drewLast_));
     if (!chosen.empty()) {
         hand_.choose(chosen);
     }

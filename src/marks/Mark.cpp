@@ -111,6 +111,17 @@ Ink inkOf(std::vector<InkSpot> spots, const Pen& pen, const Shift& shift) {
 
 Rect frameOf(const Words& words) noexcept { return {words.at.x, words.at.y, words.at.x + words.taken.width, words.at.y + words.taken.height}; }
 
+Upright uprightOf(const Photo& photo) noexcept {
+    const Rect& place = photo.place;
+    Upright upright{.middle = {static_cast<float>(place.left + place.right) / 2, static_cast<float>(place.top + place.bottom) / 2},
+                    .width = static_cast<float>(place.width()),
+                    .height = static_cast<float>(place.height())};
+    if (photo.turns % 2 != 0) {
+        std::swap(upright.width, upright.height);
+    }
+    return upright;
+}
+
 Rect frameOf(const Mark& mark) {
     if (const auto* const ink = std::get_if<Ink>(&mark.what)) {
         return frameOf(*ink);

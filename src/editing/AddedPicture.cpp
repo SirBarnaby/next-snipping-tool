@@ -1,5 +1,6 @@
 #include "editing/AddedPicture.h"
 
+#include "editing/Framing.h"
 #include "recorder/Resizer.h"
 
 #include <algorithm>
@@ -9,8 +10,6 @@
 
 namespace snip::editing {
 namespace {
-
-using recorder::Extent;
 
 constexpr double Longest = 16'384;  // that the graphics card can hold
 constexpr double Most = 0.75;  // of each side, for one that is larger than what it lies on. So its corners can be taken

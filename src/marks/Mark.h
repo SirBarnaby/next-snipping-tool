@@ -156,6 +156,14 @@ struct Spot {
     float y = 0;
 };
 
+// Where another picture is before it turns around its middle, which is when its sides change places.
+struct Upright {
+    Spot middle;
+    float width = 0;
+    float height = 0;
+};
+[[nodiscard]] Upright uprightOf(const Photo& photo) noexcept;
+
 [[nodiscard]] Spot shifted(const InkSpot& spot, const Shift& shift) noexcept;
 
 // A line or an arrow, which has two ends and nothing inside.
