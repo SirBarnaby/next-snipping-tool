@@ -492,16 +492,24 @@ void usesThePen(const Journey& journey, HWND window, const std::function<Point(i
         const auto button = journey.reader.find(window, UIA_ButtonControlTypeId, L"Zoom, ", false);
         return button ? button->name : std::wstring{};
     };
+    // Beside the snip, where it comes only once it is larger.
+    const auto colorBeside = [&] {
+        const Point beside = on(-40, 200);
+        return pixelOf(pictureOfTheScreen(), beside.x, beside.y);
+    };
     glideTo(on(300, 200));
+    const std::uint32_t room = colorBeside();
     key(VK_LCONTROL, true);
     sendMouse(MOUSEEVENTF_WHEEL, {}, WHEEL_DELTA);
     sleepFor(400);
     key(VK_LCONTROL, false);
     const std::wstring larger = percent();
+    const std::uint32_t covered = colorBeside();
     tapWith({VK_LCONTROL}, '1');
     sleepFor(400);
     say("        the wheel makes it %ls, and Ctrl+1 %ls\n", larger.c_str(), percent().c_str());
     expect(larger == L"Zoom, 200%" && percent() == L"Zoom, 100%", "Ctrl and the wheel zoom while a pen is in hand");
+    expect(covered != room && colorBeside() == room, "and the snip really gets larger, and is as it was again");
 
     const auto isMenuOpen = [&](int longestMs) { return waitUntil([&] { return inAnyList(journey.reader, window, L"Rotate").has_value(); }, longestMs); };
     sendMouse(MOUSEEVENTF_RIGHTDOWN);
@@ -768,6 +776,68 @@ void goesOnInTheNextWindow(const Journey& journey) {
     expect(waitUntil([&] { return !IsWindow(third); }), "which closes without a question");
     sleepFor(500);
     expect(journey.filesIn(journey.saved).size() == before + 2, "and leaves nothing new in the folder");
+}
+
+void putOnTheClipboard(const std::wstring& words) {
+    for (int i = 0; i < 50 && !OpenClipboard(nullptr); ++i) {
+        sleepFor(20);
+    }
+    EmptyClipboard();
+    const std::size_t bytes = (words.size() + 1) * sizeof(wchar_t);
+    HGLOBAL const memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (void* const to = memory ? GlobalLock(memory) : nullptr) {
+        std::memcpy(to, words.c_str(), bytes);
+        GlobalUnlock(memory);
+        SetClipboardData(CF_UNICODETEXT, memory);  // it belongs to Windows now
+    }
+    CloseClipboard();
+}
+
+// In Easy mode what is drawn goes to the clipboard by itself, as in Windows' own window. Not over something else.
+void keepsTheClipboardUpToDate(const Journey& journey) {
+    journey.take({300, 300, 900, 700});
+    journey.click(journey.window(L"SnippingPreview", "the preview doesn't come"), L"Draw");
+    const WithoutPaper withoutPaper;
+    HWND const window = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
+    sleepFor(2500);
+    const auto sheet = journey.reader.find(window, UIA_ImageControlTypeId, L"Snip");
+    if (!sheet || !journey.reader.find(window, UIA_CustomControlTypeId, L"Ballpoint pen", false)) {
+        throw Missing("the window for drawing isn't in Easy mode");
+    }
+    const Point middle = middleOf(sheet->place);
+    const auto red = [] {
+        const auto picture = pictureOnTheClipboard();
+        return picture && picture->width() == 600 && picture->height() == 400 ? redIn(*picture, {0, 0, 600, 400}) : -1;
+    };
+    expect(red() == 0, "the snip is on the clipboard without a line");
+    const auto drawLine = [&](int down) { drag({middle.x - 200, middle.y + down}, {middle.x + 200, middle.y + down + 20}); };
+    const auto sinceNow = [&red](const auto& happens) {
+        const auto began = snip::now();
+        const bool has = waitUntil(happens, 5000);
+        say("        after %.0f ms, with %d red pixels\n", std::chrono::duration<double, std::milli>(snip::now() - began).count(), red());
+        return has;
+    };
+    drawLine(-60);
+    expect(sinceNow([&] { return red() > 300; }), "a line is on the clipboard by itself");
+    tapWith({VK_LCONTROL}, 'Z');
+    expect(sinceNow([&] { return red() == 0; }), "and Ctrl+Z takes it from there too");
+    tapWith({VK_LCONTROL}, 'Y');
+    expect(sinceNow([&] { return red() > 300; }), "and Ctrl+Y brings it back");
+
+    putOnTheClipboard(L"Something else");
+    drawLine(60);
+    sleepFor(2000);
+    expect(wordsOnClipboard() == L"Something else", "what somebody has copied since stays");
+    tapWith({VK_LCONTROL}, 'C');
+    expect(sinceNow([&] { return red() > 600; }), "until Ctrl+C");
+    drawLine(0);
+    expect(sinceNow([&] { return red() > 900; }), "and from then on the next line goes there again");
+    for (int i = 0; i < 6; ++i) {
+        tapWith({VK_LCONTROL}, 'Z');
+        sleepFor(200);
+    }
+    tapWith({VK_LMENU}, VK_F4);
+    expect(waitUntil([&] { return !IsWindow(window); }), "with everything undone it closes without a question");
 }
 
 // Whatever happens, no window for drawing stays.
@@ -1058,6 +1128,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"The same area, and a color", pressesItsKeys},
                  drawing("Drawing", drawsOnOne),
                  drawing("From one window for drawing into the next", goesOnInTheNextWindow),
+                 drawing("The clipboard while somebody draws", keepsTheClipboardUpToDate),
                  {"What is written on a snip", readsOne},
                  {"The pointer", takesThePointer},
                  {"The card and the next snip", leavesOutTheCard},

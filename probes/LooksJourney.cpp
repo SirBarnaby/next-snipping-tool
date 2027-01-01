@@ -410,6 +410,20 @@ void keepEasyMode(const Journey& journey, HWND window, const std::wstring& name)
         clickAt(middleOf(*ruler));
         sleepFor(700);
         save(L"ruler");
+        // The same button opens the list of both, and then it is the one that was chosen there.
+        clickAt({ruler->right - std::min(ruler->width() / 2, 8), middleOf(*ruler).y});
+        sleepFor(800);
+        save(L"rulers");
+        const auto protractor = inAnyList(journey.reader, window, L"Protractor",
+                                          {UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId, UIA_RadioButtonControlTypeId, UIA_ButtonControlTypeId,
+                                           UIA_CheckBoxControlTypeId, UIA_CustomControlTypeId});
+        if (expect(protractor.has_value(), "the list of the ruler has the protractor")) {
+            clickAt(middleOf(protractor->place));
+            sleepFor(500);
+            tap(VK_ESCAPE);
+            sleepFor(700);
+            save(L"protractor");
+        }
         clickAt(middleOf(*ruler));
         sleepFor(400);
     }
