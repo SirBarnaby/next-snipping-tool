@@ -37,6 +37,8 @@ public:
     struct Doors {
         // Draws the sheet into a file in the app's own folder and closes it.
         std::function<Written(const Sheet& sheet)> write;
+        // The same, but nobody waits for it. The answer goes to hasWritten().
+        std::function<void(const Sheet& sheet)> writeAside;
         std::function<void(const std::wstring& file)> remove;  // nobody took it
         // Whether the app is there, and whether it has taken the message.
         std::function<bool()> isAppThere;
@@ -62,6 +64,7 @@ public:
     void copy(Time now);
     // After a change, so that what is on the clipboard isn't the one from before. Something else there stays.
     void renewCopy();
+    void hasWritten(const Written& written, Time now);
     void pin(Time now);
     // Asks first if anything would be lost. Then the window ends, or does this instead.
     void close(std::function<void()> then = {});
@@ -124,6 +127,9 @@ private:
     bool hasFailed_ = false;  // the last time that it was to be saved
     Doors doors_;
     std::optional<Waiting> waiting_;
+    Sheet copiedAs_;                 // as the app last got it for the clipboard, or as the snip came
+    std::optional<Sheet> renewing_;  // is being written for the clipboard
+    bool renewsAgain_ = false;       // more has changed since
     std::deque<What> wanted_;  // to do after that
     std::deque<Asked> asked_;  // the oldest first, as the app deals with them
     std::optional<Problem> problem_;

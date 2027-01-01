@@ -99,7 +99,12 @@ struct Drawer {
                   .isAppThere = [] { return true; },
                   .send =
                       [this](const link::Message& message) {
-                          sent.push_back(message);
+                          if (message.what == link::Message::What::RenewCopy && !isOnClipboard) {
+                              return false;
+                          }
+                          if (message.what != link::Message::What::RenewCopy || !message.file.empty()) {
+                              sent.push_back(message);
+                          }
                           return true;
                       },
                   .startApp = [] {},
@@ -164,6 +169,7 @@ struct Drawer {
     OwnKey key{L"Draw"};
     bool isFull = false;
     bool hasNoMemory = false;
+    bool isOnClipboard = false;  // the snip, as far as the app says
     int settingsOpened = 0;
     int filesAsked = 0;
     std::optional<draw::NewSnip::Wanted> file;  // that the person chooses

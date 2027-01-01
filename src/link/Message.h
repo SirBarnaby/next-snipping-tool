@@ -46,7 +46,8 @@ struct Message {
         SnipPinned,
         SnipNotPinned,
         // From the window for drawing, as with CopyGif, but nobody has asked for it: only if the clipboard still
-        // has this snip, from before it was changed. Refused otherwise, or answered as a copy.
+        // has this snip, from before it was changed. Refused otherwise, or answered as a copy. Without a file it only
+        // asks whether that is so.
         RenewCopy,
         // From the window for drawing, which is hidden now: a new snip is wanted, as with the shortcut.
         TakeSnip,

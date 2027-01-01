@@ -18,7 +18,7 @@ std::vector<TrayItem> trayMenu(const TrayState& state) {
     if (state.waiting > 0) {
         add(Do::ShowWaiting, countedText(state.waiting, Text::WaitingOne, Text::WaitingOther), true);
     }
-    add(Do::NewSnip, std::wstring(text(Text::NewSnip)), true);
+    add(Do::NewSnip, std::wstring(text(Text::NewSnip)) + (state.newSnipKeys.empty() ? L"" : L"\t" + state.newSnipKeys), true);
 
     add(Do::ClipboardOnly, std::wstring(text(Text::ClipboardOnly)), true).isChosen = !state.chosen;
     for (const TrayState::NumberedFolder& folder : state.folders) {

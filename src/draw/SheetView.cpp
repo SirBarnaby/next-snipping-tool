@@ -56,6 +56,7 @@ InkPaper::Doors SheetView::paperDoors() {
 void SheetView::makePicture() {
     Made wanted{.turns = model_.sheet().turns, .marks = model_.painted(), .crop = model_.shownFraming().crop, .size = place()->made()};
     if (wanted == made_) {
+        take(shown());  // it may show elsewhere or larger now, such as at 200% instead of 100%
         return;
     }
     try {

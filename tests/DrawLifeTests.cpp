@@ -25,11 +25,14 @@ struct Tested {
                     }
                     return L"new " + std::to_wstring(++files) + L".png";
                 },
+                .writeAside = [this](const Sheet&) { ++aside; },
                 .remove = [this](const std::wstring& file) { removed.push_back(file); },
                 .isAppThere = [this] { return isThere; },
                 .send =
                     [this](const Message& message) {
-                        if (takes) {
+                        if (message.what == What::RenewCopy && message.file.empty()) {
+                            ++lookedFor;
+                        } else if (takes) {
                             sent.push_back(message);
                         }
                         return takes;
@@ -45,6 +48,7 @@ struct Tested {
                 .hasFolder = [this] { return hasFolder; },
                 .copied = [this] { ++copies; }}) {}
 
+    void written() { life.hasWritten(cannotWrite ? DrawLife::Written(*cannotWrite) : L"new " + std::to_wstring(++files) + L".png", 0ms); }
     void stroke() { drawing.put({{.id = drawing.newId(), .what = marks::Shape{.to = {10, 10}}}}); }
     void answer(What what, SaveFailure why = {}, bool isCopy = false, bool isLost = false) {
         CHECK(life.hear({.what = what, .recording = Snip, .isSnip = true, .why = why, .isCopy = isCopy, .isLost = isLost,
@@ -60,6 +64,8 @@ struct Tested {
     bool hasFolder = false;
     bool takes = true;
     int files = 0;
+    int aside = 0;      // that are written while the person goes on
+    int lookedFor = 0;  // how often it asked what is on the clipboard
     int starts = 0;
     int questions = 0;
     int ends = 0;
@@ -420,34 +426,96 @@ void pins() {
     CHECK(!full.life.problem() && full.sent.size() == 2);
 }
 
-// After a crop. Something else that is on the clipboard by then stays, and nobody has to hear of it.
+// After each change in Easy mode. Something else that is on the clipboard by then stays, and nobody has to hear of it.
 void renewsACopy() {
     Tested tested(L"");
+    tested.life.renewCopy();
+    CHECK(tested.lookedFor == 0 && tested.aside == 0);  // nothing has changed
     tested.stroke();
     tested.takes = false;
     tested.life.renewCopy();
-    CHECK(!tested.life.isBusy() && tested.removed == std::vector<std::wstring>{L"new 1.png"} && !tested.life.problem());
+    CHECK(tested.lookedFor == 1 && tested.aside == 0);  // so it isn't even drawn
     tested.takes = true;
     tested.life.renewCopy();
-    CHECK(tested.sent.size() == 1 && tested.sent[0].what == What::RenewCopy && tested.sent[0].file == L"new 2.png");
+    CHECK(tested.aside == 1 && tested.sent.empty());
+    tested.written();
+    CHECK(tested.sent.size() == 1 && tested.sent[0].what == What::RenewCopy && tested.sent[0].file == L"new 1.png");
     tested.copied(L"");
-    CHECK(tested.copies == 0 && !tested.life.isBusy() && !tested.drawing.isChanged());  // the clipboard is all it was for
+    CHECK(tested.copies == 0 && !tested.life.isBusy() && tested.drawing.isChanged());  // closing still asks
+    tested.life.renewCopy();
+    CHECK(tested.aside == 1);  // it is there already
 
-    // With one that the person wants right after it, each answer is for its own.
+    // Something else has got there while it was written.
     tested.stroke();
     tested.life.renewCopy();
+    tested.takes = false;
+    tested.written();
+    CHECK(tested.sent.size() == 1 && tested.removed == std::vector<std::wstring>{L"new 2.png"});
+    tested.takes = true;
+
+    // With one that the person wants right after it, each answer is for its own.
+    tested.life.renewCopy();
+    tested.written();
     tested.life.copy(0ms);
     tested.copied(L"");
     CHECK(tested.copies == 0 && tested.life.isBusy());
     tested.copied(L"");
-    CHECK(tested.copies == 1 && !tested.life.isBusy());
+    CHECK(tested.copies == 1 && !tested.life.isBusy() && !tested.drawing.isChanged());  // the clipboard is all it was for
 
+    tested.stroke();
     tested.life.renewCopy();
+    tested.written();
     tested.answer(What::GifNotSaved, SaveFailure::DiskFull, true, true);
     CHECK(!tested.life.problem() && !tested.life.isBusy());
-    tested.cannotWrite = SaveFailure::DiskFull;
+    tested.stroke();
     tested.life.renewCopy();
+    tested.cannotWrite = SaveFailure::DiskFull;
+    tested.written();
     CHECK(!tested.life.problem() && !tested.life.isBusy());
+}
+
+// Writing takes a moment, and the next line may be there first.
+void renewsOnlyWithTheNewest() {
+    Tested tested;
+    tested.stroke();
+    tested.life.renewCopy();
+    tested.stroke();
+    tested.life.renewCopy();
+    tested.stroke();
+    tested.life.renewCopy();
+    CHECK(tested.aside == 1);  // one after the other
+    tested.written();
+    CHECK(tested.sent.empty() && tested.removed.size() == 1 && tested.aside == 2);
+    tested.written();
+    CHECK(tested.sent.size() == 1 && tested.aside == 2);
+
+    // The person was faster with Ctrl+C.
+    tested.stroke();
+    tested.life.renewCopy();
+    tested.life.copy(0ms);
+    tested.written();
+    CHECK(tested.sent.size() == 2 && tested.sent[1].what == What::CopyGif && tested.removed.size() == 2);
+
+    // The window is there until the clipboard has it.
+    Tested closed;
+    closed.stroke();
+    closed.life.renewCopy();
+    closed.life.close();
+    closed.life.answered(Answer::DontSave, 0ms);
+    CHECK(closed.questions == 1 && closed.ends == 0);
+    closed.written();
+    CHECK(closed.sent.size() == 1 && closed.ends == 1);
+
+    Tested undone;
+    undone.stroke();
+    undone.life.renewCopy();
+    undone.written();
+    undone.drawing.undo();
+    undone.life.renewCopy();
+    undone.life.close();
+    CHECK(undone.questions == 0 && undone.ends == 0);
+    undone.written();
+    CHECK(undone.sent.size() == 2 && undone.ends == 1);
 }
 
 // It asks as before it closes, and does the other thing then.
@@ -491,6 +559,7 @@ int main() {
     copies();
     pins();
     renewsACopy();
+    renewsOnlyWithTheNewest();
     stepsAsideInsteadOfClosing();
     return snip::test::checkResult();
 }

@@ -55,8 +55,6 @@ private:
     void run(Command command);
     void openMenu(winrt::Windows::Foundation::Point at);  // on the picture
     void openMore();                                      // that of the header
-    void add(Command command);
-    void addLine() const;
     bool endWhatIsBegun(bool counts);
     bool pressArrow(winrt::Windows::System::VirtualKey key, bool shift);
 

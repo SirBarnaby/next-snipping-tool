@@ -11,6 +11,7 @@
 #include "text/Text.h"
 #include "win/Alarm.h"
 #include "win/Inbox.h"
+#include "win/Worker.h"
 
 #include <array>
 #include <chrono>
@@ -18,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 
@@ -40,7 +42,7 @@ public:
         std::wstring registry;  // remembers the tools
         bool isUnseen = false;
         // Those of DrawLife, without what the window does itself. What is left out below is off in the window.
-        std::function<DrawLife::Written(const Image& picture)> write;
+        std::function<DrawLife::Written(const Image& picture)> write;  // on any thread, but one at a time
         std::function<void(const std::wstring& file)> remove;
         std::function<bool()> isAppThere;
         std::function<bool(const link::Message& message)> send;
@@ -104,14 +106,16 @@ private:
     [[nodiscard]] NewSnip::Doors newDoors();
     void end();
     [[nodiscard]] DrawLife::Written write(const Sheet& sheet);
+    void writeAside(const Sheet& sheet);
+    [[nodiscard]] DrawLife::Written writeFile(const Image& picture);
     [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place) const;
     void bindWindow();
     void use(Mode mode);
     void changeMode(Mode mode);
     // Has the app do it, with the snip as it is now.
     void giveTo(const std::function<void(HWND owner, const Image& picture)>& door);
-    [[nodiscard]] bool renewsTheCopy(Command command) const;
     void takeWhatShows();
+    void renewCopyNow();  // if that is still to come
     void goOn();
     void openFile();
     void addPicture();
@@ -140,6 +144,9 @@ private:
     std::optional<Text> trouble_;  // that only this window knows of
     bool isAsking_ = false;
     bool isEnding_ = false;
+    Alarm copyAlarm_{[this] { life_.renewCopy(); }};
+    std::mutex writing_;
+    std::unique_ptr<Worker> writer_;  // last, so it ends before the rest goes
 };
 
 }  // namespace snip::draw

@@ -5,6 +5,7 @@
 #include "draw/ProFace.h"
 #include "text/Text.h"
 #include "win/Clock.h"
+#include "win/Com.h"
 #include "win/EvenIfItFails.h"
 #include "win/Registry.h"
 
@@ -19,6 +20,9 @@ namespace snip::draw {
 namespace {
 
 namespace xaml = controls::xaml;
+
+// What comes in quick steps, as when something is rubbed out, is one change for the clipboard.
+constexpr DrawLife::Time CopiesAfter{60};
 
 DrawLife::Time now() { return std::chrono::duration_cast<DrawLife::Time>(snip::now()); }
 
@@ -119,6 +123,7 @@ void DrawWindow::bindWindow() {
     window_.onClosing([this] {
         if (!isAsking_) {
             takeWhatShows();
+            renewCopyNow();
             life_.close();
         }
         return false;  // it ends once nothing is needed any more
@@ -162,6 +167,7 @@ void DrawWindow::changeMode(Mode mode) {
 
 DrawLife::Doors DrawWindow::lifeDoors() {
     return {.write = [this](const Sheet& sheet) { return write(sheet); },
+            .writeAside = [this](const Sheet& sheet) { writeAside(sheet); },
             .remove = setup_.remove,
             .isAppThere = setup_.isAppThere,
             .send = setup_.send,
@@ -249,6 +255,9 @@ void DrawWindow::change(const std::function<void()>& how) {
     } catch (const std::exception&) {  // Windows has to paint for some of these
         trouble_ = Text::CouldNotDraw;
     }
+    if (mode_ == Mode::Easy) {  // the clipboard always has the snip as it is now there, as in Windows' own window
+        copyAlarm_.set(CopiesAfter);
+    }
     show();
 }
 
@@ -301,17 +310,9 @@ void DrawWindow::run(Command command) {
         case Command::ProMode:  // not from inside the menu, which goes with the rest of what is there now
             inbox_.add([this, command] { changeMode(command == Command::ProMode ? Mode::Pro : Mode::Easy); });
             break;
-        default:
-            change([&] { model_.run(command); });
-            if (renewsTheCopy(command)) {
-                life_.renewCopy();
-            }
-            break;
+        default: change([&] { model_.run(command); }); break;
     }
 }
-
-// In Windows' own window the clipboard has the new picture after a crop, without a word about it.
-bool DrawWindow::renewsTheCopy(Command command) const { return mode_ == Mode::Easy && command == Command::ApplyCrop; }
 
 void DrawWindow::takeNew(int seconds) {
     if (!isLeaving()) {
@@ -350,6 +351,7 @@ void DrawWindow::addPicture() {
 
 void DrawWindow::goTo(NewSnip::Wanted wanted, std::chrono::seconds wait) {
     takeWhatShows();
+    renewCopyNow();
     life_.close([this, wanted = std::move(wanted), wait] {
         // Not from inside the click, which still has a menu open.
         inbox_.add([this, wanted, wait] {
@@ -399,15 +401,54 @@ void DrawWindow::takeWhatShows() {
     }
 }
 
+void DrawWindow::renewCopyNow() {
+    if (copyAlarm_.isSet()) {
+        copyAlarm_.stop();
+        life_.renewCopy();
+    }
+}
+
 // ---- Saving, and the end ----
 
 // Windows can fail in the middle of it, for a very large snip or with little memory. The drawing is
 // still there then, so it is only told.
 DrawLife::Written DrawWindow::write(const Sheet& sheet) {
     try {
-        return setup_.write(painter_.drawn(sheet));
+        return writeFile(painter_.drawn(sheet));
     } catch (...) {
         return std::nullopt;
+    }
+}
+
+DrawLife::Written DrawWindow::writeFile(const Image& picture) {
+    const std::scoped_lock lock(writing_);
+    return setup_.write(picture);
+}
+
+// The picture is made at once, and the file on a thread of its own: the person is drawing the next line by then.
+void DrawWindow::writeAside(const Sheet& sheet) {
+    const auto tell = [this](const DrawLife::Written& written) {
+        inbox_.add([this, written] {
+            life_.hasWritten(written, now());
+            goOn();
+        });
+    };
+    try {
+        if (!writer_) {
+            writer_ = std::make_unique<Worker>();
+        }
+        writer_->add([this, tell, picture = std::make_shared<const Image>(painter_.drawn(sheet))] {
+            DrawLife::Written written;
+            try {
+                const ComHere com;
+                written = writeFile(*picture);
+            } catch (...) {
+                written = std::nullopt;
+            }
+            tell(written);
+        });
+    } catch (...) {
+        tell(std::nullopt);
     }
 }
 

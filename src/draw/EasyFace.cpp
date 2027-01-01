@@ -3,6 +3,7 @@
 #include "controls/Parts.h"
 #include "draw/DrawWindow.h"
 #include "draw/EasyMarkup.h"
+#include "draw/Menus.h"
 #include "marks/InkStrokes.h"
 #include "text/Text.h"
 #include "win/Registry.h"
@@ -147,7 +148,8 @@ EasyFace::EasyFace(DrawWindow& window)
                         [this](InkPaper::Point at, bool isPress) {
                             const Point on = controls::toPoint(at);
                             rub({on.x + paperCorner_.x, on.y + paperCorner_.y}, isPress);
-                        }}) {
+                        },
+                    .menu = [this](InkPaper::Point at) { openMenu(ink_.TransformToVisual(content_).TransformPoint(at)); }}) {
     AutomationProperties::SetName(part<xaml::Controls::Image>(content_, L"Picture"), winrt::hstring(text(Text::SnipName)));
     tools_.TargetInkCanvas(ink_);
     bindButtons();
@@ -308,6 +310,14 @@ void EasyFace::bindRoom() {
     });
     room_.DirectManipulationStarted([this](const auto&, const auto&) { isFitted_ = false; });
     room_.PointerWheelChanged([this](const auto&, const auto&) { isFitted_ = isFitted_ && !isDown(VirtualKey::Control); });
+    room_.ContextRequested([this](const auto&, const xaml::Input::ContextRequestedEventArgs& request) {
+        InkPaper::Point at{};
+        if (!request.TryGetPosition(content_, at)) {  // it was the key
+            at = room_.TransformToVisual(content_).TransformPoint({static_cast<float>(room_.ActualWidth() / 2), static_cast<float>(room_.ActualHeight() / 2)});
+        }
+        request.Handled(true);
+        openMenu(at);
+    });
 }
 
 void EasyFace::hearKey(const xaml::Input::KeyRoutedEventArgs& key) {
@@ -383,6 +393,14 @@ void EasyFace::rub(Point at, bool isPress) {
     const double reach = EraserReach / static_cast<double>(room_.ZoomFactor());
     // There is no tool for a blur here, so nobody could bring one back.
     window_.change([&] { window_.model().rub(at.x, at.y, reach, isPress, DrawModel::Rubs::AllButBlurs); });
+}
+
+// Of the right button, a finger that rests there, or the key for menus.
+void EasyFace::openMenu(InkPaper::Point at) {
+    if (!isCropping()) {
+        menu_ = snipMenu(window_, {}, [this](Command command) { window_.run(command); });
+        menu_.ShowAt(content_, at);
+    }
 }
 
 void EasyFace::dragCrop(CropGrip grip, int right, int down) {

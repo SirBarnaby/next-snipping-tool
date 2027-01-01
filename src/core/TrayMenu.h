@@ -47,6 +47,7 @@ struct TrayState {
     std::optional<int> chosenNumber;
     std::optional<std::wstring> other;  // the last one without a number, while it isn't in use: the way back to it
     std::size_t waiting = 0;         // snips and GIFs that are not saved yet
+    std::wstring newSnipKeys;        // the shortcut for "New snip", if it is on
     std::vector<TrayItem> recorder;  // what the recorder offers while it records. It comes first
     std::vector<RecentLine> recent;  // only for a menu that is about to open
 };

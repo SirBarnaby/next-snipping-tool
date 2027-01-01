@@ -71,7 +71,7 @@ void tellsNarratorWhatThereIs() {
         for (const wchar_t* const name :
              {L"Undo", L"Redo", L"Choose", L"Move the picture", L"Zoom", L"Pick a color", L"Crop", L"Blur part of the picture", L"Dim the rest", L"Pen",
               L"Highlighter", L"Eraser", L"Ruler", L"Line", L"Arrow", L"Box", L"Circle", L"Add text", L"Numbers", L"Add a picture", L"Pin", L"Copy", L"Save as", L"Save",
-              L"More", L"Duplicate", L"Delete", L"Bring to front", L"Send to back", L"Zoom out", L"Zoom in", L"Zoom, 100%"}) {
+              L"See more", L"Duplicate", L"Delete", L"Bring to front", L"Send to back", L"Zoom out", L"Zoom in", L"Zoom, 100%"}) {
             if (!reader.has(name, UIA_ButtonControlTypeId)) {
                 std::fprintf(stderr, "no button %ls\n", name);
                 CHECK(false);
@@ -295,6 +295,7 @@ void zooms() {
     CHECK(pro.view().percent() == 100 && reads() == L"100%" && slider.Value() == 4);
     press(pro.part<xaml::UIElement>(L"ZoomLarger"));
     CHECK(pro.until([&] { return pro.view().percent() == 200; }) && reads() == L"200%" && slider.Value() == 5);
+    CHECK(pro.until([&] { return pro.part<xaml::FrameworkElement>(L"Shown").Width() > 401; }));  // and so does the snip
     slider.Value(3);
     CHECK(pro.until([&] { return pro.view().percent() == 75; }) && reads() == L"75%");
     CHECK(pro.press(static_cast<VirtualKey>(VK_OEM_MINUS), true) && pro.view().percent() == 50);
@@ -323,7 +324,16 @@ void opensItsMenus() {
     press(itemOf(menu, L"Delete"));
     CHECK(pro.until([&] { return pro.marks().empty(); }));
     menu.Hide();
-    CHECK(itemOf(openAt(), L"Copy") && itemOf(pro.face().menu(), L"Rotate"));
+    // On the snip itself it is the menu that a snip has everywhere, without what can't be done now.
+    const auto words = [](const xaml::Controls::MenuFlyout& which) {
+        std::wstring all;
+        for (const auto& each : which.Items()) {
+            const auto item = each.try_as<xaml::Controls::MenuFlyoutItem>();
+            all += item ? std::wstring(item.Text()) + L"." : L"|";
+        }
+        return all;
+    };
+    CHECK(words(openAt()) == L"Copy.Pin.|Save.Save as.|Share.Print.Open with.|Rotate.|Settings.");
 }
 
 // The tools always stay, and what the second row has no room for goes behind a button.

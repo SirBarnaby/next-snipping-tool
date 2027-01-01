@@ -22,6 +22,7 @@ wchar_t glyphOf(Card::Button button, bool likeWindows) {
         case Button::Pin: return look::icon::Pin;
         case Button::Draw: return look::icon::Draw;
         case Button::Move: return look::icon::Move;
+        case Button::More: return look::icon::More;
         default: return L'\0';
     }
 }
