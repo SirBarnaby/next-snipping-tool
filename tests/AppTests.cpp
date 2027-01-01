@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <cwctype>
 #include <filesystem>
@@ -815,6 +816,8 @@ void pinsWhatWasDrawn() {
     CHECK(tested.waitFor([&] { return tested.board->holds() == snip; }));
     CHECK(std::ranges::equal(tested.board->picture()->pixels(), pin->picture()->pixels()));
     choose(L"Draw");
+    std::printf("the drawing: \"%ls\", shade %02x, taken %llu of %llu, opened %zu\n", tested.drawing.file.c_str(), static_cast<unsigned>(shadeOf(tested.drawing.file)),
+                static_cast<unsigned long long>(tested.drawing.taken), static_cast<unsigned long long>(taken), tested.opened.size());
     CHECK(shadeOf(tested.drawing.file) == 0x80 && tested.drawing.taken == taken);
 
     // Once more, and a copy right after it. Each gets where it belongs, and the pin shows the newest.

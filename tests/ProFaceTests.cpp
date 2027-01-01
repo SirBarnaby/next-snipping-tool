@@ -333,7 +333,9 @@ void opensItsMenus() {
         }
         return all;
     };
-    CHECK(words(openAt()) == L"Copy.Pin.|Save.Save as.|Share.Print.Open with.|Rotate.|Settings.");
+    const std::wstring there = words(openAt());
+    std::printf("the menu has %ls\n", there.c_str());
+    CHECK(there == L"Copy.Pin.|Save.Save as.|Share.Print.Open with.|Rotate.|Settings.");
 }
 
 // The tools always stay, and what the second row has no room for goes behind a button.
@@ -359,6 +361,10 @@ void foldsItsOptions() {
         CHECK(pro.isInView(tool.name));
     }
     for (const wchar_t* const name : {L"Undo", L"Pin", L"Copy", L"SaveAs", L"Save", L"More", L"Duplicate", L"Delete", L"ToFront", L"ToBack", L"MoreOptions"}) {
+        const auto one = pro.part<xaml::FrameworkElement>(name);
+        const auto at = one.TransformToVisual(pro.content()).TransformPoint({0, 0});
+        std::printf("%ls at %.1f, %.1f with %.1f x %.1f, shown %d, in view %d, of %.1f\n", name, at.X, at.Y, one.ActualWidth(), one.ActualHeight(), pro.shows(name), pro.isInView(name),
+                    pro.content().ActualWidth());
         CHECK(pro.isInView(name));
     }
 
