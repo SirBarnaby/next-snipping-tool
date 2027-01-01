@@ -419,6 +419,7 @@ SNIP_TEXT(EscKey, L"Esc")
 SNIP_TEXT(TabKey, L"Tab")
 // The kinds of files in Windows' own window for saving
 SNIP_TEXT(PngPicture, L"PNG picture")
+SNIP_TEXT(JpgPicture, L"JPG picture")
 SNIP_TEXT(GifPicture, L"GIF")
 // As Windows' own app for snips asks it
 SNIP_TEXT(SaveSnipQuestion, L"Do you want to save your work?")
@@ -428,6 +429,9 @@ SNIP_TEXT(DontSave, L"Don't save")
 SNIP_TEXT(DrawingNotSaved, L"Your drawing isn't saved yet.")
 SNIP_TEXT(CouldNotCopySnip, L"Couldn't copy the snip.")
 SNIP_TEXT(CouldNotPinSnip, L"Couldn't pin the snip.")
+SNIP_TEXT(CouldNotShare, L"Couldn't share the picture.")
+SNIP_TEXT(CouldNotPrint, L"Couldn't print the picture.")
+SNIP_TEXT(CouldNotOpenWith, L"Couldn't open the picture in another app.")
 SNIP_TEXT(TryAgain, L"Try again.")
 
 // Settings: pages

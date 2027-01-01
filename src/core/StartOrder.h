@@ -17,6 +17,7 @@ struct StartOrder {
         Settings,  // the settings window
         Editor,    // the editor for one recording
         Drawing,   // the window for drawing on one snip
+        Give,      // Windows' own window for sharing one picture, printing it or opening it in another app
         // By setup, before it puts another version in place or removes the program
         End,       // ends all others
         SaveRest,  // what still waits for a folder
@@ -43,6 +44,16 @@ struct StartOrder {
 
         friend bool operator==(const Snip&, const Snip&) = default;
     } snip;
+    // For giving: a finished picture in a file that stays as it is, and the window it is about, as a number. Windows'
+    // own window opens there, above it if it is always on top.
+    struct Give {
+        enum class To { Share, Print, OpenWith };
+        To to = To::Share;
+        std::wstring file;
+        std::uint64_t window = 0;
+
+        friend bool operator==(const Give&, const Give&) = default;
+    } give;
     // Signing in and starting again after a fault are nobody's wish to see something. Anyone who
     // starts the app by hand, as from Start, wants its settings.
     bool isQuiet = false;
@@ -62,14 +73,18 @@ inline constexpr wchar_t EditorWord[] = L"--edit";
 inline constexpr wchar_t FolderWord[] = L"--save-here";
 inline constexpr wchar_t DrawWord[] = L"--draw";
 inline constexpr wchar_t ChangedWord[] = L"--changed";
+inline constexpr wchar_t ShareWord[] = L"--share";
+inline constexpr wchar_t PrintWord[] = L"--print";
+inline constexpr wchar_t OpenWithWord[] = L"--open-with";
 // Said by setup, see setup/MakeSetup.cpp.
 inline constexpr wchar_t NewWord[] = L"--installed";
 inline constexpr wchar_t UpdatedWord[] = L"--updated";
 inline constexpr wchar_t EndWord[] = L"--end";
 inline constexpr wchar_t SaveRestWord[] = L"--save-rest";
 inline constexpr wchar_t CleanUpWord[] = L"--clean-up";
-// The words that start drawing on this snip, or editing this GIF.
+// The words that start drawing on this snip, giving this picture, or editing this GIF.
 [[nodiscard]] std::wstring wordsFor(const StartOrder::Snip& snip);
+[[nodiscard]] std::wstring wordsFor(const StartOrder::Give& give);
 [[nodiscard]] std::wstring wordsFor(std::uint64_t recording, const StartOrder::Gif& gif);
 
 // `words` are those after the program's name. What isn't understood is left out, since a wrong

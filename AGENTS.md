@@ -75,14 +75,16 @@ The settings window, the GIF editor and the window for drawing use `controls::Co
 
 - Everything happens on the main thread. What other threads report comes through `Inbox`, in order.
 - Whatever opens something, such as a folder picker or another process, is a door that is handed in. So tests go through whole journeys without anything appearing.
+- `files::SnipFiles` keeps our own copy of a snip as a PNG, whatever its file in the person's folder is. The ending of that file says its format, and `app::packAs()` makes the bytes. Whoever calls `choosePlace()` with `Offers::AllFormats` has to be able to write all of them.
 - Each version of a snip or GIF says what it is: as it was taken, a new one to save, or one only for the clipboard. The last kind never changes where the snip is saved or waits to be.
-- `ui/PreviewLayout` has the card twice: at rest and open. The window goes from one to the other when the pointer comes and goes. While that fades, everything lies where it does in the open one, so a button works before it is all there. `hold()` keeps it open for a menu, and Narrator always hears of everything. It is placed where the open one has room, so it only grows upward.
+- `ui/PreviewLayout` has the card twice: at rest and open. The window goes from one to the other when the pointer comes and goes. While that fades, everything lies where it does in the open one, so a button works before it is all there. `hold()` keeps it open for a menu, and Narrator always hears of everything. Windows says nothing when a finger or a pen goes, and leaves the pointer where they were, so the card then looks for itself (`win/PointerOn.h`). It is placed where the open one has room, so it only grows upward.
 - `app/Sounds` plays the notification sound that is set in Windows. No sound file belongs in this repository.
 - `app/RecorderSide` is where the recorder and the app meet, each in its own words. The app hears `gifStopped()` at once and `gifFinished()` when the file is there. The card never says "Copied" before that, and a GIF that is late never replaces anything newer.
 - `capture::Screens` has the one capture of each screen. Whoever wants pictures takes it from there.
 - What the editor hands over comes through the link. A `saved` with a place but no stamp says that it had only a part of that file, so the new one never goes over it.
-- `app::run()` (`src/app/Program.h`) is what the process does, as the app, the settings window or the GIF editor. The editor goes in there, beside `runSettings()`. The app starts it through `Editors`, which notices one that ends by a fault: any exit code but 0 counts as one.
+- `app::run()` (`src/app/Program.h`) is what the process does, as the app, the settings window, the GIF editor and so on. The editor goes in there, beside `runSettings()`. The app starts it through `Editors`, which notices one that ends by a fault: any exit code but 0 counts as one.
 - A test runs the same code in processes of its own with a `Setup` that has other places.
+- Windows' own windows for sharing, printing and "Open with" come from a process of their own (`app/Giving.h`), since each of them needs the one that opened it for as long as it is there. `givePicture()` starts it for whatever a window shows. It writes a copy for the other program (`files::giveCopy()`), which stays for a day and can't be changed. Never give away one of our own files. The other program could save over it.
 
 ### The settings window
 

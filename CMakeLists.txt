@@ -153,7 +153,7 @@ if(MSVC)
   target_link_libraries(snip_settings PUBLIC snip_core advapi32 gdi32 user32)
 
   # Snips and GIFs on disk.
-  add_library(snip_files STATIC src/files/Disk.cpp src/files/Png.cpp src/files/SnipFiles.cpp)
+  add_library(snip_files STATIC src/files/Disk.cpp src/files/GivenCopies.cpp src/files/Jpg.cpp src/files/Png.cpp src/files/SnipFiles.cpp)
   target_link_libraries(snip_files PUBLIC snip_core ole32 windowscodecs)
 
   # Snips and GIFs on the clipboard.
@@ -246,8 +246,10 @@ if(MSVC)
   add_library(snip_app STATIC
     src/app/App.cpp
     src/app/ChoosePlace.cpp
+    src/app/Giving.cpp
     src/app/HandOver.cpp
     src/app/Menu.cpp
+    src/app/PictureFormats.cpp
     src/app/Pins.cpp
     src/app/Program.cpp
     src/app/RecorderSide.cpp

@@ -15,10 +15,12 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
+#include <algorithm>
 #include <cstring>
 #include <iterator>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace snip::app {
 
@@ -81,16 +83,24 @@ std::optional<std::wstring> pickFolder(HWND owner) {
     return pickedIn(*dialog.Get(), FOS_PICKFOLDERS, owner);
 }
 
-std::optional<std::wstring> pickPlace(HWND owner, FileKind kind, const std::wstring& folder, const std::wstring& stem) {
+std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat> formats, const std::wstring& folder, const std::wstring& name) {
     ComPtr<IFileSaveDialog> dialog;
     require(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileSaveDialog");
-    const std::wstring words(text(kind == FileKind::Gif ? Text::GifPicture : Text::PngPicture));
-    const std::wstring ending = kind == FileKind::Gif ? L"gif" : L"png";
-    const std::wstring all = L"*." + ending;
-    const COMDLG_FILTERSPEC kinds[]{{words.c_str(), all.c_str()}};
-    require(dialog->SetFileTypes(1, kinds), "the kinds of files");
-    require(dialog->SetDefaultExtension(ending.c_str()), "the ending of the file");
-    require(dialog->SetFileName((stem + L"." + ending).c_str()), "the name of the file");
+    std::vector<COMDLG_FILTERSPEC> kinds;
+    for (const PictureFormat format : formats) {
+        switch (format) {  // text() is there for as long as the program
+            case PictureFormat::Jpg: kinds.push_back({text(Text::JpgPicture).data(), L"*.jpg;*.jpeg"}); break;
+            case PictureFormat::Gif: kinds.push_back({text(Text::GifPicture).data(), L"*.gif"}); break;
+            default: kinds.push_back({text(Text::PngPicture).data(), L"*.png"}); break;
+        }
+    }
+    const PictureFormat first = formatOf(name).value_or(formats.front());
+    const auto chosen = std::ranges::find(formats, first);
+    require(dialog->SetFileTypes(static_cast<UINT>(kinds.size()), kinds.data()), "the kinds of files");
+    require(dialog->SetFileTypeIndex(chosen == formats.end() ? 1 : static_cast<UINT>(chosen - formats.begin()) + 1), "the kind of the file");
+    // With one that is set, Windows changes the ending together with the kind.
+    require(dialog->SetDefaultExtension(usualEnding(first).c_str() + 1), "the ending of the file");
+    require(dialog->SetFileName(name.c_str()), "the name of the file");
     // Without that folder Windows begins where it did last time.
     if (ComPtr<IShellItem> place; SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&place)))) {
         require(dialog->SetFolder(place.Get()), "the folder to begin in");

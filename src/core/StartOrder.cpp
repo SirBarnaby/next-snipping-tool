@@ -2,7 +2,19 @@
 
 #include "core/Number.h"
 
+#include <algorithm>
+#include <iterator>
+#include <string_view>
+#include <utility>
+
 namespace snip {
+
+namespace {
+
+using To = StartOrder::Give::To;
+constexpr std::pair<const wchar_t*, To> GiveWords[] = {{ShareWord, To::Share}, {PrintWord, To::Print}, {OpenWithWord, To::OpenWith}};
+
+}  // namespace
 
 StartOrder readStartOrder(std::span<const std::wstring> words) {
     StartOrder order;
@@ -38,6 +50,16 @@ StartOrder readStartOrder(std::span<const std::wstring> words) {
                     order.snip.saved = {.place = words[i + 4], .stamp = *stamp};
                 }
                 i += stamp ? 4 : 2;
+            }
+        } else if (const auto to = std::ranges::find(GiveWords, words[i], [](const auto& each) { return std::wstring_view(each.first); });
+                   to != std::end(GiveWords)) {
+            if (i + 1 < words.size() && !words[i + 1].empty() && !words[i + 1].starts_with(L"--")) {
+                order.as = StartOrder::As::Give;
+                order.give = {.to = to->second, .file = words[++i]};
+                if (const auto window = i + 1 < words.size() ? readNumber(words[i + 1]) : std::nullopt) {
+                    order.give.window = *window;
+                    ++i;
+                }
             }
         } else if (words[i] == NewWord) {
             order.isNew = order.isFromSetup = true;
@@ -76,6 +98,11 @@ std::wstring wordsWith(const wchar_t* word, std::uint64_t number, const std::wst
 }
 
 }  // namespace
+
+std::wstring wordsFor(const StartOrder::Give& give) {
+    const wchar_t* const word = std::ranges::find(GiveWords, give.to, &std::pair<const wchar_t*, To>::second)->first;
+    return std::wstring(word) + L" \"" + give.file + L"\" " + std::to_wstring(give.window);
+}
 
 std::wstring wordsFor(std::uint64_t recording, const StartOrder::Gif& gif) {
     return wordsWith(EditorWord, recording, gif.file, gif.saved);

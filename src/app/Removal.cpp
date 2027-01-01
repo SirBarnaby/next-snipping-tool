@@ -1,8 +1,11 @@
 #include "app/Removal.h"
 
+#include "app/Giving.h"
+#include "app/PictureFormats.h"
 #include "app/Shell.h"
 #include "controls/WindowClass.h"
 #include "core/FileNames.h"
+#include "files/GivenCopies.h"
 #include "files/SnipFiles.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/gif/GifRepair.h"
@@ -61,8 +64,10 @@ std::vector<HWND> workIn(const std::vector<HWND>& windows) { return ofKind(windo
 // False if there is nobody to ask yet, as in a program that is only just starting. The GIF editor has
 // a session as well, which would end it without a question.
 bool askToEnd(const std::vector<HWND>& windows) {
-    const auto work = workIn(windows);
-    const auto toAsk = work.empty() ? ofKind(windows, L"SnippingSession") : work;
+    auto toAsk = workIn(windows);
+    for (const wchar_t* const kind : {L"SnippingSession", GivingClass}) {
+        toAsk = toAsk.empty() ? ofKind(windows, kind) : std::move(toAsk);
+    }
     for (HWND const window : toAsk) {
         DWORD_PTR agrees = TRUE;
         constexpr UINT LongestMs = 5000;
@@ -116,7 +121,7 @@ bool saveWhatWaits(const Setup& setup, const std::optional<Folder>& folder) {
                             .saved = [](auto&&...) {},
                             .failed = [&](auto&&...) { isAllSaved = false; },
                             .refused = [&](auto&&...) { isAllSaved = false; }},
-                           files::writeNew, setup.places.usualFolder.path);
+                           files::writeNew, setup.places.usualFolder.path, packAs);
     for (const Left& left : files.leftFromBefore()) {
         files.save({.snip = left.snip, .folder = folder.value_or(left.folder)});
     }
@@ -159,9 +164,18 @@ std::wstring leaveNothingBehind(const Setup& setup, const std::function<bool(DWO
     if (!files::filesIn(own, L"*.waiting").empty() || !files::filesIn(recordingsIn(setup), L"*.gif").empty()) {
         return own;
     }
+    // Another program may have saved a picture beside the copy that it had opened. Then that folder stays.
+    files::cleanGiven(own, 0);
+    const std::filesystem::path given = files::pathIn(own, files::GivenFolder);
+    const bool isAnythingLeft = !files::filesIn(given.wstring()).empty();
     std::error_code ignored;
-    std::filesystem::remove_all(own, ignored);
-    return {};
+    for (std::filesystem::directory_iterator each(own, ignored), end; each != end; each.increment(ignored)) {
+        if (!isAnythingLeft || each->path().filename() != files::GivenFolder) {
+            std::filesystem::remove_all(each->path(), ignored);  // goes on after one that somebody has open
+        }
+    }
+    RemoveDirectoryW(own.c_str());
+    return isAnythingLeft ? given.wstring() : std::wstring{};
 }
 
 }  // namespace snip::app

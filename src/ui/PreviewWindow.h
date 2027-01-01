@@ -11,6 +11,7 @@
 #include "ui/SwayWindow.h"
 #include "ui/Tips.h"
 #include "ui/WindowAutomation.h"
+#include "win/PointerOn.h"
 #include "win/Redraws.h"
 #include "win/WindowsLook.h"
 
@@ -44,7 +45,7 @@ public:
         // As long as Windows' own notifications if those stay longer.
         PreviewStay::Time leastStay = std::chrono::seconds(10);
         bool unseen = false;  // for tests: works like any other window but never reaches the screen
-        std::function<Point()> pointer = {};  // for tests, which can't move it: where it is on the desktop
+        std::function<PointerPlace()> pointer = {};  // for tests, which can't move it
     };
 
     PreviewWindow(Events events, const Options& options);
@@ -126,7 +127,8 @@ private:
     void pointerReleased(Point at);
     void waitUntilLeft();  // to hear of it when the pointer goes
     void pointerGone();    // as Windows says, which isn't always so
-    [[nodiscard]] bool isPointerHere() const;
+    [[nodiscard]] PointerPlace pointer() const;
+    [[nodiscard]] bool isInFrontAt(POINT at) const;
     void noteWhereThePointerIs();
     [[nodiscard]] bool wasAlreadyThere(Point at) const;
 

@@ -1,5 +1,6 @@
 #include "app/App.h"
 
+#include "app/PictureFormats.h"
 #include "clipboard/MemoryBoard.h"
 #include "core/FileNames.h"
 #include "core/KeptRecordings.h"
@@ -117,7 +118,7 @@ App::App(Places places, Doors doors)
             dropWhatWasHidden();
         });
     });
-    files_ = std::make_unique<files::SnipFiles>(places_.ownFolder, fileEvents(), places_.write, places_.usualFolder.path);
+    files_ = std::make_unique<files::SnipFiles>(places_.ownFolder, fileEvents(), places_.write, places_.usualFolder.path, packAs);
     next_ = files_->firstFreeNumber();
     const auto know = [this](SnipNumber snip, const auto& old) -> Known& {
         const bool isGif = old.recording != 0;
@@ -851,7 +852,7 @@ bool App::heard(const link::Message& message, HWND from) {
             inbox_.add([this, folder = folderAt(message.file)] { chooseFolder(folder); });
             return true;
         case What::SaveGif:
-            if (message.recording == 0 || !isFromEditor(message.file, message.isSnip) || !isPlaceFor(message.target, message.file)) {
+            if (message.recording == 0 || !isFromEditor(message.file, message.isSnip) || !isPlaceFor(message.target, message.file, message.isSnip)) {
                 return false;
             }
             // Its handles are only sure to be there while it waits.
@@ -911,10 +912,9 @@ bool App::isFromEditor(const std::wstring& file, bool isSnip) const {
     return !unknown && isNamedSo && place.parent_path() == folder;
 }
 
-bool App::isPlaceFor(const std::wstring& target, const std::wstring& file) {
-    const std::filesystem::path place(target);
-    return target.empty() || (place.is_absolute() && place.has_stem() &&
-                              _wcsicmp(place.extension().c_str(), std::filesystem::path(file).extension().c_str()) == 0);
+bool App::isPlaceFor(const std::wstring& target, const std::wstring& file, bool isSnip) {
+    const auto format = formatOf(target);
+    return target.empty() || (std::filesystem::path(target).is_absolute() && !stemOf(target).empty() && format && (isSnip || format == formatOf(file)));
 }
 
 bool App::isKnownAs(const Known& known, std::uint64_t recording, bool isSnip) noexcept {

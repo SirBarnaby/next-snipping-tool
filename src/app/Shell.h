@@ -9,6 +9,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -18,9 +19,10 @@ namespace snip::app {
 
 // Windows' own window for choosing a folder. Nothing if it was closed. COM must be initialized.
 [[nodiscard]] std::optional<std::wstring> pickFolder(HWND owner);
-// The one for saving a snip or a GIF under a name. It begins in this folder with this name, and asks before a file
-// that is there is written over. The same goes for it.
-[[nodiscard]] std::optional<std::wstring> pickPlace(HWND owner, FileKind kind, const std::wstring& folder, const std::wstring& stem);
+// The one for saving a picture under a name. It begins in this folder with this name, whose ending says the format, and
+// asks before a file that is there is written over. The same goes for it. What it returns is one of `formats`.
+[[nodiscard]] std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat> formats, const std::wstring& folder,
+                                                    const std::wstring& name);
 // Brings a window of ours to the front, also after a key, when Windows alone wouldn't let it.
 void takeForeground(HWND window) noexcept;
 // Closes those that this process has open, on whatever thread, as Cancel does. Until then nothing that

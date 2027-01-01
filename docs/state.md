@@ -32,8 +32,12 @@ New in 1.3.0:
 - Around a freeform snip the card shows, where it was black.
 - The buttons of the card stay while the mouse rests on it after a click. They could fade until it moved again.
 
-New since then, for the next version:
+After 1.3.0:
 
+- After a tap with a finger or a pen the card goes when its time is over. It stayed until something else was touched, and so did a card that came up where the finger had been. Its buttons stay until then, for another tap.
+- A snip can be saved as JPG and as GIF too, and stays that when it is moved, drawn on and saved again, or waits for its folder. Our own copy is a PNG in every case. What is see-through around a freeform snip is white in a JPG and stays see-through in a GIF.
+- "Save as" over a file of the person's that failed, as on a full disk, no longer makes the next "Move to another folder" delete that file.
+- Share, Print and Open with were tried on Windows 10 (19045) with a window and with a pin: each comes to the front and above the pin, "Print Pictures" goes below it again once something else is used, and a page was printed into a file.
 - The window for drawing on a snip has two modes. Easy is the app for snips that comes with Windows over again: the same see-through top, places, pens, menus, zoom and corners for cropping, two rows when it is narrow, and the size and place it was left with. Pro has every tool of the GIF editor in rows at the top, with the exact place and size of each mark, a border, turning and a menu for the right button. Changing between them keeps what is drawn and can be undone.
 - Whoever had arrow, box, text and blur begins in Pro after the update, and anyone new in Easy. The choice is in the window and in Settings, General.
 - A snip can be pinned from that window as it looks there.
@@ -48,7 +52,7 @@ The PC has to be unlocked with nobody using it, and not under load for anything 
 4. Done: settings, drawing, preview, pins and the snip view were looked at with `Showroom`, which shows them only while nobody uses the PC and keeps pictures of these windows alone. With `unseen` it draws settings and drawing into pictures without showing them, also while the PC is used.
 5. Done for Windows' own snipping bar: its buttons are 48 pixels, one pixel from the top, it dims by 60% and follows light and dark as chosen for apps. It takes about 640 ms to come. It has the same gray, #BABABA, whether black, white, red, blue or green is behind it. In dark it is #1A1A1A. Our toolbar in that look differs from it by 3 of 255 at most, in every pixel, at 100%, in light and in dark. Its notification is still to be compared.
 6. Pins on every desktop, and how it feels to move, zoom and fade them.
-7. The sound, and the shadow of a pin while it is dragged. Tests never play anything. A card after a snip by touch, for which there is no screen here.
+7. The sound, and the shadow of a pin while it is dragged. Tests never play anything. A snip with a finger and a finger on the card, for which there is no screen here. The card was tried with a finger and a pen that Windows itself makes (`InjectTouchInput`, `InjectSyntheticPointerInput`).
 8. Drawing with a pen. The mouse draws with every tool in `SnipJourney` and `LooksJourney`.
 
 ## Still to build

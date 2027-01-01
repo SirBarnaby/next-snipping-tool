@@ -1,6 +1,7 @@
 #include "app/Program.h"
 
 #include "app/ChoosePlace.h"
+#include "app/Giving.h"
 #include "app/HandOver.h"
 #include "app/Inbox.h"
 #include "app/RecorderSide.h"
@@ -582,6 +583,10 @@ int run(const StartOrder& order, const Setup& setup) {
         case StartOrder::As::App: return runApp(order, setup);
         case StartOrder::As::Settings: return runSettings(setup);
         case StartOrder::As::Drawing: return runDrawing(order.snip, setup);
+        case StartOrder::As::Give: {
+            const Ole ole;
+            return setup.places.isTest ? 0 : give(order.give);  // a test must not open anything
+        }
         case StartOrder::As::End: return endRunning(isThisProgram, LongestQuestion) ? 0 : 1;
         case StartOrder::As::SaveRest: saveTheRest(setup); return 0;
         case StartOrder::As::CleanUp:

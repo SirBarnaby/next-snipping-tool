@@ -5,6 +5,7 @@
 #include "OnWindows.h"
 #include "Printed.h"
 #include "app/App.h"
+#include "app/ChoosePlace.h"
 #include "clipboard/MemoryBoard.h"
 #include "core/OwnFiles.h"
 #include "files/Png.h"
@@ -691,11 +692,32 @@ void savesADrawingWhereItIsTold() {
     const std::wstring other = place.at(L"Client work").path + L"\\Other.png";
     CHECK(save(0xA0, other) == other && shadeOf(other) == 0xA0 && shadeOf(mine) == 0x90);
     CHECK(save(0xB0, {}) == other && place.count(L"Receipts") == 1);
+    // As another kind of picture, which it stays when it is saved again
+    const auto isJpg = [](const std::wstring& path, int shade) {
+        const auto bytes = files::readWhole(path);
+        const int onWhite = 255 - shade * (255 - shade) / 255;  // these can be seen through as much as they are dark
+        return bytes && bytes->size() > 2 && (*bytes)[0] == std::byte{0xFF} && (*bytes)[1] == std::byte{0xD8} && std::abs(shadeOf(path) - onWhite) < 3;
+    };
+    const std::wstring jpg = place.at(L"Client work").path + L"\\Third.JPG";
+    CHECK(save(0xE0, jpg) == jpg && isJpg(jpg, 0xE0));
+    CHECK(save(0x80, {}) == jpg && isJpg(jpg, 0x80));
     // Nothing else than a whole path to a picture
-    for (const std::wstring& wrong : {std::wstring(L"Other.png"), place.at(L"Receipts").path, place.at(L"Receipts").path + L"\\a.exe"}) {
+    for (const std::wstring& wrong : {std::wstring(L"Other.png"), place.at(L"Receipts").path, place.at(L"Receipts").path + L"\\a.exe",
+                                      place.at(L"Receipts").path + L"\\.png", place.at(L"Receipts").path + L"\\.jpg"}) {
         CHECK(!window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true, .target = wrong,
                                              .file = drawnFile(place, 0xC0)}));
     }
+}
+
+// Windows' window begins with the file that is there, so that Enter means the same one.
+void offersTheNameItHas() {
+    const Place place(L"names");
+    const auto offered = [&](FileKind kind, const std::wstring& before, Offers offers = Offers::AllFormats) {
+        return choosePlace(place.places(), nullptr, kind, before, L"plan", offers).value_or(L"");
+    };
+    CHECK(offered(FileKind::Snip, L"D:\\plan.jpeg") == L"D:\\plan.jpeg" && offered(FileKind::Snip, L"D:\\plan.gif") == L"D:\\plan.gif");
+    CHECK(offered(FileKind::Snip, {}) == place.at(L"Screenshots").path + L"\\plan.png");
+    CHECK(offered(FileKind::Snip, L"D:\\plan.jpg", Offers::OnlyPng) == L"D:\\plan.png" && offered(FileKind::Gif, L"D:\\plan.png") == L"D:\\plan.gif");
 }
 
 // Save and Copy are pressed right after each other, before anything has become of the first one.
@@ -2207,6 +2229,7 @@ int main() {
     worksWhileAFolderIsChosen();
     savesWhatWasDrawnOnASnip();
     savesADrawingWhereItIsTold();
+    offersTheNameItHas();
     eachVersionGetsWhereItBelongs();
     hearsOnlyOfItsOwnSave();
     pinsWhatWasDrawn();
