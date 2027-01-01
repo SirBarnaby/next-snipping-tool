@@ -134,7 +134,20 @@ void takesTheInkOver() {
         const auto paper = pro.part<xaml::UIElement>(L"Ink");
         const auto picture = pro.part<xaml::FrameworkElement>(L"Shown");
         pro.content().UpdateLayout();  // the controls know where they stand only after this
+        const auto tell = [&](const char* when) {
+            const auto image = picture.as<xaml::Controls::Image>();
+            const auto source = image.Source().try_as<xaml::Media::Imaging::BitmapSource>();
+            const auto at = picture.TransformToVisual(paper).TransformPoint({0, 0});
+            const auto canvas = paper.as<xaml::FrameworkElement>();
+            std::fprintf(stderr, "TRY %u %% %s: Width %f, ActualWidth %f, RenderSize %f, Left %f, source %d x %d, at %f %f, use %d, percent %u, content %f x %f, Ink %f x %f at %f %f, %zu marks\n",
+                         percent, when, picture.Width(), picture.ActualWidth(), static_cast<double>(picture.RenderSize().Width), xaml::Controls::Canvas::GetLeft(picture),
+                         source ? source.PixelWidth() : -1, source ? source.PixelHeight() : -1, at.X, at.Y, static_cast<int>(pro.view().paper().use()), pro.view().percent(),
+                         pro.content().ActualWidth(), pro.content().ActualHeight(), canvas.ActualWidth(), canvas.ActualHeight(),
+                         xaml::Controls::Canvas::GetLeft(canvas), xaml::Controls::Canvas::GetTop(canvas), pro.marks().size());
+        };
+        tell("at once");
         CHECK(pro.until([&] { return std::abs(picture.ActualWidth() - 4.0 * percent) < 1; }));
+        tell("after waiting");
         const auto toPaper = [&](float x, float y) {  // of the snip
             const auto scale = static_cast<float>(picture.ActualWidth() / 400);
             return picture.TransformToVisual(paper).TransformPoint({x * scale, y * scale});
@@ -143,6 +156,13 @@ void takesTheInkOver() {
         const auto to = toPaper(250, 100);
         CHECK(std::abs(from.Y - to.Y) < 0.01f);
         pro.view().paper().take(line(from.Y, Red, false, from.X, to.X));
+        tell("with the line");
+        for (const auto& mark : pro.marks()) {
+            const Rect frame = marks::frameOf(mark);
+            std::fprintf(stderr, "TRY a mark %d wide at %d %d %d %d, from %f %f to %f %f\n", mark.style.width, frame.left, frame.top, frame.right, frame.bottom, from.X, from.Y, to.X, to.Y);
+        }
+        pro.handle();
+        tell("a little later");
         CHECK(pro.marks().size() == 1 && pro.marks()[0].style.width == 12);
         const Image result = pro.window.result();
         CHECK(redIn(result, {155, 96, 245, 104}) == 90 * 8 && redIn(result, {0, 0, 400, 90}) == 0 && redIn(result, {0, 110, 400, 200}) == 0);
