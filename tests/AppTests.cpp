@@ -8,6 +8,7 @@
 #include "app/ChoosePlace.h"
 #include "clipboard/MemoryBoard.h"
 #include "core/OwnFiles.h"
+#include "files/GivenCopies.h"
 #include "files/Png.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/gif/EncodingThreads.h"
@@ -16,12 +17,15 @@
 #include <objbase.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cstring>
 #include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -101,6 +105,19 @@ struct Tested {
                                       }
                                       return std::exchange(picked, std::nullopt);
                                   },
+                               .pickPlace =
+                                   [this](FileKind, const std::wstring& before, const std::wstring& stem) {
+                                       askedPlace = {before, stem};
+                                       if (whilePicking) {
+                                           whilePicking();
+                                       }
+                                       return std::exchange(this->place, std::nullopt);
+                                   },
+                               .give =
+                                   [this](const StartOrder::Give& give) {
+                                       given.push_back(give);
+                                       return canGive;
+                                   },
                                .openFolder = [this](const std::wstring& path) { opened.push_back(path); },
                                .recycle = [](const std::wstring& path) { return DeleteFileW(path.c_str()) != FALSE; },
                                .dragOut = [this](const std::wstring& path, const Image&) { opened.push_back(path); },
@@ -168,7 +185,9 @@ struct Tested {
         for (const auto& offer : offers) {
             // The folder beside Save is always there, and so it isn't in the words.
             CHECK((offer.button == Button::SaveElsewhere) == (&offer != &offers.front() && (&offer - 1)->button == Button::SaveTo));
-            if (offer.button == Button::SaveElsewhere) {
+            // Nor are the three dots, which are always last.
+            CHECK(offer.button != Button::More || &offer == &offers.back());
+            if (offer.button == Button::SaveElsewhere || offer.button == Button::More) {
                 continue;
             }
             result += L" [" + offer.words + L"]";
@@ -188,7 +207,17 @@ struct Tested {
         return app.snipTaken(std::make_shared<const Image>(std::move(image)), {0, 0, 80, 60});
     }
 
+    // What is chosen there is done once the message to the pin is over.
+    void openPinMenu(SnipNumber snip) {
+        app.openPinMenu(snip, {});
+        app.doWaiting();
+    }
+
     std::optional<Folder> picked;
+    std::optional<std::wstring> place;     // that is chosen in the next window for saving
+    std::vector<std::wstring> askedPlace;  // what that began with: the file before and the name
+    std::vector<StartOrder::Give> given;
+    bool canGive = true;
     std::vector<std::wstring> opened;
     int sounds = 0;
     // Chooses `wanted` in the next menu, if it is there.
@@ -197,7 +226,8 @@ struct Tested {
         std::ranges::transform(lines, std::back_inserter(offered), &MenuLine::words);
         // A folder that waits to be picked is reached through the last line of the list on the card.
         const std::wstring last = L"Choose a folder...";
-        const auto found = std::ranges::find(lines, picked && !lines.empty() && lines.back().words == last ? last : wanted, &MenuLine::words);
+        const std::wstring& next = picked && !lines.empty() && lines.back().words == last ? last : wanted;
+        const auto found = std::ranges::find_if(lines, [&](const MenuLine& line) { return line.words.substr(0, line.words.find(L'\t')) == next; });
         return found == lines.end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - lines.begin()));
     }
     std::vector<std::wstring> offered;  // in the last menu
@@ -1098,8 +1128,25 @@ void finishesAGif() {
     tested.app.cardClosed();
     CHECK(std::ranges::find(tested.released, 8u) == tested.released.end());  // it is pinned
     tested.wanted = L"Close";
-    tested.app.openPinMenu(tested.app.pins().find(gif + 1) ? gif + 1 : gif + 2, {});
+    tested.openPinMenu(tested.app.pins().find(gif + 1) ? gif + 1 : gif + 2);
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }) && tested.released.empty());
+
+    // Words are copied while one is being finished, and then the person asks for the GIF all the same.
+    const SnipNumber asked = tested.app.gifStopped(9, stillOf(2), where);
+    tested.board->someoneCopies();
+    tested.wanted = L"Copy";
+    tested.app.openMenu({});
+    tested.app.pressed(Button::Pin);
+    tested.app.gifFinished(9, place.gif("asked"));
+    CHECK(tested.waitFor([&] { return tested.board->holds() == asked && wordsIn(tested.board->file()) == "asked"; }));
+    // Another comes to nothing. Its pin can still be closed.
+    (void)tested.app.gifStopped(10, stillOf(2), where);
+    tested.app.pressed(Button::Pin);
+    CHECK(tested.app.pins().count() == 2);
+    tested.app.gifFailed(10, noticeCard(Text::CouldNotFinishGif, std::nullopt));
+    tested.wanted = L"Close all pins";
+    tested.openPinMenu(asked + 1);
+    CHECK(tested.app.pins().count() == 0);
 
     // Something was copied in another program since.
     (void)tested.app.gifStopped(9, stillOf(3), where);
@@ -1370,10 +1417,10 @@ void keepsRecordingsForTheRecentOnes() {
     tested.app.cardClosed();
     tested.opened.clear();
     tested.wanted = L"Edit";
-    tested.app.openPinMenu(readable, {});
+    tested.openPinMenu(readable);
     CHECK(tested.opened == std::vector<std::wstring>{L"file 11"});
     tested.wanted = L"Close";
-    tested.app.openPinMenu(readable, {});
+    tested.openPinMenu(readable);
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }));
 
     // A deleted one goes at once, whether its card shows or not.
@@ -1556,7 +1603,7 @@ void pinsSnips() {
 
     // Drawn on, it looks like that on its pin too.
     tested.wanted = L"Draw";
-    tested.app.openPinMenu(second, {});
+    tested.openPinMenu(second);
     CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
     const Rect before = tested.app.pins().find(second)->shape().area();
     CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true,
@@ -1573,20 +1620,20 @@ void pinsSnips() {
     SendMessageW(tested.app.pins().find(second)->window(), WM_LBUTTONDBLCLK, 0, 0);
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 1; }));
     tested.wanted = L"Close all pins";
-    tested.app.openPinMenu(first, {});  // there is only one
+    tested.openPinMenu(first);  // there is only one
     const SnipNumber gif = tested.app.gifTaken(9, place.gif("a"), std::make_shared<const Image>(40, 30), {10, 10, 50, 40});
     tested.app.pressed(Button::Pin);
     CHECK(tested.app.pins().count() == 2);
     CHECK(tested.app.pins().isPlaying(gif) && !tested.app.pins().isPlaying(first));
     const bool wasPlaying = *tested.app.pins().isPlaying(gif);  // not if Windows is set to move nothing
     tested.wanted = wasPlaying ? L"Pause" : L"Play";
-    tested.app.openPinMenu(gif, {});
+    tested.openPinMenu(gif);
     CHECK(tested.app.pins().isPlaying(gif) == !wasPlaying);
     tested.wanted = L"Copy";
-    tested.app.openPinMenu(gif, {});
+    tested.openPinMenu(gif);
     CHECK(tested.waitFor([&] { return tested.board->holds() == gif; }));
     tested.wanted = L"Edit";
-    tested.app.openPinMenu(gif, {});
+    tested.openPinMenu(gif);
     CHECK(tested.opened.back() == L"editor 9");
     // What is around one is around all of them, and it is remembered.
     const auto edgeOf = [&](SnipNumber pin) {
@@ -1598,15 +1645,15 @@ void pinsSnips() {
     const auto thin = edgeOf(first);
     CHECK(tested.app.pins().find(first)->shadow() && tested.app.pins().find(gif)->shadow());
     tested.wanted = L"Thick";
-    tested.app.openPinMenu(first, {});
+    tested.openPinMenu(first);
     tested.wanted = L"Shadow";
-    tested.app.openPinMenu(gif, {});
+    tested.openPinMenu(gif);
     CHECK(edgeOf(first) > thin && edgeOf(gif) == 0);  // that one can be seen through
     CHECK(!tested.app.pins().find(first)->shadow() && !tested.app.pins().find(gif)->shadow());
     const Settings kept = SettingsStore(place.places().registry).load();
     CHECK(kept.pinBorder == 3 && !kept.pinShadow);
     tested.wanted = L"Close all pins";
-    tested.app.openPinMenu(first, {});
+    tested.openPinMenu(first);
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }));
 }
 
@@ -1661,6 +1708,247 @@ void looksAfterASavedSnip() {
     choose(L"Delete");
     tested.snip();
     CHECK(tested.shown().starts_with(L"Copied "));
+}
+
+// What a pin's menu does with files is told on a card, over the one that is there.
+void savesFromAPin() {
+    const Place place(L"pin menu");
+    Tested tested(place);
+    const auto choose = [&](SnipNumber snip, const wchar_t* words) {
+        tested.wanted = words;
+        tested.openPinMenu(snip);
+    };
+    const auto isJpg = [](const std::wstring& path) {
+        const auto bytes = files::readWhole(path);
+        return bytes && bytes->size() > 2 && (*bytes)[0] == std::byte{0xFF} && (*bytes)[1] == std::byte{0xD8};
+    };
+    const SnipNumber first = tested.snip();
+    tested.app.pressed(Button::Pin);
+    const SnipNumber second = tested.snip();
+    tested.app.pressed(Button::Pin);
+    choose(first, L"Save to Screenshots");
+    CHECK(tested.offered[0] == L"Copy\tCtrl+C" && tested.offered.back() == L"Close all pins");
+    CHECK(tested.waitForCard(L"Saved to Screenshots [Move to another folder] [Pin] [Draw]") && place.count(L"Screenshots") == 1);
+    tested.app.cardClosed();
+    CHECK(tested.shown() == L"Copied [Save to Screenshots] [Pin] [Draw]");  // the one that was there, about the second
+
+    // As another kind of picture, and the file before stays where it is.
+    const std::wstring plan = place.at(L"Receipts").path + L"\\Plan.jpg";
+    tested.place = plan;
+    choose(first, L"Save as");
+    CHECK(tested.waitForCard(L"Saved to Receipts [Move to another folder] [Pin] [Draw]") && isJpg(plan) && place.count(L"Screenshots") == 1);
+    CHECK(tested.askedPlace[0].starts_with(place.at(L"Screenshots").path) && place.at(L"Screenshots").path + L"\\" + tested.askedPlace[1] + L".png" == tested.askedPlace[0]);
+    CHECK(tested.app.saving().lastUsed() == place.at(L"Receipts") && !tested.app.saving().chosen());
+    // Nothing is chosen, or something that isn't a picture.
+    choose(second, L"Save as");
+    tested.place = place.at(L"Receipts").path + L"\\Plan.exe";
+    choose(second, L"Save as");
+    CHECK(place.count(L"Receipts") == 1);
+
+    // The other one takes its place. So deleting the first must not delete that file.
+    tested.place = plan;
+    choose(second, L"Save as");
+    CHECK(tested.waitForCard(L"Saved to Receipts [Move to another folder] [Pin] [Draw]"));
+    choose(first, L"Delete");
+    CHECK(std::ranges::find(tested.offered, L"Save to Receipts") != tested.offered.end());  // it has no file any more
+    CHECK(fs::exists(plan) && place.count(L"Receipts") == 1 && tested.app.pins().count() == 2);
+    choose(second, L"Delete");
+    CHECK(!fs::exists(plan) && tested.app.pins().count() == 1 && tested.app.pins().find(first));  // and its pin goes too
+
+    // Into another folder, out of the list that is inside the menu
+    tested.app.addFolder(place.at(L"Client work"));
+    tested.app.chooseFolder({});
+    tested.app.cardClosed();
+    const SnipNumber third = tested.snip();
+    tested.app.saveLast();
+    CHECK(tested.waitForCard(L"Saved to Client work [Move to another folder] [Pin] [Draw]"));
+    tested.app.pressed(Button::Pin);
+    tested.app.cardClosed();
+    tested.picked = place.at(L"Receipts");
+    choose(third, L"Move to another folder");  // where it is already isn't in the list, so Windows' own window opens
+    CHECK(std::ranges::find(tested.offered, L"Client work") == tested.offered.end());
+    CHECK(tested.waitForCard(L"Saved to Receipts [Move to another folder] [Pin] [Draw]"));
+    choose(third, L"Client work");  // the other one has a number now, so this one opens a list. The file may still be on its way
+    CHECK(tested.waitFor([&] { return place.count(L"Client work") == 1 && place.count(L"Receipts") == 0; }));
+}
+
+// Somebody reaches the same file by another way, which can't be told from its path.
+void deletesNoneOfAnother() {
+    const Place place(L"two ways");
+    Tested tested(place);
+    const auto saveAs = [&](SnipNumber snip, const std::wstring& path) {
+        tested.place = path;
+        tested.wanted = L"Save as";
+        tested.openPinMenu(snip);
+        return tested.waitForCard(L"Saved to Receipts [Move to another folder] [Pin] [Draw]");
+    };
+    const SnipNumber first = tested.snip();
+    tested.app.pressed(Button::Pin);
+    CHECK(saveAs(first, place.at(L"Receipts").path + L"\\Plan.png"));
+    tested.app.cardClosed();
+    const SnipNumber second = tested.snip();
+    tested.app.pressed(Button::Pin);
+    Sleep(20);  // so that the files can be told apart
+    CHECK(saveAs(second, place.at(L"Client work").path + L"\\..\\Receipts\\Plan.png") && place.count(L"Receipts") == 1);
+    tested.wanted = L"Delete";
+    tested.openPinMenu(first);
+    CHECK(place.count(L"Receipts") == 1 && !tested.app.pins().find(first));
+    tested.openPinMenu(second);
+    CHECK(tested.waitFor([&] { return place.count(L"Receipts") == 0; }));
+}
+
+// What the person does while a menu or a window for files is open, or while something waits
+void losesNothingMeanwhile() {
+    const Place place(L"meanwhile");
+    Settings noCopies;
+    noCopies.keepSnipsForADay = false;
+    SettingsStore(place.places().registry).save(noCopies, {});
+    Tested tested(place);
+    Editor window(place.name());
+    // Nothing else needs our copy by the time that the place is chosen.
+    const SnipNumber snip = tested.snip();
+    CHECK(tested.waitFor([&] { return !tested.board->file().empty(); }));
+    tested.place = place.at(L"Receipts").path + L"\\one.png";
+    tested.whilePicking = [&] {
+        tested.whilePicking = {};
+        tested.app.cardClosed();
+        tested.snip();
+        CHECK(tested.waitFor([&] { return tested.board->holds() != snip; }));
+        tested.app.cardClosed();
+    };
+    tested.wanted = L"Save as";
+    tested.app.openMenu({});
+    CHECK(tested.waitFor([&] { return place.count(L"Receipts") == 1; }));
+    tested.app.cardClosed();
+
+    // Drawn on and saved, but its folder is gone. What is given to others is what shows, and Delete ends the waiting.
+    const fs::path gone = place.folder() / L"Gone";
+    fs::create_directories(gone);
+    const SnipNumber waits = tested.snip();
+    tested.app.pressed(Button::Pin);
+    tested.place = (gone / L"two.png").wstring();
+    tested.app.openMenu({});
+    CHECK(tested.waitForCard(L"Saved to Gone [Move to another folder] [Pin] [Draw]"));
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    std::ofstream(gone / L"two.png", std::ios::binary | std::ios::app);
+    const Handle inUse(CreateFileW((gone / L"two.png").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));  // nobody may replace it
+    CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true, .file = drawnFile(place, 0x90)}));
+    CHECK(tested.waitFor([&] { return tested.app.saving().isWaiting(waits) && tested.shown().starts_with(L"Couldn't save"); }));
+    tested.wanted = L"Share";
+    tested.openPinMenu(waits);
+    CHECK(tested.waitFor([&] { return !tested.given.empty(); }) && shadeOf(tested.given[0].file) == 0x90);
+}
+
+void hearsKeysOnAPin() {
+    const Place place(L"pin keys");
+    Tested tested(place);
+    const SnipNumber snip = tested.snip();
+    tested.app.pressed(Button::Pin);
+    const auto press = [&](char key, bool isShift = false) {
+        const bool isHeard = tested.app.pressOnPin(snip, static_cast<std::uint8_t>(key), isShift);
+        tested.app.doWaiting();
+        return isHeard;
+    };
+    CHECK(!press('X') && !press('0') && press('C'));
+    tested.place = place.at(L"Receipts").path + L"\\one.png";
+    CHECK(press('S') && tested.waitForCard(L"Saved to Receipts [Move to another folder] [Pin] [Draw]"));  // nothing is chosen, so it asks
+    tested.app.chooseFolder(place.at(L"Client work"));
+    CHECK(place.count(L"Receipts") == 1 && !press('S'));  // it has a file
+    tested.place = place.at(L"Receipts").path + L"\\two.gif";
+    CHECK(press('S', true) && tested.waitFor([&] { return place.count(L"Receipts") == 2; }));
+    CHECK(press('P') && tested.waitFor([&] { return tested.given.size() == 1; }) && tested.given[0].to == StartOrder::Give::To::Print);
+    CHECK(!tested.app.pressOnPin(snip + 1, 'C', false));  // there is none
+}
+
+void givesToOtherPrograms() {
+    using To = StartOrder::Give::To;
+    const Place place(L"give");
+    Tested tested(place);
+    Editor window(place.name());
+    const auto choose = [&](const wchar_t* words) {
+        tested.given.clear();
+        tested.wanted = words;
+        tested.app.openMenu({});
+        return tested.waitFor([&] { return !tested.given.empty(); }) ? tested.given[0] : StartOrder::Give{};
+    };
+    const fs::path opened = place.folder() / L"own" / files::GivenFolder;
+    // Right after the snip, before our own copy is written. Nothing of it is saved, so the other program gets a copy.
+    tested.snip();
+    const StartOrder::Give shared = choose(L"Share");
+    CHECK(shared.to == To::Share && fs::path(shared.file).parent_path() == opened && shared.window == reinterpret_cast<std::uintptr_t>(tested.app.preview().window()));
+    CHECK(GetFileAttributesW(shared.file.c_str()) == FILE_ATTRIBUTE_READONLY && shadeOf(shared.file) == 0xFF);
+    CHECK(choose(L"Print").to == To::Print && place.count(L"own\\Opened") == 1);  // the same one
+
+    // The saved file itself, so that what Paint does with it isn't lost on a copy.
+    tested.app.saveLast();
+    CHECK(tested.waitForCard(L"Saved to Screenshots [Move to another folder] [Pin] [Draw]"));
+    const StartOrder::Give saved = choose(L"Open with");
+    CHECK(saved.to == To::OpenWith && fs::path(saved.file).parent_path() == place.at(L"Screenshots").path);
+    // Drawn on and only copied, it shows more than that file.
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    CHECK(window.link.send(window.app, {.what = What::CopyGif, .recording = tested.drawing.taken, .isSnip = true, .file = drawnFile(place, 0x90)}));
+    CHECK(tested.waitFor([&] { return window.heard.size() == 1; }));
+    const StartOrder::Give drawn = choose(L"Open with");
+    CHECK(fs::path(drawn.file).parent_path() == opened && shadeOf(drawn.file) == 0x90);
+    // Saved after that, something may be hidden in it. So what was given before only stays for as long as others may
+    // still read it.
+    const auto lasts = [&] {
+        const auto bytes = files::readWhole((place.folder() / L"own" / (fs::path(shared.file).filename().wstring() + files::GivenNote)).wstring());
+        std::wstring words(bytes ? bytes->size() / sizeof(wchar_t) : 0, L'\0');
+        std::memcpy(words.data(), bytes ? bytes->data() : nullptr, words.size() * sizeof(wchar_t));
+        std::wistringstream lines(words);
+        std::wstring kind;
+        std::uint64_t given = 0;
+        std::uint64_t until = 0;
+        std::getline(lines, kind);
+        lines >> given >> until;
+        return until - given;
+    };
+    CHECK(lasts() == files::Day);
+    CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true, .file = drawnFile(place, 0xA0)}));
+    CHECK(tested.waitFor([&] { return window.heard.size() == 2 && lasts() == files::ShortestGiven; }));
+
+    // Somebody else has changed the saved file since. That isn't what shows.
+    std::ofstream(saved.file, std::ios::binary | std::ios::app) << "more";
+    fs::last_write_time(saved.file, fs::file_time_type::clock::now() + std::chrono::hours(1));
+    CHECK(fs::path(choose(L"Share").file).parent_path() == opened);
+
+    // While an area is chosen nothing may come up, and if it doesn't work the card says so.
+    tested.given.clear();
+    tested.app.openMenu({});
+    tested.app.setSnipping(true);
+    CHECK(!tested.waitFor([&] { return !tested.given.empty(); }, 300));
+    tested.app.setSnipping(false);
+    tested.canGive = false;
+    (void)choose(L"Print");
+    CHECK(tested.waitForCard(L"Couldn't print the picture."));
+}
+
+void opensItsMenuFromTheCard() {
+    const Place place(L"three dots");
+    Tested tested(place);
+    const SnipNumber snip = tested.snip();
+    tested.wanted = L"Pin";
+    tested.app.pressed(Button::More);
+    CHECK(tested.app.pins().find(snip));
+    CHECK((tested.offered[2] == L"Pin\tWin+Shift+D" && tested.offered[4] == L"Save to Screenshots\tWin+Shift+F"));
+    // The shortcuts are about the newest one. Beside another they would say something wrong.
+    tested.snip();
+    tested.app.cardClosed();
+    CHECK(tested.waitFor([&] { return tested.app.recentLines().size() == 2; }));
+    tested.app.bringBack(snip);
+    tested.app.pressed(Button::More);
+    CHECK(tested.offered[4] == L"Save to Screenshots");
+    Settings like;
+    applyLook(like, Look::LikeWindows);
+    SettingsStore(place.places().registry).save(like, {});
+    const auto hasDots = [&] {
+        const auto card = tested.app.card();
+        return card && std::ranges::any_of(card->offers, [](const Card::Offer& offer) { return offer.button == Button::More; });
+    };
+    CHECK(hasDots() && tested.waitFor([&] { return !hasDots(); }));
 }
 
 void bringsBackWhatWasMissed() {
@@ -1928,13 +2216,13 @@ void deletesThroughTheMenuToo() {
     // Drawn on from the pin and saved once more, it isn't deleted any more.
     Editor window(place.name());
     tested.wanted = L"Draw";
-    tested.app.openPinMenu(snip, {});
+    tested.openPinMenu(snip);
     CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
     CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = tested.drawing.taken, .isSnip = true, .file = drawnFile(place, 0x90)}));
     CHECK(tested.waitFor([&] { return window.heard.size() == 1; }) && tested.app.recentLines().size() == 1);
     tested.app.editorEnded(tested.drawing.taken, false, true);
     tested.wanted = L"Close";
-    tested.app.openPinMenu(snip, {});
+    tested.openPinMenu(snip);
     CHECK(tested.waitFor([&] { return tested.app.pins().count() == 0; }));
     CHECK(tested.waitFor([&] { return copies() == 1; }));  // the version from before goes a moment later
     CHECK(!tested.waitFor([&] { return copies() == 0; }, 200));
@@ -1945,7 +2233,7 @@ void deletesThroughTheMenuToo() {
     tested.app.openMenu({});
     tested.board->someoneCopies();
     tested.wanted = L"Close";
-    tested.app.openPinMenu(snip, {});
+    tested.openPinMenu(snip);
     CHECK(tested.waitFor([&] { return copies() == 0; }));
 }
 
@@ -2047,7 +2335,8 @@ void isntAlwaysAboutTheLastSnip() {
         SendMessageW(tested.app.preview().window(), WM_LBUTTONDOWN, MK_LBUTTON, middle);
         SendMessageW(tested.app.preview().window(), WM_LBUTTONUP, 0, middle);
     };
-    tested.snip();
+    // Large enough that its middle isn't below a button
+    (void)tested.app.snipTaken(std::make_shared<const Image>(400, 300), {0, 0, 400, 300});
     click();
     CHECK(tested.waitFor([&] { return tested.opened == std::vector<std::wstring>{L"draw"}; }));
     const std::uint64_t drawn = tested.drawing.taken;
@@ -2064,7 +2353,7 @@ void isntAlwaysAboutTheLastSnip() {
     (void)tested.app.snipTaken(std::make_shared<const Image>(40, 30), {0, 0, 40, 30});
     CHECK(tested.app.preview().picture()->width() == 40);
     tested.app.editorEnded(drawn, true, true);
-    CHECK(tested.shown().starts_with(L"Couldn't save the changes.") && tested.app.preview().picture()->width() == 80);
+    CHECK(tested.shown().starts_with(L"Couldn't save the changes.") && tested.app.preview().picture()->width() == 400);
     tested.app.cardClosed();
     CHECK(tested.shown().starts_with(L"Copied") && tested.app.preview().picture()->width() == 40);
 }
@@ -2315,6 +2604,12 @@ int main() {
     pinsSnips();
     pinsTheLastOneByShortcut();
     looksAfterASavedSnip();
+    savesFromAPin();
+    deletesNoneOfAnother();
+    losesNothingMeanwhile();
+    hearsKeysOnAPin();
+    givesToOtherPrograms();
+    opensItsMenuFromTheCard();
     bringsBackWhatWasMissed();
     bringsBackUnderAFailure();
     deletingLeavesNothingBehind();

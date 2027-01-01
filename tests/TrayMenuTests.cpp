@@ -1,7 +1,6 @@
 #include "Check.h"
 #include "core/Settings.h"
 #include "core/StartOrder.h"
-#include "core/PreviewMenu.h"
 #include "core/TrayMenu.h"
 #include "core/ViewMenus.h"
 
@@ -136,21 +135,6 @@ void understandsHowItIsStarted() {
     CHECK(read({L"--save-here"}) == StartOrder{} && read({L"--save-here", L""}) == StartOrder{});
 }
 
-void offersWhatCanBeDone() {
-    using What = PreviewItem::Do;
-    const auto kinds = [](const std::vector<PreviewItem>& items) {
-        std::vector<What> result;
-        for (const auto& item : items) {
-            result.push_back(item.what);
-        }
-        return result;
-    };
-    CHECK((kinds(previewMenu(true, true, true)) == std::vector{What::OpenFolder, What::Copy, What::CopyText, What::Delete, What::Settings}));
-    CHECK((kinds(previewMenu(true, false, false)) == std::vector{What::Copy, What::Settings}));
-    CHECK(kinds(previewMenu(false, false, true)) == std::vector{What::Settings});
-    CHECK(previewMenu(true, false, false).back().startsGroup && !previewMenu(false, false, false).back().startsGroup);
-}
-
 void saysTheSameWhileAnAreaIsChosen() {
     using ViewDo = ViewItem::Do;
     const TrayState state{.folders = {{1, L"Client work"}, {4, L"Receipts"}}, .chosen = L"Receipts", .chosenNumber = 4};
@@ -178,7 +162,6 @@ void saysTheSameWhileAnAreaIsChosen() {
 }  // namespace
 
 int main() {
-    offersWhatCanBeDone();
     saysWhereSnipsGo();
     looksAfterWhatGoesOn();
     opensTheRecentOnes();

@@ -297,9 +297,16 @@ int runApp(const StartOrder& order, const Setup& setup) {
     app = std::make_unique<App>(
         setup.places,
         App::Doors{.pickFolder = []() -> std::optional<Folder> {
-                       const auto path = pickFolder(nullptr);
+                       const DialogOwner owner;
+                       const auto path = pickFolder(owner.window());
                        return path ? std::optional(folderAt(*path)) : std::nullopt;
                    },
+                   .pickPlace = [&setup](FileKind kind, const std::wstring& place, const std::wstring& stem) -> std::optional<std::wstring> {
+                       const DialogOwner owner;
+                       // A GIF that moves is only written as what it is.
+                       return choosePlace(setup.places, owner.window(), kind, place, stem, kind == FileKind::Snip ? Offers::AllFormats : Offers::OnlyPng);
+                   },
+                   .give = [&setup](const StartOrder::Give& give) { return setup.startSelf(wordsFor(give)) != nullptr; },
                    .openFolder = openFolder,
                    .recycle = recycle,
                    .dragOut =
@@ -612,8 +619,8 @@ int run(const StartOrder& order, const Setup& setup) {
         case StartOrder::As::End: return endRunning(isThisProgram, LongestQuestion) ? 0 : 1;
         case StartOrder::As::SaveRest: saveTheRest(setup); return 0;
         case StartOrder::As::CleanUp:
-            if (const std::wstring left = leaveNothingBehind(setup, isThisProgram); !left.empty() && !order.isQuiet) {
-                MessageBoxW(nullptr, text(Text::LeftUnsaved, {left}).c_str(), std::wstring(text(Text::AppName)).c_str(),
+            if (const LeftBehind left = leaveNothingBehind(setup, isThisProgram); !left.folder.empty() && !order.isQuiet) {
+                MessageBoxW(nullptr, text(left.isUnsaved ? Text::LeftUnsaved : Text::LeftTheirs, {left.folder}).c_str(), std::wstring(text(Text::AppName)).c_str(),
                             MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
             }
             return 0;

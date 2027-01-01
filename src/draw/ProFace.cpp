@@ -114,7 +114,7 @@ void ProFace::bindRows() {
     setName(window, close, std::wstring(text(Text::Close)));
     close.Click([this](const auto&, const auto&) { window_.closeProblem(); });
     const auto more = part<xaml::Controls::Button>(content_, L"More");
-    setName(window, more, std::wstring(text(Text::MoreCommands)));
+    setName(window, more, std::wstring(text(Text::SeeMore)));
     more.Click([this](const auto&, const auto&) { openMore(); });
     const auto options = part<ToggleButton>(content_, L"MoreOptions");
     setName(window, options, std::wstring(text(Text::MoreOptions)));

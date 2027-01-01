@@ -17,6 +17,23 @@ namespace snip::app {
 
 // What the program asks of Windows around it.
 
+// The owner of Windows' own windows for files, for whoever has none. So they come to the front and above every pin, on the
+// screen with the pointer. Afterwards the program that had the keys before has them again.
+class DialogOwner {
+public:
+    DialogOwner();
+    ~DialogOwner();
+    DialogOwner(const DialogOwner&) = delete;
+    DialogOwner& operator=(const DialogOwner&) = delete;
+    [[nodiscard]] HWND window() const noexcept { return window_; }
+
+private:
+    HWND before_;
+    HWND window_ = nullptr;
+};
+// Whether this process has the window that gets the keys.
+[[nodiscard]] bool isInFront() noexcept;
+
 // Windows' own window for choosing a folder. Nothing if it was closed. COM must be initialized.
 [[nodiscard]] std::optional<std::wstring> pickFolder(HWND owner);
 // The one for saving a picture under a name. It begins in this folder with this name, whose ending says the format, and

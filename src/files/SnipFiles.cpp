@@ -17,7 +17,7 @@ namespace {
 
 constexpr wchar_t NoteEnding[] = L".waiting";
 constexpr wchar_t RecentList[] = L"recent.list";
-constexpr std::uint64_t Minute = Day / 24 / 60;
+constexpr std::uint64_t Minute = Hour / 60;
 
 void makeFolder(const std::wstring& path) {
     if (CreateDirectoryW(path.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -613,8 +613,8 @@ void SnipFiles::keepCopy(SnipNumber snip, std::uint64_t recording, const Saved& 
     });
 }
 
-void SnipFiles::dropOwn(SnipNumber snip, std::vector<std::wstring> versions) {
-    hand([this, snip, versions = std::move(versions)]() mutable {
+void SnipFiles::dropOwn(SnipNumber snip, std::vector<std::wstring> versions, bool alsoGiven) {
+    hand([this, snip, versions = std::move(versions), alsoGiven]() mutable {
         const auto found = items_.find(snip);
         if (found != items_.end() && !found->second.ownFile.empty()) {
             versions.push_back(found->second.ownFile);
@@ -624,6 +624,9 @@ void SnipFiles::dropOwn(SnipNumber snip, std::vector<std::wstring> versions) {
                 continue;
             }
             DeleteFileW(each.c_str());
+            if (alsoGiven) {
+                dropGiven(ownFolder_, stemOf(each));
+            }
             if (found != items_.end() && found->second.ownFile == each) {
                 found->second.ownFile.clear();
             }
@@ -635,26 +638,30 @@ void SnipFiles::dropOwn(SnipNumber snip, std::vector<std::wstring> versions) {
 }
 
 void SnipFiles::dropVersions(std::vector<std::wstring> versions) {
-    hand([versions = std::move(versions)] {
+    hand([this, versions = std::move(versions)] {
         for (const std::wstring& each : versions) {
             if (!waits(each)) {
                 DeleteFileW(each.c_str());
+                dropGiven(ownFolder_, stemOf(each));
             }
         }
     });
 }
 
-void SnipFiles::forgetSaved(SnipNumber snip) {
-    hand([this, snip] {
+void SnipFiles::forgetSaved(SnipNumber snip, bool isDeleted) {
+    hand([this, snip, isDeleted] {
         if (const auto found = items_.find(snip); found != items_.end()) {
             found->second.saved = {};
+            if (isDeleted && !found->second.ownFile.empty()) {
+                dropNote(found->second.ownFile);
+            }
         }
     });
 }
 
 void SnipFiles::cleanUp(bool all, std::vector<std::wstring> needed) {
     hand([this, all, needed = std::move(needed)] {
-        cleanGiven(ownFolder_, all ? Minute : Day);
+        cleanGiven(ownFolder_);
         const std::uint64_t now = Moment::now().fileTime;
         const std::vector<std::wstring> names = filesIn(ownFolder_);
         for (const std::wstring& name : names) {
@@ -677,6 +684,10 @@ void SnipFiles::cleanUp(bool all, std::vector<std::wstring> needed) {
             }
         }
     });
+}
+
+void SnipFiles::dropOldGiven() {
+    hand([this] { cleanGiven(ownFolder_); });
 }
 
 void SnipFiles::hand(std::function<void()> work) {

@@ -71,7 +71,7 @@ void tellsNarratorWhatThereIs() {
         for (const wchar_t* const name :
              {L"Undo", L"Redo", L"Choose", L"Move the picture", L"Zoom", L"Pick a color", L"Crop", L"Blur part of the picture", L"Dim the rest", L"Pen",
               L"Highlighter", L"Eraser", L"Ruler", L"Line", L"Arrow", L"Box", L"Circle", L"Add text", L"Numbers", L"Pin", L"Copy", L"Save as", L"Save",
-              L"More", L"Duplicate", L"Delete", L"Bring to front", L"Send to back", L"Zoom out", L"Zoom in", L"Zoom, 100%"}) {
+              L"See more", L"Duplicate", L"Delete", L"Bring to front", L"Send to back", L"Zoom out", L"Zoom in", L"Zoom, 100%"}) {
             if (!reader.has(name, UIA_ButtonControlTypeId)) {
                 std::fprintf(stderr, "no button %ls\n", name);
                 CHECK(false);

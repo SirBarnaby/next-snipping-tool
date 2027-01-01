@@ -52,7 +52,7 @@ constexpr Rect Where{300, 200, 360, 240};
 struct Tested {
     explicit Tested(bool animations = true)
         : pins({.openMenu = [](SnipNumber, POINT) {},
-                .copy = [](SnipNumber) {},
+                .press = [](SnipNumber, std::uint8_t, bool) { return false; },
                 .later = [this](std::function<void()> work) { inbox.add(std::move(work)); }},
                true) {
         WindowsLook look;

@@ -100,7 +100,7 @@ std::wstring wordsWith(const wchar_t* word, std::uint64_t number, const std::wst
 }  // namespace
 
 std::wstring wordsFor(const StartOrder::Give& give) {
-    const wchar_t* const word = std::ranges::find(GiveWords, give.to, &std::pair<const wchar_t*, To>::second)->first;
+    const wchar_t* const word = give.to == To::Share ? ShareWord : give.to == To::Print ? PrintWord : OpenWithWord;
     return std::wstring(word) + L" \"" + give.file + L"\" " + std::to_wstring(give.window);
 }
 

@@ -10,6 +10,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -26,7 +27,7 @@ public:
     struct Events {
         std::function<void()> closed;
         std::function<void(POINT at)> menuWanted;  // where on the desktop
-        std::function<void()> copyWanted;
+        std::function<bool(std::uint8_t key, bool isShift)> keyWithCtrl;  // false if that means nothing to it
         std::function<void()> clicked;  // without moving it, or the space bar
     };
     struct Options {

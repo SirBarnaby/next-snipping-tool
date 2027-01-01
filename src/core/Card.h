@@ -23,6 +23,7 @@ struct Card {
         Pin,
         Draw,
         Move,
+        More,  // everything else, in a menu
     };
     struct Offer {
         Button button{};

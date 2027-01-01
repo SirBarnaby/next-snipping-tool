@@ -151,7 +151,7 @@ void saveTheRest(const Setup& setup) {
     (void)(saveWhatWaits(setup, std::nullopt) || saveWhatWaits(setup, setup.places.usualFolder));
 }
 
-std::wstring leaveNothingBehind(const Setup& setup, const std::function<bool(DWORD process)>& isOurs) {
+LeftBehind leaveNothingBehind(const Setup& setup, const std::function<bool(DWORD process)>& isOurs) {
     if (!windowsOf(isOurs).empty()) {
         return {};
     }
@@ -162,20 +162,25 @@ std::wstring leaveNothingBehind(const Setup& setup, const std::function<bool(DWO
     // is every GIF that is still there, whatever the reason. leftBehindIn() leaves out some of them.
     const std::wstring& own = setup.places.ownFolder;
     if (!files::filesIn(own, L"*.waiting").empty() || !files::filesIn(recordingsIn(setup), L"*.gif").empty()) {
-        return own;
+        return {.folder = own, .isUnsaved = true};
     }
-    // Another program may have saved a picture beside the copy that it had opened. Then that folder stays.
-    files::cleanGiven(own, 0);
-    const std::filesystem::path given = files::pathIn(own, files::GivenFolder);
-    const bool isAnythingLeft = !files::filesIn(given.wstring()).empty();
+    // Another program that had opened a copy of ours may have saved something beside it. That is the person's own, and so
+    // is a JPG, which we never make there.
+    const bool isAnyBesideGiven = files::removeGiven(own);
+    const auto isTheirs = [&](const std::filesystem::path& file) {
+        return file.filename() == files::GivenFolder ? isAnyBesideGiven : formatOf(file.wstring()) == PictureFormat::Jpg;
+    };
+    bool isAnyTheirs = false;
     std::error_code ignored;
     for (std::filesystem::directory_iterator each(own, ignored), end; each != end; each.increment(ignored)) {
-        if (!isAnythingLeft || each->path().filename() != files::GivenFolder) {
+        if (isTheirs(each->path())) {
+            isAnyTheirs = true;
+        } else {
             std::filesystem::remove_all(each->path(), ignored);  // goes on after one that somebody has open
         }
     }
     RemoveDirectoryW(own.c_str());
-    return isAnythingLeft ? given.wstring() : std::wstring{};
+    return isAnyTheirs ? LeftBehind{.folder = isAnyBesideGiven ? files::pathIn(own, files::GivenFolder) : own} : LeftBehind{};
 }
 
 }  // namespace snip::app
