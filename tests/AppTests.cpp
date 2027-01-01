@@ -1173,6 +1173,18 @@ void opensAFileForAWindow() {
     // One that moves goes to the editor.
     const std::wstring moving = place.at(L"Client work").path + L"\\Steps.gif";
     CHECK(MoveFileW(gifOf(place, {0x10, 0x90}, 40, 30).c_str(), moving.c_str()));
+    {
+        const bool isSent = open(What::OpenGif, moving);
+        const bool came = isOpened();
+        std::fprintf(stderr, "TRY sent %d, opened %d: \"%ls\", wanted \"%ls\", got \"%ls\" from \"%ls\", heard %zu: %d for %llu\n", isSent, came,
+                     tested.opened.empty() ? L"" : tested.opened.back().c_str(), moving.c_str(), tested.fromFile.saved.place.c_str(), tested.fromFile.file.c_str(),
+                     window.heard.size(), window.heard.empty() ? -1 : static_cast<int>(window.heard[0].what),
+                     window.heard.empty() ? 0ULL : static_cast<unsigned long long>(window.heard[0].recording));
+        std::error_code unknown;
+        for (const auto& each : fs::recursive_directory_iterator(place.folder(), unknown)) {
+            std::fprintf(stderr, "TRY there is \"%ls\"\n", each.path().c_str());
+        }
+    }
     CHECK(open(What::OpenGif, moving) && isOpened() && tested.opened.back().starts_with(L"file ") && tested.fromFile.saved.place == moving);
     const std::uint64_t third = std::stoull(tested.opened.back().substr(5));
     tested.app.editorOpened(third, false);
