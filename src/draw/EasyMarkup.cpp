@@ -110,7 +110,7 @@ constexpr wchar_t NewTemplate[] = LR"(
     <Button x:Name="SecondaryButton" Grid.Column="2" Foreground="{TemplateBinding Foreground}" Background="Transparent" BorderBrush="Transparent"
             BorderThickness="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsTabStop="False"
             AutomationProperties.AccessibilityView="Raw">
-      <FontIcon Glyph="&#xE70D;" FontSize="12"/>
+      <FontIcon Glyph="&#xE70D;" FontSize="12" Margin="0,0,1,0"/>
     </Button>
   </Grid>
 </ControlTemplate>)";
