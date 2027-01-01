@@ -80,7 +80,8 @@ private:
     void showGroups();
     void showCropFrame();
     void showZoom();
-    void showRuler();
+    [[nodiscard]] controls::xaml::Controls::InkToolbarStencilButton rulers() const;
+    void placeRulers();
     void fitRows();
     // How large the snip shows, from the smallest that is offered: all of it is in view then.
     void fit();

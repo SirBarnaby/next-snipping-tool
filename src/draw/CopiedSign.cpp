@@ -51,7 +51,7 @@ void addLetter(const Storyboard& all, const xaml::Controls::FontIcon& icon, Leng
 
 }  // namespace
 
-CopiedSign::CopiedSign(const xaml::Controls::FontIcon& icon, const xaml::UIElement& line) : icon_(icon), line_(line) {
+CopiedSign::CopiedSign(const xaml::Controls::FontIcon& icon, const xaml::UIElement& veil) : icon_(icon), veil_(veil) {
     icon_.RenderTransformOrigin({0.5, 0.5});
     icon_.RenderTransform(size_);
 }
@@ -63,7 +63,7 @@ void CopiedSign::show(bool moves) {
     }
     now_ = Storyboard();
     now_.FillBehavior(FillBehavior::Stop);
-    add(now_, line_, L"Opacity", {{Length{}, 1, true}, {LineGoes, 1, true}, {LineIsGone, 0, !moves}});
+    add(now_, veil_, L"Opacity", {{Length{}, 1, true}, {VeilGoes, 1, true}, {VeilIsGone, 0, !moves}});
     if (moves) {
         addLetter(now_, icon_, IconIsGone, CheckIsGone);
         add(now_, icon_, L"Opacity",
