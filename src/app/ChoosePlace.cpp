@@ -25,7 +25,7 @@ std::optional<std::wstring> choosePlace(const App::Places& places, HWND owner, F
     if (places.isTest) {
         return files::pathIn(folder, name);
     }
-    return pickPlace(owner, formats, folder, name);
+    return pickPlace(owner, formats, folder, name, kind == FileKind::Gif && offers == Offers::AllFormats);
 }
 
 }  // namespace snip::app

@@ -83,7 +83,8 @@ std::optional<std::wstring> pickFolder(HWND owner) {
     return pickedIn(*dialog.Get(), FOS_PICKFOLDERS, owner);
 }
 
-std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat> formats, const std::wstring& folder, const std::wstring& name) {
+std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat> formats, const std::wstring& folder, const std::wstring& name,
+                                      bool alsoVideo) {
     ComPtr<IFileSaveDialog> dialog;
     require(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileSaveDialog");
     std::vector<COMDLG_FILTERSPEC> kinds;
@@ -93,6 +94,9 @@ std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat>
             case PictureFormat::Gif: kinds.push_back({text(Text::GifPicture).data(), L"*.gif"}); break;
             default: kinds.push_back({text(Text::PngPicture).data(), L"*.png"}); break;
         }
+    }
+    if (alsoVideo) {
+        kinds.push_back({text(Text::Mp4Video).data(), L"*.mp4"});
     }
     const PictureFormat first = formatOf(name).value_or(formats.front());
     const auto chosen = std::ranges::find(formats, first);

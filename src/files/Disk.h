@@ -35,6 +35,8 @@ using WriteNew = std::function<DWORD(const std::wstring& path, std::span<const s
 // Gives a file another name. Waits for a moment if somebody has it open, such as a virus scanner that looks
 // at everything new. Without MOVEFILE_REPLACE_EXISTING it fails if anything has that name.
 [[nodiscard]] DWORD moveFile(const std::wstring& from, const std::wstring& to, DWORD how = 0);
+// Puts a file in the place of one that is there. Keeps what else belongs to that, such as who may read it.
+[[nodiscard]] DWORD replaceFile(const std::wstring& path, const std::wstring& with);
 
 // The names of the files in a folder that fit a pattern, such as "*.png", in order.
 [[nodiscard]] std::vector<std::wstring> filesIn(const std::wstring& folder, const std::wstring& pattern = L"*");
@@ -53,6 +55,8 @@ struct Written {
 [[nodiscard]] Written writeOver(const std::wstring& path, std::span<const std::byte> bytes, std::uint64_t fileTime,
                                 const WriteNew& write);
 
+// What a file is called, beside its place, until it is whole.
+[[nodiscard]] std::wstring unfinishedName(const std::wstring& path);
 // Removes what a crash has left of this file: the half-written one beside its place.
 void removeUnfinished(const std::wstring& path);
 

@@ -39,6 +39,7 @@ void knowsTheEndingOfAFile() {
     CHECK(endingOf(L"D:\\a.b\\one.two.PNG") == L".PNG" && stemOf(L"D:\\a.b\\one.two.PNG") == L"one.two");
     CHECK(endingOf(L"D:\\a.b\\one").empty() && stemOf(L"D:\\a.b\\one") == L"one" && endingOf(L"").empty() && stemOf(L"one.gif") == L"one");
     CHECK(formatOf(L"D:\\one.PNG") == PictureFormat::Png && formatOf(L"one.jpeg") == PictureFormat::Jpg && formatOf(L"one.Jpg") == PictureFormat::Jpg);
+    CHECK(isVideo(L"D:\\one.Mp4") && !isVideo(L"D:\\one.mp4\\two.gif") && !formatOf(L"one.mp4"));
     CHECK(formatOf(L"one.gif") == PictureFormat::Gif && !formatOf(L"one.png.waiting") && !formatOf(L"png") && !formatOf(L"D:\\one.gif\\two"));
 }
 

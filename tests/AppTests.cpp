@@ -718,7 +718,7 @@ void offersTheNameItHas() {
     };
     CHECK(offered(FileKind::Snip, L"D:\\plan.jpeg") == L"D:\\plan.jpeg" && offered(FileKind::Snip, L"D:\\plan.gif") == L"D:\\plan.gif");
     CHECK(offered(FileKind::Snip, {}) == place.at(L"Screenshots").path + L"\\plan.png");
-    CHECK(offered(FileKind::Snip, L"D:\\plan.jpg", Offers::OnlyPng) == L"D:\\plan.png" && offered(FileKind::Gif, L"D:\\plan.png") == L"D:\\plan.gif");
+    CHECK(offered(FileKind::Snip, L"D:\\plan.jpg", Offers::OnlyUsual) == L"D:\\plan.png" && offered(FileKind::Gif, L"D:\\plan.png") == L"D:\\plan.gif");
 }
 
 // Save and Copy are pressed right after each other, before anything has become of the first one.

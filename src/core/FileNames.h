@@ -44,6 +44,8 @@ private:
 enum class PictureFormat { Png, Jpg, Gif };
 [[nodiscard]] std::optional<PictureFormat> formatOf(std::wstring_view path);
 [[nodiscard]] std::wstring usualEnding(PictureFormat format);  // with its dot
+// The one kind of file besides those that a GIF can be saved as.
+[[nodiscard]] bool isVideo(std::wstring_view path);
 
 // The folder that a file is in. That of "D:\a.png" is "D:\", since "D:" alone means another one.
 [[nodiscard]] std::wstring folderOf(const std::wstring& path);

@@ -5,6 +5,16 @@
 #include <cwchar>
 
 namespace snip {
+namespace {
+
+// The ending of a path in small letters.
+std::wstring smallEndingOf(std::wstring_view path) {
+    std::wstring ending = endingOf(std::wstring(path));
+    std::ranges::transform(ending, ending.begin(), [](wchar_t letter) { return letter >= L'A' && letter <= L'Z' ? static_cast<wchar_t>(letter + (L'a' - L'A')) : letter; });
+    return ending;
+}
+
+}  // namespace
 
 std::wstring FileNames::next(FileKind kind, const WallTime& time) {
     std::array<wchar_t, 64> words{};
@@ -42,8 +52,7 @@ std::wstring stemOf(const std::wstring& path) {
 }
 
 std::optional<PictureFormat> formatOf(std::wstring_view path) {
-    std::wstring ending = endingOf(std::wstring(path));
-    std::ranges::transform(ending, ending.begin(), [](wchar_t letter) { return letter >= L'A' && letter <= L'Z' ? static_cast<wchar_t>(letter + (L'a' - L'A')) : letter; });
+    const std::wstring ending = smallEndingOf(path);
     if (ending == L".png") {
         return PictureFormat::Png;
     }
@@ -52,6 +61,8 @@ std::optional<PictureFormat> formatOf(std::wstring_view path) {
     }
     return ending == L".gif" ? std::optional(PictureFormat::Gif) : std::nullopt;
 }
+
+bool isVideo(std::wstring_view path) { return smallEndingOf(path) == L".mp4"; }
 
 std::wstring usualEnding(PictureFormat format) {
     switch (format) {

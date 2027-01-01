@@ -20,9 +20,10 @@ namespace snip::app {
 // Windows' own window for choosing a folder. Nothing if it was closed. COM must be initialized.
 [[nodiscard]] std::optional<std::wstring> pickFolder(HWND owner);
 // The one for saving a picture under a name. It begins in this folder with this name, whose ending says the format, and
-// asks before a file that is there is written over. The same goes for it. What it returns is one of `formats`.
+// asks before a file that is there is written over. The same goes for it. What it returns is one of `formats`, or
+// with `alsoVideo` an MP4.
 [[nodiscard]] std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat> formats, const std::wstring& folder,
-                                                    const std::wstring& name);
+                                                    const std::wstring& name, bool alsoVideo = false);
 // The one for opening a picture or a GIF. Windows remembers the folder, and begins in this one the first time.
 [[nodiscard]] std::optional<std::wstring> pickPicture(HWND owner, const std::wstring& folder);
 // Brings a window of ours to the front, also after a key, when Windows alone wouldn't let it.
