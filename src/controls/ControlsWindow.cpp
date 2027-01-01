@@ -328,11 +328,7 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
 }
 
 void ControlsWindow::placeOnScreen() {
-    if (options_.place && !options_.unseen) {
-        restorePlace(*options_.place);
-    } else {
-        keepOnScreen(options_.place ? options_.place->size : options_.size);
-    }
+    options_.place ? restorePlace(*options_.place) : keepOnScreen(options_.size);
     RECT area{};
     GetWindowRect(window_, &area);
     beforeZoom_ = {.corner = {area.left, area.top}, .size = unscaled(area)};
@@ -342,7 +338,9 @@ void ControlsWindow::placeOnScreen() {
 // this one stands a little beside it, as Windows places new windows.
 void ControlsWindow::restorePlace(const Place& place) {
     POINT corner = place.corner;
-    if (!MonitorFromPoint(corner, MONITOR_DEFAULTTONULL)) {
+    // The corner alone can lie beside the screen, see unseenEdge().
+    const RECT whole{corner.x, corner.y, corner.x + place.size.width, corner.y + place.size.height};
+    if (!MonitorFromRect(&whole, MONITOR_DEFAULTTONULL)) {
         keepOnScreen(place.size);
         return;
     }
@@ -381,6 +379,13 @@ ui::Size ControlsWindow::unscaled(const RECT& area) const {
             MulDiv(static_cast<int>(area.bottom - area.top), USER_DEFAULT_SCREEN_DPI, dpi)};
 }
 
+// At its sides and below it Windows counts an edge to the window that nobody sees. One that stands right at the left
+// of the screen begins that much beside it.
+int ControlsWindow::unseenEdge() const {
+    const UINT dpi = GetDpiForWindow(window_);
+    return GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) - 1;
+}
+
 // As large as this, but whole on the screen, which is small if everything on it is large.
 void ControlsWindow::keepOnScreen(ui::Size size) const {
     MONITORINFO monitor{.cbSize = sizeof monitor};
@@ -389,7 +394,9 @@ void ControlsWindow::keepOnScreen(ui::Size size) const {
         return;
     }
     // What a test finds in its window must not depend on the screen that it isn't on.
-    const RECT room = options_.unseen ? RECT{0, 0, SHRT_MAX, SHRT_MAX} : monitor.rcWork;
+    RECT room = options_.unseen ? RECT{0, 0, SHRT_MAX, SHRT_MAX} : monitor.rcWork;
+    const int edge = unseenEdge();
+    room = {room.left - edge, room.top, room.right + edge, room.bottom + edge};
     const LONG width = std::min<LONG>(scaledFor(window_, size.width), room.right - room.left);
     const LONG height = std::min<LONG>(scaledFor(window_, size.height), room.bottom - room.top);
     SetWindowPos(window_, nullptr, std::clamp(place.left, room.left, room.right - width),

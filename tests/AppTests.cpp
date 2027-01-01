@@ -129,7 +129,7 @@ struct Tested {
                                    board = made.get();
                                    return made;
                                },
-                               .recorder = {.canEdit = [this](std::uint64_t recording) { return !gone.contains(recording); },
+                               .recorder = {.canEdit = [this](std::uint64_t recording) { return hasRecordings && !gone.contains(recording); },
                                             .openEditor =
                                                 [this](std::uint64_t recording, const SavedFile&) {
                                                     opened.push_back(L"editor " + std::to_wstring(recording));
@@ -210,6 +210,7 @@ struct Tested {
     std::optional<Settings> used;  // those with the shortcuts in use
     clipboard::MemoryBoard* board = nullptr;
     std::set<std::uint64_t> gone;  // recordings that can't be edited
+    bool hasRecordings = true;     // or none of them can
     std::map<std::uint64_t, std::uint64_t> edits;  // what was kept for the next editor of a recording
     std::uint64_t openedWith = 0;                  // what the last one got of that
     std::map<std::uint64_t, bool> hiding;  // what the recorder was told last
@@ -1171,6 +1172,7 @@ void opensAFileForAWindow() {
     CHECK(files::stampOf(mine) != 0);
 
     // One that moves goes to the editor.
+    tested.hasRecordings = false;  // it was never recorded here
     const std::wstring moving = place.at(L"Client work").path + L"\\Steps.gif";
     CHECK(MoveFileW(gifOf(place, {0x10, 0x90}, 40, 30).c_str(), moving.c_str()));
     CHECK(open(What::OpenGif, moving) && isOpened() && tested.opened.back().starts_with(L"file ") && tested.fromFile.saved.place == moving);
