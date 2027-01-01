@@ -784,6 +784,89 @@ void pinsWhatWasDrawn() {
     CHECK(shadeOf(pin->picture()) == 0xA0);
 }
 
+// New in the window for drawing. The snip gets a window of its own, and only then the other one may go.
+void takesANewSnipForAWindow() {
+    const Place place(L"new snip");
+    Tested tested(place);
+    Editor window(place.name());
+    tested.snip();
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    const std::uint64_t first = tested.drawing.taken;
+    tested.app.editorOpened(first, true);
+    tested.opened.clear();
+    const auto ask = [&] {
+        window.heard.clear();
+        CHECK(window.link.send(window.app, {.what = What::TakeSnip, .recording = first, .isSnip = true}));
+        CHECK(tested.waitFor([&] { return std::ranges::find(tested.opened, L"snip") != tested.opened.end(); }));
+        tested.opened.clear();
+    };
+    const auto hears = [&](What what) {
+        return tested.waitFor([&] { return !window.heard.empty(); }) && window.heard.size() == 1 && window.heard[0].what == what &&
+               window.heard[0].recording == first && window.heard[0].isSnip;
+    };
+    ask();
+    tested.app.setSnipping(true);
+    CHECK(window.heard.empty());
+    tested.app.setSnipping(false);  // with Esc
+    CHECK(hears(What::NoSnipTaken) && tested.opened.empty());
+
+    // After a few seconds, which the person has chosen while the screen was dimmed.
+    ask();
+    tested.app.setSnipping(true);
+    tested.app.snipComesLater();
+    tested.app.setSnipping(false);
+    CHECK(window.heard.empty());
+    tested.app.setSnipping(true);
+    tested.snip();
+    tested.app.setSnipping(false);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }) && tested.opened.back() == L"draw" && tested.drawing.taken != first);
+    CHECK(window.heard.empty());
+    tested.app.editorOpened(tested.drawing.taken, true);
+    CHECK(hears(What::SnipTaken));
+
+    // One that gets no window leaves the one from before where it is.
+    ask();
+    tested.snip();
+    tested.app.setSnipping(false);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    tested.app.editorEnded(tested.drawing.taken, false, true);
+    CHECK(hears(What::NoSnipTaken));
+    tested.snip();  // by the shortcut, so nobody has to hear of it
+    tested.app.setSnipping(false);
+    CHECK(window.heard.size() == 1);
+
+    // While the view is open already, that snip is the one.
+    tested.opened.clear();
+    window.heard.clear();
+    tested.app.setSnipping(true);
+    CHECK(window.link.send(window.app, {.what = What::TakeSnip, .recording = first, .isSnip = true}));
+    tested.app.doWaiting();
+    CHECK(tested.opened.empty());
+    tested.app.setSnipping(false);
+    CHECK(hears(What::NoSnipTaken));
+    CHECK(!window.link.send(window.app, {.what = What::TakeSnip, .isSnip = true}) && !window.link.send(window.app, {.what = What::TakeSnip, .recording = first}));
+}
+
+// After a crop in the window for drawing, but never over something newer.
+void renewsWhatIsOnTheClipboard() {
+    const Place place(L"renew");
+    Tested tested(place);
+    Editor window(place.name());
+    const SnipNumber snip = tested.snip();
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty() && tested.board->holds() == snip; }));
+    const std::uint64_t taken = tested.drawing.taken;
+    const auto renew = [&](std::uint8_t shade) {
+        return window.link.send(window.app, {.what = What::RenewCopy, .recording = taken, .isSnip = true, .file = drawnFile(place, shade)});
+    };
+    CHECK(renew(0x80) && tested.waitFor([&] { return window.heard.size() == 1; }));
+    CHECK(window.heard[0].what == What::GifCopied && tested.board->holds() == snip && shadeOf(tested.board->picture()) == 0x80);
+    const SnipNumber newer = tested.snip();
+    CHECK(tested.waitFor([&] { return tested.board->holds() == newer; }));
+    CHECK(!renew(0x90) && tested.board->holds() == newer && window.heard.size() == 1);
+}
+
 // The snip itself gets to its folder only after its window has handed over a change. The window waits
 // to hear of the change, and closes once that is safe.
 void hearsOnlyOfItsOwnSave() {
@@ -2127,6 +2210,8 @@ int main() {
     eachVersionGetsWhereItBelongs();
     hearsOnlyOfItsOwnSave();
     pinsWhatWasDrawn();
+    takesANewSnipForAWindow();
+    renewsWhatIsOnTheClipboard();
     aCopyDoesntMakeItForgetTheFolder();
     anOlderVersionDoesntComeBack();
     finishesAGif();

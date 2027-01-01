@@ -135,6 +135,9 @@ public:
         if (!process) {
             // Windows couldn't start it, or it is open already and only came to the front.
             comesForward(recording, isSnip);
+            if (isSnip && std::ranges::none_of(open_, [recording](const auto& each) { return each->isSnip && each->recording == recording; })) {
+                ended_(recording, true, false);
+            }
             return;
         }
         auto editor = std::make_unique<Open>(Open{.recording = recording, .isSnip = isSnip, .process = std::move(process), .later = &later_});

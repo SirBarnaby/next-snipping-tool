@@ -51,6 +51,7 @@ struct Tested {
                                          [this](bool is) {
                                              note([&] {
                                                  isOpen = is;
+                                                 closes += is ? 0 : 1;
                                                  openedAt = std::chrono::steady_clock::now();
                                              });
                                          },
@@ -169,6 +170,7 @@ struct Tested {
     bool isLocked = false;         // so it can't be read without it any more
     bool isReady = false;
     bool isOpen = false;
+    int closes = 0;
     bool isHearing = false;
     std::vector<SnipView::Snip> taken;
     std::chrono::steady_clock::time_point takenAt;
@@ -582,6 +584,13 @@ void asksWithAMenu(const graphics::Device& device) {
     tested.showBoth();
     tested.drag({6100, 200}, {6400, 350});
     CHECK(tested.until([&] { return tested.taken.size() == 1; }) && tested.recorded.size() == 1);
+
+    // Whoever waits for that snip hears that there won't be one.
+    CHECK(tested.until([&] { return !tested.isOpen; }));
+    const int before = tested.closes;
+    tested.view->openLater(std::chrono::seconds(60));
+    tested.view->close();
+    CHECK(tested.until([&] { return tested.closes == before + 1; }) && !tested.isOpen);
 }
 
 // Whatever lies behind it, as with Windows' own.

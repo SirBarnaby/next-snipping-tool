@@ -2,6 +2,7 @@
 
 #include "app/Inbox.h"
 #include "app/Menu.h"
+#include "app/NewSnips.h"
 #include "app/Pins.h"
 #include "app/SmallPictures.h"
 #include "app/TrayIcon.h"
@@ -155,6 +156,8 @@ public:
     // Says something only if it doesn't work.
     void copyText(std::wstring words);
     void setSnipping(bool snipping);
+    // It is closed now, but only until the time that the person chose in it is over.
+    void snipComesLater() noexcept { newSnips_.comesLater(); }
     // An area for a recording was chosen. The card from before doesn't come back, unless somebody has
     // to see it.
     void recordingComes();
@@ -285,6 +288,9 @@ private:
     [[nodiscard]] SnipNumber numberFor(const link::Message& message);
     [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
     void draw(SnipNumber snip);
+    void takeNew(HWND from, std::uint64_t taken);
+    void landNew(SnipNumber snip);
+    void noWindowFor(std::uint64_t taken);
     [[nodiscard]] bool canEdit(SnipNumber snip) const;  // a GIF that is whole and can be read
     void edit(SnipNumber snip);
     void pin(SnipNumber snip);
@@ -348,6 +354,10 @@ private:
     SnipNumber newest_ = 0;  // the last that was taken, changed or brought back, for the shortcut that pins it
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
     std::optional<SnipNumber> toDraw_;            // as soon as its file is there
+    NewSnips newSnips_{[this](HWND window, const link::Message& message) {
+        link::Link::letComeForward(window);
+        (void)link_->send(window, message);
+    }};
     std::optional<SnipNumber> toEdit_;  // the same, as soon as what an editor has saved is here
     std::optional<SnipNumber> toBringBack_;       // the same
     // What the card says for once, instead of where the snip is.

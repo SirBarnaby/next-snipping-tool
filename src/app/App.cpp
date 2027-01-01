@@ -226,6 +226,8 @@ SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& wher
     const files::Moment taken = files::Moment::now();
     const std::wstring stem = names_.next(FileKind::Snip, taken.wall);
     known_[snip] = {.taken = taken.fileTime, .stem = stem, .place = where, .isByTouch = isByTouch, .picture = picture};
+    const bool isNew = newSnips_.isWanted();
+    known_[snip].isAside = isNew;  // from the start, or its card would be there for a moment
     const auto job = saving_.snipTaken(snip, isForbidden ? std::wstring(text(Text::ForbiddenWindow)) : std::wstring{});
     // The person sees it first. Everything else happens elsewhere meanwhile, or right after.
     refreshCard();
@@ -234,6 +236,9 @@ SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& wher
     smallPictures_.make(snip, [picture] { return picture; });
     files_->add(snip, std::move(picture), stem, taken,
                 job ? std::optional(job->folder) : std::nullopt);
+    if (isNew) {
+        landNew(snip);
+    }
     update();
     cleanUpDaily(taken.fileTime);
     return snip;
@@ -460,6 +465,7 @@ files::SnipFiles::Events App::fileEvents() {
                     inbox_.add([this, snip] {
                         toDraw_.reset();
                         clipboard_->noFile(snip);
+                        noWindowFor(known_[snip].taken);
                     });
                 },
             .saved =
@@ -867,6 +873,20 @@ bool App::heard(const link::Message& message, HWND from) {
             }
             inbox_.add([this, message, from] { copyFromEditor(message, from); });
             return true;
+        case What::RenewCopy: {
+            const auto snip = message.isSnip ? find(message.recording, true) : std::nullopt;
+            if (!snip || clipboard_->holds() != *snip || !isFromEditor(message.file, true)) {
+                return false;
+            }
+            inbox_.add([this, message, from] { copyFromEditor(message, from); });
+            return true;
+        }
+        case What::TakeSnip:
+            if (message.recording == 0 || !message.isSnip) {
+                return false;
+            }
+            inbox_.add([this, from, taken = message.recording] { takeNew(from, taken); });
+            return true;
         case What::GifNotSaved:
             inbox_.add([this, message, from] {
                 addTrouble({.recording = message.recording, .isSnip = message.isSnip, .editor = from, .why = message.why});
@@ -1037,6 +1057,27 @@ void App::draw(SnipNumber snip) {
     doors_.draw({.taken = known.taken, .file = known.ownFile, .saved = known.saved, .isChanged = isChanged});
 }
 
+// Its window may be open already, by the shortcut.
+void App::takeNew(HWND from, std::uint64_t taken) {
+    newSnips_.asked(from, taken);
+    if (!isSnipping_) {
+        doors_.startSnip();
+    }
+}
+
+// Where a snip goes that was asked for in a window for drawing. Only this decides about it: into a window of its
+// own, which stands where the other one was.
+void App::landNew(SnipNumber snip) {
+    newSnips_.isTaken(known_[snip].taken);
+    draw(snip);
+}
+
+// Then its card is there instead, and the window that asked for it comes back.
+void App::noWindowFor(std::uint64_t taken) {
+    setOpen(taken, true, false);
+    newSnips_.hasNoWindow(taken);
+}
+
 void App::pin(SnipNumber snip) {
     const Known& known = known_[snip];
     const auto picture = pictureOf(snip);
@@ -1131,6 +1172,9 @@ std::shared_ptr<const Image> App::pictureOf(SnipNumber snip) const {
 }
 
 void App::editorEnded(std::uint64_t recording, bool crashed, bool wasSnip) {
+    if (wasSnip) {
+        newSnips_.hasNoWindow(recording);  // unless it had one
+    }
     setOpen(recording, wasSnip, false);
     if (crashed) {
         addTrouble({.recording = recording, .isSnip = wasSnip, .editor = nullptr, .why = {}});
@@ -1143,6 +1187,9 @@ void App::editorEnded(std::uint64_t recording, bool crashed, bool wasSnip) {
 
 void App::editorOpened(std::uint64_t recording, bool isSnip) {
     setOpen(recording, isSnip, true);
+    if (isSnip) {
+        newSnips_.hasWindow(recording);
+    }
     refreshCard();
 }
 
@@ -1572,6 +1619,9 @@ void App::setSnipping(bool snipping) {
     isSnipping_ = snipping;
     preview_.setSnipping(snipping);
     rest(Pins::Rest::Choosing, snipping);
+    if (!snipping) {
+        newSnips_.choosingEnds();
+    }
 }
 
 void App::recordingComes() {

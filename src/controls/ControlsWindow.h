@@ -96,6 +96,7 @@ public:
     void show();
     // False once it is closed. Its process can take a moment longer, and must not say that it has come.
     bool bringForward() const;
+    void hide() const;  // until bringForward()
     void close() const;  // without asking
 
     // Until the window is closed.

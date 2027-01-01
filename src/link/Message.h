@@ -45,7 +45,17 @@ struct Message {
         // The app's answers. See `why`.
         SnipPinned,
         SnipNotPinned,
+        // From the window for drawing, as with CopyGif, but nobody has asked for it: only if the clipboard still
+        // has this snip, from before it was changed. Refused otherwise, or answered as a copy.
+        RenewCopy,
+        // From the window for drawing, which is hidden now: a new snip is wanted, as with the shortcut.
+        TakeSnip,
+        // The app's answers. The new one has a window of its own, or there is none. Before the second one call
+        // letComeForward().
+        SnipTaken,
+        NoSnipTaken,
     };
+    static constexpr What LastWhat = What::NoSnipTaken;
 
     What what{};
     std::uint64_t recording = 0;  // the one that the editor was opened for

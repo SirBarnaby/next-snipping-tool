@@ -226,7 +226,10 @@ void SnipSide::ask(const SnipScene::Wish& wish, HWND owner) {
             view_->close();
             app_.later([this, snip = static_cast<SnipNumber>(item.number)] { app_.bringBack(snip); });
             return;
-        case ViewItem::Do::SnipLater: view_->openLater(std::chrono::seconds(item.number)); return;
+        case ViewItem::Do::SnipLater:
+            app_.later([this] { app_.snipComesLater(); });  // before it hears that the view is closed
+            view_->openLater(std::chrono::seconds(item.number));
+            return;
         default: app_.later([this] { doWish({.what = Do::OpenSettings}); }); return;
     }
 }

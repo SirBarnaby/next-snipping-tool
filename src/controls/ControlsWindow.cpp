@@ -180,6 +180,9 @@ bool ControlsWindow::bringForward() const {
     if (!IsWindow(window_)) {
         return false;
     }
+    if (!IsWindowVisible(window_)) {
+        ShowWindow(window_, options_.unseen ? SW_SHOWNA : SW_SHOW);
+    }
     if (!options_.unseen) {
         if (IsIconic(window_)) {
             ShowWindow(window_, SW_RESTORE);
@@ -188,6 +191,8 @@ bool ControlsWindow::bringForward() const {
     }
     return true;
 }
+
+void ControlsWindow::hide() const { ShowWindow(window_, SW_HIDE); }
 
 void ControlsWindow::close() const {
     DestroyWindow(window_);
