@@ -211,7 +211,7 @@ void DrawWindow::keepPlace() const {
 }
 
 void DrawWindow::change(const std::function<void()>& how) {
-    couldNotDraw_ = false;
+    couldNotDraw_ = couldNotOpen_ = false;
     try {
         how();
     } catch (const std::exception&) {  // Windows has to paint for some of these
