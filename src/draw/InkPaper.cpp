@@ -100,6 +100,7 @@ void InkPaper::use(Use use) {
     canvas_.InkPresenter().InputProcessingConfiguration().Mode(use == Use::Drawing   ? InkInputProcessingMode::Inking
                                                                : use == Use::Erasing ? InkInputProcessingMode::Erasing
                                                                                      : InkInputProcessingMode::None);
+    canvas_.InkPresenter().IsInputEnabled(use != Use::Nothing);  // or it takes what is for the picture below it
     canvas_.IsHitTestVisible(use != Use::Nothing);
 }
 

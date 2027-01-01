@@ -693,6 +693,11 @@ void goesOnInTheNextWindow(const Journey& journey) {
     tap(VK_RETURN);
     HWND const third = isNext(second, "Ctrl+O opens a file in a window of its own");
     const auto sheet = journey.reader.find(third, UIA_ImageControlTypeId, L"Snip");
+    for (const auto& each : journey.reader.all(third, UIA_ImageControlTypeId, {}, true)) {
+        say("        picture \"%ls\" at %d, %d with %d x %d\n", each.name.c_str(), each.place.left, each.place.top, each.place.width(), each.place.height());
+    }
+    (void)snip::files::writeNew((journey.results / L"opened file.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
+    say("        the file is %ls\n", file.c_str());
     expect(sheet && std::abs(sheet->place.width() * 400 - sheet->place.height() * 600) < 1200, "and it is that one");
     tapWith({VK_LMENU}, VK_F4);
     expect(waitUntil([&] { return !IsWindow(third); }), "which closes without a question");
