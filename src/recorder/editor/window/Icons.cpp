@@ -40,6 +40,7 @@ Icon iconOf(Command command) noexcept {
         case Command::NextFrame: return {.letter = 0xE76C};
         case Command::LastFrame: return {.letter = 0xE893};
         case Command::SaveFrame: return {.letter = 0xE8B9};
+        case Command::AddPicture: return {.letter = 0xE91B};
         case Command::SaveAs: return {.letter = 0xE792};
         case Command::Save: return {.letter = 0xE74E};
         default: return {};

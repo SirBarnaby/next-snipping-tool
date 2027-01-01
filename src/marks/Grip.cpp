@@ -155,6 +155,30 @@ void drag(Words& words, Style& style, Grip grip, int right, int down) {
     words.at = {isLeft(grip) ? frame.right - words.taken.width : frame.left, isTop(grip) ? frame.bottom - words.taken.height : frame.top};
 }
 
+// Its frame in another size. Nothing is turned around, and one pixel is left at least.
+void resize(Photo& photo, Grip grip, double wide, double tall) noexcept {
+    const auto pixels = [](double length) { return std::max(1, static_cast<int>(std::lround(length))); };
+    const Rect was = photo.place;
+    photo.place.left = isLeft(grip) ? was.right - pixels(wide) : was.left;
+    photo.place.right = photo.place.left + pixels(wide);
+    photo.place.top = isTop(grip) ? was.bottom - pixels(tall) : was.top;
+    photo.place.bottom = photo.place.top + pixels(tall);
+}
+
+void drag(Photo& photo, Grip grip, int right, int down, bool isFree) noexcept {
+    const Rect& was = photo.place;
+    const Rect next = stretched(was, grip, right, down);
+    if (!isCorner(grip) || isFree) {
+        resize(photo, grip, next.width(), next.height());
+        return;
+    }
+    // As far as the pointer has gone along the line between the two corners.
+    const double wide = was.width();
+    const double tall = was.height();
+    const double by = (next.width() * wide + next.height() * tall) / (wide * wide + tall * tall);
+    resize(photo, grip, wide * by, tall * by);
+}
+
 }  // namespace
 
 std::vector<Handle> handlesOf(const Mark& mark) {
@@ -186,6 +210,12 @@ Mark sized(const Mark& mark, int width, int height) {
         fit(next.from.y, next.to.y, tall);
         shape = isFlat(next) ? shape : next;
         return line;
+    }
+    if (std::holds_alternative<Photo>(mark.what)) {
+        Mark other = mark;
+        const double by = wide != frame.width() ? static_cast<double>(wide) / frame.width() : static_cast<double>(tall) / frame.height();
+        resize(std::get<Photo>(other.what), Grip::BottomRight, frame.width() * by, frame.height() * by);
+        return other;
     }
     const Mark wider = dragged(mark, Grip::Right, wide - frame.width(), 0);
     return dragged(wider, Grip::Bottom, 0, tall - frame.height());
@@ -226,6 +256,8 @@ Mark dragged(const Mark& from, Grip grip, int right, int down, bool isEven) {
         drag(*ink, frameOf(from), grip, right, down, isEven);
     } else if (auto* const words = std::get_if<Words>(&mark.what)) {
         drag(*words, mark.style, grip, right, down);
+    } else if (auto* const photo = std::get_if<Photo>(&mark.what)) {
+        drag(*photo, grip, right, down, isEven);
     } else {
         const int outwards = std::max(isLeft(grip) ? -right : right, isTop(grip) ? -down : down);
         const int reach = std::max(1, reachOfStep(mark.style));

@@ -318,6 +318,30 @@ void takesLinesOfThePens() {
     CHECK(model.sheet().marks.size() == 1);
 }
 
+void addsAnotherPicture() {
+    Page page;
+    DrawModel& model = page.model;
+    model.choose(Tool::Pen);
+    model.addPicture(Image(100, 40));
+    CHECK(model.tool() == Tool::Select && (page.order() == Order{1}) && (model.hand().chosen() == Order{1}));
+    CHECK(model.isOn(Setting::Opacity) && !model.isOn(Setting::Color) && !model.isOn(Setting::Thickness) && !model.look(Command::UseLook).isOn);
+    CHECK(page.value(Setting::MarkWidth) == 100 && page.value(Setting::MarkHeight) == 40);
+    model.set(Setting::MarkWidth, 200);
+    CHECK(page.value(Setting::MarkHeight) == 80);
+    model.set(Setting::Opacity, 30);
+    CHECK(model.sheet().marks[0].style.opacity == 30);
+    model.run(Command::Duplicate);
+    CHECK(page.order().size() == 2);
+    model.run(Command::Rotate);
+    CHECK(std::get<marks::Photo>(model.sheet().marks[1].what).turns == 1 && model.sheet().turns == 1);
+    page.rubOut(150, 200);
+    CHECK(page.order().size() < 2);
+    while (model.look(Command::Undo).isOn) {
+        model.run(Command::Undo);
+    }
+    CHECK(page.order().empty());
+}
+
 void hasTheKeysOfTheOtherEditor() {
     CHECK(commandOf({.key = 'R', .ctrl = true}) == Command::Rotate && keyWords(Command::Save) == L"Ctrl+S" && keyWords(Command::ToFront).empty());
     CHECK(toolOf({.key = 'D'}) == Tool::Dim && toolOf({.key = 'U'}) == Tool::Ruler && !toolOf({.key = 'F'}) && !toolOf({.key = 'G'}));
@@ -337,6 +361,7 @@ int main() {
     erases();
     usesTheLookOfAMark();
     takesLinesOfThePens();
+    addsAnotherPicture();
     hasTheKeysOfTheOtherEditor();
     return snip::test::checkResult();
 }

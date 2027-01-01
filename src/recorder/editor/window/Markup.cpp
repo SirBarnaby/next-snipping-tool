@@ -36,6 +36,7 @@ constexpr CommandPart Commands[] = {
     {Command::Play, L"Play"},
     {Command::NextFrame, L"NextFrame"},
     {Command::LastFrame, L"LastFrame"},
+    {Command::AddPicture, L"AddPicture"},
     {Command::CopyGif, L"CopyGif"},
     {Command::SaveAs, L"SaveAs"},
     {Command::Save, L"Save"},
@@ -277,7 +278,7 @@ std::wstring windowMarkup() {
     constexpr int Rows = 7;
     constexpr std::size_t ToolGroups[] = {4, 4, 8};
     return window(EndOfGif, Rows, commands() + optionsRow(options()),
-                  middleRow(tools(Tools, ToolGroups), picture(InPicture, {}, OverPicture), panel()) + playingRow() + Words(Strip) + status());
+                  middleRow(tools(Tools, ToolGroups, command(Command::AddPicture, Shows::Icon, L"Button", L" HorizontalAlignment=\"Left\"")), picture(InPicture, {}, OverPicture), panel()) + playingRow() + Words(Strip) + status());
 }
 
 }  // namespace snip::recorder::editor

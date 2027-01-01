@@ -1,5 +1,6 @@
 #include "recorder/editor/EditorModel.h"
 
+#include "editing/AddedPicture.h"
 #include "editing/Sizes.h"
 #include "recorder/gif/GifFormat.h"
 #include "text/Text.h"
@@ -54,6 +55,7 @@ Names namesOf(Command command) {
         case Command::Play: return {Text::Play, Text::Play};
         case Command::NextFrame: return {Text::NextFrame, Text::NextFrame};
         case Command::LastFrame: return {Text::LastFrame, Text::LastFrame};
+        case Command::AddPicture: return {Text::AddPicture, Text::AddPicture};
         case Command::CopyGif: return {Text::CopyGif, Text::CopyGif};
         case Command::SaveFrame: return {Text::SaveFrame, Text::SaveFrame};
         case Command::SaveAs: return {Text::SaveAs, Text::SaveAs};
@@ -273,6 +275,7 @@ bool EditorModel::isOn(Command command) const {
         }
         case Command::ApplyCrop: return hasCropToApply();
         case Command::CancelCrop: return tool_ == Tool::Crop;
+        case Command::AddPicture: return marks_.canPaint();
         case Command::FirstFrame:
         case Command::PreviousFrame: return choice_.current > 0;
         case Command::NextFrame:
@@ -665,6 +668,11 @@ void EditorModel::chooseMarkAt(double x, double y, double reach) {
 bool EditorModel::chooseNextMark(bool isForward) {
     settle();
     return marks_.hand().chooseNext(isForward);
+}
+
+void EditorModel::addPicture(Image picture) {
+    choose(Tool::Select);
+    marks_.hand().add({editing::addedPicture(std::move(picture), asRect(clip().view.crop))});
 }
 
 void EditorModel::isMeantFor(Choice& choice) const noexcept { choice.isForAll = choice.count() == 1 ? isOneForAll_ : areSeveralForAll_; }

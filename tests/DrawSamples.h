@@ -19,6 +19,7 @@
 #include <initializer_list>
 #include <new>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -110,6 +111,13 @@ struct Drawer {
                           ++filesAsked;
                           return file;
                       },
+                  .choosePicture =
+                      [this](HWND) {
+                          if (isNoPicture) {
+                              throw std::runtime_error("no picture");
+                          }
+                          return std::exchange(logo, std::nullopt);
+                      },
                   .openWith = [this](HWND, const Image& image) { given.push_back(image); },
                   .print = [this](HWND, const Image& image) { given.push_back(image); },
                   .share = [this](HWND, const Image& image) { given.push_back(image); }}) {
@@ -159,6 +167,8 @@ struct Drawer {
     int settingsOpened = 0;
     int filesAsked = 0;
     std::optional<draw::NewSnip::Wanted> file;  // that the person chooses
+    std::optional<Image> logo;                  // that is chosen to lie over the snip
+    bool isNoPicture = false;
     std::vector<Image> given;     // to whatever else is there for pictures
     std::vector<Image> written;
     std::vector<link::Message> sent;

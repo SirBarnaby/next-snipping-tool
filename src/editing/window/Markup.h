@@ -54,8 +54,8 @@ enum class Shows { Icon, IconAndWords, Words };
 // Goes through its buttons with the arrow keys, and is one stop for Tab.
 [[nodiscard]] std::wstring bar(View inside, View more = {});
 extern const std::wstring Line;  // between two groups of a bar
-// So many of them in each group.
-[[nodiscard]] std::wstring tools(std::span<const ToolPart> parts, std::span<const std::size_t> groups);
+// So many of them in each group, and something else after the last one.
+[[nodiscard]] std::wstring tools(std::span<const ToolPart> parts, std::span<const std::size_t> groups, View after);
 
 // ---- Settings ----
 

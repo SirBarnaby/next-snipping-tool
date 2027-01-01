@@ -33,6 +33,7 @@ enum class Command : std::uint8_t {
     ApplyCrop,
     CancelCrop,
     // Up to the window
+    AddPicture,  // another one, over the snip
     Pin,
     Copy,
     SaveAs,

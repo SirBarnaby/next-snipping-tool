@@ -200,7 +200,7 @@ Words bar(View inside, View more) {
 }
 
 // Two beside each other.
-Words tools(std::span<const ToolPart> parts, std::span<const std::size_t> groups) {
+Words tools(std::span<const ToolPart> parts, std::span<const std::size_t> groups, View after) {
     Words all;
     std::size_t first = 0;
     for (const std::size_t count : groups) {
@@ -216,7 +216,8 @@ Words tools(std::span<const ToolPart> parts, std::span<const std::size_t> groups
         }
         first += count;
     }
-    return L"<StackPanel" + named(L"Tools") + L" XYFocusKeyboardNavigation=\"Enabled\" TabFocusNavigation=\"Once\" Padding=\"2,4\">" + all + L"</StackPanel>";
+    return L"<StackPanel" + named(L"Tools") + L" XYFocusKeyboardNavigation=\"Enabled\" TabFocusNavigation=\"Once\" Padding=\"2,4\">" + all + Words(after) +
+           L"</StackPanel>";
 }
 
 // ---- Settings ----

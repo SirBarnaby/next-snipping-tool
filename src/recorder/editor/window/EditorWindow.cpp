@@ -258,6 +258,7 @@ void EditorWindow::run(Command command) {
         case Command::SaveAs:
         case Command::CopyGif: save(command); return;
         case Command::SaveFrame: saveFrame(); return;
+        case Command::AddPicture: addPicture(); return;
         default: break;
     }
     const Tool before = model_.tool();
@@ -301,6 +302,24 @@ void EditorWindow::saveFrame() {
             ownProblem_ = problemWords(Text::CouldNotSavePicture, knownFailure(std::current_exception()));
         }
         showProblem();
+    });
+}
+
+void EditorWindow::addPicture() {
+    stopPlaying();
+    leave();  // the button can have the focus, and the arrow keys are for what was added
+    inbox_.add([this] {
+        std::optional<Image> picture;
+        ownProblem_.reset();
+        try {
+            picture = doors_.choosePicture(window_.window());
+        } catch (const std::exception&) {
+            ownProblem_ = {.what = std::wstring(text(Text::CouldNotOpenFile)), .why = {}};
+        }
+        showProblem();
+        if (picture) {
+            change([&] { model_.addPicture(std::move(*picture)); });
+        }
     });
 }
 
@@ -541,7 +560,8 @@ void EditorWindow::showProblem() {
     if (!words && life_.problem()) {
         words = problemWords(*life_.problem(), life_.place());
     }
-    rows_.showProblem(words ? words->what + L"\n" + words->why : std::wstring{}, picture_);
+    const std::wstring why = words && !words->why.empty() ? L"\n" + words->why : std::wstring{};
+    rows_.showProblem(words ? words->what + why : std::wstring{}, picture_);
 }
 
 // That a GIF or a video is on its way, after a moment, and for a moment that it has arrived.

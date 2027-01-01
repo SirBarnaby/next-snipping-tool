@@ -22,7 +22,7 @@ constexpr editing::CommandPart<Command> Commands[] = {
     {Command::Undo, L"Undo"},           {Command::Redo, L"Redo"},         {Command::Pin, L"Pin"},         {Command::Copy, L"Copy"},
     {Command::SaveAs, L"SaveAs"},       {Command::Save, L"Save"},         {Command::Duplicate, L"Duplicate"}, {Command::Delete, L"Delete"},
     {Command::ToFront, L"ToFront"},     {Command::ToBack, L"ToBack"},     {Command::Rotate, L"Rotate"},   {Command::ApplyCrop, L"ApplyCrop"},
-    {Command::CancelCrop, L"CancelCrop"},
+    {Command::CancelCrop, L"CancelCrop"}, {Command::AddPicture, L"AddPicture"},
 };
 
 // In the order in which they stand, with a line between two groups.
@@ -79,6 +79,7 @@ Words commands() {
             left += button(L"ToggleButton", Tools[next].name, editing::iconOf(Tools[next].tool), Shows::Icon);
         }
     }
+    left += command(Command::AddPicture);
     const Words right = command(Command::Pin, Shows::IconAndWords) + command(Command::Copy, Shows::IconAndWords) + command(Command::SaveAs, Shows::IconAndWords) +
                         saveButton(iconOf(Command::Save)) + button(L"Button", L"More", {.letter = 0xE712}, Shows::Icon, L" Margin=\"2,0,0,0\"");
     return commandRow(left, right);
@@ -130,6 +131,7 @@ Icon iconOf(Command command) noexcept {
         case Command::Rotate: return {.letter = 0xE7AD};
         case Command::ApplyCrop: return {.letter = 0xE73E};
         case Command::CancelCrop: return {.letter = 0xE711};
+        case Command::AddPicture: return {.letter = 0xE91B};
         case Command::Pin: return {.letter = 0xE718};
         case Command::Copy: return {.letter = 0xE8C8};
         case Command::SaveAs: return {.letter = 0xE792};

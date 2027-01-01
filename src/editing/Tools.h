@@ -31,7 +31,8 @@ enum class Tool : std::uint8_t {
     Arrow,
     Box,
     Ellipse,
-    Step,  // numbers
+    Step,   // numbers
+    Photo,  // one that was added. It has no button, since nothing is drawn with it
 };
 
 // What it is for the hand, and the other way around. Nothing if it has nothing to do with marks.

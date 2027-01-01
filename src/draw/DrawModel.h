@@ -72,6 +72,8 @@ public:
     void pressMarks(const marks::InkSpot& at, double pixel, double reach, bool extends) override;
     void chooseMarkAt(double x, double y, double reach) override;
     bool chooseNextMark(bool isForward) override;
+    // A logo, say. It is the one that is chosen then, and can be dragged to where it belongs.
+    void addPicture(Image picture);
     // Lines that Windows' own pens have drawn. One that lies wholly beside the picture is left out.
     void addLines(marks::Marks lines);
     // What the picture shows now: not what is written or in the hand, but a blur that is being

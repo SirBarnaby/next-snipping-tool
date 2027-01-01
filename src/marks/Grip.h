@@ -19,7 +19,7 @@ struct Handle {
 };
 
 // Where it can be taken to change its shape. Words get larger at their corners, and break elsewhere when a
-// side is moved.
+// side is moved. Another picture keeps its proportions at the corners, and is stretched at the sides.
 [[nodiscard]] std::vector<Handle> handlesOf(const Mark& mark);
 
 // The nearest one within reach.
@@ -29,12 +29,13 @@ struct Handle {
 [[nodiscard]] bool isNear(const Mark& mark, double x, double y, double reach);
 
 // As it is after that part was dragged so far, from how it was before. With `isEven` a line goes in one of
-// eight directions, a box and an ellipse get equal sides, a line by hand keeps its proportions, and
-// everything moves straight.
+// eight directions, a box and an ellipse get equal sides, a line by hand keeps its proportions, another
+// picture doesn't have to, and everything moves straight.
 [[nodiscard]] Mark dragged(const Mark& from, Grip grip, int right, int down, bool isEven = false);
 
 // With a frame of another size, whose upper left corner stays. Only the width of words can be chosen, which is
-// where they break, and numbers have no other size than that of their font.
+// where they break, and numbers have no other size than that of their font. Another picture keeps its proportions, so
+// only the one that is new counts.
 [[nodiscard]] Mark sized(const Mark& mark, int width, int height);
 
 inline constexpr int SmallestFont = 6;

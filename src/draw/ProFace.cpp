@@ -149,8 +149,8 @@ void ProFace::bindZoom() {
 void ProFace::run(Command command) {
     const Tool before = window_.model().tool();
     window_.run(command);
-    if (window_.model().tool() != before) {
-        picture_.focus();  // the button is gone, and the keys are for the picture now
+    if (window_.model().tool() != before || command == Command::AddPicture) {
+        picture_.focus();  // the button is gone, or the arrow keys are for what was added
     }
 }
 

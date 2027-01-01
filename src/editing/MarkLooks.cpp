@@ -16,14 +16,17 @@ bool isWritten(marks::Tool tool) noexcept { return tool == marks::Tool::Words ||
 // These change the picture under them.
 bool isEffect(marks::Tool tool) noexcept { return tool == marks::Tool::Blur || tool == marks::Tool::Dim; }
 
+// Whether it makes something in a color of its own.
+bool isColored(marks::Tool tool) noexcept { return tool != marks::Tool::Choose && tool != marks::Tool::Photo && !isEffect(tool); }
+
 // Whether that means anything for what the tool makes.
 bool has(marks::Tool tool, Setting setting) noexcept {
     using enum marks::Tool;
     switch (setting) {
-        case Setting::Color: return tool != Choose && !isEffect(tool);
+        case Setting::Color: return isColored(tool);
         case Setting::Opacity: return tool != Choose && tool != Blur;
         case Setting::Ground: return tool == Words || tool == Box || tool == Ellipse;
-        case Setting::Thickness: return tool != Choose && !isWritten(tool) && !isEffect(tool);
+        case Setting::Thickness: return isColored(tool) && !isWritten(tool);
         case Setting::TextSize: return isWritten(tool);
         case Setting::Corner: return tool == Words || tool == Box;
         default: return false;

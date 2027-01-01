@@ -34,6 +34,7 @@ Icon iconOf(Tool tool) noexcept {
         case Tool::Dim: return {.drawing = Dimmed};
         case Tool::Eraser: return {.letter = 0xE75C};
         case Tool::Ruler: return {.letter = 0xED5E};
+        case Tool::Photo: return {.letter = 0xE91B};
         case Tool::Fill: break;
     }
     return {.drawing = Bucket};

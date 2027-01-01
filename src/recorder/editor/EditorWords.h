@@ -48,7 +48,7 @@ struct GifWords {
 
 struct ProblemWords {
     std::wstring what;
-    std::wstring why;  // or what to do
+    std::wstring why;  // or what to do. Empty if the first says it all
 };
 // `place` is where the GIF is, or empty.
 [[nodiscard]] ProblemWords problemWords(const EditorLife::Problem& problem, const std::wstring& place);

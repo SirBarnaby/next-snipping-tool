@@ -14,10 +14,10 @@
 
 namespace snip::marks {
 
-enum class Tool : std::uint8_t { Choose, Words, Pen, Highlighter, Line, Arrow, Box, Ellipse, Step, Blur, Dim };
-inline constexpr std::size_t Tools = 11;
+enum class Tool : std::uint8_t { Choose, Words, Pen, Highlighter, Line, Arrow, Box, Ellipse, Step, Blur, Dim, Photo };
+inline constexpr std::size_t Tools = 12;
 
-// The one that made it.
+// The one that made it. Another picture is added and not drawn, so that tool is only its name.
 [[nodiscard]] Tool toolOf(const Mark& mark) noexcept;
 // The same mark in another look. A line by hand gets a tip of another size.
 [[nodiscard]] Mark restyled(Mark mark, const Style& style);

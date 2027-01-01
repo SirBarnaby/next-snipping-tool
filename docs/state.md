@@ -42,6 +42,7 @@ After 1.3.0:
 - Whoever had arrow, box, text and blur begins in Pro after the update, and anyone new in Easy. The choice is in the window and in Settings, General.
 - A snip can be pinned from that window as it looks there.
 - New takes the next snip from that window, at once or after 3 or 10 seconds, and Open file shows a picture from the PC. Either opens where the window before stood, and Esc brings that one back. A photo that was taken with the camera upright is upright. A GIF that moves opens in the GIF editor.
+- Another picture, such as a logo, can be put over a GIF, and over a snip in Pro mode. It is a mark like the others: moved, resized, turned with the snip, and as see-through as somebody wants.
 - After a crop in Easy the clipboard gets what is left, but only while this snip is still on it.
 
 ## Waits for the real screen

@@ -292,6 +292,7 @@ void DrawWindow::run(Command command) {
             break;
         case Command::New: takeNew(0); break;
         case Command::OpenFile: inbox_.add([this] { openFile(); }); break;  // Windows' own window can open now
+        case Command::AddPicture: inbox_.add([this] { addPicture(); }); break;
         case Command::OpenWith: giveTo(setup_.openWith); break;
         case Command::Print: giveTo(setup_.print); break;
         case Command::Share: giveTo(setup_.share); break;
@@ -334,6 +335,19 @@ void DrawWindow::openFile() {
     }
 }
 
+void DrawWindow::addPicture() {
+    std::optional<Image> picture;
+    try {
+        picture = setup_.choosePicture(window_.window());
+    } catch (const std::exception&) {
+        trouble_ = Text::CouldNotOpenFile;
+        tellProblem();
+    }
+    if (picture) {
+        change([&] { model_.addPicture(std::move(*picture)); });
+    }
+}
+
 void DrawWindow::goTo(NewSnip::Wanted wanted, std::chrono::seconds wait) {
     takeWhatShows();
     life_.close([this, wanted = std::move(wanted), wait] {
@@ -368,6 +382,7 @@ bool DrawWindow::isOn(Command command) const {
     switch (command) {
         case Command::Save: return model_.drawing().isChanged() || model_.hasCropToApply() || life_.place().empty() || face().isBegun();
         case Command::OpenFile: return static_cast<bool>(setup_.chooseFile);
+        case Command::AddPicture: return static_cast<bool>(setup_.choosePicture);
         case Command::OpenWith: return static_cast<bool>(setup_.openWith);
         case Command::Print: return static_cast<bool>(setup_.print);
         case Command::Share: return static_cast<bool>(setup_.share);

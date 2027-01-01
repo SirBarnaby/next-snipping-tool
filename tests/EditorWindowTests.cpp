@@ -19,12 +19,16 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -80,7 +84,14 @@ struct Editor {
                                     savedColor = colorAt(picture, 0);
                                     return chosen;
                                 },
-                            .copyWords = [this](const std::wstring& words) { copiedWords = words; }},
+                            .copyWords = [this](const std::wstring& words) { copiedWords = words; },
+                            .choosePicture =
+                                [this](HWND) {
+                                    if (isNoPicture) {
+                                        throw std::runtime_error("no picture");
+                                    }
+                                    return std::exchange(logo, std::nullopt);
+                                }},
                   .unseen = true,
                   .textPercent = textPercent},
                  app) {
@@ -123,6 +134,8 @@ struct Editor {
     std::atomic<std::size_t> videoFrames = 0;
     std::optional<std::size_t> savedFrame;
     Rgb savedColor = 0;
+    std::optional<Image> logo;  // that is chosen to lie over the GIF
+    bool isNoPicture = false;
     std::wstring copiedWords;
     std::shared_ptr<Files::Kept> files = std::make_shared<Files::Kept>();
     FakeApp app;
@@ -274,6 +287,29 @@ void knowsTheMenu() {
     press(find(L"Save this frame as a picture"));
     CHECK(editor.until([&] { return editor.savedFrame.has_value(); }) && editor.savedFrame == 1 && editor.savedColor == 2);
     CHECK(editor.until([&] { return editor.wordsIn(L"ProgressWords") == L"Saved to Work"; }));
+}
+
+void addsAnotherPicture() {
+    Editor editor(recordedFrames(4));
+    const auto button = part<xaml::Controls::Button>(editor.content(), L"AddPicture");
+    const auto problem = [&] { return part<xaml::UIElement>(editor.content(), L"Problem").Visibility() == xaml::Visibility::Visible; };
+    editor.use(Tool::Pen);
+    press(button);  // and nothing is chosen
+    CHECK(!editor.until([&] { return !editor.model().clip().marks.empty() || problem(); }, 200ms) && editor.model().tool() == Tool::Pen);
+    editor.isNoPicture = true;
+    press(button);
+    CHECK(editor.until(problem));
+
+    editor.isNoPicture = false;
+    editor.logo = plain(40, 20, 0xFF00FF);
+    for (std::size_t i = 3; i < editor.logo->pixels().size(); i += Image::BytesPerPixel) {
+        editor.logo->pixels()[i] = std::byte{255};
+    }
+    press(button);
+    CHECK(editor.until([&] { return editor.model().clip().marks.size() == 1 && !problem(); }) && editor.model().tool() == Tool::Select);
+    CHECK((snip::marks::frameOf(editor.model().clip().marks[0].mark) == snip::Rect{140, 80, 180, 100}));
+    CHECK(editor.until([&] { return colorAt(*editor.window.picture().shown(), 160, 90) == 0xFF00FF; }));
+    CHECK(editor.window.press(VirtualKey::Right, false, true) && snip::marks::frameOf(editor.model().clip().marks[0].mark).left == 150);
 }
 
 // Without a file Save asks for one, as Save as always does.
@@ -1008,6 +1044,7 @@ const TestsByName Tests{
     {"changesTheColors", changesTheColors},
     {"zooms", zooms},
     {"knowsTheMenu", knowsTheMenu},
+    {"addsAnotherPicture", addsAnotherPicture},
     {"asksWhereToSave", asksWhereToSave},
     {"savesAVideo", savesAVideo},
     {"drawsOnThePicture", drawsOnThePicture},

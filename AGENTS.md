@@ -98,6 +98,7 @@ The settings window, the GIF editor and the window for drawing use `controls::Co
 A snip and a GIF are drawn on with the same marks (`src/marks`): pens, lines, shapes, words, numbers, blur and dimming. `src/editing` is what the GIF editor and the window for drawing on a snip share: tools, keys, settings and places without a window, and in `src/editing/window` the rows, the boxes and the picture with its marks. A new tool or setting goes there, and each editor says in its own tables whether it has it.
 
 - `marks::MarkHand` is what the pointer and the keys do with marks. `marks::MarkLayer` shows what is held, written or chosen, and the picture has everything else.
+- Another picture over it is a mark too (`marks::Photo`). `marks::Tool::Photo` is only the name of that kind, since nobody draws one: `editing::addedPicture` makes it, and each window has a door for choosing the file.
 - `editing::PictureRoom` is the picture in its place: zoom, moving it, tools, cropping. What the picture is made of is up to its two heirs, `recorder::PictureView` and `draw::SheetView`.
 
 ### Drawing on a snip

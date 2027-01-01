@@ -49,6 +49,7 @@ editing::ToolNames namesOf(Command command) noexcept {
         case Command::Rotate: return {Text::Rotate, Text::Rotate};
         case Command::ApplyCrop: return {Text::Crop, Text::CropToThis};
         case Command::CancelCrop: return {Text::Cancel, Text::Cancel};
+        case Command::AddPicture: return {Text::AddPicture, Text::AddPicture};
         case Command::Pin: return {Text::Pin, Text::Pin};
         case Command::Copy: return {Text::Copy, Text::Copy};
         case Command::SaveAs: return {Text::SaveAs, Text::SaveAs};

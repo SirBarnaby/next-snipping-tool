@@ -252,4 +252,26 @@ void MarkPainter::draw(const Step& step, const Style& style) {
                        room, brush(numberColor(style)).Get());
 }
 
+void MarkPainter::draw(const Photo& photo, const Style&) {
+    const Image& picture = *photo.picture;
+    const D2D1_SIZE_U size{picture.width(), picture.height()};
+    ComPtr<ID2D1Bitmap1> pixels;
+    require(context_->CreateBitmap(size, picture.pixels().data(), static_cast<UINT32>(picture.stride()),
+                                   D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}), &pixels),
+            "another picture");
+    // As it is before it turns around its middle, which is where its sides change places.
+    const Rect& place = photo.place;
+    const bool isSideways = photo.turns % 2 != 0;
+    const auto wide = static_cast<float>(isSideways ? place.height() : place.width());
+    const auto tall = static_cast<float>(isSideways ? place.width() : place.height());
+    const D2D1_POINT_2F middle{static_cast<float>(place.left + place.right) / 2, static_cast<float>(place.top + place.bottom) / 2};
+    const D2D1_RECT_F upright{middle.x - wide / 2, middle.y - tall / 2, middle.x + wide / 2, middle.y + tall / 2};
+    const bool isSameSize = wide == static_cast<float>(size.width) && tall == static_cast<float>(size.height);
+    D2D1::Matrix3x2F before;
+    context_->GetTransform(&before);
+    context_->SetTransform(D2D1::Matrix3x2F::Rotation(90.0f * static_cast<float>(photo.turns), middle) * before);
+    context_->DrawBitmap(pixels.Get(), &upright, 1, isSameSize ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    context_->SetTransform(before);
+}
+
 }  // namespace snip::marks

@@ -19,6 +19,7 @@ constexpr std::array<std::pair<Tool, marks::Tool>, marks::Tools> Same = {{
     {Tool::Step, marks::Tool::Step},
     {Tool::Blur, marks::Tool::Blur},
     {Tool::Dim, marks::Tool::Dim},
+    {Tool::Photo, marks::Tool::Photo},
 }};
 
 // The same letters as in other programs for pictures, where they have such a tool.
@@ -59,6 +60,7 @@ ToolNames namesOf(Tool tool) noexcept {
         case Tool::Box: return {Text::BoxTool, Text::BoxTool};
         case Tool::Ellipse: return {Text::CircleTool, Text::CircleTool};
         case Tool::Step: return {Text::NumbersTool, Text::NumbersTool};
+        case Tool::Photo: return {Text::AddedPicture, Text::AddedPicture};
         case Tool::Fill: break;
     }
     return {Text::FillTool, Text::FillPart};
@@ -84,6 +86,7 @@ Text helpOf(Tool tool) noexcept {
         case Tool::Box:
         case Tool::Ellipse: return Text::BoxHelp;
         case Tool::Step: return Text::NumbersHelp;
+        case Tool::Photo: return Text::ChosenHelp;
         case Tool::Crop: break;
     }
     return Text::CropHelp;

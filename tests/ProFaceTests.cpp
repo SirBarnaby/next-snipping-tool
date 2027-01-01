@@ -70,7 +70,7 @@ void tellsNarratorWhatThereIs() {
     CHECK(reads([](const Reader& reader) {
         for (const wchar_t* const name :
              {L"Undo", L"Redo", L"Choose", L"Move the picture", L"Zoom", L"Pick a color", L"Crop", L"Blur part of the picture", L"Dim the rest", L"Pen",
-              L"Highlighter", L"Eraser", L"Ruler", L"Line", L"Arrow", L"Box", L"Circle", L"Add text", L"Numbers", L"Pin", L"Copy", L"Save as", L"Save",
+              L"Highlighter", L"Eraser", L"Ruler", L"Line", L"Arrow", L"Box", L"Circle", L"Add text", L"Numbers", L"Add a picture", L"Pin", L"Copy", L"Save as", L"Save",
               L"More", L"Duplicate", L"Delete", L"Bring to front", L"Send to back", L"Zoom out", L"Zoom in", L"Zoom, 100%"}) {
             if (!reader.has(name, UIA_ButtonControlTypeId)) {
                 std::fprintf(stderr, "no button %ls\n", name);
@@ -88,6 +88,24 @@ void tellsNarratorWhatThereIs() {
         return reader.toggle(L"Circle");
     }));
     CHECK(pro.until([&] { return pro.model().tool() == Tool::Ellipse; }));
+}
+
+void addsAnotherPicture() {
+    Pro pro;
+    const auto button = pro.part<xaml::Controls::Button>(L"AddPicture");
+    const auto problem = [&] { return pro.part<xaml::UIElement>(L"Problem").Visibility() == xaml::Visibility::Visible; };
+    pro.use(Tool::Arrow);
+    pro.isNoPicture = true;
+    press(button);
+    CHECK(pro.until(problem) && pro.marks().empty() && pro.model().tool() == Tool::Arrow);
+    pro.isNoPicture = false;
+    pro.logo = plain(60, 40, 0xFFFF0000);
+    press(button);
+    CHECK(pro.until([&] { return pro.marks().size() == 1 && !problem(); }) && pro.model().tool() == Tool::Select);
+    CHECK((marks::frameOf(pro.marks()[0]) == Rect{170, 80, 230, 120}) && redIn(pro.window.result(), {0, 0, 400, 200}) == 2400);
+    CHECK(pro.shows(L"OpacityOptions") && pro.shows(L"SizeOptions") && !pro.shows(L"ColorOptions") && !pro.shows(L"ThicknessOptions"));
+    pro.type(L"MarkWidth", Setting::MarkWidth, L"120");
+    CHECK((marks::frameOf(pro.marks()[0]) == Rect{170, 80, 290, 160}) && redIn(pro.window.result(), {0, 0, 400, 200}) == 9600);
 }
 
 void drawsAndChanges() {
@@ -461,6 +479,7 @@ void keepsItsTools() {
 
 const TestsByName Tests{
     {"tellsNarratorWhatThereIs", tellsNarratorWhatThereIs},
+    {"addsAnotherPicture", addsAnotherPicture},
     {"drawsAndChanges", drawsAndChanges},
     {"takesTheInkOver", takesTheInkOver},
     {"laysTheRulerThere", laysTheRulerThere},

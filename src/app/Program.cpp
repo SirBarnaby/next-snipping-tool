@@ -527,6 +527,7 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
             },
         .openSettings = [&settings] { settings.open(); },
         .chooseFile = [&setup](HWND owner) { return chooseFile(setup, owner); },
+        .choosePicture = [&setup](HWND owner) { return choosePicture(setup.places, owner); },
         .openWith = give(StartOrder::Give::To::OpenWith),
         .print = give(StartOrder::Give::To::Print),
         .share = give(StartOrder::Give::To::Share)});

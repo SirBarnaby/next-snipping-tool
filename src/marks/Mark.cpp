@@ -121,6 +121,9 @@ Rect frameOf(const Mark& mark) {
     if (const auto* const words = std::get_if<Words>(&mark.what)) {
         return frameOf(*words);
     }
+    if (const auto* const photo = std::get_if<Photo>(&mark.what)) {
+        return photo->place;
+    }
     const Step& step = std::get<Step>(mark.what);
     const int reach = reachOfStep(mark.style);
     return {step.at.x - reach, step.at.y - reach, step.at.x + reach, step.at.y + reach};
@@ -141,6 +144,9 @@ Rect touchedBy(const Mark& mark) {
     }
     if (const auto* const ink = std::get_if<Ink>(&mark.what)) {
         return all.grown(static_cast<int>(std::max(ink->pen.width, ink->pen.height)) / 2 + 2);
+    }
+    if (std::holds_alternative<Photo>(mark.what)) {
+        return all;
     }
     // Some letters reach over their own place, such as a j to the left.
     return all.grown(std::holds_alternative<Words>(mark.what) ? style.width / 4 + 1 : 1);
@@ -180,6 +186,10 @@ Mark turned(Mark mark, int heightOfPicture) {
         Point middle{words->at.x + words->taken.width / 2, words->at.y + words->taken.height / 2};
         turn(middle);
         words->at = {middle.x - words->taken.width / 2, middle.y - words->taken.height / 2};
+    } else if (auto* const photo = std::get_if<Photo>(&mark.what)) {
+        const Rect was = photo->place;
+        photo->place = {heightOfPicture - was.bottom, was.left, heightOfPicture - was.top, was.right};
+        photo->turns = (photo->turns + 1) % 4;
     } else {
         turn(std::get<Step>(mark.what).at);
     }
@@ -196,6 +206,8 @@ Mark moved(Mark mark, int right, int down) {
         move(shape->to);
     } else if (auto* const words = std::get_if<Words>(&mark.what)) {
         move(words->at);
+    } else if (auto* const photo = std::get_if<Photo>(&mark.what)) {
+        photo->place = photo->place.moved(right, down);
     } else {
         move(std::get<Step>(mark.what).at);
     }

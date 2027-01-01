@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -21,7 +22,7 @@ namespace {
 
 constexpr std::uint32_t Mark = 0x47494E53;  // "SNIG"
 constexpr std::uint32_t EditedMark = 0x45494E53;  // "SNIE"
-constexpr std::uint32_t Version = 6;
+constexpr std::uint32_t Version = 7;
 constexpr std::uint32_t NoShape = 0xFFFFFFFF;
 constexpr std::uint32_t NoMarks = 0xFFFFFFFF;
 
@@ -44,6 +45,7 @@ public:
             put(static_cast<std::uint32_t>(letter));
         }
     }
+    void put(std::span<const std::byte> bytes) { out_.insert(out_.end(), bytes.begin(), bytes.end()); }
     void put(const Writer& other) { out_.insert(out_.end(), other.out_.begin(), other.out_.end()); }
     void putCount(std::size_t count) { put(static_cast<std::uint32_t>(count)); }
     [[nodiscard]] std::vector<std::byte> done() { return std::move(out_); }
@@ -77,6 +79,12 @@ public:
         const auto count = get<std::uint32_t>();
         require(count <= rest_.size() / bytesEach, "The list says it has more than it has");
         return count;
+    }
+    [[nodiscard]] std::span<const std::byte> getBytes(std::size_t each, std::size_t count) {
+        require(count <= rest_.size() / each, "The list ends too early");
+        const auto bytes = rest_.first(each * count);
+        rest_ = rest_.subspan(bytes.size());
+        return bytes;
     }
     [[nodiscard]] std::wstring getWords() {
         std::wstring words(getCount(sizeof(std::uint32_t)), L'\0');
@@ -222,6 +230,17 @@ Kind getKind(Reader& in, Kind last) {
     return static_cast<Kind>(kind);
 }
 
+void putCorners(Writer& out, const Rect& place) {
+    putPlace(out, {place.left, place.top});
+    putPlace(out, {place.right, place.bottom});
+}
+
+Rect getCorners(Reader& in) {
+    const Point from = getPlace(in);
+    const Point to = getPlace(in);
+    return {from.x, from.y, to.x, to.y};
+}
+
 void put(Writer& out, const marks::Style& style) {
     out.put(style.color);
     out.put(static_cast<std::uint8_t>(style.fill.has_value()));
@@ -284,6 +303,13 @@ struct PutMark {
         putPlace(out, step.at);
         out.put(step.number);
     }
+    void operator()(const marks::Photo& photo) const {
+        putCorners(out, photo.place);
+        out.put(static_cast<std::uint8_t>(photo.turns));
+        out.put(photo.picture->width());
+        out.put(photo.picture->height());
+        out.put(photo.picture->pixels());
+    }
 
     Writer& out;
 };
@@ -322,6 +348,18 @@ marks::Words getWords(Reader& in) {
     return words;
 }
 
+marks::Photo getPhoto(Reader& in) {
+    marks::Photo photo;
+    photo.place = getCorners(in);
+    photo.turns = in.get<std::uint8_t>();
+    const auto width = in.get<std::uint32_t>();
+    const auto height = in.get<std::uint32_t>();
+    require(!photo.place.empty() && photo.turns < 4 && width > 0 && height > 0, "A picture that has no size");
+    const std::size_t row = std::size_t{width} * Image::BytesPerPixel;
+    photo.picture = std::make_shared<const Image>(Image::fromRows(width, height, in.getBytes(row, height), row));
+    return photo;
+}
+
 void putMark(Writer& out, const ClipMark& mark) {
     out.put(mark.mark.id);
     put(out, mark.mark.style);
@@ -330,8 +368,7 @@ void putMark(Writer& out, const ClipMark& mark) {
 
     const marks::MarkPicture& picture = *mark.picture;
     const Rect& place = picture.place();
-    putPlace(out, {place.left, place.top});
-    putPlace(out, {place.right, place.bottom});
+    putCorners(out, place);
     out.put(static_cast<std::uint8_t>(picture.isHighlighter()));
     out.putCount(picture.rows().size());
     for (const std::uint32_t end : picture.rows()) {
@@ -363,11 +400,11 @@ ClipMark getMark(Reader& in) {
             mark.mark.what = marks::Step{.at = at, .number = in.get<int>()};
             break;
         }
+        case 4: mark.mark.what = getPhoto(in); break;
         default: throw ListError("A mark of no known kind");
     }
 
-    const Point upper = getPlace(in);
-    const Point lower = getPlace(in);
+    const Rect place = getCorners(in);
     const bool isHighlighter = in.get<std::uint8_t>() != 0;
     std::vector<std::uint32_t> rows(in.getCount(sizeof(std::uint32_t)));
     std::ranges::generate(rows, [&in] { return in.get<std::uint32_t>(); });
@@ -378,7 +415,7 @@ ClipMark getMark(Reader& in) {
         color = in.get<std::uint32_t>();
     }
     try {
-        mark.picture = std::make_shared<const marks::MarkPicture>(Rect{upper.x, upper.y, lower.x, lower.y}, isHighlighter, std::move(rows), std::move(runs));
+        mark.picture = std::make_shared<const marks::MarkPicture>(place, isHighlighter, std::move(rows), std::move(runs));
     } catch (const std::invalid_argument&) {
         throw ListError("A mark that looks like nothing");
     }

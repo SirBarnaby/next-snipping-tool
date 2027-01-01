@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -148,6 +149,16 @@ void counts() {
     page.marks.erase(page.marks.begin());
     page.click(50, 200);
     CHECK(std::get<Step>(page.marks.back().what).number == 4);
+}
+
+void takesAnotherPicture() {
+    Page page;
+    page.hand.add({{.what = Photo{.picture = std::make_shared<const Image>(20, 10), .place = {100, 100, 200, 150}}}});
+    CHECK(has(page, {1}) && page.steps == 1 && toolOf(page.marks[0]) == Tool::Photo);
+    page.drag(150, 125, 180, 145);
+    CHECK((page.frame(0) == Rect{130, 120, 230, 170}));
+    page.drag(230, 170, 330, 220);
+    CHECK((page.frame(0) == Rect{130, 120, 330, 220}) && page.steps == 3);
 }
 
 void choosesAndMoves() {
@@ -354,6 +365,7 @@ int main() {
     makesNothingThatNobodySees();
     drawsByHand();
     counts();
+    takesAnotherPicture();
     choosesAndMoves();
     takesTheOneInFront();
     staysInReach();

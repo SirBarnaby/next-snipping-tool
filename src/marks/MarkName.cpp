@@ -19,6 +19,7 @@ Text kindOf(const Mark& mark) noexcept {
         case Tool::Step: return Text::NumbersTool;
         case Tool::Blur: return Text::BlurTool;
         case Tool::Dim: return Text::DimTool;
+        case Tool::Photo: return Text::AddedPicture;
         default: return Text::PenTool;
     }
 }

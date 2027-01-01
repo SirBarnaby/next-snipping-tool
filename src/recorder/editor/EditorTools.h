@@ -61,6 +61,7 @@ enum class Command : std::uint8_t {
     NextFrame,
     LastFrame,
     // Up to the window
+    AddPicture,  // another one, over the GIF
     CopyGif,
     SaveFrame,
     SaveAs,

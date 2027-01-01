@@ -52,6 +52,8 @@ public:
         std::function<void()> openSettings = {};
         // Lets the person choose a file, and says what it is.
         std::function<std::optional<NewSnip::Wanted>(HWND owner)> chooseFile = {};
+        // The same for a picture to add, which it reads. Throws if that fails.
+        std::function<std::optional<Image>(HWND owner)> choosePicture = {};
         // With the snip as it is now. The window is where Windows' own ones open.
         std::function<void(HWND owner, const Image& picture)> openWith = {};
         std::function<void(HWND owner, const Image& picture)> print = {};
@@ -112,6 +114,7 @@ private:
     void takeWhatShows();
     void goOn();
     void openFile();
+    void addPicture();
     // Ends here and goes on there, once the person has said what becomes of the changes.
     void goTo(NewSnip::Wanted wanted, std::chrono::seconds wait);
     void goOnWithNew();

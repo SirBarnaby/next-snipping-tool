@@ -181,6 +181,7 @@ What somebody draws or writes on the picture is a mark, and stays one: it can be
 - What was just made is chosen. Its color, thickness, size, opacity and corners can be changed at once, and the same tool moves and resizes it. The next one gets the same look.
 - With Choose, a click takes the mark that lies on top, Shift and Ctrl take several, and a click beside them lets go. Two clicks on words change them. A right click opens the menu of the mark on top, whatever the tool is.
 - A mark can begin beside the picture and come in from there, and one that reaches out of it can be taken there. What would lie outside altogether, or has no length, isn't made. Words begin in the picture. The arrow keys and copies always leave a part of a mark in it.
+- "Add a picture" puts another picture over it, such as a logo, in the middle and no larger than there is room for. Its corners keep the proportions, its sides and Shift don't, and it has an opacity. The mark keeps the picture itself, so it can get larger again. Of a photo only as many pixels are kept as it takes to cover the GIF (`editing/AddedPicture`).
 - When several are chosen, a new color changes only their colors, and a new thickness only that.
 - While one is chosen, Cut, Copy, Paste, Duplicate and Delete are for it and not for the frames, unless somebody is in the strip. A mark that is pasted into another frame shows there.
 - What is being drawn, dragged or written is made of Windows' own shapes and its text box, so it follows the pointer at once. Then it is painted into the picture, once for all frames, with Windows' ink and fonts (`MarkPainter`), and that is what gets into the GIF.
@@ -365,6 +366,7 @@ What the window for drawing on a snip has too is in `src/editing/`:
 |---|---|
 | `Tools`, `Keys`, `Settings` | What there is in both editors, with names, help, keys and limits |
 | `Model`, `Framing`, `Places`, `Sizes`, `MarkLooks` | What the shared parts of a window ask an editor; crop, size and border; where the picture is; the settings for them and for marks |
+| `AddedPicture` | Another picture as a mark: how large it comes, and how much of it is kept |
 | `Magnified` | A part of a picture with every pixel as a square |
 | `window/PictureRoom` | The picture in its place: zoom, moving it, the tools, the frame for cropping |
 | `window/Rows`, `ToolOptions`, `SettingBoxes`, `ColorBox`, `CommandButtons` | The rows and how they fold; the tools with what each offers; boxes, sliders and lists; the colors; the buttons |

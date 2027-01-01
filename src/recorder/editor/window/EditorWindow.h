@@ -45,6 +45,8 @@ public:
         // Saves one frame as a picture where they want it, and says where that is.
         std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place, std::size_t frame, const Image& picture)> saveFrame;
         std::function<void(const std::wstring& words)> copyWords;
+        // Lets them choose a picture to add. Throws if it can't be read.
+        std::function<std::optional<Image>(HWND owner)> choosePicture;
     };
 
     struct Setup {
@@ -146,6 +148,7 @@ private:
     bool endWhatIsBegun(bool counts);
     void save(Command command);
     void saveFrame();
+    void addPicture();
     void takeColor(Rgb color);
 
     std::unique_ptr<controls::ControlsWindow> ownWindow_;

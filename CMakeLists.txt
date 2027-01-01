@@ -94,6 +94,7 @@ add_library(snip_core STATIC
   src/draw/Pictures.cpp
   src/draw/Sheet.cpp
   src/draw/StoredTools.cpp
+  src/editing/AddedPicture.cpp
   src/editing/Framing.cpp
   src/editing/Keys.cpp
   src/editing/Magnified.cpp

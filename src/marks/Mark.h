@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Image.h"
 #include "core/Rect.h"
 
 #include <cstdint>
@@ -9,8 +10,8 @@
 #include <variant>
 #include <vector>
 
-// What a person puts on a picture: lines by hand, arrows, boxes, circles, words and numbers. The same for
-// snips and GIFs. It stays what it is, so it can be changed as long as the picture is being edited. All
+// What a person puts on a picture: lines by hand, arrows, boxes, circles, words, numbers and other pictures. The
+// same for snips and GIFs. It stays what it is, so it can be changed as long as the picture is being edited. All
 // places are in pixels of the picture.
 namespace snip::marks {
 
@@ -124,10 +125,20 @@ struct Step {
     friend bool operator==(const Step&, const Step&) = default;
 };
 
+// Another picture, such as a logo. It is never changed itself, whatever its size becomes, so it can always get larger
+// again. Its colors are multiplied by their alpha.
+struct Photo {
+    std::shared_ptr<const Image> picture;
+    Rect place;     // that it fills
+    int turns = 0;  // quarters to the right
+
+    friend bool operator==(const Photo&, const Photo&) = default;
+};
+
 struct Mark {
     MarkId id = 0;
     Style style;
-    std::variant<Ink, Shape, Words, Step> what;
+    std::variant<Ink, Shape, Words, Step, Photo> what;
 
     friend bool operator==(const Mark&, const Mark&) = default;
 };
@@ -186,7 +197,7 @@ constexpr float DigitsBelowMiddle = 0.064f;
 [[nodiscard]] Rect touchedBy(const Mark& mark);
 
 [[nodiscard]] Mark moved(Mark mark, int right, int down);
-// As it is when the whole picture is turned to the right. Words and numbers stay upright.
+// As it is when the whole picture is turned to the right. Words and numbers stay upright, and other pictures turn too.
 [[nodiscard]] Mark turned(Mark mark, int heightOfPicture);
 
 }  // namespace snip::marks

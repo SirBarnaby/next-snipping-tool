@@ -1,5 +1,6 @@
 #include "draw/DrawModel.h"
 
+#include "editing/AddedPicture.h"
 #include "editing/Sizes.h"
 
 #include <algorithm>
@@ -27,7 +28,8 @@ bool isLine(const Mark& mark) noexcept {
 
 // Whether it draws in a color. What changes the picture under it has none.
 bool drawsInColor(std::optional<marks::Tool> tool) noexcept {
-    return tool && *tool != marks::Tool::Choose && *tool != marks::Tool::Blur && *tool != marks::Tool::Dim;
+    using enum marks::Tool;
+    return tool && *tool != Choose && *tool != Blur && *tool != Dim && *tool != Photo;
 }
 
 }  // namespace
@@ -341,6 +343,11 @@ void DrawModel::chooseMarkAt(double x, double y, double reach) {
 bool DrawModel::chooseNextMark(bool isForward) {
     settle();
     return hand_.chooseNext(isForward);
+}
+
+void DrawModel::addPicture(Image picture) {
+    choose(Tool::Select);
+    hand_.add({editing::addedPicture(std::move(picture), crop())});
 }
 
 void DrawModel::addLines(Marks lines) {

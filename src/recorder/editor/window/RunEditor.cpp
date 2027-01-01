@@ -84,7 +84,8 @@ EditorWindow::Doors doorsOf(const app::Setup& setup) {
                     clipboard = std::make_shared<clipboard::Clipboard>([](SnipNumber, bool) {});
                 }
                 clipboard->copyText(words);
-            }};
+            },
+            .choosePicture = [&setup](HWND owner) { return app::choosePicture(setup.places, owner); }};
 }
 
 }  // namespace

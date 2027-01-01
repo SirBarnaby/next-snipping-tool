@@ -119,6 +119,8 @@ public:
     void pressMarks(const snip::marks::InkSpot& at, double pixel, double reach, bool extends) override;
     void chooseMarkAt(double x, double y, double reach) override;
     bool chooseNextMark(bool isForward) override;
+    // A logo, say. It is the one that is chosen then, and can be dragged to where it belongs.
+    void addPicture(Image picture);
 
     // ---- What shows ----
 

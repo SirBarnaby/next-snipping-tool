@@ -73,6 +73,9 @@ Tool toolOf(const Mark& mark) noexcept {
             case Shape::Kind::Dim: return Tool::Dim;
         }
     }
+    if (std::holds_alternative<Photo>(mark.what)) {
+        return Tool::Photo;
+    }
     return std::holds_alternative<Words>(mark.what) ? Tool::Words : Tool::Step;
 }
 
