@@ -270,7 +270,8 @@ public:
             throw Missing("there is no button for more");
         }
         clickAt(middleOf(more->place));
-        const auto line = atRest([&] { return inAnyList(reader, drawing, mode); });
+        // In Easy mode it's the menu of a bar, and its lines are buttons.
+        const auto line = atRest([&] { return inAnyList(reader, drawing, mode, {UIA_MenuItemControlTypeId, UIA_ButtonControlTypeId}); });
         if (!line) {
             throw Missing("the menu doesn't offer the other mode");
         }
