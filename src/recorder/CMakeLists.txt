@@ -45,7 +45,8 @@ add_library(snip_recorder STATIC
   gif/NearestColors.cpp
   gif/OneFrame.cpp
   gif/Palette.cpp
-  gif/Picture.cpp)
+  gif/Picture.cpp
+  video/VideoPicture.cpp)
 target_link_libraries(snip_recorder PUBLIC snip_core Threads::Threads)
 
 # With its files, the screen and the bar.
@@ -64,8 +65,13 @@ if(MSVC)
     editor/AppLink.cpp
     editor/GifClip.cpp
     editor/SharedRecording.cpp
-    gif/GifFrames.cpp)
+    gif/GifFrames.cpp
+    video/VideoFile.cpp)
   target_link_libraries(snip_recorder PUBLIC snip_link snip_screen snip_settings snip_ui dwmapi ole32 propsys shlwapi uiautomationcore windowscodecs wtsapi32)
+  # Some editions of Windows come without these two, and the app has to start there too.
+  target_link_libraries(snip_recorder PUBLIC mfplat mfreadwrite mfuuid delayimp)
+  target_link_options(snip_recorder PUBLIC /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll
+    /IGNORE:4199)  # a program that never writes a video
 
   # The editor's window. A program with it also needs snip_use_controls().
   add_library(snip_editor STATIC
