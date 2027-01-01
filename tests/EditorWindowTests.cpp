@@ -16,12 +16,14 @@
 
 #include "../probes/LargeText.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -57,7 +59,21 @@ struct Editor {
     explicit Editor(const Clip& clip, int textPercent = 0, const std::wstring& place = L"D:\\Work\\Recording 1.gif")
         : window({.recording = {.clip = clip, .gifBytes = 1'468'006, .number = 42, .saved = {.place = place, .stamp = 1}},
                   .newFile = [this] { return std::make_shared<Files::File>(files, ++files->made); },
-                  .doors = {.choosePlace = [this](HWND, const std::wstring&) { return chosen; },
+                  .doors = {.choosePlace =
+                                [this](HWND, const std::wstring&, bool alsoVideo) {
+                                    offersVideo = alsoVideo;
+                                    return chosen;
+                                },
+                            .saveVideo =
+                                [this](const Clip& clip, const std::wstring&) {
+                                    while (!maySaveVideo) {
+                                        std::this_thread::sleep_for(1ms);
+                                    }
+                                    if (videoError != 0) {
+                                        throw std::system_error(videoError, std::system_category(), "a video");
+                                    }
+                                    videoFrames = clip.frames.size();
+                                },
                             .saveFrame =
                                 [this](HWND, const std::wstring&, std::size_t frame, const Image& picture) {
                                     savedFrame = frame;
@@ -101,6 +117,10 @@ struct Editor {
 
     // What the person chooses, and what became of it.
     std::optional<std::wstring> chosen;
+    bool offersVideo = false;
+    std::atomic<bool> maySaveVideo = true;
+    int videoError = 0;
+    std::atomic<std::size_t> videoFrames = 0;
     std::optional<std::size_t> savedFrame;
     Rgb savedColor = 0;
     std::wstring copiedWords;
@@ -264,6 +284,23 @@ void asksWhereToSave() {
     editor.chosen = L"D:\\Work\\Mine.gif";
     editor.window.run(Command::Save);
     CHECK(editor.until([&] { return editor.app.sent.size() == 1; }) && editor.app.sent[0].target == editor.chosen);
+}
+
+// An MP4 is written in the background and lies beside the GIF, which stays what it was.
+void savesAVideo() {
+    Editor editor(recordedFrames(4));
+    const auto words = [&] { return editor.wordsIn(L"ProgressWords"); };
+    editor.chosen = L"D:\\Work\\Mine.mp4";
+    editor.maySaveVideo = false;
+    editor.window.run(Command::SaveAs);
+    CHECK(editor.offersVideo && editor.until([&] { return words() == L"Saving the video"; }));
+    editor.maySaveVideo = true;
+    CHECK(editor.until([&] { return words() == L"Saved to Work"; }) && editor.videoFrames == 4 && editor.app.sent.empty());
+
+    editor.videoError = ERROR_SHARING_VIOLATION;
+    editor.window.run(Command::SaveAs);
+    CHECK(editor.until([&] { return editor.window.life().problem().has_value(); }));
+    CHECK(editor.window.life().problem()->why == SaveFailure::FileInUse && editor.wordsIn(L"ProblemWords").starts_with(L"Couldn't save the video."));
 }
 
 void knowsTheKeys() {
@@ -972,6 +1009,7 @@ const TestsByName Tests{
     {"zooms", zooms},
     {"knowsTheMenu", knowsTheMenu},
     {"asksWhereToSave", asksWhereToSave},
+    {"savesAVideo", savesAVideo},
     {"drawsOnThePicture", drawsOnThePicture},
     {"writesOnThePicture", writesOnThePicture},
     {"choosesColors", choosesColors},

@@ -14,6 +14,7 @@ The green is not a chroma key. It marks pixels that did not change since the fra
 |---|---|
 | Unchanged pixels are transparent | Same, and the packer picks transparent or the real color per pixel, whichever packs smaller |
 | Color modes to choose from: Quantize, 256 colors, Grayscale, Monochrome | The same ones, and the one that it starts with is exact for most screen content. Besides them the number of colors, three ways of dithering, brightness, contrast and saturation |
+| Saves as a GIF or an AVI | A GIF or an MP4, with all the colors that were recorded |
 | Three frame rates, and the time of a single frame | Any frame rate and any speed, also afterwards, besides the time of each frame |
 | Text on a frame | Text, a pen, a highlighter, lines, arrows, boxes, circles and numbers, on any frames, and each can be changed later |
 | A menu with a right click on a frame | The same, and every command has a button and most have a key too |
@@ -155,10 +156,22 @@ What it can do:
 - Edit goes on where the person left off: the GIF opens as it was last saved, and one Undo brings back all that was recorded. Nothing that was cut is lost while the recording is kept. What was hidden with Blur is the exception.
 - The size of the finished GIF, always visible. While it is worked out again, the old number stays in gray.
 - Copy GIF, Save, Save as. Save writes over the file from before, if that is still the same one. A GIF without a file gets its place in Windows' own window, as with Save as.
+- Save as also offers an MP4, for places that take no GIF or where it would be too large. It is written in the background and is one more file beside the GIF: that stays as it was, saved or not. Whoever closes the window meanwhile gets the video all the same, and if it can't be written the window comes back and says why.
 - Closing with changes that aren't saved asks first, with Save, Don't save and Cancel. With Save the window goes at once, and the process ends when the app has the new GIF. If it can't be written, the app's card says why and offers Edit, which brings the window back with all changes. If the app can't be reached, the window comes back by itself.
 - If Windows shuts down while the window is open with changes that aren't saved, Windows says so and waits, and the window asks as when it is closed. It stays in view until the app has the new GIF, because Windows waits for no program without a window. If the person shuts down anyway, or the battery is about to run out, nothing asks: the GIF from before stays as it was.
 - An editor whose window is closed holds nothing up. A new GIF that is finished but not taken yet is found at the next start.
 - The process ends only once the app has said what became of the new GIF, or has had three seconds to say that it had no room for it. Then the changes are still there, and the app's card leads back to them.
+
+### Videos
+
+`src/recorder/video` writes a clip as an MP4 with Windows' own encoder for H.264, so nothing has to come with the app.
+
+- Each frame has its own time in the file, as in the GIF. One that shows for long comes again each second, so that players can jump to its middle.
+- It has all the colors that were recorded, since an MP4 has no color table. Brightness, contrast, saturation, gray and black and white are as in the GIF.
+- H.264 wants an even width and height. A last column or row that is missing is a copy of the one before it. What is larger than 4096 by 2304 becomes smaller, and something tiny larger, because Windows' encoder takes nothing else.
+- It can't be seen through and plays once. Whether it plays again is up to the player.
+- Editions of Windows without the parts for videos still start the app, since they are loaded only when they are needed. There Save as offers only a GIF.
+- The video is written beside its place under another name and moved there once it is whole.
 
 ### Marks
 
@@ -580,6 +593,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
 - `WholeAppTests` goes through the real program, with its app, view, recorder and editor. Only the screen is made up: from the shortcut over the area and the card to the editor and the file in the folder, with a snip in the middle, Cancel and Undo, no folder, a window as the area, and Exit while it records.
 - `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar and the area moved while it records, without the pointer (also when it is as large as it can be or has trails), drawn on, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It also compares how quickly a snip comes with a recording running and without. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, light and dark, at 100 and 150%, and a short one each in high contrast and with larger text, with `SnippingInPictures`, whose windows don't stay out of pictures.
+- `VideoFileTests` writes videos with Windows' encoder and reads them again with Windows' decoder: the size, how long each frame shows, and how far the colors are from what was recorded. `VideoPictureTests` checks what goes into the encoder, and `VideoDeskTests` how one is written after the other.
 - `GifClipTests` opens GIFs from their files and saves them again, whole and broken off. Every pixel must come back.
 - `GifFrames` against `GifReader`, on our own GIFs and on hand-made ones with everything the format allows, and on about 1,000 damaged files.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.

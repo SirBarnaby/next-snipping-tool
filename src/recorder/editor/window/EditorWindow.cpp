@@ -101,7 +101,13 @@ EditorWindow::EditorWindow(const Setup& setup, SaveDesk::App& app, std::unique_p
                 settle();
                 change(how);
             },
-            [this](Command command) { run(command); }) {
+            [this](Command command) { run(command); }),
+      videos_(setup.doors.saveVideo, later(), [this](const std::wstring& file, const std::exception_ptr& failure) {
+          life_.videoEnded(file, failure);
+          if (!failure) {
+              showDone(text(Text::SavedOne, {folderName(folderOf(file))}));
+          }
+      }) {
     bindKeys();
     bindStrip();
     bindWords();
@@ -238,7 +244,8 @@ void EditorWindow::bindWindow() {
     });
     window_.onWindowsEnds([this] {
         takeWhatShows();
-        return life_.holdsUpWindows() ? std::wstring(text(Text::GifNotSavedYet)) : std::wstring{};
+        const Text why = model_.hasUnsavedChanges() ? Text::GifNotSavedYet : Text::SavingVideo;
+        return life_.holdsUpWindows() ? std::wstring(text(why)) : std::wstring{};
     });
     window_.onLookChanged([this](const WindowsLook&) { fitLook(); });
     content_.SizeChanged([this](const auto&, const auto&) { fitRows(); });
@@ -537,15 +544,18 @@ void EditorWindow::showProblem() {
     rows_.showProblem(words ? words->what + L"\n" + words->why : std::wstring{}, picture_);
 }
 
-// That a GIF is on its way, after a moment, and for a moment that it has arrived on the clipboard.
+// That a GIF or a video is on its way, after a moment, and for a moment that it has arrived.
 void EditorWindow::showProgress() {
-    const bool isBusy = life_.isBusy();
-    if (isBusy) {
-        const std::wstring_view words = text(Text::FinishingGif);
-        part<TextBlock>(content_, L"ProgressWords").Text(words);
-        picture_.say(words);
-    }
+    const bool isBusy = isWriting();
     const auto ring = part<xaml::Controls::ProgressRing>(content_, L"ProgressRing");
+    if (isBusy) {
+        const std::wstring_view words = text(life_.isBusy() ? Text::FinishingGif : Text::SavingVideo);
+        const auto shown = part<TextBlock>(content_, L"ProgressWords");
+        if (!ring.IsActive() || shown.Text() != words) {
+            shown.Text(words);
+            picture_.say(words);
+        }
+    }
     ring.IsActive(isBusy);
     ring.Visibility(visibleIf(isBusy));
     part<xaml::UIElement>(content_, L"Progress").Visibility(visibleIf(isBusy));
@@ -660,10 +670,10 @@ void EditorWindow::askToSave() {
     question_.ask();
 }
 
-std::optional<std::wstring> EditorWindow::choosePlace(const std::wstring& place) {
+std::optional<std::wstring> EditorWindow::choosePlace(const std::wstring& place, bool alsoVideo) {
     stopPlaying();
     try {
-        return doors_.choosePlace(window_.window(), place);
+        return doors_.choosePlace(window_.window(), place, alsoVideo);
     } catch (const std::exception&) {
         MessageBeep(MB_ICONWARNING);  // Windows couldn't open it. The changes are still here
         return std::nullopt;
@@ -704,15 +714,17 @@ void EditorWindow::windowsEnds() {
 }
 
 void EditorWindow::tellAboutSaving() {
-    background_.hurry(life_.isBusy());
+    background_.hurry(isWriting());
     window_.setTitle(titleWords(life_.place()));
     showButtons();
     showProblem();
-    const bool isShown = part<xaml::Controls::ProgressRing>(content_, L"ProgressRing").IsActive();
-    if (!life_.isBusy()) {
+    const bool isBusy = isWriting();
+    if (!isBusy) {
         progressTimer_.Stop();
+    }
+    if (!isBusy || part<xaml::Controls::ProgressRing>(content_, L"ProgressRing").IsActive()) {
         showProgress();
-    } else if (!isShown && !progressTimer_.IsEnabled()) {
+    } else if (!progressTimer_.IsEnabled()) {
         progressTimer_.Interval(BeforeProgress);
         progressTimer_.Start();
     }

@@ -46,6 +46,9 @@ std::wstring recordedSizeWords(std::uint64_t bytes, std::uint64_t recorded, wcha
 }
 
 ProblemWords problemWords(const EditorLife::Problem& problem, const std::wstring& place) {
+    if (!problem.video.empty()) {
+        return problemWords(Text::CouldNotSaveVideo, problem.why, problem.video);
+    }
     return problemWords(problem.task == SaveDesk::Task::Copy ? Text::CouldNotCopyGif : Text::ChangesNotSaved, problem.why,
                         place);
 }

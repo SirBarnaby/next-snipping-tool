@@ -32,6 +32,7 @@ add_library(snip_recorder STATIC
   editor/Places.cpp
   editor/Player.cpp
   editor/SaveDesk.cpp
+  editor/VideoDesk.cpp
   gif/ColorCounter.cpp
   gif/ColorReducer.cpp
   gif/ColorTable.cpp
@@ -67,7 +68,7 @@ if(MSVC)
     editor/SharedRecording.cpp
     gif/GifFrames.cpp
     video/VideoFile.cpp)
-  target_link_libraries(snip_recorder PUBLIC snip_link snip_screen snip_settings snip_ui dwmapi ole32 propsys shlwapi uiautomationcore windowscodecs wtsapi32)
+  target_link_libraries(snip_recorder PUBLIC snip_files snip_link snip_screen snip_settings snip_ui dwmapi ole32 propsys shlwapi uiautomationcore windowscodecs wtsapi32)
   # Some editions of Windows come without these two, and the app has to start there too.
   target_link_libraries(snip_recorder PUBLIC mfplat mfreadwrite mfuuid delayimp)
   target_link_options(snip_recorder PUBLIC /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll

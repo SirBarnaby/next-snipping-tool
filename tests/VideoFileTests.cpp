@@ -4,23 +4,27 @@
 #include "GifSamples.h"
 #include "OnWindows.h"
 #include "VideoPixels.h"
+#include "recorder/KnownFailure.h"
 #include "recorder/video/VideoFile.h"
 #include "recorder/video/VideoPicture.h"
 #include "win/Com.h"
+#include "win/Handle.h"
 
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
-#include <stop_token>
 #include <system_error>
 #include <vector>
 
@@ -106,8 +110,6 @@ Clip clipOf(const std::vector<Image>& pictures, const std::vector<int>& delays) 
     return clip;
 }
 
-bool write(const Clip& clip, const fs::path& file) { return writeVideo(clip, file, std::stop_source().get_token()); }
-
 bool isClose(Time a, Time b) { return std::chrono::abs(a - b) <= 1ms; }
 
 // Each frame shows when it should, and for as long, and looks as it did.
@@ -119,7 +121,7 @@ void playsAsRecorded(const fs::path& folder) {
     }
     const Clip clip = clipOf(pictures, {5, 3, 250, 10, 7, 100});
     const fs::path file = folder / L"colors.mp4";
-    CHECK(write(clip, file));
+    saveVideo(clip, file);
     const Played played = play(file);
     const std::vector<VideoFrame> wanted = videoFrames(clip);
     CHECK((played.size == Extent{322, 182}) && played.frames.size() == wanted.size());
@@ -155,7 +157,7 @@ void keepsSmallWords(const fs::path& folder) {
     const Clip clip = clipOf(pictures, std::vector<int>(pictures.size(), 4));
     const fs::path file = folder / L"words.mp4";
     const auto before = std::chrono::steady_clock::now();
-    CHECK(write(clip, file));
+    saveVideo(clip, file);
     const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - before);
     const Played played = play(file);
     CHECK(played.frames.size() == pictures.size());
@@ -180,35 +182,44 @@ void keepsBlackAndWhite(const fs::path& folder) {
     Clip clip = clipOf({plain(200, 100, 0x808080), plain(200, 100, 0xFF0000)}, {10, 10});
     clip.view.colors.mode = ColorMode::Monochrome;
     clip.view.colors.dithering = Dithering::None;
-    CHECK(write(clip, folder / L"black and white.mp4"));
+    saveVideo(clip, folder / L"black and white.mp4");
     for (const PlayedFrame& frame : play(folder / L"black and white.mp4").frames) {
         const std::uint32_t color = playedAt(frame.picture, {200, 100}, 100, 50);
         CHECK(farthest(color, 0x000000) <= 6 || farthest(color, 0xFFFFFF) <= 6);
     }
     clip.view.colors = {.mode = ColorMode::Fixed, .most = 2, .dithering = Dithering::None};
-    CHECK(write(clip, folder / L"all colors.mp4"));
+    saveVideo(clip, folder / L"all colors.mp4");
     CHECK(farthest(playedAt(play(folder / L"all colors.mp4").frames[0].picture, {200, 100}, 100, 50), 0x808080) <= 4);
 }
 
-// A file is there as a whole or not at all, and none is written over.
-void leavesNothingBehind(const fs::path& folder) {
-    const Clip clip = clipOf({plain(64, 64, 0xFF0000), plain(64, 64, 0x00FF00)}, {10, 10});
-    std::stop_source stop;
-    stop.request_stop();
-    CHECK(!writeVideo(clip, folder / L"stopped.mp4", stop.get_token()) && !fs::exists(folder / L"stopped.mp4"));
+std::size_t filesIn(const fs::path& folder) {
+    return static_cast<std::size_t>(std::distance(fs::directory_iterator(folder), fs::directory_iterator()));
+}
 
-    const auto fails = [&](const fs::path& file) {
+// It takes the place of a file that is there, and if that can't be, the file stays.
+void isThereWholeOrNotAtAll(const fs::path& parent) {
+    const fs::path folder = parent / L"alone";
+    fs::create_directory(folder);
+    const Clip clip = clipOf({plain(64, 64, 0xFF0000), plain(64, 64, 0x00FF00)}, {10, 10});
+    const auto failureOf = [&](const fs::path& file) {
+        std::exception_ptr failure;
         try {
-            (void)write(clip, file);
-        } catch (const std::system_error& error) {
-            std::printf("it fails with %d: %s\n", error.code().value(), error.what());
-            return true;
+            saveVideo(clip, file);
+        } catch (const std::system_error&) {
+            failure = std::current_exception();
         }
-        return false;
+        CHECK(failure != nullptr);
+        return knownFailure(failure);
     };
-    CHECK(fails(folder / L"not there" / L"a.mp4") && !fs::exists(folder / L"not there"));
-    std::ofstream(folder / L"mine.mp4") << "mine";
-    CHECK(fails(folder / L"mine.mp4") && fs::file_size(folder / L"mine.mp4") == 4);
+    CHECK(!failureOf(folder / L"not there" / L"a.mp4") && filesIn(folder) == 0);
+    const fs::path mine = folder / L"mine.mp4";
+    std::ofstream(mine) << "mine";
+    {
+        const Handle open(CreateFileW(mine.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));  // as a player has it
+        CHECK(failureOf(mine) == SaveFailure::FileInUse && fs::file_size(mine) == 4 && filesIn(folder) == 1);
+    }
+    saveVideo(clip, mine);
+    CHECK(play(mine).frames.size() == 2 && filesIn(folder) == 1);
 }
 
 }  // namespace
@@ -224,7 +235,7 @@ int main() {
     playsAsRecorded(folder.path());
     keepsSmallWords(folder.path());
     keepsBlackAndWhite(folder.path());
-    leavesNothingBehind(folder.path());
+    isThereWholeOrNotAtAll(folder.path());
     MFShutdown();
     return checkResult();
 }

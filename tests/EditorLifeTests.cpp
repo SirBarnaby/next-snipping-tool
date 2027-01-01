@@ -4,8 +4,12 @@
 
 #include <chrono>
 #include <cstddef>
+#include <exception>
 #include <memory>
+#include <new>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -24,10 +28,12 @@ namespace {
 class FakeWindow final : public EditorLife::Window {
 public:
     void askToSave() override { ++asked; }
-    std::optional<std::wstring> choosePlace(const std::wstring& place) override {
+    std::optional<std::wstring> choosePlace(const std::wstring& place, bool alsoVideo) override {
         placesBefore.push_back(place);
+        offeredVideo = alsoVideo;
         return chosen;
     }
+    void saveVideo(const Clip& clip, const std::wstring& file) override { videos.push_back({clip, file}); }
     void hide() override { isShown = false; }
     void freeze() override { isFrozen = true; }
     void show() override {
@@ -45,6 +51,8 @@ public:
     int asked = 0;
     std::optional<std::wstring> chosen = L"chosen.gif";  // nothing if that window is canceled
     std::vector<std::wstring> placesBefore;
+    bool offeredVideo = false;
+    std::vector<std::pair<Clip, std::wstring>> videos;
     int shown = 0;  // again
     int told = 0;
     int copied = 0;
@@ -483,7 +491,77 @@ void leavesAnOldFailureToTheApp() {
 
 }  // namespace
 
+// A video is one more file, and the GIF stays as unsaved as it was.
+void savesVideosBesideTheGif() {
+    const std::exception_ptr failed = std::make_exception_ptr(std::system_error(std::make_error_code(std::errc::no_space_on_device)));
+    const std::wstring file = L"D:\\Work\\Mine.MP4";
+    Editor editor;
+    editor.edit();
+    editor.window.chosen = file;
+    editor.life.saveAs();
+    CHECK(editor.window.offeredVideo && editor.window.videos.size() == 1 && editor.window.videos[0].second == file);
+    CHECK(editor.window.videos[0].first == editor.model.clip() && editor.life.isSavingVideo() && !editor.life.isBusy());
+    CHECK(editor.app.sent.empty() && editor.life.place() == L"first.gif" && editor.model.hasUnsavedChanges());
+    editor.life.videoEnded(file, failed);
+    CHECK(editor.life.problem()->video == file && editor.life.problem()->why == SaveFailure::DiskFull && !editor.life.isSavingVideo());
+    editor.life.saveAs();
+    editor.life.videoEnded(file, {});
+    CHECK(!editor.life.problem());
+
+    // Closing asks about the GIF all the same, and only for a GIF then
+    Editor unsaved({});
+    unsaved.edit();
+    unsaved.window.chosen = file;
+    unsaved.life.save();
+    unsaved.life.videoEnded(file, {});
+    unsaved.window.chosen.reset();
+    unsaved.closeAndSave();
+    CHECK(unsaved.window.videos.size() == 1 && !unsaved.window.offeredVideo && unsaved.window.isShown && !unsaved.window.hasEnded);
+}
+
+// Whoever closes the window gets it all the same, or hears that it failed.
+void endsAfterTheVideo() {
+    const std::wstring file = L"D:\\Work\\Mine.mp4";
+    Editor editor;
+    editor.window.chosen = file;
+    editor.life.saveAs();
+    editor.life.saveAs();
+    editor.life.close();
+    CHECK(!editor.window.isShown && !editor.window.hasEnded && !editor.life.holdsUpWindows());
+    editor.life.videoEnded(file, {});
+    CHECK(!editor.window.hasEnded);
+    editor.life.videoEnded(file, {});
+    CHECK(editor.window.hasEnded && !editor.window.isShown);
+
+    // Windows waits for no program without a window
+    Editor inView;
+    inView.window.chosen = file;
+    CHECK(!inView.life.holdsUpWindows());
+    inView.life.saveAs();
+    CHECK(inView.life.holdsUpWindows());
+    inView.life.close();
+    CHECK(inView.window.isShown && inView.window.isFrozen && inView.life.holdsUpWindows());
+    inView.life.videoEnded(file, {});
+    CHECK(inView.window.hasEnded);
+
+    Editor failing;
+    failing.window.chosen = file;
+    failing.life.saveAs();
+    failing.life.close();
+    failing.life.videoEnded(file, std::make_exception_ptr(std::bad_alloc()));
+    CHECK(failing.window.isShown && !failing.window.hasEnded && failing.life.problem()->video == file && !failing.life.problem()->why);
+    // And a GIF that arrives has nothing to do with that
+    failing.life.copy();
+    CHECK(failing.untilSent(1));
+    failing.hear(What::GifCopied);
+    CHECK(failing.life.problem().has_value());
+    failing.life.close();
+    CHECK(failing.window.hasEnded);
+}
+
 int main() {
+    savesVideosBesideTheGif();
+    endsAfterTheVideo();
     closesAtOnceWithoutChanges();
     asksAboutChanges();
     savesHiddenAndEnds();

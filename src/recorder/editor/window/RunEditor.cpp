@@ -12,6 +12,7 @@
 #include "recorder/editor/SharedRecording.h"
 #include "recorder/editor/window/EditorWindow.h"
 #include "recorder/editor/window/OpeningWindow.h"
+#include "recorder/video/VideoFile.h"
 #include "text/Text.h"
 
 #include <cstddef>
@@ -62,7 +63,11 @@ void savePicture(const std::wstring& file, const Image& picture) {
 
 EditorWindow::Doors doorsOf(const app::Setup& setup) {
     return {.hasFolder = [&setup] { return app::hasFolder(setup.places); },
-            .choosePlace = [&setup](HWND owner, const std::wstring& place) { return app::choosePlace(setup.places, owner, FileKind::Gif, place, stemFor(place)); },
+            .choosePlace = [&setup](HWND owner, const std::wstring& place, bool alsoVideo) {
+                const app::Offers offers = alsoVideo && video::canWriteVideos() ? app::Offers::AllFormats : app::Offers::OnlyUsual;
+                return app::choosePlace(setup.places, owner, FileKind::Gif, place, stemFor(place), offers);
+            },
+            .saveVideo = video::saveVideo,
             .saveFrame = [&setup](HWND owner, const std::wstring& place, std::size_t frame, const Image& picture) {
                 const std::wstring stem = text(Text::FrameFile, {stemFor(place), std::to_wstring(frame + 1)});
                 std::optional<std::wstring> file = app::choosePlace(setup.places, owner, FileKind::Snip, place, stem);

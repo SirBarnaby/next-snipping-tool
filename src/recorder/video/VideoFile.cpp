@@ -1,5 +1,6 @@
 #include "recorder/video/VideoFile.h"
 
+#include "files/Disk.h"
 #include "recorder/FrameRenderer.h"
 #include "recorder/gif/OneFrame.h"
 #include "recorder/video/VideoPicture.h"
@@ -15,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <system_error>
 #include <vector>
 
@@ -46,7 +48,7 @@ public:
 // A file that goes again unless it was finished.
 class NewFile {
 public:
-    explicit NewFile(const std::filesystem::path& path) : path_(path) {
+    explicit NewFile(const std::wstring& path) : path_(path) {
         check(MFCreateFile(MF_ACCESSMODE_READWRITE, MF_OPENMODE_FAIL_IF_EXIST, MF_FILEFLAGS_NONE, path.c_str(), &stream_),
               "MFCreateFile");
     }
@@ -67,7 +69,7 @@ public:
     }
 
 private:
-    std::filesystem::path path_;
+    std::wstring path_;
     ComPtr<IMFByteStream> stream_;
 };
 
@@ -201,17 +203,8 @@ bool hasParts() noexcept {
     return count > 0;
 }
 
-}  // namespace
-
-bool canWriteVideos() noexcept {
-    static const bool can = hasParts();
-    return can;
-}
-
-bool writeVideo(const Clip& clip, const std::filesystem::path& file, const std::stop_token& stop) {
-    if (!canWriteVideos()) {
-        throw std::system_error(ERROR_NOT_SUPPORTED, std::system_category(), "writing a video");
-    }
+// As a new file.
+void write(const Clip& clip, const std::wstring& file) {
     const VideoSize size = videoSize({.width = clip.view.width(), .height = clip.view.height()});
     const std::vector<VideoFrame> frames = videoFrames(clip);
     const ComHere com;
@@ -223,9 +216,6 @@ bool writeVideo(const Clip& clip, const std::filesystem::path& file, const std::
         ComPtr<IMFMediaBuffer> picture;
         std::optional<std::size_t> shown;
         for (const VideoFrame& frame : frames) {
-            if (stop.stop_requested()) {
-                return false;
-            }
             if (shown != frame.frame) {  // or it comes once more
                 picture = bufferOf(pictures.render(clip.frames[frame.frame]), size.whole);
                 shown = frame.frame;
@@ -235,7 +225,27 @@ bool writeVideo(const Clip& clip, const std::filesystem::path& file, const std::
         writer.finish();
     }
     target.finish();
-    return true;
+}
+
+}  // namespace
+
+bool canWriteVideos() noexcept {
+    static const bool can = hasParts();
+    return can;
+}
+
+void saveVideo(const Clip& clip, const std::wstring& file) {
+    if (!canWriteVideos()) {
+        throw std::system_error(ERROR_NOT_SUPPORTED, std::system_category(), "writing a video");
+    }
+    files::removeUnfinished(file);
+    const std::wstring unfinished = files::unfinishedName(file);
+    write(clip, unfinished);
+    const DWORD error = files::stampOf(file) != 0 ? files::replaceFile(file, unfinished) : files::moveFile(unfinished, file);
+    if (error != ERROR_SUCCESS) {
+        DeleteFileW(unfinished.c_str());
+        throw std::system_error(static_cast<int>(error), std::system_category(), "saving a video");
+    }
 }
 
 }  // namespace snip::recorder::video

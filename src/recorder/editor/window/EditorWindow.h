@@ -13,6 +13,7 @@
 #include "recorder/editor/FinishedGif.h"
 #include "recorder/editor/FrameSizes.h"
 #include "recorder/editor/HandOver.h"
+#include "recorder/editor/VideoDesk.h"
 #include "recorder/editor/window/FrameMenu.h"
 #include "recorder/editor/window/FrameStrip.h"
 #include "recorder/editor/window/GifOptions.h"
@@ -37,8 +38,10 @@ public:
     // What it can't do by itself. `place` is where the GIF is, or empty.
     struct Doors {
         std::function<bool()> hasFolder = {};  // for everything, see SaveDesk
-        // Lets the person choose a file, over this window. Nothing if they thought better of it.
-        std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place)> choosePlace;
+        // Lets the person choose a file, over this window. Nothing if they thought better of it. With `alsoVideo` it can
+        // be one for a video, if this Windows can write any.
+        std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place, bool alsoVideo)> choosePlace;
+        VideoDesk::Save saveVideo;
         // Saves one frame as a picture where they want it, and says where that is.
         std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place, std::size_t frame, const Image& picture)> saveFrame;
         std::function<void(const std::wstring& words)> copyWords;
@@ -92,7 +95,8 @@ public:
 private:
     // ---- EditorLife::Window ----
     void askToSave() override;
-    [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place) override;
+    [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place, bool alsoVideo) override;
+    void saveVideo(const Clip& clip, const std::wstring& file) override { videos_.save(clip, file); }
     void hide() override;
     void freeze() override;
     void show() override;
@@ -124,6 +128,7 @@ private:
     void hearFinished();
     void showFinished();
     void showProblem();
+    [[nodiscard]] bool isWriting() const noexcept { return life_.isBusy() || life_.isSavingVideo(); }
     void showProgress();
     void showDone(std::wstring_view words);
     void sayWhereItIs();
@@ -174,6 +179,7 @@ private:
     GifBoxes boxes_;
     GifOptions options_;
     FrameMenu menu_;
+    VideoDesk videos_;
 };
 
 }  // namespace snip::recorder::editor
