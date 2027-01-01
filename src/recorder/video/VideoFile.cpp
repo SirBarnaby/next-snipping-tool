@@ -64,7 +64,10 @@ public:
 
     [[nodiscard]] IMFByteStream* stream() const noexcept { return stream_.Get(); }
     void finish() {
-        check(stream_->Close(), "closing the video");
+        // The writer has closed it already, once everything was in it, and Windows calls that a wrong parameter.
+        if (const HRESULT closed = stream_->Close(); closed != E_INVALIDARG) {
+            check(closed, "closing the video");
+        }
         stream_.Reset();
     }
 
