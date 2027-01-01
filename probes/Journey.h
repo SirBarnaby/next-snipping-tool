@@ -273,6 +273,17 @@ public:
         // In Easy mode it's the menu of a bar, and its lines are buttons.
         const auto line = atRest([&] { return inAnyList(reader, drawing, mode, {UIA_MenuItemControlTypeId, UIA_ButtonControlTypeId}); });
         if (!line) {
+            std::vector<HWND> windows{drawing};
+            for (HWND list = nullptr; (list = FindWindowExW(nullptr, list, L"Xaml_WindowedPopupClass", nullptr)) != nullptr;) {
+                windows.push_back(list);
+            }
+            for (HWND const each : windows) {
+                for (CONTROLTYPEID kind = 50000; kind <= 50040; ++kind) {
+                    for (const auto& part : reader.all(each, kind, {}, true)) {
+                        say("        %ld \"%ls\" at %d, %d%s\n", kind, part.name.c_str(), part.place.left, part.place.top, part.isAway ? " away" : "");
+                    }
+                }
+            }
             throw Missing("the menu doesn't offer the other mode");
         }
         clickAt(middleOf(line->place));
