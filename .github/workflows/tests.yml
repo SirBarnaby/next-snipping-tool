@@ -583,6 +583,7 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           $program, $env:SNIP_ONLY = $env:PART.Substring(5) -split ':', 2
+          if ($env:SNIP_ONLY -eq 'Names|loose') { $env:SNIP_LOOSE = '1' }
           $app = if ($program -eq 'LooksJourney') { 'probes\Release\SnippingInPictures.exe' } else { 'Release\Snipping.exe' }
           & "build\probes\Release\$program.exe" journey "build\$app"
           exit $LASTEXITCODE
