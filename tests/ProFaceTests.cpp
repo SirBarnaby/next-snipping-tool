@@ -324,7 +324,7 @@ void opensItsMenus() {
     press(itemOf(menu, L"Delete"));
     CHECK(pro.until([&] { return pro.marks().empty(); }));
     menu.Hide();
-    // On the snip itself it is the menu that a snip has everywhere, without what can't be done now.
+    // On the snip itself it is the menu that a snip has everywhere, without what can't be done now. It is as it was saved.
     const auto words = [](const xaml::Controls::MenuFlyout& which) {
         std::wstring all;
         for (const auto& each : which.Items()) {
@@ -333,7 +333,7 @@ void opensItsMenus() {
         }
         return all;
     };
-    CHECK(words(openAt()) == L"Copy.Pin.|Save.Save as.|Share.Print.Open with.|Rotate.|Settings.");
+    CHECK(words(openAt()) == L"Copy.Pin.|Save as.|Share.Print.Open with.|Rotate.|Settings.");
 }
 
 // The tools always stay, and what the second row has no room for goes behind a button.

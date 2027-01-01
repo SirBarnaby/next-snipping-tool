@@ -814,7 +814,9 @@ void pinsWhatWasDrawn() {
     choose(L"Copy");
     CHECK(tested.waitFor([&] { return tested.board->holds() == snip; }));
     CHECK(std::ranges::equal(tested.board->picture()->pixels(), pin->picture()->pixels()));
+    const std::size_t before = tested.opened.size();
     choose(L"Draw");
+    CHECK(tested.waitFor([&] { return tested.opened.size() > before; }));
     CHECK(shadeOf(tested.drawing.file) == 0x80 && tested.drawing.taken == taken);
 
     // Once more, and a copy right after it. Each gets where it belongs, and the pin shows the newest.
