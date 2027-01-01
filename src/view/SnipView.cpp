@@ -211,6 +211,10 @@ SnipView::SnipView(FindSights findSights, Doors doors, Known known, bool isUnsee
 
 SnipView::~SnipView() {
     inbox_->add([this] { isEnding_ = true; });
+    // As its window goes, UI Automation asks the threads of other windows that are gone, and that can be this one.
+    HANDLE const ended = thread_.native_handle();
+    DWORD which = 0;
+    (void)CoWaitForMultipleHandles(COWAIT_DISPATCH_CALLS, INFINITE, 1, &ended, &which);
     thread_.join();
 }
 
