@@ -199,6 +199,76 @@ void letsGoBesideTheCard(const Journey& journey) {
     expect(waitUntil([] { return seenWindow(L"SnippingPreview") == nullptr; }, 20000), "the card goes after its time");
 }
 
+// The same menu from the three dots on the card and from a click with the right button on its pin.
+void usesTheMenu(const Journey& journey) {
+    const auto keep = [&](const wchar_t* name) {
+        (void)snip::files::writeNew((journey.results / name).wstring(), snip::files::toPng(pictureOfTheScreen()));
+    };
+    // In Windows' own window, which comes above everything and has the keys. Then they are back where they were.
+    const auto saveAs = [&](const wchar_t* name, const char* what) {
+        const fs::path file = journey.elsewhere / name;
+        std::error_code error;
+        fs::remove(file, error);
+        HWND const before = GetForegroundWindow();
+        clickAt(middleOf(lineIn(journey, L"Save as").place));
+        HWND const window = journey.window(L"#32770", "Windows' own window for saving doesn't come");
+        sleepFor(1000);
+        const Rect place = placeOf(window);
+        const Point middle = middleOf(place);
+        expect(GetForegroundWindow() == window && GetAncestor(WindowFromPoint({middle.x, middle.y}), GA_ROOT) == window, "Save as opens it in front of everything");
+        write(file.wstring());
+        tap(VK_RETURN);
+        expect(waitUntil([&] { return fs::exists(file, error); }, 10000), what);
+        sleepFor(500);
+        const auto bytes = snip::files::readWhole(file.wstring());
+        fs::remove(file, error);  // others count what is in this folder
+        expect(waitUntil([&] { return GetForegroundWindow() == before; }, 2000), "and the keys are where they were");
+        return bytes ? std::to_integer<int>(bytes->front()) : 0;
+    };
+    journey.take({400, 350, 800, 600});
+    HWND const card = journey.window(L"SnippingPreview", "the preview doesn't come");
+    sleepFor(1000);
+    journey.click(card, L"See more");
+    (void)lineIn(journey, L"Share");
+    keep(L"the menu of the card.png");
+    expect(saveAs(L"From the card.jpg", "the snip is saved as a JPG") == 0xFF, "which it is");
+
+    tapWith({VK_LWIN, VK_LSHIFT}, 'D');
+    HWND const pin = journey.window(L"SnippingPin", "the pin doesn't come");
+    const auto openMenu = [&] {
+        glideTo(middleOf(placeOf(pin)));
+        sendMouse(MOUSEEVENTF_RIGHTDOWN);
+        sendMouse(MOUSEEVENTF_RIGHTUP);
+        (void)lineIn(journey, L"Share");
+    };
+    openMenu();
+    keep(L"the menu of the pin.png");
+    expect(saveAs(L"From the pin.gif", "and from its pin as a GIF") == 'G', "which it is too");
+    openMenu();
+    clickAt(middleOf(lineIn(journey, L"Print").place));
+    HWND printing = nullptr;
+    if (waitUntil([&] { return (printing = seenWindow(L"NativeHWNDHost")) != nullptr; }, 15000)) {
+        sleepFor(1500);
+        const Rect both = placeOf(printing).intersected(placeOf(pin));
+        const Point at = middleOf(both);
+        expect(!both.empty() && GetAncestor(WindowFromPoint({at.x, at.y}), GA_ROOT) == printing && GetForegroundWindow() == printing, "Print opens Windows' own window above the pin");
+        keep(L"printing a pin.png");
+        PostMessageW(printing, WM_CLOSE, 0, 0);
+        expect(waitUntil([&] { return !IsWindow(printing); }, 5000), "which closes");
+    } else {
+        say("        this Windows can't print pictures\n");
+        tap(VK_RETURN);  // the message that says so
+    }
+    for (int i = 0; i < 2; ++i) {
+        glideTo({middleOf(placeOf(pin)).x + 4 * i, middleOf(placeOf(pin)).y});
+    }
+    for (int i = 0; i < 2; ++i) {
+        sendMouse(MOUSEEVENTF_LEFTDOWN);
+        sendMouse(MOUSEEVENTF_LEFTUP);
+    }
+    expect(waitUntil([] { return seenWindow(L"SnippingPin") == nullptr; }, 3000), "the pin closes");
+}
+
 // Windows doesn't say when a finger goes, and leaves the pointer where it was.
 void tapsTheCard(const Journey& journey) {
     journey.take({400, 350, 800, 420});
@@ -846,6 +916,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"What is there after Esc", letsGoAtOnce},
                  {"A pin", pinsOne},
                  {"A button of the card, let go beside it", letsGoBesideTheCard},
+                 {"One menu, on the card and on a pin", usesTheMenu},
                  {"A finger on the card", tapsTheCard},
                  {"From the preview into File Explorer", dragsOutOfThePreview},
                  {"One of the recent snips", bringsOneBack},
