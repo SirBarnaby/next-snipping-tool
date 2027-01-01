@@ -277,6 +277,7 @@ void zooms() {
     CHECK(pro.view().percent() == 100 && reads() == L"100%" && slider.Value() == 4);
     press(pro.part<xaml::UIElement>(L"ZoomLarger"));
     CHECK(pro.until([&] { return pro.view().percent() == 200; }) && reads() == L"200%" && slider.Value() == 5);
+    CHECK(pro.until([&] { return pro.part<xaml::FrameworkElement>(L"Shown").Width() > 401; }));  // and so does the snip
     slider.Value(3);
     CHECK(pro.until([&] { return pro.view().percent() == 75; }) && reads() == L"75%");
     CHECK(pro.press(static_cast<VirtualKey>(VK_OEM_MINUS), true) && pro.view().percent() == 50);
