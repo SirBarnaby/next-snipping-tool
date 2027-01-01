@@ -92,6 +92,34 @@ void keepPicture(const Journey& journey, const wchar_t* name, const Rect& place)
     (void)snip::files::writeNew((journey.results / name).wstring(), snip::files::toPng(cut));
 }
 
+// A window of ours as it draws itself. Those that are kept out of every picture of the screen can only be had like this.
+void keepWindow(const Journey& journey, const wchar_t* name, HWND window, bool isDrawnByWindows) {
+    const Rect place = placeOf(window);
+    Image image(static_cast<std::uint32_t>(place.width()), static_cast<std::uint32_t>(place.height()));
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), place.width(), -place.height(), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* bits = nullptr;
+    HDC const memory = CreateCompatibleDC(nullptr);
+    HBITMAP const bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ const before = SelectObject(memory, bitmap);
+    if (isDrawnByWindows) {
+        PrintWindow(window, memory, PW_RENDERFULLCONTENT);
+    } else {
+        HDC const device = GetDC(window);
+        BitBlt(memory, 0, 0, place.width(), place.height(), device, 0, 0, SRCCOPY);
+        ReleaseDC(window, device);
+    }
+    GdiFlush();
+    std::memcpy(image.pixels().data(), bits, image.pixels().size());
+    for (std::size_t i = 3; i < image.pixels().size(); i += 4) {
+        image.pixels()[i] = std::byte{255};
+    }
+    SelectObject(memory, before);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    (void)snip::files::writeNew((journey.results / name).wstring(), snip::files::toPng(image));
+}
+
 void opensOurs(const Journey& journey) {
     glideTo({960, 600});
     tapWith({VK_LWIN, VK_LSHIFT}, 'S');
@@ -309,6 +337,15 @@ void recordsAGif(const Journey& journey) {
         }
         DestroyWindow(card);
     }
+    HWND const bar = seenWindow(L"SnipRecordingBar");
+    if (expect(bar != nullptr, "its bar is there")) {
+        std::wstring names;
+        for (const auto& button : journey.reader.all(bar, UIA_ButtonControlTypeId)) {
+            names += (names.empty() ? L"" : L" | ") + button.name;
+        }
+        say("        on its bar, %d x %d: %ls\n", placeOf(bar).width(), placeOf(bar).height(), names.c_str());
+        keepWindow(journey, L"the recording bar.png", bar, false);
+    }
     tapWith({VK_LWIN, VK_LSHIFT}, 'G');
     expect(waitUntil([] { return !seenWindow(L"SnipRecordingBar"); }, 5000), "Win+Shift+G stops it");
     fs::path gif;
@@ -334,6 +371,7 @@ void recordsAGif(const Journey& journey) {
     HWND const editor = journey.window(L"SnippingControls", "the editor doesn't open", 20000);
     sleepFor(2000);
     expect(!journey.reader.all(editor, UIA_ButtonControlTypeId).empty(), "Edit opens it in the editor");
+    keepWindow(journey, L"the editor.png", editor, true);
     PostMessageW(editor, WM_CLOSE, 0, 0);
     expect(waitUntil([] { return !seenWindow(L"SnippingControls"); }, 8000), "which closes again");
 }
