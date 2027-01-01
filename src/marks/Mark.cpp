@@ -64,7 +64,9 @@ std::vector<Spot> lineOf(const Shape& shape, double width) {
     }
     switch (shape.kind) {
         case Shape::Kind::Arrow: return arrow(shape.from, shape.to, width);
-        case Shape::Kind::Box: return box(shape.from, shape.to);
+        case Shape::Kind::Box:
+        case Shape::Kind::Blur:
+        case Shape::Kind::Dim: return box(shape.from, shape.to);
         default:
             return {{static_cast<float>(shape.from.x), static_cast<float>(shape.from.y)}, {static_cast<float>(shape.to.x), static_cast<float>(shape.to.y)}};
     }
@@ -119,6 +121,9 @@ Rect frameOf(const Mark& mark) {
     if (const auto* const words = std::get_if<Words>(&mark.what)) {
         return frameOf(*words);
     }
+    if (const auto* const photo = std::get_if<Photo>(&mark.what)) {
+        return photo->place;
+    }
     const Step& step = std::get<Step>(mark.what);
     const int reach = reachOfStep(mark.style);
     return {step.at.x - reach, step.at.y - reach, step.at.x + reach, step.at.y + reach};
@@ -128,6 +133,9 @@ Rect touchedBy(const Mark& mark) {
     const Style& style = mark.style;
     Rect all = frameOf(mark);
     if (const auto* const shape = std::get_if<Shape>(&mark.what)) {
+        if (isEffect(*shape)) {
+            return all;
+        }
         for (const Spot& spot : lineOf(*shape, style.width)) {  // the head of an arrow is wider
             const Point at{static_cast<int>(spot.x), static_cast<int>(spot.y)};
             all = {std::min(all.left, at.x), std::min(all.top, at.y), std::max(all.right, at.x), std::max(all.bottom, at.y)};
@@ -137,6 +145,9 @@ Rect touchedBy(const Mark& mark) {
     if (const auto* const ink = std::get_if<Ink>(&mark.what)) {
         return all.grown(static_cast<int>(std::max(ink->pen.width, ink->pen.height)) / 2 + 2);
     }
+    if (std::holds_alternative<Photo>(mark.what)) {
+        return all;
+    }
     // Some letters reach over their own place, such as a j to the left.
     return all.grown(std::holds_alternative<Words>(mark.what) ? style.width / 4 + 1 : 1);
 }
@@ -145,6 +156,44 @@ std::vector<MarkId> idsOf(const Marks& marks) {
     std::vector<MarkId> ids(marks.size());
     std::ranges::transform(marks, ids.begin(), &Mark::id);
     return ids;
+}
+
+namespace {
+
+bool isOf(const Mark& mark, Shape::Kind kind) noexcept {
+    const auto* const shape = std::get_if<Shape>(&mark.what);
+    return shape && shape->kind == kind;
+}
+
+}  // namespace
+
+bool isBlur(const Mark& mark) noexcept { return isOf(mark, Shape::Kind::Blur); }
+
+bool isDim(const Mark& mark) noexcept { return isOf(mark, Shape::Kind::Dim); }
+
+Mark turned(Mark mark, int heightOfPicture) {
+    const auto turn = [heightOfPicture](Point& at) { at = {heightOfPicture - at.y, at.x}; };
+    if (auto* const ink = std::get_if<Ink>(&mark.what)) {
+        const auto height = static_cast<float>(heightOfPicture);
+        const Shift was = ink->shift;
+        ink->shift = {.acrossX = -was.acrossY, .acrossY = was.acrossX, .downX = -was.downY, .downY = was.downX, .byX = height - was.byY, .byY = was.byX};
+        const Pen::Tilt tip = ink->pen.tilt;
+        ink->pen.tilt = {.across1 = -tip.across2, .across2 = tip.across1, .down1 = -tip.down2, .down2 = tip.down1};
+    } else if (auto* const shape = std::get_if<Shape>(&mark.what)) {
+        turn(shape->from);
+        turn(shape->to);
+    } else if (auto* const words = std::get_if<Words>(&mark.what)) {
+        Point middle{words->at.x + words->taken.width / 2, words->at.y + words->taken.height / 2};
+        turn(middle);
+        words->at = {middle.x - words->taken.width / 2, middle.y - words->taken.height / 2};
+    } else if (auto* const photo = std::get_if<Photo>(&mark.what)) {
+        const Rect was = photo->place;
+        photo->place = {heightOfPicture - was.bottom, was.left, heightOfPicture - was.top, was.right};
+        photo->turns = (photo->turns + 1) % 4;
+    } else {
+        turn(std::get<Step>(mark.what).at);
+    }
+    return mark;
 }
 
 Mark moved(Mark mark, int right, int down) {
@@ -157,6 +206,8 @@ Mark moved(Mark mark, int right, int down) {
         move(shape->to);
     } else if (auto* const words = std::get_if<Words>(&mark.what)) {
         move(words->at);
+    } else if (auto* const photo = std::get_if<Photo>(&mark.what)) {
+        photo->place = photo->place.moved(right, down);
     } else {
         move(std::get<Step>(mark.what).at);
     }

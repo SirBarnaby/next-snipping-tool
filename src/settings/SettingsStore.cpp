@@ -11,10 +11,13 @@ constexpr wchar_t LastUsed[] = L"LastUsed";
 constexpr wchar_t Other[] = L"Other";
 constexpr wchar_t Custom[] = L"Custom";
 
-RegistryKey open(HKEY parent, const std::wstring& place) {
+RegistryKey open(HKEY parent, const std::wstring& place, bool* isNew = nullptr) {
     HKEY key = nullptr;
-    requireSuccess(RegCreateKeyExW(parent, place.c_str(), 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &key, nullptr),
-                   "RegCreateKeyEx");
+    DWORD how = 0;
+    requireSuccess(RegCreateKeyExW(parent, place.c_str(), 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &key, &how), "RegCreateKeyEx");
+    if (isNew) {
+        *isNew = how == REG_CREATED_NEW_KEY;
+    }
     return RegistryKey(key);
 }
 
@@ -27,18 +30,35 @@ std::wstring takenName(Shortcut Settings::* which) {
     return std::ranges::find(shortcutSettings(), which, &ShortcutSetting::value)->name + std::wstring(L"Taken");
 }
 
+ReadValue readingFrom(HKEY key) {
+    return [key](const wchar_t* name) { return readNumber(key, nullptr, name); };
+}
+
+WriteValue writingTo(HKEY key) {
+    return [key](const wchar_t* name, std::uint32_t value) { writeNumber(key, nullptr, name, value); };
+}
+
 Settings loadFrom(HKEY key) {
-    return loadSettings([key](const wchar_t* name) { return readNumber(key, nullptr, name); });
+    return loadSettings(readingFrom(key));
 }
 
 void saveTo(HKEY key, const Settings& settings, const Settings& before) {
-    saveSettings(settings, before, [key](const wchar_t* name, std::uint32_t value) { writeNumber(key, nullptr, name, value); });
+    saveSettings(settings, before, writingTo(key));
+}
+
+// Setup makes the place for the settings before the app has ever run, but the folders in it are only made
+// here. So whether they are there tells who is new.
+RegistryKey openFolders(HKEY settings) {
+    bool isNew = false;
+    RegistryKey folders = open(settings, L"Folders", &isNew);
+    bringUpToDate(isNew, readingFrom(settings), writingTo(settings));
+    return folders;
 }
 
 }  // namespace
 
 SettingsStore::SettingsStore(const std::wstring& place)
-    : settings_(open(HKEY_CURRENT_USER, place)), folders_(open(settings_.get(), L"Folders")), watch_({place}) {}
+    : settings_(open(HKEY_CURRENT_USER, place)), folders_(openFolders(settings_.get())), watch_({place}) {}
 
 Settings SettingsStore::load() const {
     return loadFrom(settings_.get());

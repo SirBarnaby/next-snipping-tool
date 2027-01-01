@@ -38,6 +38,7 @@ private:
     void draw(const Shape& shape, const Style& style);
     void draw(const Words& words, const Style& style);
     void draw(const Step& step, const Style& style);
+    void draw(const Photo& photo, const Style& style);
     [[nodiscard]] ComPtr<ID2D1SolidColorBrush> brush(std::uint32_t color);
 
     ui::Fonts fonts_;

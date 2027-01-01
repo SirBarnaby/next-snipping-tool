@@ -38,7 +38,28 @@ struct Message {
         // To an editor that has said GifNotSaved: drop the changes and end without asking. Only
         // for when the card about that is closed.
         EndEditor,
+
+        // From the window for drawing, as with CopyGif: the snip is to be pinned as it looks in `file`. That is
+        // what it is from now on, for its card and the menu of the pin too.
+        PinSnip,
+        // The app's answers. See `why`.
+        SnipPinned,
+        SnipNotPinned,
+        // From the window for drawing, as with CopyGif, but nobody has asked for it: only if the clipboard still
+        // has this snip, from before it was changed. Refused otherwise, or answered as a copy. Without a file it only
+        // asks whether that is so.
+        RenewCopy,
+        // From the window for drawing, which is hidden now: a new snip is wanted, as with the shortcut.
+        TakeSnip,
+        // From the window for drawing: the person's own file in `saved` is to be opened, in a window of its own.
+        OpenPicture,
+        OpenGif,
+        // The app's answers to these. The other one has a window of its own, or there is none. Before the second one
+        // call letComeForward().
+        SnipTaken,
+        NoSnipTaken,
     };
+    static constexpr What LastWhat = What::NoSnipTaken;
 
     What what{};
     std::uint64_t recording = 0;  // the one that the editor was opened for

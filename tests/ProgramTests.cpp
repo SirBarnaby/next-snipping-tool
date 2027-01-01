@@ -6,6 +6,7 @@
 #include "Check.h"
 #include "GifSamples.h"
 #include "OnWindows.h"
+#include "app/Giving.h"
 #include "app/HandOver.h"
 #include "app/Program.h"
 #include "app/Removal.h"
@@ -13,9 +14,11 @@
 #include "app/Shell.h"
 #include "clipboard/MemoryBoard.h"
 #include "core/WaitingNote.h"
+#include "files/GivenCopies.h"
 #include "files/Png.h"
 #include "recorder/RecordingFiles.h"
 #include "settings/SettingsStore.h"
+#include "win/Com.h"
 #include "win/PcLock.h"
 
 #include <windows.h>
@@ -372,25 +375,70 @@ void leavesNothingBehindWhenRemoved(const Setup& setup) {
     // One that nobody can save now, because another program has it open
     const fs::path kept = recorder::unfinishedGifIn(own / L"Recordings");
     std::ofstream(kept, std::ios::binary) << "GIF89a";
-    CHECK(leaveNothingBehind(setup, nobody) == own.wstring() && fs::exists(kept));
+    const LeftBehind unsaved = leaveNothingBehind(setup, nobody);
+    CHECK(unsaved.folder == own.wstring() && unsaved.isUnsaved && fs::exists(kept));
     fs::remove(kept);
-    CHECK(leaveNothingBehind(setup, nobody).empty());
+    // Somebody has opened a copy in Paint and saved another picture beside it. That is theirs.
+    const files::Written copy = files::giveCopy(own.wstring(), L"three.png", std::as_bytes(std::span("a picture")));
+    const fs::path theirs = own / files::GivenFolder / L"Trip" / L"mine.png";
+    fs::create_directories(theirs.parent_path());
+    std::ofstream(theirs, std::ios::binary) << "a picture";
+    std::ofstream(own / L"mine.jpg", std::ios::binary) << "a picture";
+    const LeftBehind beside = leaveNothingBehind(setup, nobody);
+    CHECK(copy.error == ERROR_SUCCESS && beside.folder == (own / files::GivenFolder).wstring() && !beside.isUnsaved);
+    CHECK(fs::exists(theirs) && !fs::exists(copy.path) && !fs::exists(own / L"three.png") && !fs::exists(own / L"Recordings"));
+    fs::remove_all(own / files::GivenFolder);
+    CHECK(leaveNothingBehind(setup, nobody).folder == own.wstring() && fs::exists(own / L"mine.jpg"));
+    fs::remove(own / L"mine.jpg");
+    CHECK(leaveNothingBehind(setup, nobody).folder.empty());
     CHECK(fs::exists(folder / L"Receipts" / L"one.png") && fs::exists(fs::path(setup.places.usualFolder.path) / L"two.png"));
     CHECK(!fs::exists(own));
     CHECK(!SignIn(setup.signIn).isOn() && wordsAt(setup.classes + L"\\Drive\\shell\\SnippingSaveHere", L"MUIVerb").empty());
     HKEY settings = nullptr;
     CHECK(RegOpenKeyExW(HKEY_CURRENT_USER, setup.places.registry.c_str(), 0, KEY_READ, &settings) == ERROR_FILE_NOT_FOUND);
     saveTheRest(setup);
-    CHECK(leaveNothingBehind(setup, nobody).empty());  // twice does no harm
+    CHECK(leaveNothingBehind(setup, nobody).folder.empty());  // twice does no harm
 
     // Somebody still works on a drawing, and saves it through this folder.
     fs::create_directories(own);
     const Handle settingsWindow = setup.startSelf(SettingsWord);
     const auto isOurs = [&](DWORD process) { return process == GetProcessId(settingsWindow.get()); };
     CHECK(waitFor([&] { return controlsWindowOf(GetProcessId(settingsWindow.get())) != nullptr; }));
-    CHECK(leaveNothingBehind(setup, isOurs).empty());
+    CHECK(leaveNothingBehind(setup, isOurs).folder.empty());
     CHECK(fs::exists(own));
     CHECK(endRunning(isOurs, 20s) && endsWell(settingsWindow));
+}
+
+// The other program gets a file of its own, and the process that hands it over is told which.
+void givesPicturesAway() {
+    const ComHere com;
+    const test::OwnFolder folder(L"Giving");
+    std::wstring words;
+    Setup setup;
+    const test::OwnKey key(L"Giving");
+    setup.places.ownFolder = folder.path().wstring();
+    setup.places.registry = key.name();
+    setup.startSelf = [&words](const std::wstring& said) {
+        words = said;
+        return Handle();
+    };
+    Image picture(4, 3);
+    std::ranges::fill(picture.pixels(), std::byte{0xFF});
+    HWND const window = GetDesktopWindow();
+    givePicture(setup, StartOrder::Give::To::Print, window, picture, L"plan");
+    const std::wstring file = (folder.path() / files::GivenFolder / L"plan.png").wstring();
+    CHECK(words == wordsFor(StartOrder::Give{.to = StartOrder::Give::To::Print, .file = file, .window = reinterpret_cast<std::uintptr_t>(window)}));
+    const auto bytes = files::readWhole(file);
+    const auto back = bytes ? files::fromPng(*bytes) : std::nullopt;
+    CHECK(back && back->width() == 4 && back->height() == 3);
+
+    // Something is hidden in it now, and there is no room for the new one. Nobody may get the one from before.
+    std::ranges::fill(picture.pixels(), std::byte{0x80});
+    setup.places.write = [](const std::wstring&, std::span<const std::byte>) { return static_cast<DWORD>(ERROR_DISK_FULL); };
+    givePicture(setup, StartOrder::Give::To::Share, window, picture, L"plan");
+    const StartOrder order = readStartOrder(std::vector<std::wstring>{L"--share", L"?", L"5"});
+    CHECK(words.starts_with(L"--share \"?\" ") && order.as == StartOrder::As::Give && files::stampOf(order.give.file) == 0);
+    CHECK(files::readWhole(file) == bytes);
 }
 
 void tellsWhenThePersonIsAway(const std::wstring& name) {
@@ -520,6 +568,7 @@ int wmain(int argc, wchar_t** argv) {
     const test::OwnKey key(L"Program");
     const Setup setup = setupFor(name);
     startsAtSignIn(setup);
+    givesPicturesAway();
     tellsWhenThePersonIsAway(name);
     runsOnce(setup);
     restsWhileNobodyNeedsIt(setup);

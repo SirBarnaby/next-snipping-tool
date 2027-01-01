@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editing/MarkLooks.h"
 #include "marks/MarkHand.h"
 #include "marks/MarkPicture.h"
 #include "recorder/Clip.h"
@@ -41,20 +42,14 @@ public:
 
     // What a tool of the editor is for the hand. Nothing if it has nothing to do with marks.
     [[nodiscard]] static std::optional<marks::Tool> handTool(Tool tool) noexcept;
-    [[nodiscard]] static Tool toolOf(marks::Tool tool) noexcept;
     void use(Tool tool);
 
-    // The tool whose settings show: that of the chosen ones or of the words that are being written, and
-    // otherwise the one in hand. Nothing if there is none, or if they come from several.
-    [[nodiscard]] std::optional<Tool> shownTool() const;
+    [[nodiscard]] std::optional<Tool> shownTool() const { return looks_.shownTool(); }
     [[nodiscard]] bool hasChosen() const { return !hand_.chosen().empty(); }
 
     // ---- Settings: of the chosen ones, and of what the tool makes next ----
 
-    [[nodiscard]] static bool isMine(Setting setting) noexcept;
-    [[nodiscard]] bool isOn(Setting setting) const;
-    [[nodiscard]] std::optional<std::int32_t> value(Setting setting) const;  // nothing if they differ
-    [[nodiscard]] static Limits limits(Setting setting) noexcept;
+    [[nodiscard]] const editing::MarkLooks& looks() const noexcept { return looks_; }
     void set(Setting setting, std::int32_t value);
 
     // ---- Commands ----
@@ -70,8 +65,6 @@ public:
 private:
     [[nodiscard]] marks::MarkHand::Doors handDoors();
     [[nodiscard]] marks::Marks shown() const;
-    // Those that the settings are about, and the tools that made them.
-    [[nodiscard]] marks::Marks meant() const;
     void put(const marks::Marks& marks, bool isNudge);
     [[nodiscard]] ClipMark painted(marks::Mark mark) const;
     void reorder(bool toFront);
@@ -80,6 +73,7 @@ private:
     Doors doors_;
     marks::MarkId last_;  // no number is given twice, also not after Undo
     marks::MarkHand hand_;
+    editing::MarkLooks looks_;
     marks::Marks copied_;
 };
 

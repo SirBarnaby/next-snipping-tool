@@ -392,13 +392,14 @@ void changesTheColors() {
     CHECK(model.clip().view.colors.contrast == 40 && model.clip().view.colors.brightness == 0);
     model.run(Command::Undo, Now);
     CHECK(model.clip().view.colors.contrast == 30);
-    CHECK(isOn(model, Command::ResetPicture));
+    model.set(Setting::Hue, 500);
+    CHECK(model.value(Setting::Hue) == 180 && isOn(model, Command::ResetPicture));
     model.run(Command::ResetPicture, Now);
     CHECK(model.clip() == start && !isOn(model, Command::ResetPicture));
 
-    CHECK(model.isOn(Setting::MostColors) && model.isOn(Setting::Saturation) && model.isOn(Setting::DitheringAmount));
+    CHECK(model.isOn(Setting::MostColors) && model.isOn(Setting::Saturation) && model.isOn(Setting::Hue) && model.isOn(Setting::DitheringAmount));
     model.set(Setting::Colors, static_cast<int>(ColorMode::Monochrome));
-    CHECK(!model.isOn(Setting::MostColors) && !model.isOn(Setting::Saturation));
+    CHECK(!model.isOn(Setting::MostColors) && !model.isOn(Setting::Saturation) && !model.isOn(Setting::Hue));
     model.set(Setting::MostColors, 8);
     CHECK(model.clip().view.colors.most == 256);
     model.set(Setting::Dithering, static_cast<int>(Dithering::None));

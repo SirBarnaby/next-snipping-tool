@@ -28,6 +28,10 @@ void writeWords(HKEY key, const wchar_t* place, const wchar_t* name, const std::
 [[nodiscard]] inline std::optional<std::uint32_t> readUserNumber(const wchar_t* place, const wchar_t* name) noexcept {
     return readNumber(HKEY_CURRENT_USER, place, name);
 }
+// For what is only remembered, such as the place of a window: nobody has to hear of it if it fails.
+inline void keepUserNumber(const wchar_t* place, const wchar_t* name, std::uint32_t value) noexcept {
+    RegSetKeyValueW(HKEY_CURRENT_USER, place, name, REG_DWORD, &value, sizeof value);
+}
 
 // Tells when anything changes in some places of the user's own part of the registry, also when
 // one of them is only made later.

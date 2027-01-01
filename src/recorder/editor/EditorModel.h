@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/CropFrame.h"
+#include "editing/Model.h"
 #include "recorder/Clip.h"
 #include "recorder/Color.h"
 #include "recorder/EditHistory.h"
@@ -21,15 +22,13 @@ namespace snip::recorder::editor {
 enum class TrimEnd { Start, End };
 
 // Everything the frame editor knows and does, apart from its window. For one thread at a time.
-class EditorModel {
+class EditorModel final : public editing::Model {
 public:
     using Time = Player::Time;
 
     // The clip needs at least one frame. If it was edited and saved before, that is where this goes
     // on, and one step back is all that was recorded.
     explicit EditorModel(const Clip& recorded, const std::optional<Clip>& edited = std::nullopt, MarkPaint paint = {});
-    EditorModel(const EditorModel&) = delete;
-    EditorModel& operator=(const EditorModel&) = delete;
 
     [[nodiscard]] const Clip& clip() const noexcept { return history_.now(); }
 
@@ -44,22 +43,19 @@ public:
 
     // ---- Settings ----
 
-    // Nothing if the chosen frames differ in it.
-    [[nodiscard]] std::optional<std::int32_t> value(Setting setting) const;
-    [[nodiscard]] Limits limits(Setting setting) const;
-    [[nodiscard]] bool isOn(Setting setting) const;
-    // Anything outside the limits becomes the closest that is possible. The same setting several times
-    // in a row is one step, as when a slider is dragged.
-    void set(Setting setting, std::int32_t value);
-    void nudge(Setting setting, std::int32_t by);
-    // The slider was let go, so what comes next is another step.
-    void settle() noexcept { adjusting_.reset(); }
+    [[nodiscard]] std::optional<std::int32_t> value(Setting setting) const override;
+    [[nodiscard]] Limits limits(Setting setting) const override;
+    [[nodiscard]] bool isOn(Setting setting) const override;
+    void set(Setting setting, std::int32_t value) override;
+    void nudge(Setting setting, std::int32_t by) override;
+    void settle() noexcept override { adjusting_.reset(); }
 
     // ---- Tools ----
 
-    [[nodiscard]] Tool tool() const noexcept { return tool_; }
-    [[nodiscard]] CommandLook look(Tool tool) const;
-    void choose(Tool tool);
+    [[nodiscard]] Tool tool() const noexcept override { return tool_; }
+    [[nodiscard]] CommandLook look(Tool tool) const override;
+    void choose(Tool tool) override;
+    [[nodiscard]] std::optional<Tool> shownTool() const override { return marks_.shownTool(); }
     // With PickColor. If the tool before it paints in a color, it was for that one, which is chosen again
     // then. False if it wasn't for any.
     bool pickColor(Rgb color);
@@ -93,9 +89,9 @@ public:
     // ---- Crop: in pixels of the recorded picture, which shows as a whole meanwhile. It counts with
     //      ApplyCrop, and with everything else that changes the clip or chooses another tool ----
 
-    [[nodiscard]] const Area& cropFrame() const noexcept { return cropFrame_; }
+    [[nodiscard]] const Area& cropFrame() const noexcept override { return cropFrame_; }
     [[nodiscard]] bool hasCropToApply() const noexcept { return tool_ == Tool::Crop && cropFrame_ != clip().view.crop; }
-    void dragCrop(const Area& from, CropGrip grip, int right, int down);
+    void dragCrop(const Area& from, CropGrip grip, int right, int down) override;
     void applyCrop();
 
     // ---- Freeze, Blur and Fill: a stroke, or a place that was dragged, counts when it is let go ----
@@ -118,15 +114,18 @@ public:
 
     [[nodiscard]] MarkDesk& marks() noexcept { return marks_; }
     [[nodiscard]] const MarkDesk& marks() const noexcept { return marks_; }
-    // Whether a press on the picture is for the hand.
-    [[nodiscard]] bool isMarking() const noexcept { return marks_.canPaint() && MarkDesk::handTool(tool_).has_value(); }
-    void pressMarks(const snip::marks::InkSpot& at, double pixel, double reach, bool extends);
-    void chooseMarkAt(double x, double y, double reach);  // see MarkHand::chooseAt()
-    bool chooseNextMark(bool isForward);
+    [[nodiscard]] snip::marks::MarkHand& hand() noexcept override { return marks_.hand(); }
+    [[nodiscard]] bool isMarking() const noexcept override { return marks_.canPaint() && MarkDesk::handTool(tool_).has_value(); }
+    void pressMarks(const snip::marks::InkSpot& at, double pixel, double reach, bool extends) override;
+    void chooseMarkAt(double x, double y, double reach) override;
+    bool chooseNextMark(bool isForward) override;
+    // A logo, say. It is the one that is chosen then, and can be dragged to where it belongs.
+    void addPicture(Image picture);
 
     // ---- What shows ----
 
     [[nodiscard]] View shownView() const;
+    [[nodiscard]] editing::Framing shownFraming() const override { return shownView(); }
     // The frame to compare with while changes are shown, if there is one.
     [[nodiscard]] std::optional<std::size_t> comparedWith() const noexcept;
 
@@ -175,9 +174,7 @@ private:
     void insert(std::size_t place, const std::vector<ClipFrame>& frames);
     void toggleChanges();
     void togglePlaying(Time now);
-    void setInView(Setting setting, std::int32_t value);
     void setColors(Setting setting, std::int32_t value);
-    void setCrop(Setting setting, std::int32_t value);
     void undo();
     void redo();
     void freeze(const Mask& painted);

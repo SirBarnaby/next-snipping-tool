@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editing/Framing.h"
 #include "marks/Mark.h"
 #include "marks/MarkPicture.h"
 #include "recorder/Area.h"
@@ -43,32 +44,10 @@ struct ClipFrame {
 };
 
 // What part of the recorded pictures goes into the GIF, and how.
-struct View {
-    static constexpr std::uint32_t LargestPercent = 400;
-
-    Area crop;
-    std::optional<Extent> size;  // of the GIF, if it isn't that of the crop
-    bool isSharp = false;        // no colors are mixed for another size, see Resizer
+struct View : editing::Framing {
+    bool isSharp = false;  // no colors are mixed for another size, see Resizer
     bool showsPointer = true;
     ColorChoice colors;
-
-    [[nodiscard]] std::uint32_t width() const noexcept { return size ? size->width : crop.width(); }
-    [[nodiscard]] std::uint32_t height() const noexcept { return size ? size->height : crop.height(); }
-
-    // How long a side of a GIF can be that shows this much of the recorded one.
-    [[nodiscard]] static std::uint32_t longestFor(std::uint32_t side) noexcept;
-
-    // How large it is compared to the crop, rounded.
-    [[nodiscard]] std::uint32_t percent() const noexcept;
-    // Whether a GIF can have this size, and the crop be shown in it.
-    [[nodiscard]] bool isPossible(Extent wanted) const noexcept;
-    // The closest that is possible.
-    void resize(Extent wanted) noexcept;
-    void scaleTo(std::uint32_t wantedPercent) noexcept;
-    // This width or this height, and the other one in proportion. One of the two is 0.
-    void fitTo(Extent wanted) noexcept;
-    // Another part, as much larger or smaller than recorded as this one.
-    void cropTo(const Area& part) noexcept;
 
     friend bool operator==(const View&, const View&) = default;
 };

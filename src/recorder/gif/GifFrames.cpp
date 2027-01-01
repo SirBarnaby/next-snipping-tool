@@ -42,18 +42,35 @@ Hundredths delayOf(IWICBitmapDecoder& decoder, UINT frame) {
     return delay < ShortestDelay ? InsteadOfTooShort : delay;
 }
 
+// This one and no other, whatever the file is and whichever decoders are on the PC.
+ComPtr<IWICBitmapDecoder> decoderFor(IWICImagingFactory& factory, IStream& stream) {
+    ComPtr<IWICBitmapDecoder> decoder;
+    require(factory.CreateDecoder(GUID_ContainerFormatGif, &GUID_VendorMicrosoft, &decoder), "GIF decoder");
+    require(decoder->Initialize(&stream, WICDecodeMetadataCacheOnDemand), "GIF");
+    return decoder;
+}
+
+ComPtr<IWICImagingFactory> newFactory() {
+    ComPtr<IWICImagingFactory> factory;
+    require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "WIC");
+    return factory;
+}
+
+ComPtr<IStream> streamOf(const std::filesystem::path& file) {
+    ComPtr<IStream> stream;
+    require(SHCreateStreamOnFileEx(file.c_str(), STGM_READ | STGM_SHARE_DENY_NONE, 0, FALSE, nullptr, &stream), "the GIF");
+    return stream;
+}
+
 }  // namespace
 
 GifFrames::GifFrames(const std::filesystem::path& file) {
-    ComPtr<IStream> stream;
-    require(SHCreateStreamOnFileEx(file.c_str(), STGM_READ | STGM_SHARE_DENY_NONE, 0, FALSE, nullptr, &stream), "the GIF");
-    open(*stream.Get());
+    open(*streamOf(file).Get());
 }
 
 GifFrames::GifFrames(std::span<const std::byte> file) {
-    ComPtr<IWICImagingFactory> factory;
+    const auto factory = newFactory();
     ComPtr<IWICStream> stream;
-    require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "WIC");
     require(factory->CreateStream(&stream), "a stream");
     // It is only read, although Windows asks for memory that can be written.
     require(stream->InitializeFromMemory(const_cast<BYTE*>(reinterpret_cast<const BYTE*>(file.data())), static_cast<DWORD>(file.size())),
@@ -62,10 +79,8 @@ GifFrames::GifFrames(std::span<const std::byte> file) {
 }
 
 void GifFrames::open(IStream& stream) {
-    require(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory_)), "WIC");
-    // This one and no other, whatever the file is and whichever decoders are on the PC.
-    require(factory_->CreateDecoder(GUID_ContainerFormatGif, &GUID_VendorMicrosoft, &decoder_), "GIF decoder");
-    require(decoder_->Initialize(&stream, WICDecodeMetadataCacheOnDemand), "GIF");
+    factory_ = newFactory();
+    decoder_ = decoderFor(*factory_.Get(), stream);
 
     ComPtr<IWICMetadataQueryReader> facts;
     require(decoder_->GetMetadataQueryReader(&facts), "about the GIF");
@@ -163,6 +178,15 @@ bool GifFrames::readPixels(IWICBitmapFrameDecode& frame, const Place& place) {
            SUCCEEDED(pixels->Initialize(&frame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0,
                                         WICBitmapPaletteTypeCustom)) &&
            SUCCEEDED(pixels->CopyPixels(&wanted, stride, stride * place.height, reinterpret_cast<BYTE*>(pixels_.data())));
+}
+
+bool isMoving(const std::filesystem::path& file) noexcept {
+    try {
+        UINT count = 0;
+        return SUCCEEDED(decoderFor(*newFactory().Get(), *streamOf(file).Get())->GetFrameCount(&count)) && count > 1;
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 }  // namespace snip::recorder::gif

@@ -15,8 +15,8 @@ public:
     using Answer = SaveAnswer;
 
     // `answered` is called once for each question, from inside the click, so it may only note what
-    // to do. The window must stay as long as this.
-    SaveQuestion(const ControlsWindow& window, std::wstring words, std::function<void(Answer)> answered);
+    // to do. The window must stay as long as this. `title` is the question itself if `words` only says why.
+    SaveQuestion(const ControlsWindow& window, std::wstring words, std::function<void(Answer)> answered, std::wstring title = {});
 
     void ask();
 
@@ -29,6 +29,7 @@ private:
     };
 
     const ControlsWindow& window_;
+    std::wstring title_;
     std::wstring words_;
     std::function<void(Answer)> answered_;
     std::shared_ptr<Open> open_;

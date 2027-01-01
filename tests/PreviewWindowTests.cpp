@@ -44,7 +44,7 @@ void handleMessages(std::chrono::milliseconds time) {
 }
 
 struct Tested {
-    explicit Tested(PreviewStay::Time stay = 60s) : window(events(), {.leastStay = stay, .unseen = true, .pointer = [this] { return pointer; }}) {
+    explicit Tested(PreviewStay::Time stay = 60s) : window(events(), {.leastStay = stay, .unseen = true, .pointer = [this] { return PointerPlace{.at = {pointer.x, pointer.y}, .isLeftBehind = isLeftBehind}; }}) {
         setMoving(false);  // most of these look at where it ends up
     }
 
@@ -104,6 +104,7 @@ struct Tested {
 
     std::vector<std::wstring> heard;
     Point pointer{-10000, -10000};  // far away
+    bool isLeftBehind = false;      // by a finger or a pen
     PreviewWindow window;
 };
 
@@ -146,12 +147,12 @@ void hearsEachButtonOnce() {
     Tested tested;
     tested.show(seriesCard(), picture(), Snipped);
     const auto buttons = tested.window.layout().buttons;
-    CHECK(buttons.size() == 4);
+    CHECK(buttons.size() == 5);
     for (const auto& button : buttons) {
         tested.click(Tested::middle(button.place));
     }
     CHECK((tested.heard == std::vector{buttonName(Card::Button::StopSaving), buttonName(Card::Button::Move),
-                                       buttonName(Card::Button::Pin), buttonName(Card::Button::Draw)}));
+                                       buttonName(Card::Button::Pin), buttonName(Card::Button::Draw), buttonName(Card::Button::More)}));
     tested.heard.clear();
     tested.send(WM_LBUTTONDOWN, Tested::middle(buttons[0].place));
     tested.send(WM_LBUTTONUP, Tested::middle(buttons[1].place));  // slid off, so it doesn't count
@@ -418,7 +419,7 @@ void staysOpenWhileThePointerRestsOnIt() {
     CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
     SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
     handleMessages(300ms);
-    CHECK(window.layout().buttons.size() == 4);
+    CHECK(window.layout().buttons.size() == 5);
 
     // It really goes, and nobody but the card itself can find out. Its time runs from then on.
     tested.pointer = {-10000, -10000};
@@ -438,6 +439,67 @@ void staysOpenWhileThePointerRestsOnIt() {
     window.setSnipping(true);
     handleMessages(300ms);
     window.setSnipping(false);
+    CHECK(window.layout().buttons.empty());
+}
+
+// Windows doesn't say when a finger or a pen goes, and leaves the pointer where they were.
+void goesAfterATap() {
+    Tested tested(100ms);
+    PreviewWindow& window = tested.window;
+    window.show(seriesCard(), picture(), Snipped);
+    tested.point();
+    const Rect button = window.layout().buttons[2].place;
+    const Point pin = Tested::middle(button);
+    const auto face = [&] {
+        UpdateWindow(window.window());
+        return test::pixelOf(test::drawnIn(window.window()), button.left + 4, pin.y);
+    };
+    const auto atRest = face();
+    const auto isAtRest = [&] { return face() == atRest; };
+    // Somewhere another window moves all the time, and with each step Windows says that the pointer is here.
+    const auto comesTo = [&](auto what) {
+        return test::waitFor(
+            [&] {
+                tested.send(WM_MOUSEMOVE, pin);
+                return what();
+            },
+            test::handleMessages);
+    };
+
+    // As Windows does it: the tap comes once the finger has gone.
+    tested.pointer = tested.onDesktop(pin);
+    tested.isLeftBehind = true;
+    SetMessageExtraInfo(0xFF515780);
+    tested.send(WM_MOUSEMOVE, pin);
+    tested.click(pin);
+    SetMessageExtraInfo(0);
+    CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}) && !isAtRest());
+    CHECK(comesTo(isAtRest));  // nothing points at the button any more
+    CHECK(window.layout().buttons.size() == 5);  // but they stay for the next tap
+    ULONG seconds = 0;
+    SystemParametersInfoW(SPI_GETMESSAGEDURATION, 0, &seconds, 0);
+    if (seconds <= 10) {
+        tested.heard.clear();
+        CHECK(comesTo([&] { return !tested.heard.empty(); }) && (tested.heard == std::vector<std::wstring>{L"closed"}));
+    }
+    window.hide();
+
+    // The next one comes up where the finger was.
+    window.show(seriesCard(), picture(), Snipped);
+    tested.point();
+    CHECK(window.layout().buttons.empty());
+
+    // Or under a pen that is near. That one is there, also if it doesn't move.
+    tested.isLeftBehind = false;
+    tested.point();
+    tested.send(WM_MOUSEMOVE, pin);
+    handleMessages(300ms);
+    CHECK(!isAtRest());
+    tested.isLeftBehind = true;
+    CHECK(comesTo(isAtRest));
+    // Something else is tapped, and that Windows does say.
+    tested.pointer = {-10000, -10000};
+    SendMessageW(window.window(), WM_MOUSELEAVE, 0, 0);
     CHECK(window.layout().buttons.empty());
 }
 
@@ -942,7 +1004,7 @@ void opensUnderThePointer() {
     CHECK(window.layout().buttons.empty() && window.placeOf(Card::Button::Pin).width() > 0);
     tested.point();
     const Rect open = place();
-    CHECK(window.layout().buttons.size() == 4 && open.bottom == rest.bottom && open.top < rest.top && open.left == rest.left && open.right == rest.right);
+    CHECK(window.layout().buttons.size() == 5 && open.bottom == rest.bottom && open.top < rest.top && open.left == rest.left && open.right == rest.right);
     const Rect pin = window.layout().buttons[2].place;
     CHECK(window.placeOf(Card::Button::Pin) == pin.moved(open.left, open.top));
     CHECK((test::pixelOf(test::drawnIn(window.window()), 5, 5) & 0xFFFFFF) != 0x3060A0);
@@ -973,7 +1035,7 @@ void opensUnderThePointer() {
     Card byTouch = seriesCard();
     byTouch.showsButtons = true;
     window.show(byTouch, plain(0xFF3060A0, 364, 100), Snipped);
-    CHECK(window.layout().buttons.size() == 4);
+    CHECK(window.layout().buttons.size() == 5);
     window.show(seriesCard(), plain(0xFF3060A0, 364, 100), Snipped);
     CHECK(window.layout().buttons.empty());
 
@@ -1021,7 +1083,7 @@ void fadesItsStrips() {
     };
     CHECK(light() == Rest);
     tested.point();
-    CHECK(window.layout().buttons.size() == 4 && light() > (Rest + Open) / 2);
+    CHECK(window.layout().buttons.size() == 5 && light() > (Rest + Open) / 2);
     tested.click(Tested::middle(window.layout().buttons[2].place));
     CHECK((tested.heard == std::vector{buttonName(Card::Button::Pin)}));
     watch(Open);
@@ -1125,6 +1187,7 @@ int main() {
     followsAndSpringsBack();
     goesWhenItsTimeIsUp();
     staysOpenWhileThePointerRestsOnIt();
+    goesAfterATap();
     saysHowQuickItIs();
     return test::checkResult();
 }

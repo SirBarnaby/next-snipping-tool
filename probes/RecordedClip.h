@@ -103,8 +103,9 @@ struct GifFacts {
 };
 
 inline GifFacts factsOf(GifFrames frames, const Rect& area, const Rect& clip) {
-    GifFacts facts{.gif = std::make_shared<GifFrames>(std::move(frames))};
-    GifFrames& gif = *facts.gif;
+    const auto shared = std::make_shared<GifFrames>(std::move(frames));
+    GifFacts facts{.gif = shared};
+    GifFrames& gif = *shared;
     const Rect strip = Rect{clip.left, clip.top + PhotoHeight, clip.right, clip.bottom}.intersected(area).moved(-area.left, -area.top);
     for (std::size_t i = 0; i < gif.delays().size(); ++i) {
         const Image& picture = gif.picture(i);

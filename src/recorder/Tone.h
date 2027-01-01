@@ -10,7 +10,7 @@
 
 namespace snip::recorder {
 
-// Brightness, contrast and saturation, and gray for the modes that have no colors.
+// Brightness, contrast, hue and saturation, and gray for the modes that have no colors.
 class Tone {
 public:
     explicit Tone(const ColorChoice& choice);
@@ -23,7 +23,12 @@ public:
 
 private:
     std::array<std::uint8_t, 256> levels_{};  // for brightness and contrast
-    int saturation_ = 0;                      // 256 is as it was, 0 is gray
+    // How much of its red, green and blue each channel of a color has afterwards, out of Whole.
+    static constexpr int Whole = 1 << 16;
+    using Mix = std::array<std::array<int, 3>, 3>;
+    [[nodiscard]] static Mix mixFor(const ColorChoice& choice);
+    Mix mix_{};
+    bool isMixed_ = false;
     bool isNeutral_ = true;
 };
 

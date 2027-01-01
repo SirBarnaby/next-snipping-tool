@@ -2,6 +2,7 @@
 
 #include "app/Inbox.h"
 #include "app/Menu.h"
+#include "app/NewSnips.h"
 #include "app/Pins.h"
 #include "app/SmallPictures.h"
 #include "app/TrayIcon.h"
@@ -10,6 +11,7 @@
 #include "core/RecentSnips.h"
 #include "core/Saving.h"
 #include "core/Settings.h"
+#include "core/SnipMenu.h"
 #include "core/StartOrder.h"
 #include "files/SnipFiles.h"
 #include "link/Link.h"
@@ -17,6 +19,7 @@
 #include "ui/PreviewWindow.h"
 #include "text/Text.h"
 #include "win/Alarm.h"
+#include "win/Clock.h"
 #include "win/WindowsLook.h"
 #include "win/Worker.h"
 
@@ -27,6 +30,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,6 +44,10 @@ public:
     // Whatever opens something. The program gives the real ones, and a test its own.
     struct Doors {
         std::function<std::optional<Folder>()> pickFolder;
+        // A place for one snip or GIF, see choosePlace().
+        std::function<std::optional<std::wstring>(FileKind kind, const std::wstring& place, const std::wstring& stem)> pickPlace;
+        // Starts the process that hands a picture to other programs, see app/Giving.h. False if it can't.
+        std::function<bool(const StartOrder::Give& give)> give;
         std::function<void(const std::wstring& path)> openFolder;
         std::function<bool(const std::wstring& path)> recycle;  // false if the file is still there
         std::function<void(const std::wstring& path, const Image& picture)> dragOut;
@@ -155,6 +163,8 @@ public:
     // Says something only if it doesn't work.
     void copyText(std::wstring words);
     void setSnipping(bool snipping);
+    // It is closed now, but only until the time that the person chose in it is over.
+    void snipComesLater() noexcept { newSnips_.comesLater(); }
     // An area for a recording was chosen. The card from before doesn't come back, unless somebody has
     // to see it.
     void recordingComes();
@@ -178,12 +188,40 @@ public:
     void openMenu(POINT at);  // on the preview
     void dragOut();           // from the preview
     void openPinMenu(SnipNumber snip, POINT at);
+    // Ctrl and a key, on a pin that has the keys. False if that does nothing.
+    bool pressOnPin(SnipNumber snip, std::uint8_t key, bool isShift);
     [[nodiscard]] const Pins& pins() const noexcept { return pins_; }
     [[nodiscard]] const ui::PreviewWindow& preview() const noexcept { return preview_; }
 
 private:
+    struct Known;
+
+    // ---- the menu of a snip or a GIF
+    [[nodiscard]] SnipFacts factsOf(SnipNumber snip, bool isOnPin) const;
+    [[nodiscard]] Folder folderToSave(bool isOnPin) const;
+    // Whether Save would do something: it has no file, and isn't on its way to one.
+    [[nodiscard]] bool canSave(SnipNumber snip, const Known& known) const;
+    // The person's own folders, without the one where this is or is on its way to.
+    [[nodiscard]] std::vector<Folder> foldersFor(const Known& known) const;
+    void doFromMenu(SnipNumber snip, const SnipItem& item, const std::vector<Folder>& folders, bool isOnPin);
+    void saveAs(SnipNumber snip);
+    void move(SnipNumber snip, const Folder& folder);
+    // To another program, through one of Windows' own windows. `window` is where it was asked for, at this moment.
+    struct Gives {
+        SnipNumber snip;
+        StartOrder::Give::To to;
+        HWND window;
+        Time since;
+    };
+    void give(const Gives& wish);
+    void couldNotGive(StartOrder::Give::To to);
+    // A pin says nothing itself. What becomes of its snip is told on a card, over the one that is there.
+    void showCardOf(SnipNumber snip);
+    // The keys go back to whoever had them, unless the person has gone on elsewhere.
+    [[nodiscard]] std::optional<std::size_t> showMenu(POINT at, const std::vector<MenuLine>& lines) const;
+
     // For one snip, from its card: out of the person's list, or in Windows' own window if that is empty.
-    [[nodiscard]] std::optional<Folder> chooseForCard(Card::Button button, const std::wstring& without = {});
+    [[nodiscard]] std::optional<Folder> chooseForCard(Card::Button button, SnipNumber snip);
     void number(const Folder& folder);  // if it has none and one is free
     void playSound() const;  // unless that is switched off
 
@@ -209,6 +247,10 @@ private:
         // the version before, which it must not take for its own.
         bool isChangeHere = false;
         bool mustCopy = false;     // goes on the clipboard as soon as our own copy is there
+        // For each version that an editor has handed over without saving it, until it is here: whether it is for
+        // a pin and not for the clipboard.
+        std::deque<bool> forPins;
+        bool isNotKept = false;    // there is no room for that
         bool isDeleted = false;    // by the person, from its card
         // Only for a GIF
         files::Moment stopped;
@@ -221,8 +263,9 @@ private:
         std::optional<Change> change;
         bool hides = false;  // something is hidden in our unchanged copy
         bool isReleased = false;
-        // Only for a snip
-        bool isDrawn = false;  // a window for drawing reads our own copy
+        bool isOpened = false;  // a file of the person's, and nothing that was taken here
+        // Only for a snip, or one of those
+        bool isDrawn = false;  // its window reads our own copy
     };
     // An editor whose window is closed couldn't write the GIF.
     struct EditorTrouble {
@@ -266,11 +309,12 @@ private:
     [[nodiscard]] bool heard(const link::Message& message, HWND from);
     // Whether an editor of ours can have put it there. It is moved away, so nothing else may be named.
     [[nodiscard]] bool isFromEditor(const std::wstring& file, bool isSnip) const;
-    // Whether it can be saved there: nowhere, or a whole path to a file of the same kind.
-    [[nodiscard]] static bool isPlaceFor(const std::wstring& target, const std::wstring& file);
+    // Whether it can be saved there: nowhere, or a whole path to a file of the same kind. A snip can be any picture.
+    [[nodiscard]] static bool isPlaceFor(const std::wstring& target, const std::wstring& file, bool isSnip);
     void saveFromEditor(const link::Message& message, HWND from, std::function<void()> keepEdited);
     void showUnchanged(SnipNumber snip, Known& known);  // of a GIF, everywhere that it shows
-    void copyFromEditor(const link::Message& message, HWND from);
+    void copyFromEditor(const link::Message& message, HWND from);  // or to pin it
+    [[nodiscard]] static bool isNextForPin(Known& known);
     void ask(Known& known, HWND from);
     void answer(Known& known, link::Message message);
     void addTrouble(EditorTrouble trouble);
@@ -281,6 +325,11 @@ private:
     [[nodiscard]] SnipNumber numberFor(const link::Message& message);
     [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
     void draw(SnipNumber snip);
+    void takeNew(const NewSnips::Asks& asks);
+    void landNew(SnipNumber snip);
+    void open(const SavedFile& file, bool isGif, const NewSnips::Asks& asks);
+    void openKept(SnipNumber snip);
+    void noWindowFor(SnipNumber snip);
     [[nodiscard]] bool canEdit(SnipNumber snip) const;  // a GIF that is whole and can be read
     void edit(SnipNumber snip);
     void pin(SnipNumber snip);
@@ -320,12 +369,14 @@ private:
     void dropWhatWasHidden();
     void readSettingsAgain();
     void readLookAgain();
-    [[nodiscard]] std::optional<Folder> pickFolder();
+    // `snip` is the one that it is for, if there is one. What we have of it stays as long as the window is open.
+    [[nodiscard]] std::optional<Folder> pickFolder(SnipNumber snip = 0);
 
     Places places_;
     Doors doors_;
     bool isClosed_ = false;
     bool isPicking_ = false;
+    SnipNumber picksFor_ = 0;
     bool isSnipping_ = false;  // an area is being chosen
     Inbox inbox_;  // before everything that reports to it
 
@@ -343,9 +394,15 @@ private:
     SnipNumber shown_ = 0;   // the one that the card is about, or was before it was closed
     SnipNumber newest_ = 0;  // the last that was taken, changed or brought back, for the shortcut that pins it
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
-    std::optional<SnipNumber> toDraw_;            // as soon as its file is there
+    std::optional<SnipNumber> toDraw_;  // as soon as its file is there
+    std::set<SnipNumber> toOpen_;       // the same
+    NewSnips newSnips_{[this](HWND window, const link::Message& message) {
+        link::Link::letComeForward(window);
+        (void)link_->send(window, message);
+    }};
     std::optional<SnipNumber> toEdit_;  // the same, as soon as what an editor has saved is here
     std::optional<SnipNumber> toBringBack_;       // the same
+    std::optional<Gives> toGive_;  // the same
     // What the card says for once, instead of where the snip is.
     struct Said {
         SnipNumber snip;
@@ -362,13 +419,18 @@ private:
         saving_.gifTakesLong();
         refreshCard();
     }};
+    // Copies that other programs got have to go also while no snips are taken.
+    Alarm givenEnds_{[this] {
+        files_->dropOldGiven();
+        givenEnds_.set(std::chrono::hours(1));
+    }};
     Alarm looksAgain_{[this] { releaseUnneeded(); }};  // whether recordings that only a recent GIF needs may stay
 
     Alarm looksForFolders_{[this] { lookForFolders(); }};  // only set as long as snips wait for one
     bool isLookingForFolders_ = false;
 
     SmallPictures smallPictures_;
-    Worker reading_;  // what is written on a snip
+    Worker reading_;  // what is written on a snip, and files for other programs
     Worker looking_;  // for folders, since a network can take a minute to say that there is none
     ui::PreviewWindow preview_;
     std::unique_ptr<ShownGif> cardGif_;  // plays in the preview, as long as the card is about it

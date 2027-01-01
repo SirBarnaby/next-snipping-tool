@@ -48,7 +48,7 @@ One product, two lines of work:
 
 ### Windows with Windows' own controls
 
-The settings window and the GIF editor use `controls::ControlsWindow` (`src/controls/ControlsWindow.h`), each in a process of its own.
+The settings window, the GIF editor and the window for drawing use `controls::ControlsWindow` (`src/controls/ControlsWindow.h`), each in a process of its own.
 
 - Make one `Controls` first, then the window. Give it content with `setContent()`, then `show()` and `run()`. In CMake call `snip_use_controls(target)`, which adds the manifest that Windows insists on.
 - It follows light and dark, scaling, size, Tab going round, Alt+F4 and menus that close when the window moves. `onClosing()` can keep it open to ask a question first. Dialogs need `root().XamlRoot()`.
@@ -75,14 +75,18 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 
 - Everything happens on the main thread. What other threads report comes through `Inbox`, in order.
 - Whatever opens something, such as a folder picker or another process, is a door that is handed in. So tests go through whole journeys without anything appearing.
+- `files::SnipFiles` keeps our own copy of a snip as a PNG, whatever its file in the person's folder is. The ending of that file says its format, and `app::packAs()` makes the bytes. Whoever calls `choosePlace()` with `Offers::AllFormats` has to be able to write all of them.
 - Each version of a snip or GIF says what it is: as it was taken, a new one to save, or one only for the clipboard. The last kind never changes where the snip is saved or waits to be.
-- `ui/PreviewLayout` has the card twice: at rest and open. The window goes from one to the other when the pointer comes and goes. While that fades, everything lies where it does in the open one, so a button works before it is all there. `hold()` keeps it open for a menu, and Narrator always hears of everything. It is placed where the open one has room, so it only grows upward.
+- `ui/PreviewLayout` has the card twice: at rest and open. The window goes from one to the other when the pointer comes and goes. While that fades, everything lies where it does in the open one, so a button works before it is all there. `hold()` keeps it open for a menu, and Narrator always hears of everything. Windows says nothing when a finger or a pen goes, and leaves the pointer where they were, so the card then looks for itself (`win/PointerOn.h`). It is placed where the open one has room, so it only grows upward.
+- `core/SnipMenu` is the one menu of a snip or a GIF, for its card, for "..." on the card and for its pin. Words, order and keys come from there, and `App::doFromMenu()` does what was chosen. The windows for drawing keep to the same order: Pause or Play; Copy, Copy text, Pin, Draw or Edit; Save, Save as, Move to another folder, Open folder; Share, Print, Open with; Delete; what is about the look; Settings; Close. What can't be done is left out, never gray. Keys stand beside a command only where they do that.
+- What a menu or a key of a pin does comes after the message to the pin is over, since the pin may go meanwhile.
 - `app/Sounds` plays the notification sound that is set in Windows. No sound file belongs in this repository.
 - `app/RecorderSide` is where the recorder and the app meet, each in its own words. The app hears `gifStopped()` at once and `gifFinished()` when the file is there. The card never says "Copied" before that, and a GIF that is late never replaces anything newer.
 - `capture::Screens` has the one capture of each screen. Whoever wants pictures takes it from there.
 - What the editor hands over comes through the link. A `saved` with a place but no stamp says that it had only a part of that file, so the new one never goes over it.
-- `app::run()` (`src/app/Program.h`) is what the process does, as the app, the settings window or the GIF editor. The editor goes in there, beside `runSettings()`. The app starts it through `Editors`, which notices one that ends by a fault: any exit code but 0 counts as one.
+- `app::run()` (`src/app/Program.h`) is what the process does, as the app, the settings window, the GIF editor and so on. The editor goes in there, beside `runSettings()`. The app starts it through `Editors`, which notices one that ends by a fault: any exit code but 0 counts as one.
 - A test runs the same code in processes of its own with a `Setup` that has other places.
+- Windows' own windows for sharing, printing and "Open with" come from a process of their own (`app/Giving.h`), since each of them needs the one that opened it for as long as it is there. When that process is over, `GivingLife` decides, which is tested without a screen. `givePicture()` starts it for whatever a window shows. It writes a copy for the other program (`files::giveCopy()`), which stays for a day and can't be changed. Never give away one of our own files. The other program could save over it. Each copy has a note in our folder that says how it was written. What doesn't fit its note is the person's own, and nothing of ours may delete it.
 
 ### The settings window
 
@@ -91,16 +95,33 @@ The settings window and the GIF editor use `controls::ControlsWindow` (`src/cont
 - The recorder can keep the usual GIF page or hand in its own through the door `gifPage`.
 - Every change is stored at once with `SettingsStore`, and everyone hears of it from the registry.
 
+### Marks, and the two editors
+
+A snip and a GIF are drawn on with the same marks (`src/marks`): pens, lines, shapes, words, numbers, blur and dimming. `src/editing` is what the GIF editor and the window for drawing on a snip share: tools, keys, settings and places without a window, and in `src/editing/window` the rows, the boxes and the picture with its marks. A new tool or setting goes there, and each editor says in its own tables whether it has it.
+
+- `marks::MarkHand` is what the pointer and the keys do with marks. `marks::MarkLayer` shows what is held, written or chosen, and the picture has everything else.
+- Another picture over it is a mark too (`marks::Photo`). `marks::Tool::Photo` is only the name of that kind, since nobody draws one: `editing::addedPicture` makes it, and each window has a door for choosing the file.
+- `editing::PictureRoom` is the picture in its place: zoom, moving it, tools, cropping. What the picture is made of is up to its two heirs, `recorder::PictureView` and `draw::SheetView`.
+
 ### Drawing on a snip
 
-`draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. The pens, the highlighter and the ruler are Windows' own (`InkCanvas` and `InkToolbar`), the rest of the tools is ours.
+`draw::DrawWindow` (`src/draw/DrawWindow.h`) is a process of its own, started with the snip's own copy. It has two faces and one drawing below them, so changing between them loses nothing.
 
-- Everything on a snip is a mark, the same as on a GIF (`src/marks`), or a blur. Their order in `Sheet::pieces` is what lies over what. A blur hides what lies under it.
-- A line is Windows' own only while it is drawn. `marks::markOf` makes a mark of it and `marks::strokeOf` a stroke again, `SheetPainter` paints it into the picture, and the `InkCanvas` lets go of it a moment later. So nothing of it may be read from the `InkCanvas`.
-- `marks::MarkHand` is what the pointer and the keys do with marks, `marks::MarkLayer` shows what is held, written or chosen. The picture has everything else.
-- Two canvases hear the pointer: `Making` on the picture and `Beside` all around it, since marks reach out of it. With a pen of Windows neither does.
+- `EasyFace` is like the app for snips that comes with Windows, with Windows' own `InkToolbar`. `ProFace` has all tools in rows at the top, from the same tables as the GIF editor. What both need is in `DrawWindow`, and what only one shows is in its `Face`. `Settings::proDrawing` says which comes first.
+- Easy mode is measured, not made up: sizes, colors, keys and motion are those of Windows' own window at 100%, taken in December 2026 from Windows 10 22H2. Change none of them for taste. What differs on purpose: a question before changes are lost, a crop that can be undone, Save without asking for the file each time, "Pro mode" in the menu, and our own words where Windows' would break the rules for text.
+- In Easy mode one unit of the sheet is one pixel of the snip, and a `ScrollViewer` zooms. The `InkCanvas` is larger than the snip, so a line can begin beside it. Its places count from `paperCorner()`.
+- Windows' font for that window belongs to its app. Use what Segoe MDL2 Assets has, or draw it.
+- What the window can't do itself is a door in `DrawWindow::Setup`: choosing a file, Open with, printing, sharing. A door that is left out turns its buttons off.
+- New and Open file end in another window, which is a process of its own as well. `draw::NewSnip` asks the app for it and waits, `app::NewSnips` knows who waits for what, and only `App::landNew()` decides where a new snip goes. The old window ends once the next one is up, so nothing is lost if there is none.
+- A file that was opened stays the person's: `Known::isOpened` keeps it off the card and out of the recent snips, and our copy of it goes with its window.
+- `DrawModel` is what a person does, `Drawing` knows every step and undoes it, `Sheet` is the snip as it is now: marks, crop, border and turns. `DrawLife` decides about saving, copying, pinning and closing. All of it is tested without a window.
+- The order in `Sheet::marks` is what lies over what. A blur hides what lies under it.
+- A line is Windows' own only while it is drawn (`InkPaper`). `marks::markOf` makes a mark of it and `marks::strokeOf` a stroke again, `SheetPainter` paints it into the picture, and the `InkCanvas` lets go of it a moment later. So nothing of it may be read from the `InkCanvas`.
+- In Pro mode the `InkCanvas` is only there with a pen or the highlighter in hand. It keeps the pointer to itself, so the ruler's straight lines and the other tools do without it.
 - Ctrl+C always copies the whole snip, also while a mark is chosen. People draw an arrow and press Ctrl+C.
-- `Drawing` knows every step and undoes it, `DrawLife` decides about saving, copying and closing. Both are tested without a window.
+- The eraser takes a blur only in Pro mode and only with a press. In Easy mode nobody could make another one.
+- In Easy mode the clipboard follows each change (`DrawLife::renewCopy`). First it asks the app whether this snip is still there, and only then is anything drawn. The file is written on a thread of its own, and only the newest one is handed over.
+- `draw/Menus` makes the menus of both modes, in the order of `core/SnipMenu`. Only the "..." of Easy keeps the order of Windows' own.
 - What was drawn goes to the app in the same messages as an edited GIF, with `isSnip` set and the moment it was taken as its number.
 - Without a file of its own, Save asks with Windows' own window, and Save as always does. The answer is the message's `target`, and the app writes exactly there. Whatever the snip was saved as before stays.
 - `core/CropFrame` is the frame for cropping, for the GIF editor as well.

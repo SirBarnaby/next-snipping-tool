@@ -10,6 +10,7 @@
 #include "win/CrossPointer.h"
 #include "win/HiddenWindow.h"
 #include "win/OutOfPictures.h"
+#include "win/PointerOn.h"
 #include "win/Rights.h"
 #include "win/SnipWindows.h"
 
@@ -36,12 +37,6 @@ constexpr UINT PressMessage = WM_APP;  // a button, by Narrator
 // lines follow the pointer with every redraw all the same.
 constexpr Time BetweenPanels = 8ms;
 
-// Windows makes presses of the mouse out of those with a finger or a pen, and marks them like this.
-bool isFromTouch(LPARAM extra) noexcept {
-    constexpr LPARAM Mark = 0xFF515700;
-    constexpr LPARAM Marked = 0xFFFFFF00;
-    return (extra & Marked) == Mark;
-}
 // A picture that doesn't come by then never will, as when the PC was locked in the middle of it.
 constexpr Time LongestWait = 3s;
 
@@ -284,6 +279,9 @@ void SnipView::loop() {
         if (opensAt_ && time >= *opensAt_) {
             opensAt_.reset();
             start(opensFor_);
+            if (!open_) {
+                doors_.open(false);  // somebody may be waiting for the snip
+            }
         }
         if (goneAt_ && time >= *goneAt_) {
             takeOff();
@@ -363,8 +361,11 @@ void SnipView::openLater(std::chrono::milliseconds wait) {
 
 void SnipView::close() {
     add([this] {
-        opensAt_.reset();
+        const bool wasToOpen = std::exchange(opensAt_, std::nullopt).has_value();
         hide();
+        if (wasToOpen) {
+            doors_.open(false);
+        }
     });
 }
 

@@ -55,11 +55,6 @@ DWORD writeUnfinished(const std::wstring& path, std::span<const std::byte> bytes
     return error;
 }
 
-std::wstring unfinishedName(const std::wstring& path) {
-    // The number keeps two of our own processes apart.
-    return path + L"." + std::to_wstring(GetCurrentProcessId()) + UnfinishedEnding;
-}
-
 }  // namespace
 
 Moment Moment::now() noexcept {
@@ -134,6 +129,18 @@ DWORD moveFile(const std::wstring& from, const std::wstring& to, DWORD how) {
     return patiently([&]() -> DWORD { return MoveFileExW(from.c_str(), to.c_str(), how) ? ERROR_SUCCESS : GetLastError(); });
 }
 
+DWORD replaceFile(const std::wstring& path, const std::wstring& with) {
+    // Down to the disk before it takes the place of something that is whole.
+    if (const Handle file(CreateFileW(with.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+        file && file.get() != INVALID_HANDLE_VALUE) {
+        FlushFileBuffers(file.get());
+    }
+    return patiently([&]() -> DWORD {
+        const BOOL worked = ReplaceFileW(path.c_str(), with.c_str(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr);
+        return worked ? ERROR_SUCCESS : GetLastError();
+    });
+}
+
 std::vector<std::wstring> filesIn(const std::wstring& folder, const std::wstring& pattern) {
     std::vector<std::wstring> names;
     WIN32_FIND_DATAW found{};
@@ -197,18 +204,7 @@ Written writeOver(const std::wstring& path, std::span<const std::byte> bytes, st
     const std::wstring unfinished = unfinishedName(path);
     DWORD error = writeUnfinished(unfinished, bytes, fileTime, write);
     if (error == ERROR_SUCCESS) {
-        // Down to the disk before it takes the place of something that is whole.
-        const Handle file(CreateFileW(unfinished.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
-        if (file && file.get() != INVALID_HANDLE_VALUE) {
-            FlushFileBuffers(file.get());
-        }
-    }
-    if (error == ERROR_SUCCESS) {
-        // Keeps what else belongs to the file, such as who may read it.
-        error = patiently([&]() -> DWORD {
-            const BOOL worked = ReplaceFileW(path.c_str(), unfinished.c_str(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr);
-            return worked ? ERROR_SUCCESS : GetLastError();
-        });
+        error = replaceFile(path, unfinished);
         if (error == ERROR_SUCCESS) {
             setTime(path, fileTime);
             return {.error = ERROR_SUCCESS, .path = path};
@@ -216,6 +212,11 @@ Written writeOver(const std::wstring& path, std::span<const std::byte> bytes, st
         DeleteFileW(unfinished.c_str());
     }
     return {.error = error, .path = {}};
+}
+
+std::wstring unfinishedName(const std::wstring& path) {
+    // The number keeps two of our own processes apart.
+    return path + L"." + std::to_wstring(GetCurrentProcessId()) + UnfinishedEnding;
 }
 
 void removeUnfinished(const std::wstring& path) {

@@ -8,12 +8,25 @@ namespace snip {
 // lets the mouse through.
 [[nodiscard]] inline bool isInFrontAt(HWND window, POINT at) noexcept { return WindowFromPoint(at) == window; }
 
-// The same for where the mouse is. After a finger or a pen it isn't anywhere: Windows leaves the pointer where they
-// were and shows it no more.
-[[nodiscard]] inline bool isPointerOn(HWND window) noexcept {
-    CURSORINFO pointer{};
-    pointer.cbSize = sizeof pointer;
-    return GetCursorInfo(&pointer) && (pointer.flags & CURSOR_SUPPRESSED) == 0 && isInFrontAt(window, pointer.ptScreenPos);
+// Windows makes presses of the mouse out of those with a finger or a pen, and marks them like this. What it says by
+// itself, because a window has moved under the pointer, has no mark.
+[[nodiscard]] inline bool isFromTouch(LPARAM extra) noexcept {
+    constexpr LPARAM Mark = 0xFF515700;
+    constexpr LPARAM Marked = 0xFFFFFF00;
+    return (extra & Marked) == Mark;
+}
+
+struct PointerPlace {
+    POINT at{};
+    // It is only where a finger or a pen was last. Windows shows it no more, and tells no window that they have gone.
+    bool isLeftBehind = false;
+};
+
+[[nodiscard]] inline PointerPlace findPointer() noexcept {
+    CURSORINFO info{};
+    info.cbSize = sizeof info;
+    GetCursorInfo(&info);
+    return {.at = info.ptScreenPos, .isLeftBehind = (info.flags & CURSOR_SUPPRESSED) != 0};
 }
 
 }  // namespace snip

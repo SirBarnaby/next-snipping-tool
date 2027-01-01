@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <numeric>
 #include <set>
@@ -296,12 +297,27 @@ void changesTheTone() {
     const Rgb strong = toned({.saturation = 60}).of(0x5060A0);
     CHECK((strong & 0xFF) > 0xA0 && strong >> 16 < 0x50);
     CHECK(toned({.saturation = 60}).of(0x777777) == 0x777777);
+    // A third of a turn makes red green and green blue, as bright as they were. The other way round goes back
+    const auto brightness = [](Rgb color) { return ((color >> 16) * 77 + (color >> 8 & 0xFF) * 150 + (color & 0xFF) * 29) / 256; };
+    const Tone third = toned({.hue = 120});
+    for (const Rgb color : {0xA06060U, 0x60A060U, 0x6060A0U, 0x8899AAU}) {
+        const Rgb turned = third.of(color);
+        CHECK(brightness(turned) + 2 > brightness(color) && brightness(turned) < brightness(color) + 2);
+        const Rgb back = toned({.hue = -120}).of(turned);
+        for (const int shift : {0, 8, 16}) {
+            CHECK(std::abs(static_cast<int>(back >> shift & 0xFF) - static_cast<int>(color >> shift & 0xFF)) < 3);
+        }
+    }
+    const Rgb green = third.of(0xA06060);
+    CHECK((green >> 8 & 0xFF) > (green >> 16) && (green >> 8 & 0xFF) > (green & 0xFF));
+    CHECK(third.of(0x777777) == 0x777777 && toned({.hue = 180}).of(0xFFFFFF) == 0xFFFFFF);
+    CHECK(isGray(toned({.mode = ColorMode::Grayscale, .hue = 90}).of(0x3366CC)));
 }
 
 // Only what is new is made anew, and it must not be changed twice.
 void changesTheToneOfEveryFrameOnce() {
     for (const std::uint32_t percent : {100U, 50U}) {
-        Clip clip = skies({.brightness = 20, .contrast = 30, .saturation = -40});
+        Clip clip = skies({.brightness = 20, .contrast = 30, .saturation = -40, .hue = 25});
         clip.view.scaleTo(percent);
         FrameRenderer renderer(clip);
         for (const auto& frame : clip.frames) {

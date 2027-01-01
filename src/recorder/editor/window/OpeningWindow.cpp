@@ -1,11 +1,11 @@
 #include "recorder/editor/window/OpeningWindow.h"
 
+#include "editing/window/SettingBoxes.h"
 #include "recorder/KnownFailure.h"
 #include "recorder/RecordingFiles.h"
 #include "recorder/editor/EditorWords.h"
 #include "recorder/editor/Places.h"
 #include "recorder/editor/window/FrameStrip.h"
-#include "recorder/editor/window/SettingBoxes.h"
 #include "text/Text.h"
 #include "win/Com.h"
 
@@ -55,7 +55,7 @@ OpeningWindow::OpeningWindow(const controls::ControlsWindow::Options& options, s
     constexpr double RowsAbove = 62;
     constexpr double RowsBelow = 56;
     const int textPercent = window_->look().textPercent;
-    part<xaml::Controls::Grid>(content_, L"Picture").Margin({Tools, RowsAbove, SettingBoxes::panelWidthFor(textPercent), RowsBelow + FrameStrip::heightFor(textPercent)});
+    part<xaml::Controls::Grid>(content_, L"Picture").Margin({Tools, RowsAbove, editing::SettingBoxes::panelWidthFor(textPercent), RowsBelow + FrameStrip::heightFor(textPercent)});
     window_->setContent(content_);
     window_->onEvent(changed_.get(), [this] { showFirst(); });
     window_->onClosing([this] { return !wantedAgain_.isSinceThisMessage(); });
@@ -146,7 +146,7 @@ void OpeningWindow::place() {
     if (!bitmap_ || room.ActualWidth() <= 0 || !room.XamlRoot()) {
         return;
     }
-    const View all{.crop = {.right = static_cast<std::uint32_t>(bitmap_.PixelWidth()), .bottom = static_cast<std::uint32_t>(bitmap_.PixelHeight())}};
+    const editing::Framing all{.crop = {.right = static_cast<std::uint32_t>(bitmap_.PixelWidth()), .bottom = static_cast<std::uint32_t>(bitmap_.PixelHeight())}};
     const Box box = PicturePlace(all, room.ActualWidth(), room.ActualHeight(), 1 / room.XamlRoot().RasterizationScale()).box();
     controls::place(part<xaml::Controls::Image>(content_, L"First"), box.left, box.top, box.width, box.height);
 }

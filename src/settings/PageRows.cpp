@@ -24,7 +24,8 @@ constexpr PageRow General[] = {
     {Kind::Heading, Text::SnipsGroup},
     {Kind::Switch, Text::PointerInSnips, &Settings::pointerInSnips},
     {Kind::Heading, Text::DrawingGroup},
-    {Kind::Switch, Text::DrawTools, &Settings::drawTools},
+    {Kind::TwoChoices, Text::EasyDrawing, &Settings::proDrawing, {}, Text::ProDrawing},
+    {Kind::Help, Text::DrawingHelp},
     {Kind::Heading, Text::TrayGroup},
     {Kind::Switch, Text::ShowTrayIcon, &Settings::trayIcon},
 };
@@ -58,6 +59,7 @@ constexpr PageRow Preview[] = {
     {Kind::Switch, Text::Pin, &Settings::previewPin},
     {Kind::Switch, Text::Draw, &Settings::previewDraw},
     {Kind::Switch, Text::Move, &Settings::previewMove},
+    {Kind::Switch, Text::SeeMore, &Settings::previewMore},
 };
 constexpr PageRow Pins[] = {
     {Kind::Help, Text::PinsHelp},

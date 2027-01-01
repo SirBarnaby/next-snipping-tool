@@ -104,6 +104,25 @@ void makesOnlyWhatIsNew() {
     }
 }
 
+// What isn't there leaves no color behind, and nothing gets brighter than its alpha allows.
+void keepsAlpha() {
+    Image from(40, 10);
+    for (std::uint32_t y = 0; y < 10; ++y) {
+        std::ranges::fill(from.row(y).first(20 * Image::BytesPerPixel), std::byte{0xFF});
+    }
+    for (const std::uint32_t width : {13U, 40U, 97U}) {
+        Resizer resizer({40, 10}, {width, 10});
+        resizer.keepAlpha();
+        Image to(width, 10);
+        resizer.resize(from, to, 0, 10);
+        const auto row = to.row(5);
+        for (std::size_t i = 0; i < row.size(); i += Image::BytesPerPixel) {
+            CHECK(row[i] <= row[i + 3] && row[i] == row[i + 1] && row[i] == row[i + 2]);
+        }
+        CHECK(row[3] == std::byte{0xFF} && row.back() == std::byte{0});
+    }
+}
+
 void refusesNoSize() {
     CHECK(throws<std::invalid_argument>([] { Resizer({10, 10}, {10, 0}); }));
     CHECK(throws<std::invalid_argument>([] { Resizer({0, 10}, {10, 10}); }));
@@ -119,6 +138,7 @@ int main() {
     enlarges();
     keepsPixelsWhole();
     makesOnlyWhatIsNew();
+    keepsAlpha();
     refusesNoSize();
     return checkResult();
 }

@@ -28,6 +28,7 @@ struct ColorChoice {
     static constexpr std::uint32_t MostColors = 256;
     static constexpr std::uint32_t MostIgnored = 32;
     static constexpr std::int32_t MostTone = 100;
+    static constexpr std::int32_t MostHue = 180;
 
     ColorMode mode = ColorMode::EachFrame;
     std::uint32_t most = MostColors;  // in one table. Fixed and Monochrome have their own number
@@ -39,6 +40,7 @@ struct ColorChoice {
     std::int32_t brightness = 0;
     std::int32_t contrast = 0;
     std::int32_t saturation = 0;
+    std::int32_t hue = 0;  // how far all colors are turned, in degrees of the color wheel
 
     [[nodiscard]] bool isGray() const noexcept { return mode == ColorMode::Grayscale || mode == ColorMode::Monochrome; }
     // The person can't say how many there are.
@@ -53,14 +55,15 @@ struct ColorChoice {
         return {.mode = isGray() ? ColorMode::Grayscale : ColorMode::EachFrame,
                 .brightness = brightness,
                 .contrast = contrast,
-                .saturation = isGray() ? 0 : saturation};
+                .saturation = isGray() ? 0 : saturation,
+                .hue = isGray() ? 0 : hue};
     }
 
     [[nodiscard]] bool isPossible() const noexcept {
         const auto isTone = [](std::int32_t tone) { return tone >= -MostTone && tone <= MostTone; };
         return static_cast<std::uint8_t>(mode) < ColorModes && static_cast<std::uint8_t>(dithering) < Ditherings &&
                most >= FewestColors && most <= MostColors && amount <= 100 && ignored <= MostIgnored &&
-               isTone(brightness) && isTone(contrast) && isTone(saturation);
+               isTone(brightness) && isTone(contrast) && isTone(saturation) && hue >= -MostHue && hue <= MostHue;
     }
 
     friend bool operator==(const ColorChoice&, const ColorChoice&) = default;
