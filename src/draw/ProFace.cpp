@@ -2,6 +2,7 @@
 
 #include "controls/ArrowKeys.h"
 #include "draw/DrawWindow.h"
+#include "draw/Menus.h"
 #include "draw/ProMarkup.h"
 #include "draw/StoredTools.h"
 #include "editing/window/Dense.h"
@@ -164,45 +165,19 @@ void ProFace::settle() {
 
 void ProFace::openMenu(winrt::Windows::Foundation::Point at) {
     using enum Command;
-    menu_ = editing::newMenu(window_.window().isUnseen());
-    if (window_.model().hand().chosen().empty()) {
-        add(Copy);
-        add(SaveAs);
-        addLine();
-        add(Rotate);
-    } else {
-        add(Duplicate);
-        add(Delete);
-        addLine();
-        add(ToFront);
-        add(ToBack);
-        addLine();
-        if (window_.isOn(UseLook)) {
-            add(UseLook);
-        }
-    }
-    add(ChooseAll);
+    const auto act = [this](Command command) { run(command); };
+    const bool isAboutMarks = !window_.model().hand().chosen().empty();
+    menu_ = isAboutMarks ? menuOf(window_, {{Duplicate, Delete}, {ToFront, ToBack}, {UseLook, ChooseAll}}, act)
+                         : snipMenu(window_, {Rotate, ChooseAll}, act);
     menu_.ShowAt(content_, at);
 }
 
 void ProFace::openMore() {
-    menu_ = editing::newMenu(window_.window().isUnseen());
+    using enum Command;
+    menu_ = menuOf(window_, {{New, OpenFile}, {Share, Print, OpenWith}, {Settings}, {EasyMode}}, [this](Command command) { run(command); });
     menu_.Placement(xaml::Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedRight);
-    for (const Command command : {Command::New, Command::OpenFile, Command::OpenWith, Command::Print, Command::Share, Command::Settings}) {
-        add(command);
-    }
-    addLine();
-    add(Command::EasyMode);
     menu_.ShowAt(part<xaml::FrameworkElement>(content_, L"More"));
 }
-
-void ProFace::add(Command command) {
-    editing::CommandLook look = window_.model().look(command);
-    look.isOn = window_.isOn(command);
-    editing::addCommand(menu_.Items(), look, keyWords(command), iconOf(command), [this, command] { run(command); });
-}
-
-void ProFace::addLine() const { menu_.Items().Append(xaml::Controls::MenuFlyoutSeparator()); }
 
 // ---- Keys ----
 

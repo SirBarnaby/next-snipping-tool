@@ -53,6 +53,7 @@ public:
     // Also one in the menu, which only comes into the window with it.
     [[nodiscard]] controls::xaml::Controls::AppBarButton button(std::wstring_view name) const;
     [[nodiscard]] double percent() const;
+    [[nodiscard]] const controls::xaml::Controls::MenuFlyout& menu() const noexcept { return menu_; }  // open now, or the last one that was
     // The corner of the paper from which its places count, in the sheet.
     [[nodiscard]] Point paperCorner() const noexcept { return paperCorner_; }
 
@@ -72,6 +73,7 @@ private:
     [[nodiscard]] bool pressToZoom(winrt::Windows::System::VirtualKey key);
     void takeStrokes(const Strokes& strokes);
     void rub(Point at, bool isPress);
+    void openMenu(InkPaper::Point at);
 
     void showPicture();
     void showSheet();
@@ -106,6 +108,7 @@ private:
     double border_ = 0;   // around that
     Point paperCorner_;
     bool wasCropping_ = false;
+    controls::xaml::Controls::MenuFlyout menu_{nullptr};
 
     double best_ = 1;         // zoom factor at which all of it is in view
     bool isFitted_ = true;    // until the person zooms, and again once it is as small as it gets

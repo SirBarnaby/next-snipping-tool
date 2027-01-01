@@ -226,6 +226,7 @@ if(MSVC)
     src/draw/EasyMarkup.cpp
     src/draw/EasyPens.cpp
     src/draw/InkPaper.cpp
+    src/draw/Menus.cpp
     src/draw/ProFace.cpp
     src/draw/ProMarkup.cpp
     src/draw/ProOptions.cpp

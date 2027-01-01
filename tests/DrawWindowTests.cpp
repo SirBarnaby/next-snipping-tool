@@ -356,6 +356,26 @@ void opensAFile() {
     easy.window.run();  // and ends at once
 }
 
+// The same as on the card and on the pin.
+void hasTheMenuOfASnip() {
+    Easy easy;
+    const auto isOpen = [&] { return easy.face().menu() && easy.face().menu().IsOpen(); };
+    CHECK(easy.afterKey(VK_APPS, {}, isOpen));
+    std::wstring words;
+    for (const auto& each : easy.face().menu().Items()) {
+        const auto item = each.try_as<xaml::Controls::MenuFlyoutItem>();
+        words += item ? std::wstring(item.Text()) + L"." : L"|";
+    }
+    CHECK(words == L"Copy.Pin.|Save as.|Share.Print.Open with.|Settings.");  // there is nothing to save yet
+    press(itemOf(easy.face().menu(), L"Pin"));
+    CHECK(easy.until([&] { return easy.sent.size() == 1; }) && easy.sent[0].what == What::PinSnip);
+    easy.face().menu().Hide();
+
+    press(easy.part<xaml::Controls::Button>(L"Crop"));
+    CHECK(easy.until([&] { return easy.model().tool() == Tool::Crop && !isOpen(); }));
+    CHECK(!easy.afterKey(VK_APPS, {}, isOpen));
+}
+
 // As in Windows' own window, the clipboard has the snip as it is after a crop.
 void copiesWhatIsLeftAfterACrop() {
     Easy easy;
@@ -496,6 +516,7 @@ const TestsByName Tests{
     {"hasACommandForEveryButton", hasACommandForEveryButton},
     {"takesAnotherSnip", takesAnotherSnip},
     {"opensAFile", opensAFile},
+    {"hasTheMenuOfASnip", hasTheMenuOfASnip},
     {"copiesWhatIsLeftAfterACrop", copiesWhatIsLeftAfterACrop},
     {"saysThatItIsCopied", saysThatItIsCopied},
     {"remembersThePen", remembersThePen},
