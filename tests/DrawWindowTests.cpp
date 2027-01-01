@@ -121,13 +121,13 @@ void hasEverythingWhereWindowsHasIt() {
 }
 
 void zooms() {
-    Easy small;
-    CHECK(small.until([&] { return isAt(small.face().percent(), 100); }));
-    CHECK(small.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(small.face().percent(), 200); }));
-    CHECK(small.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(small.face().percent(), 300); }));
-    small.window.face().zoomTo({.percent = 800, .middle = {.x = 100, .y = 50}});
-    CHECK(small.until([&] { return isAt(small.face().percent(), 400); }) && small.window.face().zoom().percent == 400);
-    CHECK(small.afterKey('0', {VK_CONTROL}, [&] { return isAt(small.face().percent(), 100); }));
+    Easy little;
+    CHECK(little.until([&] { return isAt(little.face().percent(), 100); }));
+    CHECK(little.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(little.face().percent(), 200); }));
+    CHECK(little.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(little.face().percent(), 300); }));
+    little.window.face().zoomTo({.percent = 800, .middle = {.x = 100, .y = 50}});
+    CHECK(little.until([&] { return isAt(little.face().percent(), 400); }) && little.window.face().zoom().percent == 400);
+    CHECK(little.afterKey('0', {VK_CONTROL}, [&] { return isAt(little.face().percent(), 100); }));
 
     // As much as has room, with 24 free on each side.
     Easy large(plain(4000, 1000));
