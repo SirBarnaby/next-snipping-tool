@@ -613,6 +613,23 @@ jobs:
           '"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -pv -lines -p %1 -c "~*kn 60; q"' | Set-Content -Encoding ascii stacks.cmd
           build\probes\Release\SeriesJourney.exe snips build\Release\Snipping.exe
           exit $LASTEXITCODE
+      # The steps of SnipJourney that come before the whole of SeriesJourney: after A finger on the card|A pin
+      - name: A series after some steps of a snip
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'after ') }}
+        timeout-minutes: 50
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          $env:_NT_SYMBOL_PATH = "$PWD\build\Release;srv*$PWD\symbols*https://msdl.microsoft.com/download/symbols"
+          '"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -pv -lines -p %1 -c "~*kn 60; q"' | Set-Content -Encoding ascii stacks.cmd
+          $env:SNIP_ONLY = $env:PART.Substring(6)
+          build\probes\Release\SnipJourney.exe snips build\Release\Snipping.exe
+          foreach ($i in 1..3) {
+            $env:SNIP_ONLY = if ($i -eq 1) { 'Leaving a series|Setup comes while a folder is being chosen' } else { 'Setup comes while a folder is being chosen' }
+            build\probes\Release\SeriesJourney.exe "snips\series$i" build\Release\Snipping.exe
+            Get-Process Snipping -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+          exit 0
       - name: Draw the window for drawing
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'draw' }}
         timeout-minutes: 12
