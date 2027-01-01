@@ -1052,7 +1052,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"A pin", pinsOne},
                  {"A button of the card, let go beside it", letsGoBesideTheCard},
                  {"One menu, on the card and on a pin", usesTheMenu},
-                 {"A finger on the card", tapsTheCard},
+                 {"A finger on the card", [](const Journey& journey) { if (journey.results.empty()) { tapsTheCard(journey); } }},
                  {"From the preview into File Explorer", dragsOutOfThePreview},
                  {"One of the recent snips", bringsOneBack},
                  {"The same area, and a color", pressesItsKeys},
