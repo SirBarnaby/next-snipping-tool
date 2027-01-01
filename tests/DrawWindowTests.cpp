@@ -437,10 +437,17 @@ void placesItsRulers() {
         return which.IsVisible() && isAt(place.m31 + right + static_cast<double>(corner.x), 100) && isAt(place.m32 + down + static_cast<double>(corner.y), 50);
     };
     control.IsChecked(true);
-    CHECK(easy.until([&] { return isInTheMiddle(control.Ruler(), control.Ruler().Length() / 2, 0); }));
+    // Windows makes them a moment after the button.
+    CHECK(easy.until([&] {
+        const auto ruler = control.Ruler();
+        return ruler && isInTheMiddle(ruler, ruler.Length() / 2, 0);
+    }));
     control.SelectedStencil(xaml::Controls::InkToolbarStencilKind::Protractor);
-    const double radius = control.Protractor().Radius();
-    CHECK(easy.until([&] { return isInTheMiddle(control.Protractor(), radius, radius); }) && !control.Ruler().IsVisible());
+    CHECK(easy.until([&] {
+        const auto protractor = control.Protractor();
+        return protractor && isInTheMiddle(protractor, protractor.Radius(), protractor.Radius());
+    }));
+    CHECK(control.Ruler() && !control.Ruler().IsVisible());
 }
 
 // The icon turns into a check mark, and back.
