@@ -1,6 +1,6 @@
 # State on 31 December 2026
 
-"The Next Snipping Tool" is out, and this is version 1.3.0. `.\Build.ps1` builds it and runs 105 tests. One of them, for the clipboard, only runs while the PC is unlocked.
+"The Next Snipping Tool" is out, and this is version 1.3.0. `.\Build.ps1` builds it and runs 112 tests. One of them, for the clipboard, only runs while the PC is unlocked.
 
 ## There
 
@@ -35,6 +35,19 @@ New in 1.3.0:
 After 1.3.0:
 
 - After a tap with a finger or a pen the card goes when its time is over. It stayed until something else was touched, and so did a card that came up where the finger had been. Its buttons stay until then, for another tap.
+- A snip can be saved as JPG and as GIF too, and stays that when it is moved, drawn on and saved again, or waits for its folder. Our own copy is a PNG in every case. What is see-through around a freeform snip is white in a JPG and stays see-through in a GIF.
+- "Save as" over a file of the person's that failed, as on a full disk, no longer makes the next "Move to another folder" delete that file.
+- Share, Print and Open with were tried on Windows 10 (19045) with a window and with a pin: each comes to the front and above the pin, "Print Pictures" goes below it again once something else is used, and a page was printed into a file.
+- The window for drawing on a snip has two modes. Easy is the app for snips that comes with Windows over again: the same see-through top, places, pens, menus, zoom and corners for cropping, two rows when it is narrow, and the size and place it was left with. Pro has every tool of the GIF editor in rows at the top, with the exact place and size of each mark, a border, turning and a menu for the right button. Changing between them keeps what is drawn and can be undone.
+- Whoever had arrow, box, text and blur begins in Pro after the update, and anyone new in Easy. The choice is in the window and in Settings, General.
+- A snip can be pinned from that window as it looks there.
+- New takes the next snip from that window, at once or after 3 or 10 seconds, and Open file shows a picture from the PC. Either opens where the window before stood, and Esc brings that one back. A photo that was taken with the camera upright is upright. A GIF that moves opens in the GIF editor.
+- Another picture, such as a logo, can be put over a GIF, and over a snip in Pro mode. It is a mark like the others: moved, resized, turned with the snip, and as see-through as somebody wants.
+- In Easy the clipboard gets the snip by itself after each line, Undo, Redo and crop, as in Windows' own window, but only while this snip is still on it. In Pro it takes Copy or Save. Closing asks in both as long as nothing was saved or copied by hand.
+- The right button opens the menu of the snip in both modes too. In Pro it is about a mark while one is chosen.
+- A snip has one menu, on its card and on its pin, with the same commands in the same order and the keys beside them: Save, Save as, Move, Share, Print, Open with and the rest. A pin had no way to save. "..." on the card opens it too, and has a switch under Preview. A pin hears Ctrl+S, Ctrl+Shift+S, Ctrl+P and Ctrl+0 besides Ctrl+C.
+- After a menu of the card the keys are back where they were. They went to a window of ours that nobody sees. Windows' own windows for files come above pins now.
+- If a snip is saved over the file of another one, deleting that other one no longer deletes the file.
 - Whoever installs the app gets hints, each once and only when it helps. After setup a card names the keys for a snip, in place of the settings window. The first snip's card says that there is more to it, and a line below the first pin what the mouse does with it. After three snips in a row the toolbar offers a folder for them, also to those who had the app before and never chose one. None of it takes a click or holds up a snip. "Show hints" under General turns them off, and Like Windows has none.
 - F1 while an area is chosen shows the names of the buttons and what the other keys do, and hides them again.
 

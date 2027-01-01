@@ -73,6 +73,19 @@ Image multipliedByAlpha(Image picture) {
     return picture;
 }
 
+Image onWhite(Image picture) {
+    constexpr unsigned White = 255;
+    const auto pixels = picture.pixels();
+    for (std::size_t i = 0; i < pixels.size(); i += Image::BytesPerPixel) {
+        const auto alpha = std::to_integer<unsigned>(pixels[i + 3]);
+        for (std::size_t color = i; alpha != 255 && color < i + 3; ++color) {
+            pixels[color] = static_cast<std::byte>((std::to_integer<unsigned>(pixels[color]) * alpha + White * (255 - alpha) + 127) / 255);
+        }
+        pixels[i + 3] = std::byte{255};
+    }
+    return picture;
+}
+
 Image withEdge(Image picture, std::uint8_t gray) {
     if (picture.empty() || !picture.isOpaque()) {
         return picture;

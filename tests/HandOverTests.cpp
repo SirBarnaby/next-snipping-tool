@@ -82,10 +82,10 @@ Handed handOver() {
              .pointer = i == 3 ? PointerPlace{} : PointerPlace{.shape = pointer, .left = i * 9 - 10, .top = 40},
              .delay = Hundredths{2 + i}});
     }
-    clip.view = {.crop = {.left = 3, .top = 5, .right = 95, .bottom = 66},
-                 .isSharp = true,
-                 .colors = {.mode = snip::recorder::ColorMode::Grayscale, .most = 40, .dithering = snip::recorder::Dithering::Pattern,
-                            .amount = 30, .ignored = 3, .brightness = -7, .contrast = 8, .saturation = 9}};
+    clip.view.crop = {.left = 3, .top = 5, .right = 95, .bottom = 66};
+    clip.view.isSharp = true;
+    clip.view.colors = {.mode = snip::recorder::ColorMode::Grayscale, .most = 40, .dithering = snip::recorder::Dithering::Pattern,
+                        .amount = 30, .ignored = 3, .brightness = -7, .contrast = 8, .saturation = 9, .hue = -170};
     clip.view.resize({.width = 70, .height = 80});
     clip.playsBackAndForth = true;
     clip.repeats = 3;
@@ -142,12 +142,13 @@ void freezeIn(HandedBack& editor, snip::recorder::Mask::Point from, snip::record
 void addMarks(Clip& clip) {
     namespace marks = snip::marks;
     const std::vector<marks::InkSpot> spots{{.x = 1.5f, .y = 2, .pressure = 0.25f, .tiltX = 3, .tiltY = 4, .time = 5}, {.x = 30, .y = 31}};
-    const std::variant<marks::Ink, marks::Shape, marks::Words, marks::Step> kinds[] = {
+    const std::variant<marks::Ink, marks::Shape, marks::Words, marks::Step, marks::Photo> kinds[] = {
         marks::Ink{.spots = std::make_shared<const std::vector<marks::InkSpot>>(spots),
                    .pen = {.kind = marks::Pen::Kind::Highlighter, .isSquare = true, .width = 7, .height = 8, .tilt = {.across1 = 2}, .pencilOpacity = 0.5f},
                    .shift = {.byX = 9}},
         marks::Shape{.kind = marks::Shape::Kind::Arrow, .from = {-3, 5}, .to = {40, 50}},
-        marks::Words{.at = {20, 20}, .text = L"Click h\u00E4r", .room = 60, .taken = {.width = 40, .height = 12}}, marks::Step{.at = {60, 30}, .number = 12}};
+        marks::Words{.at = {20, 20}, .text = L"Click h\u00E4r", .room = 60, .taken = {.width = 40, .height = 12}}, marks::Step{.at = {60, 30}, .number = 12},
+        marks::Photo{.picture = std::make_shared<const snip::Image>(snip::test::plain(7, 5, 0xABCDEF)), .place = {-4, 6, 24, 16}, .turns = 3}};
     marks::MarkId id = 0;
     for (const auto& what : kinds) {
         ++id;
@@ -213,7 +214,10 @@ void editingGoesOnWhereItWasLeft() {
     CHECK((got.frameBytes == std::vector<std::uint64_t>{4000, 100, 200, 0}));
     CHECK(sameFrames(got.clip, handed.recording.clip) && sameFrames(*got.edited, left) && left.frames.size() == 4);
     CHECK(got.edited->view == left.view && !got.edited->playsBackAndForth && !got.edited->hides && &got.latest() == &*got.edited);
-    CHECK(got.edited->marks.size() == 4 && std::ranges::equal(std::span(got.edited->marks).subspan(1), std::span(left.marks).subspan(1)));
+    CHECK(got.edited->marks.size() == 5 && std::ranges::equal(std::span(got.edited->marks).subspan(1, 3), std::span(left.marks).subspan(1, 3)));
+    const auto photoOf = [](const Clip& clip) { return std::get<snip::marks::Photo>(clip.marks[4].mark.what); };
+    CHECK(photoOf(*got.edited).place == photoOf(left).place && photoOf(*got.edited).turns == 3);
+    CHECK(photoOf(*got.edited).picture->width() == 7 && std::ranges::equal(photoOf(*got.edited).picture->pixels(), photoOf(left).picture->pixels()));
     const auto inkOf = [](const Clip& clip) { return std::get<snip::marks::Ink>(clip.marks[0].mark.what); };
     CHECK(inkOf(*got.edited).pen == inkOf(left).pen && inkOf(*got.edited).shift == inkOf(left).shift && inkOf(*got.edited).spots->size() == 2);
     CHECK(inkOf(*got.edited).spots->front().time == 5 && inkOf(*got.edited).spots->front().pressure == 0.25f);

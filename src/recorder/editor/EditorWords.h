@@ -1,7 +1,7 @@
 #pragma once
 
+#include "editing/Settings.h"
 #include "recorder/Clip.h"
-#include "recorder/Color.h"
 #include "recorder/Hundredths.h"
 #include "recorder/editor/EditorLife.h"
 #include "recorder/editor/EditorTools.h"
@@ -10,17 +10,21 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string>
-#include <string_view>
 
 // What the editor's window says, where words and numbers come together.
 namespace snip::recorder::editor {
 
-// Such as 0.05, always with two places.
-[[nodiscard]] std::wstring secondsWords(Hundredths time, wchar_t decimalPoint);
-// What somebody has typed, with a point or a comma. Nothing if it is no time.
-[[nodiscard]] std::optional<Hundredths> readSeconds(std::wstring_view words) noexcept;
+using editing::colorWords;
+using editing::readColor;
+using editing::readSeconds;
+using editing::readValue;
+using editing::secondsWords;
+using editing::SettingWords;
+using editing::stepFrom;
+using editing::usualValues;
+using editing::valueWords;
+using editing::wordsOf;
 
 // A frame, counted from 0. The first one is shown, the second is for Narrator.
 [[nodiscard]] std::wstring framePosition(std::size_t frame, std::size_t count);
@@ -42,29 +46,9 @@ struct GifWords {
 // How large it was as it was recorded, if that is something else.
 [[nodiscard]] std::wstring recordedSizeWords(std::uint64_t bytes, std::uint64_t recorded, wchar_t decimalPoint);
 
-// ---- Settings ----
-
-struct SettingWords {
-    Text label;  // beside it. What it belongs to stands above
-    Text name;   // for Narrator and the tooltip, which have to do without that
-};
-[[nodiscard]] SettingWords wordsOf(Setting setting) noexcept;
-// What stands in its box.
-[[nodiscard]] std::wstring valueWords(Setting setting, std::int32_t value, wchar_t decimalPoint);
-// What somebody has typed there, with or without its unit. Nothing if it is no number.
-[[nodiscard]] std::optional<std::int32_t> readValue(Setting setting, std::wstring_view words) noexcept;
-// What its list offers. Nothing if it has none.
-[[nodiscard]] std::span<const std::int32_t> usualValues(Setting setting) noexcept;
-// How far the arrow keys go from a value, up or down.
-[[nodiscard]] std::int32_t stepFrom(Setting setting, std::int32_t value, bool isUp) noexcept;
-
-// Such as #0078D7, and the way back.
-[[nodiscard]] std::wstring colorWords(Rgb color);
-[[nodiscard]] std::optional<Rgb> readColor(std::wstring_view words) noexcept;
-
 struct ProblemWords {
     std::wstring what;
-    std::wstring why;  // or what to do
+    std::wstring why;  // or what to do. Empty if the first says it all
 };
 // `place` is where the GIF is, or empty.
 [[nodiscard]] ProblemWords problemWords(const EditorLife::Problem& problem, const std::wstring& place);

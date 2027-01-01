@@ -16,7 +16,10 @@ namespace snip::recorder {
             std::rethrow_exception(failure);
         }
     } catch (const std::system_error& error) {
-        if (error.code() == std::errc::no_space_on_device) {
+        constexpr int SharingViolation = 32;  // as Windows calls it. To the standard it is one more refusal
+        if (error.code() == std::error_code(SharingViolation, std::system_category())) {
+            known = SaveFailure::FileInUse;
+        } else if (error.code() == std::errc::no_space_on_device) {
             known = SaveFailure::DiskFull;
         } else if (error.code() == std::errc::permission_denied) {
             known = SaveFailure::NoPermission;

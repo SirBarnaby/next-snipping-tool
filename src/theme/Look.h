@@ -256,6 +256,7 @@ inline constexpr wchar_t Save = 0xE74E;
 inline constexpr wchar_t Copy = 0xE8C8;
 inline constexpr wchar_t Draw = 0xE70F;
 inline constexpr wchar_t Move = 0xE8DE;
+inline constexpr wchar_t More = 0xE712;
 inline constexpr wchar_t Clipboard = 0xE77F;
 inline constexpr wchar_t Panel = 0xF272;
 inline constexpr wchar_t Delay = 0xE916;

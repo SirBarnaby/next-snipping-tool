@@ -19,8 +19,7 @@ using winrt::Windows::UI::Input::Inking::InkStroke;
 using winrt::Windows::UI::Input::Inking::InkStrokeBuilder;
 using winrt::Windows::UI::Input::Inking::PenTipShape;
 
-InkStroke strokeOf(const Ink& ink) {
-    const Pen& pen = ink.pen;
+InkDrawingAttributes attributesOf(const Pen& pen) {
     const bool isPencil = pen.kind == Pen::Kind::Pencil;
     InkDrawingAttributes look = isPencil ? InkDrawingAttributes::CreateForPencil() : InkDrawingAttributes();
     if (isPencil) {
@@ -33,15 +32,27 @@ InkStroke strokeOf(const Ink& ink) {
     look.FitToCurve(pen.isSmooth);
     look.IgnorePressure(pen.ignoresPressure);
     look.IgnoreTilt(pen.ignoresTilt);
+    return look;
+}
 
+InkStroke strokeOf(const Ink& ink) {
     const auto spots = winrt::single_threaded_vector<InkPoint>();
     for (const InkSpot& spot : *ink.spots) {
         spots.Append(InkPoint({spot.x, spot.y}, spot.pressure, spot.tiltX, spot.tiltY, spot.time));
     }
     InkStrokeBuilder builder;
-    builder.SetDefaultDrawingAttributes(look);
+    builder.SetDefaultDrawingAttributes(attributesOf(ink.pen));
     const Shift& to = ink.shift;
     return builder.CreateStrokeFromInkPoints(spots, {to.acrossX, to.acrossY, to.downX, to.downY, to.byX, to.byY});
+}
+
+std::vector<InkSpot> spotsOf(const InkStroke& stroke) {
+    std::vector<InkSpot> spots;
+    for (const InkPoint& point : stroke.GetInkPoints()) {
+        const auto at = point.Position();
+        spots.push_back({.x = at.X, .y = at.Y, .pressure = point.Pressure(), .tiltX = point.TiltX(), .tiltY = point.TiltY(), .time = point.Timestamp()});
+    }
+    return spots;
 }
 
 Mark markOf(const InkStroke& stroke) {
@@ -62,16 +73,11 @@ Mark markOf(const InkStroke& stroke) {
         pen.tilt = {.across1 = tip.m11, .across2 = tip.m12, .down1 = tip.m21, .down2 = tip.m22};
     }
 
-    std::vector<InkSpot> spots;
-    for (const InkPoint& point : stroke.GetInkPoints()) {
-        const auto at = point.Position();
-        spots.push_back({.x = at.X, .y = at.Y, .pressure = point.Pressure(), .tiltX = point.TiltX(), .tiltY = point.TiltY(), .time = point.Timestamp()});
-    }
     const auto to = stroke.PointTransform();
     const auto color = look.Color();
     return {.style = {.color = static_cast<std::uint32_t>(color.R) << 16 | static_cast<std::uint32_t>(color.G) << 8 | color.B,
                       .width = std::max(1, static_cast<int>(std::lround(std::max(size.Width, size.Height))))},
-            .what = inkOf(std::move(spots), pen, {.acrossX = to.m11, .acrossY = to.m12, .downX = to.m21, .downY = to.m22, .byX = to.m31, .byY = to.m32})};
+            .what = inkOf(spotsOf(stroke), pen, {.acrossX = to.m11, .acrossY = to.m12, .downX = to.m21, .downY = to.m22, .byX = to.m31, .byY = to.m32})};
 }
 
 }  // namespace snip::marks

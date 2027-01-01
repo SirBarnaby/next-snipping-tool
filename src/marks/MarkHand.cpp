@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 #include <memory>
+#include <random>
 #include <utility>
 
 namespace snip::marks {
@@ -26,16 +27,10 @@ std::optional<Shape::Kind> shapeOf(Tool tool) noexcept {
         case Tool::Arrow: return Shape::Kind::Arrow;
         case Tool::Box: return Shape::Kind::Box;
         case Tool::Ellipse: return Shape::Kind::Ellipse;
+        case Tool::Blur: return Shape::Kind::Blur;
+        case Tool::Dim: return Shape::Kind::Dim;
         default: return std::nullopt;
     }
-}
-
-Pen penOf(Tool tool, int width) noexcept {
-    const auto wide = static_cast<float>(width);
-    if (tool == Tool::Highlighter) {
-        return {.kind = Pen::Kind::Highlighter, .isSquare = true, .width = std::max(1.0f, wide / 3), .height = wide, .ignoresPressure = true};
-    }
-    return {.width = wide, .height = wide};
 }
 
 // Without the empty lines and spaces that nobody sees.
@@ -74,9 +69,22 @@ Tool toolOf(const Mark& mark) noexcept {
             case Shape::Kind::Arrow: return Tool::Arrow;
             case Shape::Kind::Box: return Tool::Box;
             case Shape::Kind::Ellipse: return Tool::Ellipse;
+            case Shape::Kind::Blur: return Tool::Blur;
+            case Shape::Kind::Dim: return Tool::Dim;
         }
     }
+    if (std::holds_alternative<Photo>(mark.what)) {
+        return Tool::Photo;
+    }
     return std::holds_alternative<Words>(mark.what) ? Tool::Words : Tool::Step;
+}
+
+Pen penOf(Tool tool, int width) noexcept {
+    const auto wide = static_cast<float>(width);
+    if (tool == Tool::Highlighter) {
+        return {.kind = Pen::Kind::Highlighter, .isSquare = true, .width = std::max(1.0f, wide / 3), .height = wide, .ignoresPressure = true};
+    }
+    return {.width = wide, .height = wide};
 }
 
 Mark restyled(Mark mark, const Style& style) {
@@ -94,6 +102,8 @@ MarkHand::MarkHand(Doors doors) : doors_(std::move(doors)) {
     setStyle(Tool::Words, {.color = Red, .width = 24});
     setStyle(Tool::Highlighter, {.color = Yellow, .width = 24});
     setStyle(Tool::Step, {.color = Red, .width = 20});
+    setStyle(Tool::Blur, {});
+    setStyle(Tool::Dim, {.opacity = 50});
 }
 
 void MarkHand::use(Tool tool) {
@@ -113,9 +123,9 @@ bool MarkHand::isChosen(MarkId id) const noexcept { return std::ranges::find(cho
 
 const Mark* MarkHand::inFront(const Marks& marks, double x, double y, double reach, bool onlyWords) const {
     const auto found = std::find_if(marks.rbegin(), marks.rend(), [&](const Mark& each) {
-        return (!onlyWords || std::holds_alternative<Words>(each.what)) && isNear(each, x, y, reach);
+        return (!onlyWords || std::holds_alternative<Words>(each.what)) && isNear(each, x, y, reach) && !(doors_.isHidden && doors_.isHidden(each.id, x, y));
     });
-    return found == marks.rend() || (doors_.isHidden && doors_.isHidden(found->id, x, y)) ? nullptr : &*found;
+    return found == marks.rend() ? nullptr : &*found;
 }
 
 // A handle of the one that is chosen, or a place where any of the chosen ones is painted.
@@ -183,7 +193,12 @@ void MarkHand::begin(const InkSpot& at) {
         spots_ = {at};
         held_ = {{.style = look, .what = inkOf(spots_, penOf(tool_, look.width))}};
     } else if (const auto kind = shapeOf(tool_)) {
-        held_ = {{.style = look, .what = Shape{.kind = *kind, .from = pointOf(at), .to = pointOf(at)}}};
+        std::random_device chance;
+        held_ = {{.style = look,
+                  .what = Shape{.kind = *kind,
+                                .from = pointOf(at),
+                                .to = pointOf(at),
+                                .chance = tool_ == Tool::Blur ? static_cast<std::uint64_t>(chance()) << 32 | chance() : 0}}};
     } else if (tool_ == Tool::Step) {
         held_ = {{.style = look, .what = Step{.at = pointOf(at), .number = nextNumber(doors_.marks())}}};
     }

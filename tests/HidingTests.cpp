@@ -122,7 +122,9 @@ void showsTheSamePlaceInAllFrames() {
     const auto stayed = clip.hide(std::span(&all, 1), 5, Secret, {.chance = Chance});
     CHECK((stayed == std::vector<std::size_t>{0, 2, 4, 5}));
     const snip::Rect place = asRect(Secret);
-    const Image expected = snip::blurred(shownIn(Clip{.store = before.store, .frames = before.frames, .view = {.crop = before.view.crop, .showsPointer = false}}, 5),
+    Clip bare{.store = before.store, .frames = before.frames, .view = before.view};
+    bare.view.showsPointer = false;
+    const Image expected = snip::blurred(shownIn(bare, 5),
                                          {.area = place, .chance = Chance}, std::span(&place, 1));
     for (std::size_t i = 0; i < clip.frames.size(); ++i) {
         const Image now = shownIn(clip, i);

@@ -26,7 +26,7 @@ void Pins::add(SnipNumber snip, Kind kind, std::shared_ptr<const Image> picture,
                                       });
                                   },
                               .menuWanted = [this, snip](POINT at) { doors_.openMenu(snip, at); },
-                              .copyWanted = [this, snip] { doors_.copy(snip); },
+                              .keyWithCtrl = [this, snip](std::uint8_t key, bool isShift) { return doors_.press(snip, key, isShift); },
                               .clicked = [this, snip] { playOrPause(snip); },
                               .used =
                                   [this] {

@@ -27,8 +27,8 @@ RecordingPipeline::RecordingPipeline(std::shared_ptr<PictureStore> store, bool s
                                      RecordingEvents events,
                                      const std::function<void()>& prepareWriting, const std::function<void()>& prepareKeeping)
     : sink_(sink), threads_(threads), events_(std::move(events)) {
-    clip_.view = {.crop = {.right = store->width(), .bottom = store->height()},
-                  .showsPointer = showsPointer};
+    clip_.view.crop = {.right = store->width(), .bottom = store->height()};
+    clip_.view.showsPointer = showsPointer;
     clip_.store = std::move(store);
     threads_.leaveRoom(true);
     keeper_ = std::jthread([this, prepareKeeping](const std::stop_token& stop) {

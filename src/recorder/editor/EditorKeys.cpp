@@ -1,24 +1,14 @@
 #include "recorder/editor/EditorKeys.h"
 
 #include "core/Keys.h"
-#include "text/Text.h"
-
-#include <algorithm>
-#include <iterator>
 
 namespace snip::recorder::editor {
 namespace {
 
-constexpr int Backspace = 0x08;  // Windows' own number, as the others in core/Keys.h
+using editing::Backspace;
+using editing::Keys;
 
-template <typename What>
-struct Keys {
-    What what;
-    KeyPress press;
-};
-
-// The first one of a command is the one that is told, and of a key the one that it means. For marks see
-// EditorModel::meant().
+// For marks see EditorModel::meant().
 constexpr Keys<Command> Commands[] = {
     {Command::Undo, {.key = 'Z', .ctrl = true}},
     {Command::Redo, {.key = 'Y', .ctrl = true}},
@@ -48,58 +38,15 @@ constexpr Keys<Command> Commands[] = {
     {Command::Save, {.key = 'S', .ctrl = true}},
 };
 
-// The same letters as in other programs for pictures, where they have such a tool.
-constexpr Keys<Tool> Tools[] = {
-    {Tool::Select, {.key = 'V'}}, {Tool::Hand, {.key = 'H'}},   {Tool::Zoom, {.key = 'Z'}}, {Tool::PickColor, {.key = 'I'}},
-    {Tool::Crop, {.key = 'C'}},   {Tool::Freeze, {.key = 'F'}}, {Tool::Blur, {.key = 'B'}}, {Tool::Fill, {.key = 'G'}},
-    {Tool::Words, {.key = 'T'}},  {Tool::Pen, {.key = 'P'}},    {Tool::Highlighter, {.key = 'M'}}, {Tool::Line, {.key = 'L'}},
-    {Tool::Arrow, {.key = 'A'}},  {Tool::Box, {.key = 'R'}},    {Tool::Ellipse, {.key = 'O'}},     {Tool::Step, {.key = 'N'}},
-};
-
-template <typename What, std::size_t Count>
-std::optional<What> find(const Keys<What> (&all)[Count], const KeyPress& press) noexcept {
-    const auto found = std::ranges::find(all, press, &Keys<What>::press);
-    return found == std::end(all) ? std::nullopt : std::optional(found->what);
-}
-
-std::wstring nameOf(int key) {
-    switch (key) {
-        case Backspace: return std::wstring(text(Text::BackspaceKey));
-        case key::Enter: return std::wstring(text(Text::EnterKey));
-        case key::Escape: return std::wstring(text(Text::EscKey));
-        case key::Space: return std::wstring(text(Text::SpaceKey));
-        case key::End: return std::wstring(text(Text::EndKey));
-        case key::Home: return std::wstring(text(Text::HomeKey));
-        case key::Left: return std::wstring(text(Text::LeftKey));
-        case key::Right: return std::wstring(text(Text::RightKey));
-        case key::Delete: return std::wstring(text(Text::DeleteKey));
-        default: return {static_cast<wchar_t>(key)};
-    }
-}
-
-template <typename What, std::size_t Count>
-std::wstring wordsFor(const Keys<What> (&all)[Count], What what) {
-    const auto found = std::ranges::find(all, what, &Keys<What>::what);
-    if (found == std::end(all)) {
-        return {};
-    }
-    const auto& [key, ctrl, shift] = found->press;
-    const std::wstring plain = shift ? text(Text::ShiftKey, {nameOf(key)}) : nameOf(key);
-    return ctrl ? text(Text::CtrlKey, {plain}) : plain;
-}
-
 }  // namespace
 
-std::optional<Command> commandOf(const KeyPress& press) noexcept { return find(Commands, press); }
+std::optional<Command> commandOf(const KeyPress& press) noexcept { return editing::find(Commands, press); }
 
-std::optional<Tool> toolOf(const KeyPress& press) noexcept { return find(Tools, press); }
-
-std::wstring keyWords(Command command) { return wordsFor(Commands, command); }
-
-std::wstring keyWords(Tool tool) { return wordsFor(Tools, tool); }
-
-std::wstring tipWords(const std::wstring& name, const std::wstring& keys) {
-    return keys.empty() ? name : text(Text::TooltipWithShortcut, {name, keys});
+std::optional<Tool> toolOf(const KeyPress& press) noexcept {
+    const std::optional<Tool> tool = editing::toolFor(press);
+    return tool == Tool::Dim || tool == Tool::Eraser || tool == Tool::Ruler ? std::nullopt : tool;  // there are none here
 }
+
+std::wstring keyWords(Command command) { return editing::wordsFor(Commands, command); }
 
 }  // namespace snip::recorder::editor

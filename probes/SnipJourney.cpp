@@ -22,6 +22,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace probe;
@@ -197,6 +198,76 @@ void letsGoBesideTheCard(const Journey& journey) {
     expect(waitUntil([&] { return height() == rest; }, 2000), "let go beside the card, they go");
     expect(seenWindow(L"SnippingPin") == nullptr && seenWindow(L"SnippingPreview") == card, "and nothing is pinned");
     expect(waitUntil([] { return seenWindow(L"SnippingPreview") == nullptr; }, 20000), "the card goes after its time");
+}
+
+// The same menu from the three dots on the card and from a click with the right button on its pin.
+void usesTheMenu(const Journey& journey) {
+    const auto keep = [&](const wchar_t* name) {
+        (void)snip::files::writeNew((journey.results / name).wstring(), snip::files::toPng(pictureOfTheScreen()));
+    };
+    // In Windows' own window, which comes above everything and has the keys. Then they are back where they were.
+    const auto saveAs = [&](const wchar_t* name, const char* what) {
+        const fs::path file = journey.elsewhere / name;
+        std::error_code error;
+        fs::remove(file, error);
+        HWND const before = GetForegroundWindow();
+        clickAt(middleOf(lineIn(journey, L"Save as").place));
+        HWND const window = journey.window(L"#32770", "Windows' own window for saving doesn't come");
+        sleepFor(1000);
+        const Rect place = placeOf(window);
+        const Point middle = middleOf(place);
+        expect(GetForegroundWindow() == window && GetAncestor(WindowFromPoint({middle.x, middle.y}), GA_ROOT) == window, "Save as opens it in front of everything");
+        write(file.wstring());
+        tap(VK_RETURN);
+        expect(waitUntil([&] { return fs::exists(file, error); }, 10000), what);
+        sleepFor(500);
+        const auto bytes = snip::files::readWhole(file.wstring());
+        fs::remove(file, error);  // others count what is in this folder
+        expect(waitUntil([&] { return GetForegroundWindow() == before; }, 2000), "and the keys are where they were");
+        return bytes ? std::to_integer<int>(bytes->front()) : 0;
+    };
+    journey.take({400, 350, 800, 600});
+    HWND const card = journey.window(L"SnippingPreview", "the preview doesn't come");
+    sleepFor(1000);
+    journey.click(card, L"See more");
+    (void)lineIn(journey, L"Share");
+    keep(L"the menu of the card.png");
+    expect(saveAs(L"From the card.jpg", "the snip is saved as a JPG") == 0xFF, "which it is");
+
+    tapWith({VK_LWIN, VK_LSHIFT}, 'D');
+    HWND const pin = journey.window(L"SnippingPin", "the pin doesn't come");
+    const auto openMenu = [&] {
+        glideTo(middleOf(placeOf(pin)));
+        sendMouse(MOUSEEVENTF_RIGHTDOWN);
+        sendMouse(MOUSEEVENTF_RIGHTUP);
+        (void)lineIn(journey, L"Share");
+    };
+    openMenu();
+    keep(L"the menu of the pin.png");
+    expect(saveAs(L"From the pin.gif", "and from its pin as a GIF") == 'G', "which it is too");
+    openMenu();
+    clickAt(middleOf(lineIn(journey, L"Print").place));
+    HWND printing = nullptr;
+    if (waitUntil([&] { return (printing = seenWindow(L"NativeHWNDHost")) != nullptr; }, 15000)) {
+        sleepFor(1500);
+        const Rect both = placeOf(printing).intersected(placeOf(pin));
+        const Point at = middleOf(both);
+        expect(!both.empty() && GetAncestor(WindowFromPoint({at.x, at.y}), GA_ROOT) == printing && GetForegroundWindow() == printing, "Print opens Windows' own window above the pin");
+        keep(L"printing a pin.png");
+        PostMessageW(printing, WM_CLOSE, 0, 0);
+        expect(waitUntil([&] { return !IsWindow(printing); }, 5000), "which closes");
+    } else {
+        say("        this Windows can't print pictures\n");
+        tap(VK_RETURN);  // the message that says so
+    }
+    for (int i = 0; i < 2; ++i) {
+        glideTo({middleOf(placeOf(pin)).x + 4 * i, middleOf(placeOf(pin)).y});
+    }
+    for (int i = 0; i < 2; ++i) {
+        sendMouse(MOUSEEVENTF_LEFTDOWN);
+        sendMouse(MOUSEEVENTF_LEFTUP);
+    }
+    expect(waitUntil([] { return seenWindow(L"SnippingPin") == nullptr; }, 3000), "the pin closes");
 }
 
 // Windows doesn't say when a finger goes, and leaves the pointer where it was.
@@ -415,8 +486,68 @@ void closeDrawing() {
     sleepFor(1000);
 }
 
+// What only Windows' own ink could get in the way of, with a pen in hand: the wheel, the right button, and Shift.
+void usesThePen(const Journey& journey, HWND window, const std::function<Point(int, int)>& on) {
+    const auto percent = [&] {
+        const auto button = journey.reader.find(window, UIA_ButtonControlTypeId, L"Zoom, ", false);
+        return button ? button->name : std::wstring{};
+    };
+    glideTo(on(300, 200));
+    key(VK_LCONTROL, true);
+    sendMouse(MOUSEEVENTF_WHEEL, {}, WHEEL_DELTA);
+    sleepFor(400);
+    key(VK_LCONTROL, false);
+    const std::wstring larger = percent();
+    tapWith({VK_LCONTROL}, '1');
+    sleepFor(400);
+    say("        the wheel makes it %ls, and Ctrl+1 %ls\n", larger.c_str(), percent().c_str());
+    expect(larger == L"Zoom, 200%" && percent() == L"Zoom, 100%", "Ctrl and the wheel zoom while a pen is in hand");
+
+    const auto isMenuOpen = [&](int longestMs) { return waitUntil([&] { return inAnyList(journey.reader, window, L"Rotate").has_value(); }, longestMs); };
+    sendMouse(MOUSEEVENTF_RIGHTDOWN);
+    sleepFor(60);
+    sendMouse(MOUSEEVENTF_RIGHTUP);
+    const bool opens = isMenuOpen(4000);
+    sleepFor(400);
+    tap(VK_ESCAPE);
+    sleepFor(600);
+    expect(opens && !isMenuOpen(0), "a right-click opens the menu once, and draws nothing");
+
+    key(VK_LSHIFT, true);
+    drag(on(60, 380), on(260, 372));
+    key(VK_LSHIFT, false);
+    sleepFor(500);
+    const Image screen = pictureOfTheScreen();
+    const Point from = on(80, 380);
+    const Point to = on(240, 380);
+    int straight = 0;
+    for (int x = from.x; x < to.x; ++x) {
+        const std::uint32_t color = pixelOf(screen, x, from.y);
+        straight += (color >> 16) > 0xC0 && (color >> 8 & 0xFF) < 0x50 ? 1 : 0;
+    }
+    expect(straight == to.x - from.x, "with Shift the line is straight");
+    tapWith({VK_LCONTROL}, 'Z');
+    sleepFor(300);
+}
+
+// Whoever wants fewer tools, or all of them, finds that in the window itself. What is drawn stays.
+void changesTheMode(const Journey& journey, HWND window) {
+    for (const auto& [mode, tool, kind] : {std::tuple{L"Easy mode", L"Ballpoint pen", UIA_CustomControlTypeId}, std::tuple{L"Pro mode", L"Arrow", UIA_ButtonControlTypeId}}) {
+        journey.changeMode(window, mode);
+        const bool isThere = journey.reader.find(window, kind, tool, false).has_value();
+        (void)snip::files::writeNew((journey.results / (std::wstring(L"drawing in ") + mode + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
+        say("        %ls\n", mode);
+        expect(isThere, "the menu changes the mode");
+    }
+}
+
 // An arrow, a box, words and a blur, with the mouse and the keyboard. Then what is there is changed, and erased.
 void drawsOnOne(const Journey& journey) {
+    const snip::SettingsStore store(L"Software\\Snipping");
+    const Settings easy = store.load();
+    Settings pro = easy;
+    pro.proDrawing = true;
+    store.save(pro, easy);
     const auto before = journey.filesIn(journey.saved).size();
     journey.take({300, 300, 900, 700});
     if (journey.waitForFiles(before + 1, journey.saved) != before + 1) {
@@ -431,11 +562,13 @@ void drawsOnOne(const Journey& journey) {
     if (!sheet) {
         throw Missing("the snip isn't in the window");
     }
-    const auto on = [&](int x, int y) { return Point{sheet->place.left + x * sheet->place.width() / 600, sheet->place.top + y * sheet->place.height() / 400}; };
+    // It stands in the middle of its place, as large as it is.
+    const Point middle = middleOf(sheet->place);
+    const auto on = [&](int x, int y) { return Point{middle.x - 300 + x, middle.y - 200 + y}; };
     const auto choose = [&](const wchar_t* tool) {
-        const auto button = journey.reader.find(window, UIA_CustomControlTypeId, tool, false);
+        const auto button = journey.reader.find(window, UIA_ButtonControlTypeId, tool);
         if (!button) {
-            for (const auto& each : journey.reader.all(window, UIA_CustomControlTypeId)) {
+            for (const auto& each : journey.reader.all(window, UIA_ButtonControlTypeId)) {
                 say("        there is \"%ls\"\n", each.name.c_str());
             }
             throw Missing("a tool is missing");
@@ -448,8 +581,8 @@ void drawsOnOne(const Journey& journey) {
         const auto found = journey.reader.find(window, UIA_ButtonControlTypeId, button);
         return found && found->isOn;
     };
-    for (const auto& [tool, words] : {std::pair{L"Ballpoint pen", "a line with the pen"}, std::pair{L"Arrow", "an arrow"}, std::pair{L"Blur", "a blur"}}) {
-        if (std::wstring_view(tool) != L"Ballpoint pen") {  // it is chosen from the start, and a second click opens its colors
+    for (const auto& [tool, words] : {std::pair{L"Pen", "a line with the pen"}, std::pair{L"Arrow", "an arrow"}, std::pair{L"Blur part of the picture", "a blur"}}) {
+        if (std::wstring_view(tool) != L"Pen") {  // it is chosen from the start
             choose(tool);
         }
         drag(on(60, 250), on(260, 340));
@@ -466,6 +599,8 @@ void drawsOnOne(const Journey& journey) {
         say("        %s: drawn %d, Ctrl+Z %d, Ctrl+Y %d\n", words, isDrawn, isBack, isAgain);
         expect(isDrawn && isBack && isAgain, "Ctrl+Z and Ctrl+Y right after it");
     }
+    choose(L"Pen");
+    usesThePen(journey, window, on);
     choose(L"Arrow");
     glideTo(on(40, 60));
     sleepFor(200);
@@ -473,13 +608,13 @@ void drawsOnOne(const Journey& journey) {
     drag(on(40, 60), on(200, 60));
     choose(L"Box");
     drag(on(260, 40), on(420, 120));
-    choose(L"Text");
+    choose(L"Add text");
     clickAt(on(60, 200));
     sleepFor(500);
     write(L"Look here");
     sleepFor(300);
     tap(VK_ESCAPE);
-    choose(L"Blur");
+    choose(L"Blur part of the picture");
     drag(on(320, 200), on(560, 330));
     sleepFor(700);
     (void)snip::files::writeNew((journey.results / L"drawing.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
@@ -541,6 +676,7 @@ void drawsOnOne(const Journey& journey) {
     sleepFor(300);
     const auto single = save();
     expect(single && redIn(*single, {50, 170, 230, 230}) == words, "Delete takes the copy, which is chosen");
+    changesTheMode(journey, window);
 
     choose(L"Eraser");
     clickAt(on(90, 200));  // the words
@@ -576,6 +712,75 @@ void drawsOnOne(const Journey& journey) {
     fs::remove(named, error);  // others count what is in this folder
     tapWith({VK_LMENU}, VK_F4);
     expect(waitUntil([&] { return !IsWindow(window) || !IsWindowVisible(window); }), "and it closes without a question");
+    store.save(easy, store.load());
+}
+
+// From one window for drawing into the next one: with a new snip, and with a file. Each stands where the one before
+// stood, as if it were the same.
+void goesOnInTheNextWindow(const Journey& journey) {
+    const auto before = journey.filesIn(journey.saved).size();
+    journey.take({300, 300, 900, 700});
+    if (journey.waitForFiles(before + 1, journey.saved) != before + 1) {
+        throw Missing("the snip to draw on isn't saved");
+    }
+    const fs::path file = journey.filesIn(journey.saved).back();
+    journey.click(journey.window(L"SnippingPreview", "the preview doesn't come"), L"Draw");
+    const WithoutPaper withoutPaper;
+    HWND const first = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
+    sleepFor(2000);
+    const Rect place = placeOf(first);
+    const auto isNext = [&](HWND old, const char* what) {
+        HWND next = nullptr;
+        const bool came = waitUntil([&] { return (next = seenWindow(L"SnippingControls")) != nullptr && next != old && !IsWindow(old); }, 20000);
+        expect(came, what);
+        sleepFor(1500);
+        const Rect there = next ? placeOf(next) : Rect{};
+        say("        it was at %d, %d with %d x %d, and the next one is at %d, %d with %d x %d\n", place.left, place.top, place.width(), place.height(), there.left,
+            there.top, there.width(), there.height());
+        expect(there == place, "right where the one before stood");
+        return next;
+    };
+
+    tapWith({VK_LCONTROL}, 'N');
+    (void)journey.window(L"SnippingView", "Ctrl+N doesn't dim the screen");
+    expect(!IsWindowVisible(first), "Ctrl+N dims the screen, and the window is out of the way");
+    sleepFor(500);
+    tap(VK_ESCAPE);
+    expect(waitUntil([&] { return IsWindowVisible(first) && GetForegroundWindow() == first; }), "Esc brings it back to the front");
+    sleepFor(500);
+    tapWith({VK_LCONTROL}, 'N');
+    (void)journey.window(L"SnippingView", "Ctrl+N doesn't dim the screen again");
+    drag({400, 320}, {700, 520}, 300);
+    HWND const second = isNext(first, "the new snip has a window, and the old one is gone");
+    expect(!seenWindow(L"SnippingPreview"), "and no card as well");
+    (void)snip::files::writeNew((journey.results / L"next window.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
+    expect(journey.waitForFiles(before + 2, journey.saved) == before + 2, "it goes into the folder like any other");
+
+    tapWith({VK_LCONTROL}, 'O');
+    (void)journey.window(L"#32770", "Windows' own window for opening doesn't come");
+    sleepFor(1000);
+    write(file.wstring());
+    tap(VK_RETURN);
+    HWND const third = isNext(second, "Ctrl+O opens a file in a window of its own");
+    const auto sheet = journey.reader.find(third, UIA_ImageControlTypeId, L"Snip");
+    expect(sheet && std::abs(sheet->place.width() * 400 - sheet->place.height() * 600) < 1200, "and it is that one");
+    tapWith({VK_LMENU}, VK_F4);
+    expect(waitUntil([&] { return !IsWindow(third); }), "which closes without a question");
+    sleepFor(500);
+    expect(journey.filesIn(journey.saved).size() == before + 2, "and leaves nothing new in the folder");
+}
+
+// Whatever happens, no window for drawing stays.
+Step drawing(const char* name, void (*step)(const Journey&)) {
+    return {name, [step](const Journey& journey) {
+                try {
+                    step(journey);
+                } catch (const Missing&) {
+                    closeDrawing();
+                    throw;
+                }
+                closeDrawing();
+            }};
 }
 
 // ---- What is ours and lies on the screen isn't in a snip, but a pin is, see pinsOne()
@@ -846,20 +1051,13 @@ int wmain(int argc, wchar_t** argv) {
                  {"What is there after Esc", letsGoAtOnce},
                  {"A pin", pinsOne},
                  {"A button of the card, let go beside it", letsGoBesideTheCard},
+                 {"One menu, on the card and on a pin", usesTheMenu},
                  {"A finger on the card", tapsTheCard},
                  {"From the preview into File Explorer", dragsOutOfThePreview},
                  {"One of the recent snips", bringsOneBack},
                  {"The same area, and a color", pressesItsKeys},
-                 {"Drawing",
-                  [](const Journey& journey) {
-                      try {
-                          drawsOnOne(journey);
-                      } catch (const Missing&) {
-                          closeDrawing();
-                          throw;
-                      }
-                      closeDrawing();
-                  }},
+                 drawing("Drawing", drawsOnOne),
+                 drawing("From one window for drawing into the next", goesOnInTheNextWindow),
                  {"What is written on a snip", readsOne},
                  {"The pointer", takesThePointer},
                  {"The card and the next snip", leavesOutTheCard},

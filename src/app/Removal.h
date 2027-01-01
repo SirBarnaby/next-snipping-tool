@@ -21,9 +21,12 @@ namespace snip::app {
 // Saves the snips that still wait for their folder and the GIFs that were still being finished, into
 // the usual folder if theirs is gone. Can be done any number of times.
 void saveTheRest(const Setup& setup);
+struct LeftBehind {
+    std::wstring folder;     // empty if nothing is
+    bool isUnsaved = false;  // snips and GIFs that couldn't be saved. Otherwise pictures that the person has put there
+};
 // Takes back all that the program has told Windows, and its settings and own files. Does nothing as
-// long as somebody still works on a drawing. Snips and GIFs that couldn't be saved stay where they
-// are, and it returns that folder. Otherwise it is empty.
-[[nodiscard]] std::wstring leaveNothingBehind(const Setup& setup, const std::function<bool(DWORD process)>& isOurs);
+// long as somebody still works on a drawing.
+[[nodiscard]] LeftBehind leaveNothingBehind(const Setup& setup, const std::function<bool(DWORD process)>& isOurs);
 
 }  // namespace snip::app

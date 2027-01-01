@@ -88,6 +88,9 @@ public:
     [[nodiscard]] std::optional<SaveJob> gifFound(SnipNumber gif, std::wstring note);
     [[nodiscard]] bool isFinishing(SnipNumber gif) const noexcept;
     [[nodiscard]] bool isWaiting(SnipNumber snip) const noexcept;  // for its folder
+    // Whether saveTo() would still do something.
+    [[nodiscard]] bool canSave(SnipNumber snip) const noexcept;
+    [[nodiscard]] bool isLast(SnipNumber snip) const noexcept { return !snips_.empty() && snips_.back().number == snip; }
     // Whether it has a card of its own, or will have one.
     [[nodiscard]] bool hasOwnCard(SnipNumber gif) const noexcept;
     // The snip or GIF whose own card is the one that shows.
@@ -97,7 +100,8 @@ public:
     // The person has brought an older one back from the list, and it is on the clipboard again. Its
     // card lies over all others, and nothing about it counts as part of a series. `isSaved` if it
     // is in a folder already.
-    void cameBack(SnipNumber snip, bool isSaved);
+    // `keepsOther` if the card that is there comes again after that.
+    void cameBack(SnipNumber snip, bool isSaved, bool keepsOther = false);
     // The one that the card speaks of, so that its picture and its buttons are about that one too.
     // Nothing without a card.
     [[nodiscard]] std::optional<SnipNumber> about() const noexcept;
@@ -122,6 +126,10 @@ public:
     // fails, and then it waits like any other.
     void saveAgain(SnipNumber snip, const Folder& folder);
     void moved(SnipNumber snip, const Folder& folder);
+    // It was saved, but has no file any more, and is to be saved once more.
+    void hasNoFile(SnipNumber snip) noexcept;
+    // The person has deleted it, so it waits for no folder either.
+    void deleted(SnipNumber snip) noexcept;
     // From the card that says saving failed. Only this sends waiting snips somewhere else.
     [[nodiscard]] std::vector<SaveJob> chooseForWaiting(const Folder& folder);
 

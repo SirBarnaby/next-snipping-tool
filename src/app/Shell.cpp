@@ -4,6 +4,7 @@
 #include "text/Text.h"
 #include "theme/Look.h"
 #include "win/Bitmap.h"
+#include "win/ClearWindow.h"
 #include "win/Com.h"
 #include "win/Registry.h"
 
@@ -15,10 +16,12 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
+#include <algorithm>
 #include <cstring>
 #include <iterator>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace snip::app {
 
@@ -75,27 +78,76 @@ std::optional<std::wstring> pickedIn(IFileDialog& dialog, FILEOPENDIALOGOPTIONS 
 
 }  // namespace
 
+DialogOwner::DialogOwner() : before_(GetForegroundWindow()) {
+    POINT at{};
+    GetCursorPos(&at);
+    MONITORINFO its{.cbSize = sizeof(MONITORINFO)};
+    GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &its);
+    window_ = makeClearWindow(L"SnippingOwner", std::wstring(text(Text::AppName)).c_str(), DefWindowProcW, nullptr,
+                              {its.rcWork.left, its.rcWork.top, its.rcWork.right, its.rcWork.bottom}, true);
+    ShowWindow(window_, SW_SHOWNOACTIVATE);
+    takeForeground(window_);
+}
+
+DialogOwner::~DialogOwner() {
+    const bool wasInFront = isInFront();  // or the person has gone on elsewhere
+    DestroyWindow(window_);
+    if (wasInFront && before_) {
+        SetForegroundWindow(before_);
+    }
+}
+
+bool isInFront() noexcept {
+    DWORD process = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &process);
+    return process == GetCurrentProcessId();
+}
+
 std::optional<std::wstring> pickFolder(HWND owner) {
     ComPtr<IFileOpenDialog> dialog;
     require(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileOpenDialog");
     return pickedIn(*dialog.Get(), FOS_PICKFOLDERS, owner);
 }
 
-std::optional<std::wstring> pickPlace(HWND owner, FileKind kind, const std::wstring& folder, const std::wstring& stem) {
+std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat> formats, const std::wstring& folder, const std::wstring& name,
+                                      bool alsoVideo) {
     ComPtr<IFileSaveDialog> dialog;
     require(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileSaveDialog");
-    const std::wstring words(text(kind == FileKind::Gif ? Text::GifPicture : Text::PngPicture));
-    const std::wstring ending = kind == FileKind::Gif ? L"gif" : L"png";
-    const std::wstring all = L"*." + ending;
-    const COMDLG_FILTERSPEC kinds[]{{words.c_str(), all.c_str()}};
-    require(dialog->SetFileTypes(1, kinds), "the kinds of files");
-    require(dialog->SetDefaultExtension(ending.c_str()), "the ending of the file");
-    require(dialog->SetFileName((stem + L"." + ending).c_str()), "the name of the file");
+    std::vector<COMDLG_FILTERSPEC> kinds;
+    for (const PictureFormat format : formats) {
+        switch (format) {  // text() is there for as long as the program
+            case PictureFormat::Jpg: kinds.push_back({text(Text::JpgPicture).data(), L"*.jpg;*.jpeg"}); break;
+            case PictureFormat::Gif: kinds.push_back({text(Text::GifPicture).data(), L"*.gif"}); break;
+            default: kinds.push_back({text(Text::PngPicture).data(), L"*.png"}); break;
+        }
+    }
+    if (alsoVideo) {
+        kinds.push_back({text(Text::Mp4Video).data(), L"*.mp4"});
+    }
+    const PictureFormat first = formatOf(name).value_or(formats.front());
+    const auto chosen = std::ranges::find(formats, first);
+    require(dialog->SetFileTypes(static_cast<UINT>(kinds.size()), kinds.data()), "the kinds of files");
+    require(dialog->SetFileTypeIndex(chosen == formats.end() ? 1 : static_cast<UINT>(chosen - formats.begin()) + 1), "the kind of the file");
+    // With one that is set, Windows changes the ending together with the kind.
+    require(dialog->SetDefaultExtension(usualEnding(first).c_str() + 1), "the ending of the file");
+    require(dialog->SetFileName(name.c_str()), "the name of the file");
     // Without that folder Windows begins where it did last time.
     if (ComPtr<IShellItem> place; SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&place)))) {
         require(dialog->SetFolder(place.Get()), "the folder to begin in");
     }
     return pickedIn(*dialog.Get(), FOS_OVERWRITEPROMPT | FOS_STRICTFILETYPES | FOS_NOREADONLYRETURN, owner);
+}
+
+std::optional<std::wstring> pickPicture(HWND owner, const std::wstring& folder) {
+    ComPtr<IFileOpenDialog> dialog;
+    require(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileOpenDialog");
+    // What can be saved again as it was
+    const COMDLG_FILTERSPEC kinds[] = {{text(Text::PicturesToOpen).data(), L"*.png;*.jpg;*.jpeg;*.gif"}};
+    require(dialog->SetFileTypes(static_cast<UINT>(std::size(kinds)), kinds), "the kinds of files");
+    if (ComPtr<IShellItem> place; SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&place)))) {
+        require(dialog->SetDefaultFolder(place.Get()), "the folder to begin in");
+    }
+    return pickedIn(*dialog.Get(), FOS_FILEMUSTEXIST, owner);
 }
 
 void takeForeground(HWND window) noexcept {

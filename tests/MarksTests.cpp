@@ -120,6 +120,25 @@ void isDragged() {
     CHECK(dragged(step, BottomRight, 18, 0).style.width == 40 && dragged(step, TopLeft, -18, 0).style.width == 40);
 }
 
+void holdsAnotherPicture() {
+    using enum Grip;
+    const Mark logo{.id = 5, .style = {.width = 30}, .what = Photo{.picture = std::make_shared<const Image>(200, 100), .place = {10, 20, 110, 70}}};
+    CHECK((frameOf(logo) == Rect{10, 20, 110, 70}) && touchedBy(logo) == frameOf(logo) && handlesOf(logo).size() == 8);
+    CHECK(isNear(logo, 60, 40, 4) && !isNear(logo, 120, 40, 4) && (frameOf(moved(logo, 5, -20)) == Rect{15, 0, 115, 50}));
+
+    // Its corners keep the proportions, its sides and Shift don't.
+    CHECK((frameOf(dragged(logo, BottomRight, 100, 50)) == Rect{10, 20, 210, 120}) && (frameOf(dragged(logo, TopLeft, -100, -50)) == Rect{-90, -30, 110, 70}));
+    CHECK((frameOf(dragged(logo, BottomRight, 100, 0)) == Rect{10, 20, 190, 110}));
+    CHECK((frameOf(dragged(logo, BottomRight, 100, 0, true)) == Rect{10, 20, 210, 70}) && (frameOf(dragged(logo, Right, 20, 90)) == Rect{10, 20, 130, 70}));
+    CHECK((frameOf(dragged(logo, TopRight, -900, 900)) == Rect{10, 69, 11, 70}) && (frameOf(dragged(logo, Left, 900, 0)) == Rect{109, 20, 110, 70}));
+    CHECK((frameOf(sized(logo, 50, 50)) == Rect{10, 20, 60, 45}) && (frameOf(sized(logo, 100, 100)) == Rect{10, 20, 210, 120}));
+    CHECK(std::get<Photo>(dragged(logo, BottomRight, -90, -45).what).picture == std::get<Photo>(logo.what).picture);  // so nothing is lost
+
+    const Mark aside = turned(logo, 200);
+    CHECK((frameOf(aside) == Rect{130, 10, 180, 110}) && std::get<Photo>(aside.what).turns == 1);
+    CHECK(turned(turned(turned(aside, 300), 200), 300) == logo);
+}
+
 Image filled(std::uint32_t width, std::uint32_t height, std::uint32_t color) {
     Image image(width, height);
     for (std::size_t i = 0; i < image.pixels().size(); i += Image::BytesPerPixel) {
@@ -220,6 +239,7 @@ int main() {
     isTakenWhereItIsPainted();
     hasHandles();
     isDragged();
+    holdsAnotherPicture();
     liesOverAPicture();
     highlights();
     showsOnWhatIsSeeThrough();

@@ -39,12 +39,13 @@ struct Settings {
     bool panelMinimal = false;   // only where the pointer is, in two lines without a box
 
     bool pointerInSnips = false;
-    bool hints = true;      // what the app says by itself to someone new, see core/Hints.h
-    bool drawTools = true;  // arrow, box, text and blur in the window for drawing
+    bool hints = true;        // what the app says by itself to someone new, see core/Hints.h
+    bool proDrawing = false;  // all tools for drawing on a snip, or a window like that of Windows' own tool
 
     bool previewPin = true;
     bool previewDraw = true;
     bool previewMove = true;
+    bool previewMore = true;
     bool sound = true;  // that of a notification, as after a snip with Windows' own tool
 
     // Shows anyway while a GIF is recorded or a snip waits to be saved.
@@ -75,6 +76,7 @@ struct SettingSwitch {
     SettingsPage page;
     bool isExtra = false;                 // Windows' own tool doesn't have it
     bool Settings::* onlyWith = nullptr;  // means nothing while this one is off
+    bool isEither = false;                // an extra that With extras has or not, and leaves as it is
 };
 [[nodiscard]] std::span<const SettingSwitch> settingSwitches() noexcept;
 
@@ -113,6 +115,9 @@ void resetPage(Settings& settings, SettingsPage page) noexcept;
 using ReadValue = std::function<std::optional<std::uint32_t>(const wchar_t* name)>;
 using WriteValue = std::function<void(const wchar_t* name, std::uint32_t value)>;
 [[nodiscard]] Settings loadSettings(const ReadValue& read);
+// Fills in what an earlier version stored under another name, or didn't have to store. `isNew` if none
+// was ever here.
+void bringUpToDate(bool isNew, const ReadValue& read, const WriteValue& write);
 // Writes only what differs from `before`.
 void saveSettings(const Settings& settings, const Settings& before, const WriteValue& write);
 

@@ -55,7 +55,9 @@ xaml::Media::Brush brush(const std::optional<std::uint32_t>& color) { return col
 bool isAlike(const Mark& a, const Mark& b) {
     const auto* const one = std::get_if<Shape>(&a.what);
     const auto* const other = std::get_if<Shape>(&b.what);
-    return a.id == b.id && a.what.index() == b.what.index() && (!one || one->kind == other->kind);
+    const auto* const photo = std::get_if<Photo>(&a.what);
+    return a.id == b.id && a.what.index() == b.what.index() && (!one || one->kind == other->kind) &&
+           (!photo || photo->picture == std::get<Photo>(b.what).picture);
 }
 
 void round(const Polyline& line) {
@@ -149,6 +151,18 @@ void showWords(const xaml::Controls::Border& all, const Words& words, const Styl
     all.CornerRadius({style.corner * 1.0, style.corner * 1.0, style.corner * 1.0, style.corner * 1.0});
 }
 
+// It turns around its middle, so its sides change places before.
+void showPhoto(const xaml::Controls::Image& all, const Photo& photo) {
+    const Rect& place = photo.place;
+    const bool isSideways = photo.turns % 2 != 0;
+    const double wide = isSideways ? place.height() : place.width();
+    const double tall = isSideways ? place.width() : place.height();
+    controls::place(all, (place.left + place.right - wide) / 2, (place.top + place.bottom - tall) / 2, wide, tall);
+    xaml::Media::RotateTransform turn;
+    turn.Angle(90.0 * photo.turns);
+    all.RenderTransform(turn);
+}
+
 xaml::Controls::TextBlock textBlock() {
     const xaml::Controls::TextBlock words;
     words.FontFamily(xaml::Media::FontFamily(look::font::Words));
@@ -199,12 +213,21 @@ xaml::FrameworkElement MarkLayer::make(const Mark& mark) {
         return step;
     }
     if (const auto* const shape = std::get_if<Shape>(&mark.what)) {
-        if (shape->kind == Shape::Kind::Box) {
+        if (shape->kind == Shape::Kind::Box || isEffect(*shape)) {
             return xaml::Shapes::Rectangle();
         }
         if (shape->kind == Shape::Kind::Ellipse) {
             return xaml::Shapes::Ellipse();
         }
+    }
+    if (const auto* const photo = std::get_if<Photo>(&mark.what)) {
+        xaml::Media::Imaging::WriteableBitmap pixels{nullptr};
+        controls::copyInto(pixels, *photo->picture);
+        const xaml::Controls::Image picture;
+        picture.Source(pixels);
+        picture.Stretch(xaml::Media::Stretch::Fill);
+        picture.RenderTransformOrigin({0.5f, 0.5f});
+        return picture;
     }
     const Polyline line;
     round(line);
@@ -228,6 +251,8 @@ void MarkLayer::update(Shown& shown, const Mark& mark) {
         inside.FontSize(style.width);
         inside.Foreground(brush(style.color));
         inside.MaxWidth(std::max(1, words->room));
+    } else if (const auto* const photo = std::get_if<Photo>(&mark.what)) {
+        showPhoto(element.as<xaml::Controls::Image>(), *photo);
     } else {
         showStep(element.as<xaml::Controls::Grid>(), std::get<Step>(mark.what), style);
     }

@@ -3,8 +3,8 @@
 #include "controls/Parts.h"
 
 #include "core/FileNames.h"
-#include "core/PreviewMenu.h"
 #include "core/Saving.h"
+#include "core/SnipMenu.h"
 #include "text/Text.h"
 #include "ui/Paint.h"
 #include "ui/Sample.h"

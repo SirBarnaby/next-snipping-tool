@@ -1,7 +1,6 @@
 #include "Check.h"
 #include "core/Settings.h"
 #include "core/StartOrder.h"
-#include "core/PreviewMenu.h"
 #include "core/TrayMenu.h"
 #include "core/ViewMenus.h"
 
@@ -125,22 +124,15 @@ void understandsHowItIsStarted() {
     CHECK(wordsFor(changed) == wordsFor(snip) + L" --changed");
     CHECK(read({L"--draw", L"77", snip.file, L"5", snip.saved.place, L"--changed"}).snip == changed);
     CHECK(read({L"--draw", L"77", L"a.png"}).snip.saved.place.empty() && read({L"--draw", L"0", L"a.png"}) == StartOrder{});
+    for (const auto& [word, to] : {std::pair{L"--share", StartOrder::Give::To::Share}, {L"--print", StartOrder::Give::To::Print},
+                                   {L"--open-with", StartOrder::Give::To::OpenWith}}) {
+        const StartOrder::Give give{.to = to, .file = L"C:\\Own\\a b.png", .window = 131'402};
+        CHECK((read({word, L"C:\\Own\\a b.png", L"131402"}) == StartOrder{.as = As::Give, .give = give}));
+        CHECK(wordsFor(give) == std::wstring(word) + L" \"C:\\Own\\a b.png\" 131402");
+        CHECK(read({word, L"a.png"}).give.window == 0 && read({word, L"a.png", L"--quiet"}).isQuiet);
+        CHECK(read({word}) == StartOrder{} && read({word, L""}) == StartOrder{} && read({word, L"--quiet"}) == StartOrder{.isQuiet = true});
+    }
     CHECK(read({L"--save-here"}) == StartOrder{} && read({L"--save-here", L""}) == StartOrder{});
-}
-
-void offersWhatCanBeDone() {
-    using What = PreviewItem::Do;
-    const auto kinds = [](const std::vector<PreviewItem>& items) {
-        std::vector<What> result;
-        for (const auto& item : items) {
-            result.push_back(item.what);
-        }
-        return result;
-    };
-    CHECK((kinds(previewMenu(true, true, true)) == std::vector{What::OpenFolder, What::Copy, What::CopyText, What::Delete, What::Settings}));
-    CHECK((kinds(previewMenu(true, false, false)) == std::vector{What::Copy, What::Settings}));
-    CHECK(kinds(previewMenu(false, false, true)) == std::vector{What::Settings});
-    CHECK(previewMenu(true, false, false).back().startsGroup && !previewMenu(false, false, false).back().startsGroup);
 }
 
 void saysTheSameWhileAnAreaIsChosen() {
@@ -170,7 +162,6 @@ void saysTheSameWhileAnAreaIsChosen() {
 }  // namespace
 
 int main() {
-    offersWhatCanBeDone();
     saysWhereSnipsGo();
     looksAfterWhatGoesOn();
     opensTheRecentOnes();

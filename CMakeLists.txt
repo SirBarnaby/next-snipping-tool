@@ -75,7 +75,6 @@ add_library(snip_core STATIC
   src/core/KeptRecordings.cpp
   src/core/Panel.cpp
   src/core/PinShape.cpp
-  src/core/PreviewMenu.cpp
   src/core/PreviewStay.cpp
   src/core/RecentSnips.cpp
   src/core/Saving.cpp
@@ -83,18 +82,35 @@ add_library(snip_core STATIC
   src/core/Shadow.cpp
   src/core/Shortcut.cpp
   src/core/SnipKeys.cpp
+  src/core/SnipMenu.cpp
   src/core/StartOrder.cpp
   src/core/TrayMenu.cpp
   src/core/ViewMenus.cpp
   src/core/WaitingNote.cpp
+  src/draw/DrawCommands.cpp
   src/draw/DrawLife.cpp
+  src/draw/DrawModel.cpp
   src/draw/Drawing.cpp
+  src/draw/NewSnip.cpp
+  src/draw/Pictures.cpp
+  src/draw/Sheet.cpp
+  src/draw/StoredTools.cpp
+  src/editing/AddedPicture.cpp
+  src/editing/Framing.cpp
+  src/editing/Keys.cpp
+  src/editing/Magnified.cpp
+  src/editing/MarkLooks.cpp
+  src/editing/Places.cpp
+  src/editing/Settings.cpp
+  src/editing/Sizes.cpp
+  src/editing/Tools.cpp
   src/link/Message.cpp
   src/marks/Grip.cpp
   src/marks/Mark.cpp
   src/marks/MarkHand.cpp
   src/marks/MarkName.cpp
   src/marks/MarkPicture.cpp
+  src/recorder/Resizer.cpp
   src/settings/PageRows.cpp
   src/text/Text.cpp
   src/theme/AccentLine.cpp
@@ -141,7 +157,7 @@ if(MSVC)
   target_link_libraries(snip_settings PUBLIC snip_core advapi32 gdi32 user32)
 
   # Snips and GIFs on disk.
-  add_library(snip_files STATIC src/files/Disk.cpp src/files/Png.cpp src/files/SnipFiles.cpp)
+  add_library(snip_files STATIC src/files/Disk.cpp src/files/GivenCopies.cpp src/files/Jpg.cpp src/files/Png.cpp src/files/SnipFiles.cpp)
   target_link_libraries(snip_files PUBLIC snip_core ole32 windowscodecs)
 
   # Snips and GIFs on the clipboard.
@@ -170,8 +186,9 @@ if(MSVC)
   add_library(snip_controls STATIC
     src/controls/ControlsWindow.cpp
     src/controls/CropFrameView.cpp
-    src/controls/SaveQuestion.cpp)
-  target_link_libraries(snip_controls PUBLIC snip_settings dwmapi shcore user32 windowsapp)
+    src/controls/SaveQuestion.cpp
+    src/controls/TitleStrip.cpp)
+  target_link_libraries(snip_controls PUBLIC snip_settings dwmapi shcore shell32 user32 windowsapp)
   # These headers take most of the build otherwise.
   target_precompile_headers(snip_controls PRIVATE src/controls/Xaml.h)
   function(snip_use_controls target)
@@ -184,6 +201,20 @@ if(MSVC)
   target_link_libraries(snip_marks PUBLIC snip_controls snip_ui d2d1 d3d11 dxgi ole32 windowsapp)
   target_precompile_headers(snip_marks PRIVATE src/controls/Xaml.h)
 
+  # What the windows for editing a GIF and for drawing on a snip have in common.
+  add_library(snip_editing STATIC
+    src/editing/window/ColorBox.cpp
+    src/editing/window/Common.cpp
+    src/editing/window/Dense.cpp
+    src/editing/window/Icons.cpp
+    src/editing/window/Markup.cpp
+    src/editing/window/PictureRoom.cpp
+    src/editing/window/Rows.cpp
+    src/editing/window/SettingBoxes.cpp
+    src/editing/window/ToolOptions.cpp)
+  target_link_libraries(snip_editing PUBLIC snip_controls snip_marks)
+  target_precompile_headers(snip_editing PRIVATE src/controls/Xaml.h)
+
   # The settings window. It runs in a process of its own.
   add_library(snip_settings_window STATIC src/settings/SettingsWindow.cpp)
   target_link_libraries(snip_settings_window PUBLIC snip_controls snip_ui)
@@ -191,8 +222,21 @@ if(MSVC)
   target_compile_definitions(snip_settings_window PUBLIC SNIP_VERSION="${PROJECT_VERSION}")
 
   # The window for drawing on a snip. It runs in a process of its own too.
-  add_library(snip_draw STATIC src/draw/DrawTools.cpp src/draw/DrawWindow.cpp src/draw/SheetPainter.cpp)
-  target_link_libraries(snip_draw PUBLIC snip_marks)
+  add_library(snip_draw STATIC
+    src/draw/CopiedSign.cpp
+    src/draw/CropCorners.cpp
+    src/draw/DrawWindow.cpp
+    src/draw/EasyFace.cpp
+    src/draw/EasyMarkup.cpp
+    src/draw/EasyPens.cpp
+    src/draw/InkPaper.cpp
+    src/draw/Menus.cpp
+    src/draw/ProFace.cpp
+    src/draw/ProMarkup.cpp
+    src/draw/ProOptions.cpp
+    src/draw/SheetPainter.cpp
+    src/draw/SheetView.cpp)
+  target_link_libraries(snip_draw PUBLIC snip_editing)
   target_precompile_headers(snip_draw PRIVATE src/controls/Xaml.h)
 
   # The shortcut and the keys while an area is chosen.
@@ -207,8 +251,11 @@ if(MSVC)
   add_library(snip_app STATIC
     src/app/App.cpp
     src/app/ChoosePlace.cpp
+    src/app/Giving.cpp
+    src/app/GivingLife.cpp
     src/app/HandOver.cpp
     src/app/Menu.cpp
+    src/app/PictureFormats.cpp
     src/app/Pins.cpp
     src/app/Program.cpp
     src/app/RecorderSide.cpp

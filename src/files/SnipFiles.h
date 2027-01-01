@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FileNames.h"
 #include "core/Image.h"
 #include "core/RecentSnips.h"
 #include "core/Saving.h"
@@ -22,14 +23,15 @@ namespace snip::files {
 
 using Saved = SavedFile;
 
-inline constexpr std::uint64_t Day = 24ull * 60 * 60 * 10'000'000;  // in steps of 100 ns
+// Makes the bytes of a file of this format. Called on the thread, and may throw.
+using PackAs = std::function<std::vector<std::byte>(const Image& picture, PictureFormat format)>;
 
 // Writes snips and GIFs to disk, one after the other on a thread of its own, so the next snip
 // never waits for a file.
 //
 // Each snip goes into the app's own folder first. That copy is what the clipboard names. Then it
 // goes into the chosen folder, if there is one. If that fails it waits, and it still does after
-// a restart or a crash.
+// a restart or a crash. The copy of a snip is a PNG, whatever its file in the folder is.
 class SnipFiles {
 public:
     // What a file of our own shows.
@@ -64,8 +66,9 @@ public:
         std::vector<std::wstring> versions = {};
     };
 
-    // `usualFolder` is made if it isn't there. All others have to be.
-    SnipFiles(std::wstring ownFolder, Events events, WriteNew write = writeNew, std::wstring usualFolder = {});
+    // `usualFolder` is made if it isn't there. All others have to be. Without `pack` nothing can be saved in another
+    // format.
+    SnipFiles(std::wstring ownFolder, Events events, WriteNew write = writeNew, std::wstring usualFolder = {}, PackAs pack = {});
     // Finishes what it can in a moment. The rest goes on at the next start.
     ~SnipFiles();
     SnipFiles(const SnipFiles&) = delete;
@@ -102,6 +105,9 @@ public:
     // A version for a file that the person chose. It goes over one that is there, and what the snip was saved as
     // before stays as it is.
     void saveAs(SnipNumber snip, std::uint64_t recording, std::wstring file, std::wstring place, Moment changed);
+    // The same for what we have already. `ownFile` is the one of our copies that is meant, since a newer one can have
+    // been made only for the clipboard.
+    void saveOwnAs(SnipNumber snip, std::uint64_t recording, std::wstring ownFile, std::wstring place);
 
     // Into another folder. The file in the one before goes, if it is still ours.
     void move(SnipNumber snip, Folder folder);
@@ -111,11 +117,14 @@ public:
 
     // Nobody needs our own copy any more. It stays all the same if it still waits for its folder.
     // `versions` are all that kept() has told of, since an older one can still lie there.
-    void dropOwn(SnipNumber snip, std::vector<std::wstring> versions = {});
-    // Copies of our own that a newer one has taken the place of.
+    // `alsoGiven` if the copies that other programs got have to go too, because the person has deleted it.
+    void dropOwn(SnipNumber snip, std::vector<std::wstring> versions = {}, bool alsoGiven = false);
+    // Copies of our own that a newer one has taken the place of, and what other programs got of them. Something may be
+    // hidden in the newer one.
     void dropVersions(std::vector<std::wstring> versions);
-    // The person has deleted the file that it was saved as.
-    void forgetSaved(SnipNumber snip);
+    // The file that it was saved as is gone, or another snip has taken its place. `isDeleted` if the person wants
+    // nothing of it any more, so it isn't saved into a folder that it waits for either.
+    void forgetSaved(SnipNumber snip, bool isDeleted = false);
 
     // Writes the list of what can still be brought back, for the next start.
     void remember(std::vector<RecentSnip> recent);
@@ -123,6 +132,8 @@ public:
     // Removes our own copies that are older than a day, or all but the last minute's. What waits
     // to be saved stays, and so do the files that are still needed, such as the clipboard's.
     void cleanUp(bool all, std::vector<std::wstring> needed);
+    // Copies that other programs got, and whose time is over.
+    void dropOldGiven();
 
     // Until everything that was handed over so far is done.
     void settle(std::chrono::milliseconds longest);
@@ -136,7 +147,9 @@ private:
         std::wstring ownFile;  // empty until it is written
         std::uint64_t fileTime = 0;
         std::uint64_t recording = 0;
-        Saved saved;
+        Saved saved;  // what was really written, never what is still to be
+        // Of the file in the person's folder, if they have chosen it. It says which format that has.
+        std::wstring ending = {};
         bool isLeft = false;  // from before the app was started again
         // The GIF before, if this one was made of a part of it. It still waits for the folder too, with a note
         // of its own, and goes first.
@@ -163,16 +176,23 @@ private:
     // Whether it is saved, or still to be. Then a copy leaves it alone.
     [[nodiscard]] static bool hasPlace(const Item& item);
     [[nodiscard]] std::wstring freePlace(const std::wstring& stem, const std::wstring& ending) const;
+    [[nodiscard]] static std::wstring endingFor(const Item& item);  // of its file in the person's folder
+    // What our copy is as that file. Without room on our disk it is only in memory. If there is nothing, it has told
+    // failed().
+    [[nodiscard]] std::optional<std::vector<std::byte>> bytesFor(SnipNumber snip, const Item& item);
     // Reads what lies in the person's folder. That can be a server that doesn't answer.
     [[nodiscard]] std::optional<std::vector<std::byte>> readSaved(const Saved& saved);
     void dropWaiting(SnipNumber newOne, std::uint64_t recording);
     void takeOver(SnipNumber snip, Item next, bool isPart);
     [[nodiscard]] DWORD deliverWhole(Item& item, const std::wstring& folder);
-    void deliver(SnipNumber snip, Item& item, const Folder& folder);
+    // `asIs` are the bytes of its file, if that was written before.
+    void deliver(SnipNumber snip, Item& item, const Folder& folder, std::vector<std::byte> asIs = {});
     void replaceSaved(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& given, Moment changed,
                       bool isPart);
-    void putAt(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& before, Moment changed, bool isPart);
-    void deliverAgain(SnipNumber snip, Item& item);
+    // Over `target` if that is still as its stamp says, and beside it otherwise. `saved` is what the snip has until then.
+    void putAt(SnipNumber snip, std::uint64_t recording, const std::wstring& file, const Saved& target, const Saved& saved, Moment changed,
+               bool isPart);
+    void deliverOver(SnipNumber snip, Item& item, const Saved& target);
     void tell(SnipNumber snip, Item& item, const Written& file, const std::wstring& folder);
     [[nodiscard]] DWORD note(const std::wstring& ownFile, const Item& item, const Folder& folder);
 
@@ -180,6 +200,7 @@ private:
     std::wstring usualFolder_;
     Events events_;
     WriteNew write_;
+    PackAs pack_;
     std::vector<Left> left_;
     std::vector<RecentSnip> recent_;
     std::map<SnipNumber, Item> items_;  // only on the thread, once it runs

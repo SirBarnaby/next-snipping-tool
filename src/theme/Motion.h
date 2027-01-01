@@ -151,4 +151,20 @@ inline constexpr Path Shrinks{1, {Length(200), 0.94, {0.42, 0, 0.58, 1}}};
 inline constexpr Path Fades{1, {Length(200), 0, {0.61, 1, 0.88, 1}}};
 }  // namespace pin
 
+// The snip is on the clipboard, in Easy mode: the icon of the button turns into a check mark and back, and a light
+// veil lies over the snip and all around it. All from the press on, as in Windows' own app.
+namespace copied {
+inline constexpr Length IconIsGone(133);
+inline constexpr Length CheckIsLargest(267);
+inline constexpr Length CheckIsThere(333);
+inline constexpr Length CheckGoes(1167);
+inline constexpr Length CheckIsGone(1300);
+inline constexpr Length IconIsBack(1433);
+inline constexpr double IconShrinks = 0.273;
+inline constexpr double CheckBegins = 0.385;
+inline constexpr double CheckLargest = 1.146;
+inline constexpr Length VeilGoes(300);
+inline constexpr Length VeilIsGone(500);
+}  // namespace copied
+
 }  // namespace snip::motion

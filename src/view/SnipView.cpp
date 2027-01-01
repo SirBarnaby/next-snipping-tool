@@ -284,6 +284,9 @@ void SnipView::loop() {
         if (opensAt_ && time >= *opensAt_) {
             opensAt_.reset();
             start(opensFor_);
+            if (!open_) {
+                doors_.open(false);  // somebody may be waiting for the snip
+            }
         }
         if (goneAt_ && time >= *goneAt_) {
             takeOff();
@@ -366,8 +369,11 @@ void SnipView::openLater(std::chrono::milliseconds wait) {
 
 void SnipView::close() {
     add([this] {
-        opensAt_.reset();
+        const bool wasToOpen = std::exchange(opensAt_, std::nullopt).has_value();
         hide();
+        if (wasToOpen) {
+            doors_.open(false);
+        }
     });
 }
 

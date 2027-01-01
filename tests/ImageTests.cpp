@@ -60,6 +60,9 @@ void knowsWhatIsSeeThrough() {
     const Image shown = multipliedByAlpha(image);
     CHECK(!image.isOpaque() && shown.pixels()[0] == std::byte{0x80} && shown.pixels()[1] == std::byte{0x20});
     CHECK(shown.pixels()[3] == std::byte{0x80} && shown.pixels()[4] == std::byte{0xFF});
+    const Image paper = onWhite(image);
+    CHECK(paper.isOpaque() && paper.pixels()[0] == std::byte{0xFF} && paper.pixels()[1] == std::byte{0x9F} && paper.pixels()[5] == std::byte{0xFF});
+    CHECK(onWhite(Image(1, 1)).pixels()[0] == std::byte{0xFF});
 }
 
 void hasAnEdgeOfItsOwn() {

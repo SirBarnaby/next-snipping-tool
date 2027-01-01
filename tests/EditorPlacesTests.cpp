@@ -4,7 +4,7 @@
 #include "recorder/editor/EditorKeys.h"
 #include "recorder/editor/EditorWords.h"
 #include "recorder/editor/FrameSizes.h"
-#include "recorder/editor/Magnified.h"
+#include "editing/Magnified.h"
 #include "recorder/editor/Places.h"
 
 #include <cmath>
@@ -25,8 +25,8 @@ bool isBox(const Box& box, double left, double top, double width, double height)
     return isClose(box.left, left) && isClose(box.top, top) && isClose(box.width, width) && isClose(box.height, height);
 }
 
-View viewOf(std::uint32_t width, std::uint32_t height, std::uint32_t percent = 100) {
-    View view{.crop = {.left = 100, .top = 50, .right = 100 + width, .bottom = 50 + height}};
+snip::editing::Framing viewOf(std::uint32_t width, std::uint32_t height, std::uint32_t percent = 100) {
+    snip::editing::Framing view{.crop = {.left = 100, .top = 50, .right = 100 + width, .bottom = 50 + height}};
     view.scaleTo(percent);
     return view;
 }
@@ -51,7 +51,7 @@ void fitsAPictureThatIsTooLarge() {
 }
 
 void zoomsAndMoves() {
-    const View view = viewOf(200, 100, 200);  // recorded 200 x 100 from 100, 50, and the GIF is twice as large
+    const auto view = viewOf(200, 100, 200);  // recorded 200 x 100 from 100, 50, and the GIF is twice as large
     const PicturePlace fit(view, 300, 300, 1);
     CHECK(fit.percent() == 75 && fit.hasRoom() && fit.times() == 1 && fit.nextPercent(true) == 100 && fit.nextPercent(false) == 50);
 
@@ -87,7 +87,7 @@ void zoomsAndMoves() {
 void magnifiesAPart() {
     snip::test::Random random(5);
     const snip::Image picture = paint(20, 10, [&](auto, auto) { return random.color(); });
-    const snip::Image large = magnified(picture, {.left = 3, .top = 2, .right = 9, .bottom = 7}, 4);
+    const snip::Image large = snip::editing::magnified(picture, {.left = 3, .top = 2, .right = 9, .bottom = 7}, 4);
     CHECK(large.width() == 24 && large.height() == 20);
     for (std::uint32_t y = 0; y < 20; ++y) {
         for (std::uint32_t x = 0; x < 24; ++x) {
@@ -243,7 +243,7 @@ void drawsLinesThatShowOnAnything() {
             Box inside = {lines[0].box.left + pixel, lines[0].box.top + pixel, lines[0].box.width - 2 * pixel, lines[0].box.height - 2 * pixel};
             CHECK(inside.left <= hidden.left + 1e-6 && inside.left > hidden.left - pixel - 1e-6);
             CHECK(inside.left + inside.width >= hidden.left + hidden.width - 1e-6 && inside.top + inside.height >= hidden.top + hidden.height - 1e-6);
-            for (const BoxLine& line : lines) {
+            for (const snip::editing::BoxLine& line : lines) {
                 CHECK(isWhole(line.box.left) && isWhole(line.box.top) && isWhole(line.box.width) && isWhole(line.box.height));
                 CHECK(pixels(inside.left - line.box.left) == pixels(line.thickness) && pixels(line.box.width - inside.width) == 2 * pixels(line.thickness));
                 CHECK(pixels(inside.top - line.box.top) == pixels(line.thickness) && pixels(line.box.height - inside.height) == 2 * pixels(line.thickness));

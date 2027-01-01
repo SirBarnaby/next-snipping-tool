@@ -1,7 +1,6 @@
 #include "recorder/editor/MarkDesk.h"
 
 #include <algorithm>
-#include <array>
 #include <iterator>
 #include <utility>
 
@@ -10,61 +9,11 @@ namespace {
 
 using marks::Mark;
 using marks::Marks;
-using marks::Style;
-
-constexpr std::array<std::pair<Tool, marks::Tool>, marks::Tools> Same = {{
-    {Tool::Select, marks::Tool::Choose},
-    {Tool::Words, marks::Tool::Words},
-    {Tool::Pen, marks::Tool::Pen},
-    {Tool::Highlighter, marks::Tool::Highlighter},
-    {Tool::Line, marks::Tool::Line},
-    {Tool::Arrow, marks::Tool::Arrow},
-    {Tool::Box, marks::Tool::Box},
-    {Tool::Ellipse, marks::Tool::Ellipse},
-    {Tool::Step, marks::Tool::Step},
-}};
-
-bool isWritten(marks::Tool tool) noexcept { return tool == marks::Tool::Words || tool == marks::Tool::Step; }
-
-// Whether that means anything for what the tool makes.
-bool has(marks::Tool tool, Setting setting) noexcept {
-    using enum marks::Tool;
-    switch (setting) {
-        case Setting::Color:
-        case Setting::Opacity: return tool != Choose;
-        case Setting::Ground: return tool == Words || tool == Box || tool == Ellipse;
-        case Setting::Thickness: return tool != Choose && !isWritten(tool);
-        case Setting::TextSize: return isWritten(tool);
-        case Setting::Corner: return tool == Words || tool == Box;
-        default: return false;
-    }
-}
-
-std::int32_t valueOf(const Style& style, Setting setting) noexcept {
-    switch (setting) {
-        case Setting::Color: return static_cast<std::int32_t>(style.color);
-        case Setting::Ground: return style.fill ? static_cast<std::int32_t>(*style.fill) : NoColor;
-        case Setting::Opacity: return style.opacity;
-        case Setting::Corner: return style.corner;
-        default: return style.width;
-    }
-}
-
-Style with(Style style, Setting setting, std::int32_t value) noexcept {
-    switch (setting) {
-        case Setting::Color: style.color = static_cast<std::uint32_t>(value); break;
-        case Setting::Ground: style.fill = value == NoColor ? std::nullopt : std::optional(static_cast<std::uint32_t>(value)); break;
-        case Setting::Opacity: style.opacity = value; break;
-        case Setting::Corner: style.corner = value; break;
-        default: style.width = value; break;
-    }
-    return style;
-}
 
 }  // namespace
 
 MarkDesk::MarkDesk(MarkPaint paint, Doors doors, marks::MarkId last)
-    : paint_(std::move(paint)), doors_(std::move(doors)), last_(last), hand_(handDoors()) {}
+    : paint_(std::move(paint)), doors_(std::move(doors)), last_(last), hand_(handDoors()), looks_(hand_) {}
 
 marks::MarkHand::Doors MarkDesk::handDoors() {
     return {.picture = [this] { return asRect(doors_.clip().view.crop); },
@@ -78,12 +27,8 @@ marks::MarkHand::Doors MarkDesk::handDoors() {
             .measured = [this](Mark mark) { return paint_.measured(std::move(mark)); }};
 }
 
-std::optional<marks::Tool> MarkDesk::handTool(Tool tool) noexcept {
-    const auto same = std::ranges::find(Same, tool, &std::pair<Tool, marks::Tool>::first);
-    return same == Same.end() ? std::nullopt : std::optional(same->second);
-}
-
-Tool MarkDesk::toolOf(marks::Tool tool) noexcept { return std::ranges::find(Same, tool, &std::pair<Tool, marks::Tool>::second)->first; }
+// Blur is something else here: it changes the pictures of the GIF at once.
+std::optional<marks::Tool> MarkDesk::handTool(Tool tool) noexcept { return tool == Tool::Blur ? std::nullopt : editing::handTool(tool); }
 
 void MarkDesk::use(Tool tool) {
     if (const auto same = handTool(tool)) {
@@ -126,87 +71,13 @@ void MarkDesk::put(const Marks& marks, bool isNudge) {
 
 // ---- Settings ----
 
-Marks MarkDesk::meant() const {
-    if (const Mark* const writing = hand_.writing()) {
-        return {*writing};
-    }
-    return hand_.chosenMarks();
-}
-
-std::optional<Tool> MarkDesk::shownTool() const {
-    const Marks marks = meant();
-    if (marks.empty()) {
-        return hand_.tool() == marks::Tool::Choose ? std::nullopt : std::optional(toolOf(hand_.tool()));
-    }
-    const marks::Tool first = marks::toolOf(marks.front());
-    const bool areSame = std::ranges::all_of(marks, [first](const Mark& each) { return marks::toolOf(each) == first; });
-    return areSame ? std::optional(toolOf(first)) : std::nullopt;
-}
-
-bool MarkDesk::isMine(Setting setting) noexcept {
-    switch (setting) {
-        case Setting::Color:
-        case Setting::Ground:
-        case Setting::Thickness:
-        case Setting::TextSize:
-        case Setting::Opacity:
-        case Setting::Corner: return true;
-        default: return false;
-    }
-}
-
-bool MarkDesk::isOn(Setting setting) const {
-    const Marks marks = meant();
-    return marks.empty() ? has(hand_.tool(), setting) : std::ranges::any_of(marks, [setting](const Mark& each) { return has(marks::toolOf(each), setting); });
-}
-
-std::optional<std::int32_t> MarkDesk::value(Setting setting) const {
-    Marks marks = meant();
-    if (marks.empty()) {
-        return valueOf(hand_.style(hand_.tool()), setting);
-    }
-    std::erase_if(marks, [setting](const Mark& each) { return !has(marks::toolOf(each), setting); });
-    if (marks.empty()) {
-        return std::nullopt;
-    }
-    const std::int32_t first = valueOf(marks.front().style, setting);
-    const bool areSame = std::ranges::all_of(marks, [&](const Mark& each) { return valueOf(each.style, setting) == first; });
-    return areSame ? std::optional(first) : std::nullopt;
-}
-
-Limits MarkDesk::limits(Setting setting) noexcept {
-    switch (setting) {
-        case Setting::Color: return {0, 0xFFFFFF};
-        case Setting::Ground: return {NoColor, 0xFFFFFF};
-        case Setting::TextSize: return {marks::SmallestFont, marks::LargestFont};
-        case Setting::Opacity: return {5, 100};  // with less nobody would find it again
-        case Setting::Corner: return {0, 200};
-        default: return {1, 100};
-    }
-}
-
 void MarkDesk::set(Setting setting, std::int32_t value) {
-    Marks marks = meant();
-    std::erase_if(marks, [setting](const Mark& each) { return !has(marks::toolOf(each), setting); });
-    std::vector<marks::Tool> tools;
-    std::ranges::transform(marks, std::back_inserter(tools), marks::toolOf);
-    if (marks.empty()) {
-        tools.push_back(hand_.tool());
-    }
-    for (const marks::Tool tool : tools) {  // the next ones look like that too
-        hand_.setStyle(tool, with(hand_.style(tool), setting, value));
-    }
-    if (hand_.writing()) {
-        hand_.restyleWriting(with(hand_.writing()->style, setting, value));
-        return;
-    }
-    if (marks.empty()) {
+    const Marks changed = looks_.set(setting, value);
+    if (changed.empty()) {
         return;
     }
     std::vector<ClipMark> ready;
-    std::ranges::transform(marks, std::back_inserter(ready), [&](const Mark& mark) {
-        return painted(paint_.measured(marks::restyled(mark, with(mark.style, setting, value))));
-    });
+    std::ranges::transform(changed, std::back_inserter(ready), [&](const Mark& mark) { return painted(paint_.measured(mark)); });
     doors_.change(setting, [&](Clip& clip) { std::ranges::for_each(ready, [&](ClipMark& mark) { clip.changeMark(std::move(mark)); }); });
 }
 

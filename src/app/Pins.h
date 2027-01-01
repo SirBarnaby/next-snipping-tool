@@ -1,7 +1,7 @@
 #pragma once
 
 #include "app/ShownGif.h"
-#include "core/PreviewMenu.h"
+#include "core/PinShape.h"
 #include "core/Saving.h"
 #include "ui/LeavingPins.h"
 #include "ui/PinHint.h"
@@ -10,6 +10,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -25,7 +26,8 @@ public:
     struct Doors {
         // Shows the menu of a pin and returns when it is closed.
         std::function<void(SnipNumber snip, POINT at)> openMenu;
-        std::function<void(SnipNumber snip)> copy;
+        // What Ctrl and a key do on it. False if that is nothing.
+        std::function<bool(SnipNumber snip, std::uint8_t key, bool isShift)> press;
         // Does something once the present message is over. A pin can't go in the middle of one.
         std::function<void(std::function<void()>)> later;
         std::function<void()> closed;  // by itself, with Esc or a double click

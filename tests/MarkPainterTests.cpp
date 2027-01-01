@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -155,6 +156,34 @@ void paintsSteps(MarkPainter& painter) {
     }
 }
 
+// Red at the left and blue at the right, and see-through below.
+void paintsOtherPictures(MarkPainter& painter) {
+    Image flag(40, 20);
+    for (std::uint32_t y = 0; y < 10; ++y) {
+        for (std::uint32_t x = 0; x < 40; ++x) {
+            const std::uint32_t color = 0xFF000000 | (x < 20 ? Red : Blue);
+            std::memcpy(&flag.row(y)[x * Image::BytesPerPixel], &color, sizeof color);
+        }
+    }
+    const auto paint = [&, picture = std::make_shared<const Image>(std::move(flag))](const Rect& place, int turns = 0, int opacity = 100) {
+        return painter.paint({.id = 1, .style = {.opacity = opacity}, .what = Photo{.picture = picture, .place = place, .turns = turns}}, Page);
+    };
+    const Sheet same(paint({50, 30, 90, 50}), White);
+    CHECK(same.count({50, 30, 70, 40}, Red) == 200 && same.count({70, 30, 90, 40}, Blue) == 200);  // each pixel where it was
+    CHECK(same.count(Page, White) == Page.width() * Page.height() - 400);
+    const Sheet large(paint({10, 10, 170, 90}), White);
+    CHECK(large.at(40, 30) == Red && large.at(140, 30) == Blue && large.at(40, 70) == White && large.at(5, 30) == White);
+    const Sheet half(paint({50, 30, 90, 50}, 0, 50), White);
+    CHECK(half.at(60, 35) != Red && half.at(60, 35) != White && half.at(60, 45) == White);
+
+    // Turned to the right, its left side is at the top and its lower one at the left.
+    const Sheet aside(paint({50, 30, 70, 70}, 1), White);
+    CHECK(aside.count({60, 30, 70, 50}, Red) == 200 && aside.count({60, 50, 70, 70}, Blue) == 200 && aside.at(55, 40) == White);
+    const Sheet around(paint({50, 30, 90, 50}, 2), White);
+    CHECK(around.count({50, 40, 70, 50}, Blue) == 200 && around.count({70, 40, 90, 50}, Red) == 200);
+    CHECK(paint({50, 30, 90, 50}).place().width() == 40);
+}
+
 }  // namespace
 
 int main() {
@@ -167,6 +196,7 @@ int main() {
         paintsInk(painter);
         paintsWords(painter);
         paintsSteps(painter);
+        paintsOtherPictures(painter);
     }
     CoUninitialize();
     return test::checkResult();

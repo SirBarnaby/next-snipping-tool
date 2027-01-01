@@ -84,7 +84,7 @@ struct Editor {
 
 void hasNoToolsWithoutAPainter() {
     EditorModel model(recorded(2));
-    CHECK(!model.look(Tool::Box).isOn && model.look(Tool::Select).isOn && !model.isMarking());
+    CHECK(!model.look(Tool::Box).isOn && model.look(Tool::Select).isOn && !model.isMarking() && !model.look(Command::AddPicture).isOn);
     model.choose(Tool::Box);
     CHECK(model.tool() == Tool::Select);
 }
@@ -118,6 +118,19 @@ void putsMarksWhereTheyAreMeant() {
     editor.model.select(0);
     editor.drag(60, 10, 100, 40);
     CHECK(editor.model.clip().marks.back().mark.id == 3);  // or Redo elsewhere could mean another one
+}
+
+void putsAnotherPictureOnAllFrames() {
+    Editor editor(3);
+    editor.model.choose(Tool::Pen);
+    CHECK(editor.isOn(Command::AddPicture));
+    editor.model.addPicture(snip::Image(40, 20));
+    CHECK(editor.model.tool() == Tool::Select && editor.chosen().size() == 1);
+    const Mark& mark = editor.model.clip().marks.at(0).mark;
+    CHECK((frameOf(mark) == Rect{40, 30, 80, 50}) && editor.model.clip().framesWith(mark.id).size() == 1);
+    CHECK(editor.color(0, 60, 40) == editor.color(2, 60, 40) && editor.color(2, 10, 10) == 3);
+    editor.run(Command::Undo);
+    CHECK(editor.model.clip().marks.empty());
 }
 
 void changesTheirLook() {
@@ -310,6 +323,7 @@ void goesOnWithASavedOne() {
 int main() {
     hasNoToolsWithoutAPainter();
     putsMarksWhereTheyAreMeant();
+    putsAnotherPictureOnAllFrames();
     changesTheirLook();
     picksColors();
     copiesMarksOrFrames();

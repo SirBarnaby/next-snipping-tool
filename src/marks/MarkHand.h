@@ -14,13 +14,16 @@
 
 namespace snip::marks {
 
-enum class Tool : std::uint8_t { Choose, Words, Pen, Highlighter, Line, Arrow, Box, Ellipse, Step };
-inline constexpr std::size_t Tools = 9;
+enum class Tool : std::uint8_t { Choose, Words, Pen, Highlighter, Line, Arrow, Box, Ellipse, Step, Blur, Dim, Photo };
+inline constexpr std::size_t Tools = 12;
 
-// The one that made it.
+// The one that made it. Another picture is added and not drawn, so that tool is only its name.
 [[nodiscard]] Tool toolOf(const Mark& mark) noexcept;
 // The same mark in another look. A line by hand gets a tip of another size.
 [[nodiscard]] Mark restyled(Mark mark, const Style& style);
+
+// The tip of a pen or a highlighter that is so wide.
+[[nodiscard]] Pen penOf(Tool tool, int width) noexcept;
 
 inline constexpr int FarNudge = 10;  // with an arrow key and Shift, instead of one pixel
 
@@ -36,7 +39,7 @@ public:
         std::function<void(const std::vector<MarkId>& ids)> remove;
         std::function<MarkId()> newId;
         std::function<Mark(Mark mark)> measured;  // words, with the room that they take
-        // Something that is no mark lies over it there, so nobody can take hold of it. May be left out.
+        // Nobody can see it there, so nobody can take hold of it. May be left out.
         std::function<bool(MarkId id, double x, double y)> isHidden = {};
     };
 

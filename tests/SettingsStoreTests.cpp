@@ -29,6 +29,25 @@ void keepsSettings(const std::wstring& place) {
     CHECK(SettingsStore(place).load() == settings);
 }
 
+// Someone new gets the simple window for drawing. Who had more tools in an earlier version keeps them.
+void knowsWhoIsNew() {
+    const auto write = [](const std::wstring& key, const wchar_t* name, DWORD value) {
+        RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), name, REG_DWORD, &value, sizeof(value));
+    };
+    const test::OwnKey fresh(L"Fresh");
+    write(fresh.name(), L"Place", 1);  // as setup does
+    CHECK(!SettingsStore(fresh.name()).load().proDrawing);
+    CHECK(!SettingsStore(fresh.name()).load().proDrawing);
+
+    const test::OwnKey earlier(L"Earlier");
+    write(earlier.name() + L"\\Folders", L"Some", 1);
+    CHECK(SettingsStore(earlier.name()).load().proDrawing);
+    const test::OwnKey without(L"Without");
+    write(without.name() + L"\\Folders", L"Some", 1);
+    write(without.name(), L"DrawTools", 0);
+    CHECK(!SettingsStore(without.name()).load().proDrawing);
+}
+
 void keepsFolders(const std::wstring& place) {
     FolderSettings folders;
     folders.numbered[0] = L"D:\\Client work";
@@ -97,6 +116,7 @@ void saysHowQuickItIs(const std::wstring& place) {
 int main() {
     const test::OwnKey place;
     keepsSettings(place.name());
+    knowsWhoIsNew();
     keepsFolders(place.name());
     tellsOfChanges(place.name());
     saysHowQuickItIs(place.name());

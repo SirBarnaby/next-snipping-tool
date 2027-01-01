@@ -7,6 +7,8 @@
 #include "KeysAndPresses.h"
 #include "Narrator.h"
 #include "OnWindows.h"
+#include "TestsApart.h"
+#include "WindowContents.h"
 #include "recorder/FrameRenderer.h"
 #include "recorder/editor/window/EditorWindow.h"
 #include "win/Clock.h"
@@ -14,21 +16,19 @@
 
 #include "../probes/LargeText.h"
 
-#include <winrt/Windows.UI.Xaml.Automation.Provider.h>
-
-#include <dbghelp.h>
-
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
-#include <filesystem>
 #include <functional>
-#include <future>
-#include <limits>
-#include <map>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -63,14 +63,35 @@ struct Editor {
     explicit Editor(const Clip& clip, int textPercent = 0, const std::wstring& place = L"D:\\Work\\Recording 1.gif")
         : window({.recording = {.clip = clip, .gifBytes = 1'468'006, .number = 42, .saved = {.place = place, .stamp = 1}},
                   .newFile = [this] { return std::make_shared<Files::File>(files, ++files->made); },
-                  .doors = {.choosePlace = [this](HWND, const std::wstring&) { return chosen; },
+                  .doors = {.choosePlace =
+                                [this](HWND, const std::wstring&, bool alsoVideo) {
+                                    offersVideo = alsoVideo;
+                                    return chosen;
+                                },
+                            .saveVideo =
+                                [this](const Clip& clip, const std::wstring&) {
+                                    while (!maySaveVideo) {
+                                        std::this_thread::sleep_for(1ms);
+                                    }
+                                    if (videoError != 0) {
+                                        throw std::system_error(videoError, std::system_category(), "a video");
+                                    }
+                                    videoFrames = clip.frames.size();
+                                },
                             .saveFrame =
                                 [this](HWND, const std::wstring&, std::size_t frame, const Image& picture) {
                                     savedFrame = frame;
                                     savedColor = colorAt(picture, 0);
                                     return chosen;
                                 },
-                            .copyWords = [this](const std::wstring& words) { copiedWords = words; }},
+                            .copyWords = [this](const std::wstring& words) { copiedWords = words; },
+                            .choosePicture =
+                                [this](HWND) {
+                                    if (isNoPicture) {
+                                        throw std::runtime_error("no picture");
+                                    }
+                                    return std::exchange(logo, std::nullopt);
+                                }},
                   .unseen = true,
                   .textPercent = textPercent},
                  app) {
@@ -107,8 +128,14 @@ struct Editor {
 
     // What the person chooses, and what became of it.
     std::optional<std::wstring> chosen;
+    bool offersVideo = false;
+    std::atomic<bool> maySaveVideo = true;
+    int videoError = 0;
+    std::atomic<std::size_t> videoFrames = 0;
     std::optional<std::size_t> savedFrame;
     Rgb savedColor = 0;
+    std::optional<Image> logo;  // that is chosen to lie over the GIF
+    bool isNoPicture = false;
     std::wstring copiedWords;
     std::shared_ptr<Files::Kept> files = std::make_shared<Files::Kept>();
     FakeApp app;
@@ -247,21 +274,6 @@ void zooms() {
     CHECK(editor.window.press(VirtualKey::Number0, true, false) && percent() == L"Zoom, 100%" && editor.window.picture().zoom().percent == Zoom::Fit);
 }
 
-xaml::Controls::MenuFlyoutItem itemOf(const xaml::Controls::MenuFlyout& menu, const wchar_t* words) {
-    for (const auto& each : menu.Items()) {
-        if (const auto item = each.try_as<xaml::Controls::MenuFlyoutItem>(); item && item.Text() == words) {
-            return item;
-        }
-    }
-    std::fprintf(stderr, "the menu has no %ls\n", words);
-    return nullptr;
-}
-
-void press(const xaml::UIElement& button) {
-    using namespace xaml::Automation;
-    Peers::FrameworkElementAutomationPeer::CreatePeerForElement(button).as<Provider::IInvokeProvider>().Invoke();
-}
-
 void knowsTheMenu() {
     Editor editor(recordedFrames(6));
     editor.model().choose({{.first = 1, .count = 2}}, 1);
@@ -277,6 +289,29 @@ void knowsTheMenu() {
     CHECK(editor.until([&] { return editor.wordsIn(L"ProgressWords") == L"Saved to Work"; }));
 }
 
+void addsAnotherPicture() {
+    Editor editor(recordedFrames(4));
+    const auto button = part<xaml::Controls::Button>(editor.content(), L"AddPicture");
+    const auto problem = [&] { return part<xaml::UIElement>(editor.content(), L"Problem").Visibility() == xaml::Visibility::Visible; };
+    editor.use(Tool::Pen);
+    press(button);  // and nothing is chosen
+    CHECK(!editor.until([&] { return !editor.model().clip().marks.empty() || problem(); }, 200ms) && editor.model().tool() == Tool::Pen);
+    editor.isNoPicture = true;
+    press(button);
+    CHECK(editor.until(problem));
+
+    editor.isNoPicture = false;
+    editor.logo = plain(40, 20, 0xFF00FF);
+    for (std::size_t i = 3; i < editor.logo->pixels().size(); i += Image::BytesPerPixel) {
+        editor.logo->pixels()[i] = std::byte{255};
+    }
+    press(button);
+    CHECK(editor.until([&] { return editor.model().clip().marks.size() == 1 && !problem(); }) && editor.model().tool() == Tool::Select);
+    CHECK((snip::marks::frameOf(editor.model().clip().marks[0].mark) == snip::Rect{140, 80, 180, 100}));
+    CHECK(editor.until([&] { return colorAt(*editor.window.picture().shown(), 160, 90) == 0xFF00FF; }));
+    CHECK(editor.window.press(VirtualKey::Right, false, true) && snip::marks::frameOf(editor.model().clip().marks[0].mark).left == 150);
+}
+
 // Without a file Save asks for one, as Save as always does.
 void asksWhereToSave() {
     Editor editor(recordedFrames(4), 0, {});
@@ -285,6 +320,23 @@ void asksWhereToSave() {
     editor.chosen = L"D:\\Work\\Mine.gif";
     editor.window.run(Command::Save);
     CHECK(editor.until([&] { return editor.app.sent.size() == 1; }) && editor.app.sent[0].target == editor.chosen);
+}
+
+// An MP4 is written in the background and lies beside the GIF, which stays what it was.
+void savesAVideo() {
+    Editor editor(recordedFrames(4));
+    const auto words = [&] { return editor.wordsIn(L"ProgressWords"); };
+    editor.chosen = L"D:\\Work\\Mine.mp4";
+    editor.maySaveVideo = false;
+    editor.window.run(Command::SaveAs);
+    CHECK(editor.offersVideo && editor.until([&] { return words() == L"Saving the video"; }));
+    editor.maySaveVideo = true;
+    CHECK(editor.until([&] { return words() == L"Saved to Work"; }) && editor.videoFrames == 4 && editor.app.sent.empty());
+
+    editor.videoError = ERROR_SHARING_VIOLATION;
+    editor.window.run(Command::SaveAs);
+    CHECK(editor.until([&] { return editor.window.life().problem().has_value(); }));
+    CHECK(editor.window.life().problem()->why == SaveFailure::FileInUse && editor.wordsIn(L"ProblemWords").starts_with(L"Couldn't save the video."));
 }
 
 void knowsTheKeys() {
@@ -439,7 +491,7 @@ void choosesColors() {
     Editor editor(recordedFrames(3));
     EditorModel& model = editor.model();
     editor.use(Tool::Arrow);
-    ColorBox& color = editor.window.toolOptions().color();
+    snip::editing::ColorBox& color = editor.window.toolOptions().color();
     color.open();
     CHECK(editor.until([&] { return color.choices().IsOpen(); }));
     const auto rows = color.choices().Content().as<xaml::Controls::StackPanel>().Children();
@@ -518,71 +570,11 @@ void fitsWhateverTheSize() {
     };
     CHECK(editor.until([&] { return isInView(9) && !isInView(10); }));
     const HWND window = editor.window.window().window();
-    SetWindowPos(window, nullptr, 0, 0, MulDiv(640, static_cast<int>(GetDpiForWindow(window)), 96), 600,
-                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    resize(window, 640, 600);
     const auto size = part<xaml::FrameworkElement>(content, L"SizeOfGif");
     CHECK(editor.until([&] { return content.ActualWidth() < 640 && !shows(L"ReverseWords"); }));
     CHECK(editor.until([&] { return leftIn(size, content) + size.ActualWidth() <= content.ActualWidth(); }));
     CHECK(editor.until([&] { return isInView(9); }));
-}
-
-// The words in the window that aren't there as a whole.
-std::vector<std::wstring> cutOffIn(const xaml::FrameworkElement& window) {
-    using xaml::Media::VisualTreeHelper;
-    constexpr double Rounding = 1;
-    std::vector<std::wstring> found;
-    const std::function<void(const xaml::DependencyObject&)> look = [&](const xaml::DependencyObject& part) {
-        const auto element = part.try_as<xaml::UIElement>();
-        if (element && (element.Visibility() == xaml::Visibility::Collapsed || element.Opacity() == 0)) {
-            return;
-        }
-        if (part.try_as<xaml::Controls::ListView>()) {
-            return;  // it goes on beside the window
-        }
-        const auto words = part.try_as<xaml::Controls::TextBlock>();
-        const auto isIcon = [](wchar_t letter) { return letter >= 0xE000 && letter < 0xF900; };
-        if (words && !words.Text().empty() && !isIcon(words.Text()[0]) && words.ActualWidth() > 0) {
-            xaml::Controls::TextBlock whole;
-            whole.Text(words.Text());
-            whole.FontSize(words.FontSize());
-            whole.FontFamily(words.FontFamily());
-            whole.TextWrapping(words.TextWrapping());
-            const bool wraps = words.TextWrapping() != xaml::TextWrapping::NoWrap;
-            constexpr float Unlimited = std::numeric_limits<float>::infinity();
-            whole.Measure({wraps ? static_cast<float>(std::ceil(words.ActualWidth())) : Unlimited, Unlimited});
-            const auto size = whole.DesiredSize();
-            bool isWhole = true;
-            bool isInScroller = false;
-            for (auto around = VisualTreeHelper::GetParent(part).try_as<xaml::FrameworkElement>(); around;
-                 around = VisualTreeHelper::GetParent(around).try_as<xaml::FrameworkElement>()) {
-                if (around.try_as<xaml::Controls::Canvas>()) {
-                    break;
-                }
-                const auto at = words.TransformToVisual(around).TransformBounds({0, 0, size.Width, size.Height});
-                const bool fitsAcross = at.X >= -Rounding && at.X + at.Width <= around.ActualWidth() + Rounding;
-                const bool fitsDown = at.Y >= -Rounding && at.Y + at.Height <= around.ActualHeight() + Rounding;
-                if (const auto scroller = around.try_as<xaml::Controls::ScrollViewer>()) {
-                    using xaml::Controls::ScrollBarVisibility;  // what is further off can be scrolled to, if a bar says so
-                    isWhole = isWhole && (fitsAcross || scroller.HorizontalScrollBarVisibility() == ScrollBarVisibility::Auto) &&
-                              (fitsDown || scroller.VerticalScrollBarVisibility() == ScrollBarVisibility::Auto);
-                    break;
-                }
-                isInScroller = isInScroller || around.try_as<xaml::Controls::ScrollContentPresenter>();
-                isWhole = isWhole && (isInScroller || (fitsAcross && fitsDown));
-                if (around == window) {
-                    break;
-                }
-            }
-            if (!isWhole) {
-                found.push_back(std::wstring(words.Text()));
-            }
-        }
-        for (int i = 0; i < VisualTreeHelper::GetChildrenCount(part); ++i) {
-            look(VisualTreeHelper::GetChild(part, i));
-        }
-    };
-    look(window);
-    return found;
 }
 
 // Windows' own text size goes up to 225 percent.
@@ -593,7 +585,7 @@ void showsAllWords() {
     const auto content = editor.window.window().root().Children().GetAt(0).as<xaml::FrameworkElement>();
     const HWND window = editor.window.window().window();
     for (const int width : {1136, 1024, 640}) {
-        SetWindowPos(window, nullptr, 0, 0, MulDiv(width, static_cast<int>(GetDpiForWindow(window)), 96), 700, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        test::resize(window, width, 700);
         for (const Tool tool : {Tool::Select, Tool::Zoom, Tool::Freeze, Tool::Fill, Tool::Crop, Tool::Words, Tool::Box}) {
             editor.use(tool);
             std::vector<std::wstring> cut;
@@ -618,7 +610,7 @@ void keepsThePictureStillBetweenTools() {
     Editor editor(recordedFrames(4), 150);
     const HWND window = editor.window.window().window();
     const auto resize = [&](int width) {
-        SetWindowPos(window, nullptr, 0, 0, MulDiv(width, static_cast<int>(GetDpiForWindow(window)), 96), 700, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        test::resize(window, width, 700);
         CHECK(editor.until([&] { return std::abs(editor.content().ActualWidth() - width) < 40; }));
     };
     const auto row = part<xaml::FrameworkElement>(editor.content(), L"OptionsRow");
@@ -642,8 +634,7 @@ void reachesEverythingOnASmallScreen() {
     Editor editor(recordedFrames(4));
     const auto content = editor.content();
     const HWND window = editor.window.window().window();
-    const int dpi = static_cast<int>(GetDpiForWindow(window));
-    SetWindowPos(window, nullptr, 0, 0, MulDiv(640, dpi, 96), MulDiv(480, dpi, 96), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    resize(window, 640, 480);
     CHECK(editor.until([&] { return content.ActualWidth() < 640; }));
     for (const wchar_t* const name : {L"Undo", L"Redo", L"Cut", L"Copy", L"Paste", L"Duplicate", L"Delete", L"DeleteEveryOther", L"Reverse", L"PlayBackAndForth",
                                       L"ShowChanges", L"ShowPointer", L"CopyGif", L"SaveAs", L"Save", L"Play", L"SelectAll", L"FillTool", L"TextTool", L"NumbersTool"}) {
@@ -1045,7 +1036,7 @@ void savesAndSaysWhatWentWrong() {
     CHECK(editor.window.window().window() == nullptr && editor.app.sent.size() == 3);
 }
 
-const std::map<std::string, void (*)()> Tests{
+const TestsByName Tests{
     {"tellsNarratorWhatThereIs", tellsNarratorWhatThereIs},
     {"editsWithNarrator", editsWithNarrator},
     {"changesTheSize", changesTheSize},
@@ -1053,7 +1044,9 @@ const std::map<std::string, void (*)()> Tests{
     {"changesTheColors", changesTheColors},
     {"zooms", zooms},
     {"knowsTheMenu", knowsTheMenu},
+    {"addsAnotherPicture", addsAnotherPicture},
     {"asksWhereToSave", asksWhereToSave},
+    {"savesAVideo", savesAVideo},
     {"drawsOnThePicture", drawsOnThePicture},
     {"writesOnThePicture", writesOnThePicture},
     {"choosesColors", choosesColors},
@@ -1086,55 +1079,6 @@ const std::map<std::string, void (*)()> Tests{
     {"savesAndSaysWhatWentWrong", savesAndSaysWhatWentWrong},
 };
 
-// Where every thread of a process is, for a debugger. It goes into the folder for temporary files.
-void keepDump(HANDLE process, const std::string& name) {
-    const std::filesystem::path file = std::filesystem::temp_directory_path() / ("EditorWindowTests " + name + ".dmp");
-    const snip::Handle dump(CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
-    const bool isKept = MiniDumpWriteDump(process, GetProcessId(process), dump.get(),
-                                          static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory),
-                                          nullptr, nullptr, nullptr) != FALSE;
-    std::fprintf(stderr, isKept ? "a dump of it is in \"%s\"\n" : "\"%s\" couldn't be written\n", file.filename().string().c_str());
-}
-
-// Each in a process of its own, as in the app: Windows' controls don't take a second window well
-// once the first one was closed.
-bool passesApart(const std::string& name) {
-    const snip::Handle process = startAgain(thisProgram(), std::wstring(name.begin(), name.end()), 0);
-    if (WaitForSingleObject(process.get(), 200'000) != WAIT_OBJECT_0) {
-        std::fprintf(stderr, "%s took too long\n", name.c_str());
-        keepDump(process.get(), name);
-        TerminateProcess(process.get(), 1);
-        WaitForSingleObject(process.get(), INFINITE);
-    }
-    return exitCodeOf(process) == 0;
-}
-
-int run(void (*test)()) {
-    try {
-        const snip::controls::Controls controls;
-        test();
-    } catch (const winrt::hresult_error& error) {
-        std::fprintf(stderr, "0x%08X %ls\n", static_cast<unsigned>(error.code().value), error.message().c_str());
-        return 1;
-    }
-    return failures == 0 ? 0 : 1;
-}
-
 }  // namespace
 
-int main(int count, char** arguments) {
-    if (count == 2) {
-        return run(Tests.at(arguments[1]));
-    }
-    std::map<std::string, std::future<bool>> results;
-    for (const auto& [name, test] : Tests) {
-        results[name] = std::async(std::launch::async, passesApart, name);
-    }
-    for (auto& [name, passes] : results) {
-        if (!passes.get()) {
-            std::fprintf(stderr, "%s didn't pass\n", name.c_str());
-            CHECK(false);
-        }
-    }
-    return checkResult();
-}
+int main(int count, char** arguments) { return runApart(Tests, count, arguments); }

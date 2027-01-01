@@ -266,13 +266,10 @@ bool PinWindow::press(WPARAM key) {
         case VK_OEM_PLUS: scroll(WHEEL_DELTA, isCtrl, middle); return true;
         case VK_SUBTRACT:
         case VK_OEM_MINUS: scroll(-WHEEL_DELTA, isCtrl, middle); return true;
-        case 'C':
-            if (isCtrl) {
-                events_.copyWanted();
-            }
-            return isCtrl;
-        default: return false;
+        case VK_NUMPAD0: key = '0'; break;
+        default: break;
     }
+    return isCtrl && key <= 0xFF && events_.keyWithCtrl(static_cast<std::uint8_t>(key), GetKeyState(VK_SHIFT) < 0);
 }
 
 LRESULT PinWindow::handle(UINT message, WPARAM wide, LPARAM data) {

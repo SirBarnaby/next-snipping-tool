@@ -1,6 +1,5 @@
 #include "Check.h"
 #include "core/PinShape.h"
-#include "core/PreviewMenu.h"
 
 #include <vector>
 
@@ -119,34 +118,6 @@ void takesAnotherPicture() {
     CHECK((pin.area() == Rect{300, 200, 421, 261}));  // 1.21 times
 }
 
-void offersWhatMakesSense() {
-    using What = PinItem::Do;
-    const auto kinds = [](const std::vector<PinItem>& items) {
-        std::vector<What> result;
-        for (const PinItem& item : items) {
-            if (!item.isInside) {
-                result.push_back(item.what);
-            }
-        }
-        return result;
-    };
-    CHECK((kinds(pinMenu({})) == std::vector{What::Copy, What::Draw, What::Border, What::Shadow, What::Close}));
-    CHECK((kinds(pinMenu({.isPlaying = {}, .isActualSize = false, .pins = 3})) ==
-           std::vector{What::Copy, What::Draw, What::ActualSize, What::Border, What::Shadow, What::Close, What::CloseAll}));
-    CHECK((kinds(pinMenu({.isPlaying = true})) == std::vector{What::Pause, What::Copy, What::Border, What::Shadow, What::Close}));
-    CHECK((kinds(pinMenu({.isPlaying = false, .canEdit = true, .isActualSize = false})) ==
-           std::vector{What::Play, What::Copy, What::Edit, What::ActualSize, What::Border, What::Shadow, What::Close}));
-    CHECK(!pinMenu({})[0].startsGroup && pinMenu({})[2].startsGroup && pinMenu({}).back().startsGroup);
-
-    // What is around all pins, and how it is now
-    const auto items = pinMenu({.frame = {.border = 3, .hasShadow = false}});
-    CHECK(items[2].words == L"Border" && !items[2].isInside && !items[2].isChosen && items[3].words == L"None" && items[3].isInside);
-    CHECK(items[4].words == L"Thin" && !items[4].isChosen && items[5].words == L"Thick" && items[5].number == 3 && items[5].isChosen);
-    CHECK(items[6].what == What::Shadow && !items[6].isChosen && !items[6].isInside && !items[6].startsGroup);
-    const auto freeform = pinMenu({.canHaveBorder = false});
-    CHECK((kinds(freeform) == std::vector{What::Copy, What::Draw, What::Shadow, What::Close}) && freeform[2].isChosen && freeform[2].startsGroup);
-}
-
 }  // namespace
 
 int main() {
@@ -155,6 +126,5 @@ int main() {
     neverGetsLost();
     comesToTheScreenThatIsLeft();
     takesAnotherPicture();
-    offersWhatMakesSense();
     return snip::test::checkResult();
 }

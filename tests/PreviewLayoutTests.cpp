@@ -147,10 +147,10 @@ void isOnlyThePictureUntilItIsPointedAt() {
     CHECK(rest.buttons.empty() && rest.close.empty() && rest.above.empty() && rest.below.empty());
     CHECK(rest.label.left == 0 && rest.label.bottom == 205 && rest.label.width() < 100 && rest.lines[0].words == L"Copied");
     CHECK(open.label.empty() && open.above.height() == 40 && open.below.height() == 48 && !open.close.empty());
-    // Four icons that share the strip
-    CHECK(open.buttons.size() == 4 && std::ranges::all_of(open.buttons, [](const auto& each) { return each.glyph != 0 && each.place.height() == 40; }));
+    // Five icons that share the strip
+    CHECK(open.buttons.size() == 5 && open.buttons.back().button == Card::Button::More && std::ranges::all_of(open.buttons, [](const auto& each) { return each.glyph != 0 && each.place.height() == 40; }));
     CHECK(open.buttons.front().place.left == 4 && open.buttons.back().place.right == 360);
-    CHECK(std::abs(open.buttons[0].place.width() - open.buttons[3].place.width()) <= 1);
+    CHECK(std::abs(open.buttons[0].place.width() - open.buttons[4].place.width()) <= 1);
     CHECK(layOutPreview(copied, {1000, 4000}, {}, measure).size.height == 260);  // never higher
 
     // One that is too low for the label, and grows upward for the strips.
@@ -168,8 +168,8 @@ void isOnlyThePictureUntilItIsPointedAt() {
     (void)saving.snipTaken(2);
     saving.saved(2);
     const auto series = layOutPreview(saving.card().value(), {1920, 1080}, {.isOpen = true}, measure);
-    CHECK(series.buttons.size() == 4 && series.buttons[0].glyph == 0 && series.buttons[0].words == L"Stop saving" && !series.mark.empty());
-    CHECK(series.buttons[1].button == Card::Button::Move && series.buttons[0].place.width() > 130 && series.buttons[1].place.width() < 75);
+    CHECK(series.buttons.size() == 5 && series.buttons[0].glyph == 0 && series.buttons[0].words == L"Stop saving" && !series.mark.empty());
+    CHECK(series.buttons[1].button == Card::Button::Move && series.buttons[0].place.width() > 105 && series.buttons[1].place.width() < 60);
     CHECK(!isForItsButtons(copied) && !isForItsButtons(saving.card().value()));
     saving.choose({});
     CHECK(isForItsButtons(saving.card().value()));  // Undo
@@ -178,7 +178,7 @@ void isOnlyThePictureUntilItIsPointedAt() {
         (void)saving.snipTaken(number);
     }
     const auto large = layOutPreview(saving.card().value(), {1920, 1080}, {96, 225, false, true}, measure);
-    CHECK(large.buttons.size() == 3 && large.buttons[0].words == L"Save these 3 too");
+    CHECK(large.buttons.size() == 4 && large.buttons[0].words == L"Save these 3 too");
     CHECK(large.buttons[0].place.bottom < large.buttons[1].place.top && large.buttons[1].place.top == large.buttons[2].place.top);
 }
 

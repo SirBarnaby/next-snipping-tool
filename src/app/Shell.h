@@ -9,6 +9,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -16,11 +17,32 @@ namespace snip::app {
 
 // What the program asks of Windows around it.
 
+// The owner of Windows' own windows for files, for whoever has none. So they come to the front and above every pin, on the
+// screen with the pointer. Afterwards the program that had the keys before has them again.
+class DialogOwner {
+public:
+    DialogOwner();
+    ~DialogOwner();
+    DialogOwner(const DialogOwner&) = delete;
+    DialogOwner& operator=(const DialogOwner&) = delete;
+    [[nodiscard]] HWND window() const noexcept { return window_; }
+
+private:
+    HWND before_;
+    HWND window_ = nullptr;
+};
+// Whether this process has the window that gets the keys.
+[[nodiscard]] bool isInFront() noexcept;
+
 // Windows' own window for choosing a folder. Nothing if it was closed. COM must be initialized.
 [[nodiscard]] std::optional<std::wstring> pickFolder(HWND owner);
-// The one for saving a snip or a GIF under a name. It begins in this folder with this name, and asks before a file
-// that is there is written over. The same goes for it.
-[[nodiscard]] std::optional<std::wstring> pickPlace(HWND owner, FileKind kind, const std::wstring& folder, const std::wstring& stem);
+// The one for saving a picture under a name. It begins in this folder with this name, whose ending says the format, and
+// asks before a file that is there is written over. The same goes for it. What it returns is one of `formats`, or
+// with `alsoVideo` an MP4.
+[[nodiscard]] std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat> formats, const std::wstring& folder,
+                                                    const std::wstring& name, bool alsoVideo = false);
+// The one for opening a picture or a GIF. Windows remembers the folder, and begins in this one the first time.
+[[nodiscard]] std::optional<std::wstring> pickPicture(HWND owner, const std::wstring& folder);
 // Brings a window of ours to the front, also after a key, when Windows alone wouldn't let it.
 void takeForeground(HWND window) noexcept;
 // Closes those that this process has open, on whatever thread, as Cancel does. Until then nothing that

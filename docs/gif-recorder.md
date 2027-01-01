@@ -13,7 +13,8 @@ The green is not a chroma key. It marks pixels that did not change since the fra
 | GifCam | Ours |
 |---|---|
 | Unchanged pixels are transparent | Same, and the packer picks transparent or the real color per pixel, whichever packs smaller |
-| Color modes to choose from: Quantize, 256 colors, Grayscale, Monochrome | The same ones, and the one that it starts with is exact for most screen content. Besides them the number of colors, three ways of dithering, brightness, contrast and saturation |
+| Color modes to choose from: Quantize, 256 colors, Grayscale, Monochrome | The same ones, and the one that it starts with is exact for most screen content. Besides them the number of colors, three ways of dithering, brightness, contrast, saturation and hue |
+| Saves as a GIF or an AVI | A GIF or an MP4, with all the colors that were recorded |
 | Three frame rates, and the time of a single frame | Any frame rate and any speed, also afterwards, besides the time of each frame |
 | Text on a frame | Text, a pen, a highlighter, lines, arrows, boxes, circles and numbers, on any frames, and each can be changed later |
 | A menu with a right click on a frame | The same, and every command has a button and most have a key too |
@@ -155,10 +156,22 @@ What it can do:
 - Edit goes on where the person left off: the GIF opens as it was last saved, and one Undo brings back all that was recorded. Nothing that was cut is lost while the recording is kept. What was hidden with Blur is the exception.
 - The size of the finished GIF, always visible. While it is worked out again, the old number stays in gray.
 - Copy GIF, Save, Save as. Save writes over the file from before, if that is still the same one. A GIF without a file gets its place in Windows' own window, as with Save as.
+- Save as also offers an MP4, for places that take no GIF or where it would be too large. It is written in the background and is one more file beside the GIF: that stays as it was, saved or not. Whoever closes the window meanwhile gets the video all the same, and if it can't be written the window comes back and says why.
 - Closing with changes that aren't saved asks first, with Save, Don't save and Cancel. With Save the window goes at once, and the process ends when the app has the new GIF. If it can't be written, the app's card says why and offers Edit, which brings the window back with all changes. If the app can't be reached, the window comes back by itself.
 - If Windows shuts down while the window is open with changes that aren't saved, Windows says so and waits, and the window asks as when it is closed. It stays in view until the app has the new GIF, because Windows waits for no program without a window. If the person shuts down anyway, or the battery is about to run out, nothing asks: the GIF from before stays as it was.
 - An editor whose window is closed holds nothing up. A new GIF that is finished but not taken yet is found at the next start.
 - The process ends only once the app has said what became of the new GIF, or has had three seconds to say that it had no room for it. Then the changes are still there, and the app's card leads back to them.
+
+### Videos
+
+`src/recorder/video` writes a clip as an MP4 with Windows' own encoder for H.264, so nothing has to come with the app.
+
+- Each frame has its own time in the file, as in the GIF. One that shows for long comes again each second, so that players can jump to its middle.
+- It has all the colors that were recorded, since an MP4 has no color table. Brightness, contrast, saturation, hue, gray and black and white are as in the GIF.
+- H.264 wants an even width and height. A last column or row that is missing is a copy of the one before it. What is larger than 4096 by 2304 becomes smaller, and something tiny larger, because Windows' encoder takes nothing else.
+- It can't be seen through and plays once. Whether it plays again is up to the player.
+- Editions of Windows without the parts for videos still start the app, since they are loaded only when they are needed. There Save as offers only a GIF.
+- The video is written beside its place under another name and moved there once it is whole.
 
 ### Marks
 
@@ -168,6 +181,7 @@ What somebody draws or writes on the picture is a mark, and stays one: it can be
 - What was just made is chosen. Its color, thickness, size, opacity and corners can be changed at once, and the same tool moves and resizes it. The next one gets the same look.
 - With Choose, a click takes the mark that lies on top, Shift and Ctrl take several, and a click beside them lets go. Two clicks on words change them. A right click opens the menu of the mark on top, whatever the tool is.
 - A mark can begin beside the picture and come in from there, and one that reaches out of it can be taken there. What would lie outside altogether, or has no length, isn't made. Words begin in the picture. The arrow keys and copies always leave a part of a mark in it.
+- "Add a picture" puts another picture over it, such as a logo, in the middle and no larger than there is room for. Its corners keep the proportions, its sides and Shift don't, and it has an opacity. The mark keeps the picture itself, so it can get larger again. Of a photo only as many pixels are kept as it takes to cover the GIF (`editing/AddedPicture`).
 - When several are chosen, a new color changes only their colors, and a new thickness only that.
 - While one is chosen, Cut, Copy, Paste, Duplicate and Delete are for it and not for the frames, unless somebody is in the strip. A mark that is pasted into another frame shows there.
 - What is being drawn, dragged or written is made of Windows' own shapes and its text box, so it follows the pointer at once. Then it is painted into the picture, once for all frames, with Windows' ink and fonts (`MarkPainter`), and that is what gets into the GIF.
@@ -317,7 +331,7 @@ Portable, no Windows headers, tested anywhere:
 | `editor/EditorLife`, `editor/SaveDesk`, `editor/FinishedGif` | When its window hides, comes back and ends; brings finished GIFs to the app; the GIF of the clip as it is now |
 | `editor/HandOver` | A recording as a list of bytes, for the editor's process |
 | `editor/GifClip` | A finished GIF as a clip again. Windows only, because Windows' decoder reads it |
-| `editor/PictureMaker`, `editor/Places`, `editor/EditorWords` | Pictures for the window, where they and the frames are, and what it says about them |
+| `editor/PictureMaker`, `editor/Places`, `editor/EditorWords` | Pictures for the window, where the frames are, and what it says about them |
 | `gif/GifEncoder` | Takes frames one at a time and writes the file while they are encoded on `gif/EncodingThreads` |
 | `gif/FrameEncoder` | One frame: chooses the color table, paints, packs |
 | `gif/FramePainter` | What to write for each pixel: unchanged, a color, dithering, and how far the packer may stray |
@@ -343,8 +357,20 @@ Windows only:
 | `editor/window/RunEditor` | The editor as a process, from its start to its end |
 | `editor/window/OpeningWindow` | Its window while a GIF is read from its own file |
 | `editor/window/EditorWindow`, `PictureView`, `FrameStrip` | The window, the large picture and the strip, made of Windows' own controls |
-| `editor/window/SettingBoxes`, `ToolOptions`, `ColorBox`, `FrameMenu` | The settings at the right, the tools with what each offers, the colors, and the menu |
-| `editor/window/Markup`, `Icons`, `Dense` | What the window is made of, from a few tables; its icons; and Windows' controls made small |
+| `editor/window/GifOptions`, `FrameMenu` | The settings of the GIF at the right, and the menu of a frame |
+| `editor/window/Markup`, `Icons` | What only this window has, from a few tables, and its icons |
+
+What the window for drawing on a snip has too is in `src/editing/`:
+
+| File in `src/editing/` | Job |
+|---|---|
+| `Tools`, `Keys`, `Settings` | What there is in both editors, with names, help, keys and limits |
+| `Model`, `Framing`, `Places`, `Sizes`, `MarkLooks` | What the shared parts of a window ask an editor; crop, size and border; where the picture is; the settings for them and for marks |
+| `AddedPicture` | Another picture as a mark: how large it comes, and how much of it is kept |
+| `Magnified` | A part of a picture with every pixel as a square |
+| `window/PictureRoom` | The picture in its place: zoom, moving it, the tools, the frame for cropping |
+| `window/Rows`, `ToolOptions`, `SettingBoxes`, `ColorBox`, `CommandButtons` | The rows and how they fold; the tools with what each offers; boxes, sliders and lists; the colors; the buttons |
+| `window/Markup`, `Icons`, `Dense`, `Common` | What both windows are made of; their icons; Windows' controls made small; what all parts do in the same way |
 
 Capture, region picker, toolbar, preview, folders, clipboard, settings window, tray and all text come from the app. The recorder adds its lines to the shared text file and its page to the settings window.
 
@@ -569,6 +595,7 @@ Measured with the probe `PlayGif`, both at 1920 by 1080 and 20 frames a second.
 - `Recordings` with real files, windows and threads, where only the screen is made up: every way a recording can end, several at once, a main thread that hangs, Windows ending with and without enough time, and what the next start finds.
 - `WholeAppTests` goes through the real program, with its app, view, recorder and editor. Only the screen is made up: from the shortcut over the area and the card to the editor and the file in the folder, with a snip in the middle, Cancel and Undo, no folder, a window as the area, and Exit while it records.
 - `GifJourney` in `probes/` makes GIFs as a person does, with real keys, a real mouse and the real program: with the pointer going round, with a pause, canceled and taken back, with a snip in the middle, with the bar and the area moved while it records, without the pointer (also when it is as large as it can be or has trails), drawn on, and edited with the mouse, with the keyboard alone and after it came back from the recent snips. It also compares how quickly a snip comes with a recording running and without. It runs only on a machine of GitHub's or in Windows Sandbox. A second run keeps pictures of each step, light and dark, at 100 and 150%, and a short one each in high contrast and with larger text, with `SnippingInPictures`, whose windows don't stay out of pictures.
+- `VideoFileTests` writes videos with Windows' encoder and reads them again with Windows' decoder: the size, how long each frame shows, and how far the colors are from what was recorded. `VideoPictureTests` checks what goes into the encoder, and `VideoDeskTests` how one is written after the other.
 - `GifClipTests` opens GIFs from their files and saves them again, whole and broken off. Every pixel must come back.
 - `GifFrames` against `GifReader`, on our own GIFs and on hand-made ones with everything the format allows, and on about 1,000 damaged files.
 - `RecordingFiles` runs on Windows only. One test ends a recording process the hard way: the temporary file must be gone, and the GIF must have all that was written.

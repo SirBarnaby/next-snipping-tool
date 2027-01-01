@@ -3,6 +3,8 @@
 #include "app/Inbox.h"
 #include "controls/ControlsWindow.h"
 #include "controls/SaveQuestion.h"
+#include "editing/window/CommandButtons.h"
+#include "editing/window/Rows.h"
 #include "marks/MarkPainter.h"
 #include "recorder/Background.h"
 #include "recorder/editor/EditorLife.h"
@@ -11,11 +13,11 @@
 #include "recorder/editor/FinishedGif.h"
 #include "recorder/editor/FrameSizes.h"
 #include "recorder/editor/HandOver.h"
+#include "recorder/editor/VideoDesk.h"
 #include "recorder/editor/window/FrameMenu.h"
 #include "recorder/editor/window/FrameStrip.h"
+#include "recorder/editor/window/GifOptions.h"
 #include "recorder/editor/window/PictureView.h"
-#include "recorder/editor/window/SettingBoxes.h"
-#include "recorder/editor/window/ToolOptions.h"
 #include "recorder/editor/window/WantedAgain.h"
 #include "recorder/gif/EncodingThreads.h"
 
@@ -36,11 +38,15 @@ public:
     // What it can't do by itself. `place` is where the GIF is, or empty.
     struct Doors {
         std::function<bool()> hasFolder = {};  // for everything, see SaveDesk
-        // Lets the person choose a file, over this window. Nothing if they thought better of it.
-        std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place)> choosePlace;
+        // Lets the person choose a file, over this window. Nothing if they thought better of it. With `alsoVideo` it can
+        // be one for a video, if this Windows can write any.
+        std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place, bool alsoVideo)> choosePlace;
+        VideoDesk::Save saveVideo;
         // Saves one frame as a picture where they want it, and says where that is.
         std::function<std::optional<std::wstring>(HWND owner, const std::wstring& place, std::size_t frame, const Image& picture)> saveFrame;
         std::function<void(const std::wstring& words)> copyWords;
+        // Lets them choose a picture to add. Throws if it can't be read.
+        std::function<std::optional<Image>(HWND owner)> choosePicture;
     };
 
     struct Setup {
@@ -82,22 +88,17 @@ public:
     [[nodiscard]] const EditorLife& life() const noexcept { return life_; }
     [[nodiscard]] PictureView& picture() noexcept { return picture_; }
     [[nodiscard]] FrameStrip& strip() noexcept { return strip_; }
-    [[nodiscard]] SettingBoxes& boxes() noexcept { return boxes_; }
-    [[nodiscard]] ToolOptions& toolOptions() noexcept { return options_; }
+    [[nodiscard]] GifBoxes& boxes() noexcept { return boxes_; }
+    [[nodiscard]] GifOptions& toolOptions() noexcept { return options_; }
     [[nodiscard]] FrameMenu& menu() noexcept { return menu_; }
     // Also when the text has become larger or smaller.
     void fitText();
 
 private:
-    struct Button {
-        Command command;
-        xaml::Controls::Primitives::ButtonBase control;
-        xaml::Controls::TextBlock words;  // null if it has none
-    };
-
     // ---- EditorLife::Window ----
     void askToSave() override;
-    [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place) override;
+    [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place, bool alsoVideo) override;
+    void saveVideo(const Clip& clip, const std::wstring& file) override { videos_.save(clip, file); }
     void hide() override;
     void freeze() override;
     void show() override;
@@ -105,7 +106,6 @@ private:
     void tellAboutSaving() override;
     void tellCopied() override;
 
-    void bindCommands();
     void bindKeys();
     void bindStrip();
     void bindWords();
@@ -129,16 +129,13 @@ private:
     void showTimes();
     void hearFinished();
     void showFinished();
-    void showPointed();
     void showProblem();
+    [[nodiscard]] bool isWriting() const noexcept { return life_.isBusy() || life_.isSavingVideo(); }
     void showProgress();
     void showDone(std::wstring_view words);
     void sayWhereItIs();
-    void setWords(const wchar_t* name, const std::wstring& words);
     void fitLook();
     void fitRows();
-    void keepHeightOfOptions();
-    void leaveOut(const wchar_t* row, std::span<const wchar_t* const> leastFirst);
 
     void play();
     void setPlaying();
@@ -147,19 +144,17 @@ private:
     void hearKey(const xaml::Input::KeyRoutedEventArgs& key);
     // What it means at the moment: for the frames while the keys are for them, and else for marks if there are any.
     [[nodiscard]] Command meant(Command command) const;
-    bool pressForMarks(winrt::Windows::System::VirtualKey key, bool shift);
     bool pressArrow(winrt::Windows::System::VirtualKey key, bool shift);
-    bool pressToZoom(winrt::Windows::System::VirtualKey key);
     bool endWhatIsBegun(bool counts);
-    void moveOn(bool back);
     void save(Command command);
     void saveFrame();
+    void addPicture();
     void takeColor(Rgb color);
-    [[nodiscard]] xaml::DependencyObject focused() const;
 
     std::unique_ptr<controls::ControlsWindow> ownWindow_;
     controls::ControlsWindow& window_;
     xaml::Controls::Grid content_;
+    editing::Rows rows_;
     app::Inbox inbox_;
     Doors doors_;
     std::uint64_t recordedBytes_;
@@ -172,22 +167,22 @@ private:
     EditorLife life_;
     std::optional<ProblemWords> ownProblem_;  // one that has nothing to do with saving
 
-    std::vector<Button> buttons_;
+    editing::CommandButtons<Command> buttons_;
     xaml::DispatcherTimer timer_;          // for goOn()
     xaml::DispatcherTimer progressTimer_;  // before it shows, and until "Copied" goes
     xaml::Media::CompositionTarget::Rendering_revoker frames_;  // while it plays
     controls::SaveQuestion question_;
     WantedAgain wantedAgain_;
     std::wstring said_;            // what Narrator heard last about where it is
-    double optionsFitIn_ = 0;        // the width of the window for which their row has kept its height
     std::size_t lettersInRows_ = 0;  // of what can get longer in the rows below the picture
     int textPercent_;               // see Setup
 
     PictureView picture_;
     FrameStrip strip_;
-    SettingBoxes boxes_;
-    ToolOptions options_;
+    GifBoxes boxes_;
+    GifOptions options_;
     FrameMenu menu_;
+    VideoDesk videos_;
 };
 
 }  // namespace snip::recorder::editor
