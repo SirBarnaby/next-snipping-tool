@@ -131,13 +131,15 @@ void takesTheInkOver() {
     pro.widen();  // so that all of the picture shows
     for (const std::uint32_t percent : {100u, 200u}) {
         pro.view().zoomTo(percent);
-        const auto paper = pro.part<xaml::UIElement>(L"Ink");
+        const auto paper = pro.part<xaml::FrameworkElement>(L"Ink");
         const auto picture = pro.part<xaml::FrameworkElement>(L"Shown");
-        pro.content().UpdateLayout();  // the controls know where they stand only after this
-        CHECK(pro.until([&] { return std::abs(picture.ActualWidth() - 4.0 * percent) < 1; }));
-        const auto toPaper = [&](float x, float y) {  // of the snip
-            const auto scale = static_cast<float>(picture.ActualWidth() / 400);
-            return picture.TransformToVisual(paper).TransformPoint({x * scale, y * scale});
+        CHECK(pro.until([&] { return std::abs(picture.Width() - 4.0 * percent) < 1; }));
+        // Of the snip. Both stand in the same canvas. Where they were drawn last is no help, since nobody sees this window.
+        const auto toPaper = [&](double x, double y) {
+            using xaml::Controls::Canvas;
+            const double scale = picture.Width() / 400;
+            return winrt::Windows::Foundation::Point{static_cast<float>(Canvas::GetLeft(picture) + x * scale - Canvas::GetLeft(paper)),
+                                                     static_cast<float>(Canvas::GetTop(picture) + y * scale - Canvas::GetTop(paper))};
         };
         const auto from = toPaper(150, 100);
         const auto to = toPaper(250, 100);
