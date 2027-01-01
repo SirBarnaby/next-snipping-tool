@@ -19,6 +19,7 @@
 #include "LargeText.h"
 #include "Picture.h"
 
+#include "controls/Parts.h"
 #include "core/Saving.h"
 #include "core/Settings.h"
 #include "draw/DrawWindow.h"
@@ -96,7 +97,7 @@ void wait(const Alone& alone, DWORD ms) {
     wait(alone, ms, handleMessages);
 }
 
-// Whether nothing but this window is to be seen in that area.
+// Whether nothing but this window and its menus is to be seen in that area.
 bool isAllOurs(HWND window, const RECT& area) {
     DWORD affinity = WDA_NONE;
     GetWindowDisplayAffinity(window, &affinity);
@@ -106,7 +107,9 @@ bool isAllOurs(HWND window, const RECT& area) {
     for (LONG x = 0; x <= 8; ++x) {
         for (LONG y = 0; y <= 8; ++y) {
             const POINT at{area.left + (area.right - area.left - 1) * x / 8, area.top + (area.bottom - area.top - 1) * y / 8};
-            if (GetAncestor(WindowFromPoint(at), GA_ROOT) != window) {
+            DWORD process = 0;
+            GetWindowThreadProcessId(WindowFromPoint(at), &process);
+            if (process != GetCurrentProcessId()) {
                 return false;
             }
         }
@@ -294,6 +297,21 @@ void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool d
     save(L"draw-easy-smallest");
     size(1214, 807);  // 1200 x 800 of it can be seen
     save(L"draw-easy");
+    if (!alone.isUnseen()) {
+        window.bringForward();  // only the one in front is see-through at the top
+        save(L"draw-easy-front");
+        // A menu is a window of its own, with a shadow.
+        namespace xaml = controls::xaml;
+        const auto& content = window.face().content();
+        const auto menu = controls::part<xaml::Controls::SplitButton>(content, L"New");
+        menu.Flyout().ShowAt(menu);
+        save(L"draw-easy-new");
+        menu.Flyout().Hide();
+        const auto more = controls::part<xaml::Controls::CommandBar>(content, L"Results");
+        more.IsOpen(true);
+        save(L"draw-easy-more");
+        more.IsOpen(false);
+    }
     window.change([&] { model.choose(Tool::Crop); });
     save(L"draw-easy-crop");
 }
