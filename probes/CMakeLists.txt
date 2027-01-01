@@ -39,6 +39,10 @@ snip_add_probe(AppIcon snip_files snip_ui ole32)
 snip_add_probe(Showroom snip_app dwmapi gdi32)
 snip_use_controls(Showroom)
 
+# Shows the drawing window over a plain ground, to find out when Windows lets that through the top.
+snip_add_probe(SeeThrough snip_app dwmapi gdi32)
+snip_use_controls(SeeThrough)
+
 # Hangs a small square of its own on purpose and takes it away again.
 snip_add_probe(StuckWindow d3d11 dcomp dwmapi dxgi gdi32)
 

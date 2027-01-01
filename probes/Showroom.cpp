@@ -18,6 +18,7 @@
 #include "Desktop.h"
 #include "LargeText.h"
 #include "Picture.h"
+#include "PlainGround.h"
 
 #include "controls/Parts.h"
 #include "core/Saving.h"
@@ -117,45 +118,6 @@ bool isAllOurs(HWND window, const RECT& area) {
     }
     return true;
 }
-
-// A plain window behind ours, for one that is see-through: nothing of what is open can show through it.
-// It goes from blue to sand, so that it can be told whether the window in front lets it through.
-class PlainGround {
-public:
-    explicit PlainGround(const RECT& area) {
-        const WNDCLASSW description{.lpfnWndProc = handle, .hInstance = GetModuleHandleW(nullptr), .lpszClassName = L"SnippingPlainGround"};
-        RegisterClassW(&description);
-        window_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, description.lpszClassName, L"", WS_POPUP, area.left,
-                                  area.top, area.right - area.left, area.bottom - area.top, nullptr, nullptr, description.hInstance, nullptr);
-        ShowWindow(window_, SW_SHOWNOACTIVATE);
-        UpdateWindow(window_);
-    }
-    ~PlainGround() { DestroyWindow(window_); }
-    PlainGround(const PlainGround&) = delete;
-    PlainGround& operator=(const PlainGround&) = delete;
-    PlainGround(PlainGround&&) = delete;
-    PlainGround& operator=(PlainGround&&) = delete;
-
-private:
-    static LRESULT CALLBACK handle(HWND window, UINT message, WPARAM first, LPARAM second) {
-        if (message == WM_ERASEBKGND) {
-            constexpr int Bands = 64;
-            RECT room{};
-            GetClientRect(window, &room);
-            for (int i = 0; i < Bands; ++i) {
-                const auto between = [&](int from, int to) { return from + (to - from) * i / (Bands - 1); };
-                const RECT band{room.right * i / Bands, 0, room.right * (i + 1) / Bands, room.bottom};
-                const HBRUSH color = CreateSolidBrush(RGB(between(0, 240), between(90, 200), between(180, 120)));
-                FillRect(reinterpret_cast<HDC>(first), &band, color);
-                DeleteObject(color);
-            }
-            return 1;
-        }
-        return DefWindowProcW(window, message, first, second);
-    }
-
-    HWND window_ = nullptr;
-};
 
 // The window as it is on the screen. It is brought to the top first, so that nobody else's window
 // can be in the picture.
@@ -277,7 +239,7 @@ void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool d
     const HWND handle = window.window().window();
     SetWindowPos(handle, nullptr, 200, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     const HWND before = GetForegroundWindow();
-    std::optional<PlainGround> ground;
+    std::optional<probe::PlainGround> ground;
     if (!alone.isUnseen()) {
         ground.emplace(RECT{150, 60, 1480, 980});
     }
@@ -341,6 +303,7 @@ void showDrawing(const Alone& alone, const std::filesystem::path& folder, bool d
     window.run(draw::Command::CancelCrop);
     window.run(draw::Command::EasyMode);
     const auto size = [&](int width, int height) { SetWindowPos(handle, nullptr, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); };
+    pass(200);  // the other mode comes with the next message
     size(516, 329);
     save(L"draw-easy-smallest");
     size(1214, 807);  // 1200 x 800 of it can be seen
