@@ -120,6 +120,7 @@ private:
     void placeOnScreen();
     void restorePlace(const Place& place);
     void keepOnScreen(ui::Size size) const;
+    [[nodiscard]] int unseenEdge() const;
     void notePlace();
     [[nodiscard]] ui::Size unscaled(const RECT& area) const;
     void fitContent() const;

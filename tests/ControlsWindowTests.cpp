@@ -18,7 +18,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace snip;
@@ -135,6 +137,16 @@ void opensWhereTheLastOneWas() {
     CHECK(window.place()->size.width == 800 && window.place()->size.height == 560);
     window.setLeast({300, 300});
     CHECK(window.place()->size.width == 800);
+
+    // Right at the left of the screen, where the corner itself is beside it, and with that screen gone.
+    for (const auto& [corner, isThere] : {std::pair(POINT{-7, 43}, true), std::pair(POINT{-30'000, 43}, false)}) {
+        ControlsWindow::Options options = unseen();
+        options.place = ControlsWindow::Place{.corner = corner, .size = {710, 570}};
+        const ControlsWindow next(options);
+        RECT area{};
+        CHECK(GetWindowRect(next.window(), &area) && (area.left == corner.x && area.top == corner.y) == isThere && area.left >= -look::scaled(7, dpi));
+        CHECK(std::abs(area.right - area.left - look::scaled(710, dpi)) <= 1 && std::abs(area.bottom - area.top - look::scaled(570, dpi)) <= 1);
+    }
 }
 
 // Windows lets another program's message in while the window comes up, and whoever hears that may handle all
