@@ -901,7 +901,7 @@ void takesANewSnipForAWindow() {
     CHECK(!window.link.send(window.app, {.what = What::TakeSnip, .isSnip = true}) && !window.link.send(window.app, {.what = What::TakeSnip, .recording = first}));
 }
 
-// After a crop in the window for drawing, but never over something newer.
+// After a change in the window for drawing, but never over something newer.
 void renewsWhatIsOnTheClipboard() {
     const Place place(L"renew");
     Tested tested(place);
@@ -913,11 +913,13 @@ void renewsWhatIsOnTheClipboard() {
     const auto renew = [&](std::uint8_t shade) {
         return window.link.send(window.app, {.what = What::RenewCopy, .recording = taken, .isSnip = true, .file = drawnFile(place, shade)});
     };
+    const auto isThere = [&] { return window.link.send(window.app, {.what = What::RenewCopy, .recording = taken, .isSnip = true}); };
+    CHECK(isThere());
     CHECK(renew(0x80) && tested.waitFor([&] { return window.heard.size() == 1; }));
     CHECK(window.heard[0].what == What::GifCopied && tested.board->holds() == snip && shadeOf(tested.board->picture()) == 0x80);
     const SnipNumber newer = tested.snip();
     CHECK(tested.waitFor([&] { return tested.board->holds() == newer; }));
-    CHECK(!renew(0x90) && tested.board->holds() == newer && window.heard.size() == 1);
+    CHECK(!isThere() && !renew(0x90) && tested.board->holds() == newer && window.heard.size() == 1);
 }
 
 // The snip itself gets to its folder only after its window has handed over a change. The window waits

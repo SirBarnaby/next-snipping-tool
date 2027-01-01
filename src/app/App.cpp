@@ -925,7 +925,13 @@ bool App::heard(const link::Message& message, HWND from) {
             return true;
         case What::RenewCopy: {
             const auto snip = message.isSnip ? find(message.recording, true) : std::nullopt;
-            if (!snip || clipboard_->holds() != *snip || !isFromEditor(message.file, true)) {
+            if (!snip || clipboard_->holds() != *snip) {
+                return false;
+            }
+            if (message.file.empty()) {
+                return true;  // it was only the question whether the snip is still there
+            }
+            if (!isFromEditor(message.file, true)) {
                 return false;
             }
             inbox_.add([this, message, from] { copyFromEditor(message, from); });
