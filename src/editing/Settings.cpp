@@ -30,6 +30,7 @@ constexpr std::pair<Setting, SettingWords> Words[] = {
     {Setting::Brightness, {Text::Brightness, Text::Brightness}},
     {Setting::Contrast, {Text::Contrast, Text::Contrast}},
     {Setting::Saturation, {Text::Saturation, Text::Saturation}},
+    {Setting::Hue, {Text::Hue, Text::Hue}},
     {Setting::CropLeft, {Text::CropLeft, Text::CropLeftName}},
     {Setting::CropTop, {Text::CropTop, Text::CropTopName}},
     {Setting::CropWidth, {Text::Width, Text::Width}},

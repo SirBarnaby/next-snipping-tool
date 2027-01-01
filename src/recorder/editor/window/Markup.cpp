@@ -66,6 +66,7 @@ constexpr SettingPart Settings[] = {
     {Setting::Brightness, L"Brightness", SettingKind::Slider, Number},
     {Setting::Contrast, L"Contrast", SettingKind::Slider, Number},
     {Setting::Saturation, L"Saturation", SettingKind::Slider, Number},
+    {Setting::Hue, L"Hue", SettingKind::Slider, Number},
     {Setting::CropLeft, L"CropLeft", SettingKind::Box, Number},
     {Setting::CropTop, L"CropTop", SettingKind::Box, Number},
     {Setting::CropWidth, L"CropWidth", SettingKind::Box, Number},
@@ -109,7 +110,7 @@ Words panel() {
                               row(Setting::Repeats)) +
            group(L"Size", row(L"Pixels", quiet(L"PixelsLabel", raw), pixels) + row(Setting::Scale) + row(L"Sharp", quiet(L"SharpLabel", raw), checkBox)) +
            group(L"Colors", row(Setting::Colors) + row(Setting::MostColors) + row(Setting::Dithering) + row(Setting::DitheringAmount) + row(Setting::IgnoredChanges)) +
-           group(L"Picture", row(Setting::Brightness) + row(Setting::Contrast) + row(Setting::Saturation),
+           group(L"Picture", row(Setting::Brightness) + row(Setting::Contrast) + row(Setting::Saturation) + row(Setting::Hue),
                  command(Command::ResetPicture, Shows::Words, L"Button", L" MinHeight=\"24\" HorizontalAlignment=\"Right\""));
 }
 

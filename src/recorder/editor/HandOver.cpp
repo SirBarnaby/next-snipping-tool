@@ -21,7 +21,7 @@ namespace {
 
 constexpr std::uint32_t Mark = 0x47494E53;  // "SNIG"
 constexpr std::uint32_t EditedMark = 0x45494E53;  // "SNIE"
-constexpr std::uint32_t Version = 5;
+constexpr std::uint32_t Version = 6;
 constexpr std::uint32_t NoShape = 0xFFFFFFFF;
 constexpr std::uint32_t NoMarks = 0xFFFFFFFF;
 
@@ -448,6 +448,7 @@ void putView(Writer& out, const View& view) {
     out.put(colors.brightness);
     out.put(colors.contrast);
     out.put(colors.saturation);
+    out.put(colors.hue);
 }
 
 // Whoever reads it knows already what is in `known`, which the rest of the clip is added to.
@@ -516,6 +517,7 @@ View getView(Reader& in, const PictureStore& store) {
     colors.brightness = in.get<std::int32_t>();
     colors.contrast = in.get<std::int32_t>();
     colors.saturation = in.get<std::int32_t>();
+    colors.hue = in.get<std::int32_t>();
     require(!view.crop.empty() && overlap(view.crop, store.area()) == view.crop, "A crop outside the picture");
     require(view.isPossible(size), "A size that can't be");
     view.resize(size);

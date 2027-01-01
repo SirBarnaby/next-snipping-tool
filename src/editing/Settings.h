@@ -36,6 +36,7 @@ enum class Setting : std::uint8_t {
     Brightness,
     Contrast,
     Saturation,
+    Hue,
     CropLeft,  // these are in pixels of the whole picture
     CropTop,
     CropWidth,

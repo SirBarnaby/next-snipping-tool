@@ -85,7 +85,7 @@ Handed handOver() {
     clip.view.crop = {.left = 3, .top = 5, .right = 95, .bottom = 66};
     clip.view.isSharp = true;
     clip.view.colors = {.mode = snip::recorder::ColorMode::Grayscale, .most = 40, .dithering = snip::recorder::Dithering::Pattern,
-                        .amount = 30, .ignored = 3, .brightness = -7, .contrast = 8, .saturation = 9};
+                        .amount = 30, .ignored = 3, .brightness = -7, .contrast = 8, .saturation = 9, .hue = -170};
     clip.view.resize({.width = 70, .height = 80});
     clip.playsBackAndForth = true;
     clip.repeats = 3;

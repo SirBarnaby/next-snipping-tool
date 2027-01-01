@@ -235,6 +235,7 @@ SNIP_TEXT(IgnoreChangesName, L"Ignore small changes between frames")
 SNIP_TEXT(Brightness, L"Brightness")
 SNIP_TEXT(Contrast, L"Contrast")
 SNIP_TEXT(Saturation, L"Saturation")
+SNIP_TEXT(Hue, L"Hue")
 SNIP_TEXT(Reset, L"Reset")
 SNIP_TEXT(ResetPicture, L"Reset the picture")
 

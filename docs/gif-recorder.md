@@ -13,7 +13,7 @@ The green is not a chroma key. It marks pixels that did not change since the fra
 | GifCam | Ours |
 |---|---|
 | Unchanged pixels are transparent | Same, and the packer picks transparent or the real color per pixel, whichever packs smaller |
-| Color modes to choose from: Quantize, 256 colors, Grayscale, Monochrome | The same ones, and the one that it starts with is exact for most screen content. Besides them the number of colors, three ways of dithering, brightness, contrast and saturation |
+| Color modes to choose from: Quantize, 256 colors, Grayscale, Monochrome | The same ones, and the one that it starts with is exact for most screen content. Besides them the number of colors, three ways of dithering, brightness, contrast, saturation and hue |
 | Saves as a GIF or an AVI | A GIF or an MP4, with all the colors that were recorded |
 | Three frame rates, and the time of a single frame | Any frame rate and any speed, also afterwards, besides the time of each frame |
 | Text on a frame | Text, a pen, a highlighter, lines, arrows, boxes, circles and numbers, on any frames, and each can be changed later |
@@ -167,7 +167,7 @@ What it can do:
 `src/recorder/video` writes a clip as an MP4 with Windows' own encoder for H.264, so nothing has to come with the app.
 
 - Each frame has its own time in the file, as in the GIF. One that shows for long comes again each second, so that players can jump to its middle.
-- It has all the colors that were recorded, since an MP4 has no color table. Brightness, contrast, saturation, gray and black and white are as in the GIF.
+- It has all the colors that were recorded, since an MP4 has no color table. Brightness, contrast, saturation, hue, gray and black and white are as in the GIF.
 - H.264 wants an even width and height. A last column or row that is missing is a copy of the one before it. What is larger than 4096 by 2304 becomes smaller, and something tiny larger, because Windows' encoder takes nothing else.
 - It can't be seen through and plays once. Whether it plays again is up to the player.
 - Editions of Windows without the parts for videos still start the app, since they are loaded only when they are needed. There Save as offers only a GIF.

@@ -269,7 +269,7 @@ bool EditorModel::isOn(Command command) const {
         case Command::OnlyChosen: return (isPainting() || marks_.hand().tool() != marks::Tool::Choose) && frames > 1;
         case Command::ResetPicture: {
             const ColorChoice& colors = clip().view.colors;
-            return colors.brightness != 0 || colors.contrast != 0 || colors.saturation != 0;
+            return colors.brightness != 0 || colors.contrast != 0 || colors.saturation != 0 || colors.hue != 0;
         }
         case Command::ApplyCrop: return hasCropToApply();
         case Command::CancelCrop: return tool_ == Tool::Crop;
@@ -341,8 +341,12 @@ void EditorModel::run(Command command, Time now) {
             break;
         case Command::ShowChanges: toggleChanges(); break;
         case Command::ResetPicture:
-            change([](Clip& clip, Choice&) { clip.view.colors.brightness = clip.view.colors.contrast = clip.view.colors.saturation = 0; },
-                   Playing::GoesOn);
+            change(
+                [](Clip& clip, Choice&) {
+                    ColorChoice& colors = clip.view.colors;
+                    colors.brightness = colors.contrast = colors.saturation = colors.hue = 0;
+                },
+                Playing::GoesOn);
             break;
         case Command::ApplyCrop: applyCrop(); break;
         case Command::CancelCrop:
@@ -459,6 +463,7 @@ std::optional<std::int32_t> EditorModel::value(Setting setting) const {
         case Setting::Brightness: return colors.brightness;
         case Setting::Contrast: return colors.contrast;
         case Setting::Saturation: return colors.saturation;
+        case Setting::Hue: return colors.hue;
         case Setting::CropLeft:
         case Setting::CropTop:
         case Setting::CropWidth:
@@ -490,6 +495,7 @@ Limits EditorModel::limits(Setting setting) const {
         case Setting::Brightness:
         case Setting::Contrast:
         case Setting::Saturation: return {-ColorChoice::MostTone, ColorChoice::MostTone};
+        case Setting::Hue: return {-ColorChoice::MostHue, ColorChoice::MostHue};
         case Setting::CropLeft:
         case Setting::CropTop:
         case Setting::CropWidth:
@@ -515,7 +521,8 @@ bool EditorModel::isOn(Setting setting) const {
         case Setting::Repeats: return clip().frames.size() > 1;
         case Setting::MostColors: return !colors.hasOwnNumber();
         case Setting::DitheringAmount: return colors.dithering != Dithering::None;
-        case Setting::Saturation: return !colors.isGray();
+        case Setting::Saturation:
+        case Setting::Hue: return !colors.isGray();
         case Setting::CropLeft:
         case Setting::CropTop:
         case Setting::CropWidth:
@@ -590,6 +597,7 @@ void EditorModel::setColors(Setting setting, std::int32_t next) {
             case Setting::Brightness: colors.brightness = next; break;
             case Setting::Contrast: colors.contrast = next; break;
             case Setting::Saturation: colors.saturation = next; break;
+            case Setting::Hue: colors.hue = next; break;
             default: break;
         }
     });
