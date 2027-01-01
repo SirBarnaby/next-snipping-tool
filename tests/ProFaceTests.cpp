@@ -136,6 +136,24 @@ void takesTheInkOver() {
         const auto to = toPaper(250, 100);
         CHECK(std::abs(from.Y - to.Y) < 0.01f);
         pro.view().paper().take(line(from.Y, Red, false, from.X, to.X));
+        {
+            const auto origin = toPaper(0, 0);
+            const Rect frame = pro.marks().empty() ? Rect{} : marks::frameOf(pro.marks()[0]);
+            std::fprintf(stderr, "TRY at %u %%: %zu marks, width %d, frame %d %d %d %d, drawn from %f %f to %f %f, picture from %f %f with %f x %f, paper %f x %f, percent %u\n", percent,
+                         pro.marks().size(), pro.marks().empty() ? 0 : pro.marks()[0].style.width, frame.left, frame.top, frame.right, frame.bottom, from.X, from.Y, to.X, to.Y,
+                         origin.X, origin.Y, picture.ActualWidth(), picture.ActualHeight(), paper.as<xaml::FrameworkElement>().ActualWidth(),
+                         paper.as<xaml::FrameworkElement>().ActualHeight(), pro.view().percent());
+            const Image seen = pro.window.result();
+            Rect red{9999, 9999, 0, 0};
+            for (int y = 0; y < static_cast<int>(seen.height()); ++y) {
+                for (int x = 0; x < static_cast<int>(seen.width()); ++x) {
+                    if (redIn(seen, {x, y, x + 1, y + 1}) != 0) {
+                        red = {std::min(red.left, x), std::min(red.top, y), std::max(red.right, x + 1), std::max(red.bottom, y + 1)};
+                    }
+                }
+            }
+            std::fprintf(stderr, "TRY red from %d %d to %d %d\n", red.left, red.top, red.right, red.bottom);
+        }
         CHECK(pro.marks().size() == 1 && pro.marks()[0].style.width == 12);
         const Image result = pro.window.result();
         CHECK(redIn(result, {155, 96, 245, 104}) == 90 * 8 && redIn(result, {0, 0, 400, 90}) == 0 && redIn(result, {0, 110, 400, 200}) == 0);
@@ -201,6 +219,10 @@ void hasTheKeys() {
         pro.handle();
         parts.push_back(pro.focused());
     }
+    for (const auto& each : parts) {
+        std::fprintf(stderr, "TRY part \"%ls\"\n", each.c_str());
+    }
+    std::fprintf(stderr, "TRY focus at the end: %d\n", pro.view().hasFocus());
     CHECK(parts.size() == 4 && parts[0] != parts[1] && parts[1] != parts[2] && parts[2] != parts[3] && pro.view().hasFocus());
 }
 

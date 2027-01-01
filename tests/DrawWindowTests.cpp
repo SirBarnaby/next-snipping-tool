@@ -149,6 +149,9 @@ void drawsWhereThePenWas() {
     Easy easy(plain(3000, 2000));
     const auto isRight = [&] {
         const Rect place = marks::frameOf(easy.marks().back());
+        const auto corner = easy.face().paperCorner();
+        std::fprintf(stderr, "TRY %zu marks, frame %d %d %d %d, corner %d %d, %f percent\n", easy.marks().size(), place.left, place.top, place.right, place.bottom,
+                     static_cast<int>(corner.x), static_cast<int>(corner.y), easy.face().percent());
         return std::abs(place.top - 45) <= 2 && std::abs(place.left - 15) <= 2 && std::abs(place.right - 185) <= 2;
     };
     CHECK(easy.until([&] { return easy.face().percent() < 60; }) && easy.face().paperCorner().y < 0);
