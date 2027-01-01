@@ -199,6 +199,75 @@ void letsGoBesideTheCard(const Journey& journey) {
     expect(waitUntil([] { return seenWindow(L"SnippingPreview") == nullptr; }, 20000), "the card goes after its time");
 }
 
+void tellWhoIsInFront(const char* when) {
+    HWND const front = GetForegroundWindow();
+    char kind[200]{};
+    char title[200]{};
+    DWORD process = 0;
+    GetWindowThreadProcessId(front, &process);
+    GetClassNameA(front, kind, 200);
+    GetWindowTextA(front, title, 200);
+    say("        %s: %p process %lu \"%s\" \"%s\" seen %d\n", when, static_cast<void*>(front), process, kind, title, IsWindowVisible(front));
+}
+
+void triesNames(const Journey& journey) {
+    DWORD ours = 0;
+    GetWindowThreadProcessId(Link::find(Role::App), &ours);
+    const auto windowOfOurs = [&] {
+        for (HWND const one : seenWindows(L"#32770")) {
+            DWORD process = 0;
+            GetWindowThreadProcessId(one, &process);
+            if (process == ours) {
+                return one;
+            }
+        }
+        return HWND{};
+    };
+    tellWhoIsInFront("before the snip");
+    journey.take({400, 350, 800, 600});
+    (void)journey.window(L"SnippingPreview", "the preview doesn't come");
+    sleepFor(1000);
+    tellWhoIsInFront("with the card");
+    tapWith({VK_LWIN, VK_LSHIFT}, 'D');
+    HWND const pin = journey.window(L"SnippingPin", "the pin doesn't come");
+    sleepFor(500);
+    tellWhoIsInFront("with the pin");
+    for (const wchar_t* const name : {L"one.jpg", L"two.gif", L"three.png", L"four", L"five.bmp", L"six.x", L"seven.jpeg", L"eight.v2"}) {
+        glideTo(middleOf(placeOf(pin)));
+        sendMouse(MOUSEEVENTF_RIGHTDOWN);
+        sendMouse(MOUSEEVENTF_RIGHTUP);
+        (void)lineIn(journey, L"Share");
+        tellWhoIsInFront("with the menu");
+        clickAt(middleOf(lineIn(journey, L"Save as").place));
+        HWND window = nullptr;
+        if (!waitUntil([&] { return (window = windowOfOurs()) != nullptr; }, 8000)) {
+            throw Missing("the window for saving doesn't come");
+        }
+        sleepFor(1000);
+        tellWhoIsInFront("with the window");
+        std::error_code error;
+        fs::remove_all(journey.elsewhere, error);
+        fs::create_directories(journey.elsewhere);
+        write((journey.elsewhere / name).wstring());
+        tap(VK_RETURN);
+        sleepFor(2500);
+        HWND const still = windowOfOurs();
+        say("    \"%ls\" %s\n", name, still ? "and a window is still there" : "");
+        for (const auto& one : fs::directory_iterator(journey.elsewhere)) {
+            const auto bytes = snip::files::readWhole(one.path().wstring());
+            say("        became \"%ls\", first byte %02x\n", one.path().filename().c_str(), bytes && !bytes->empty() ? std::to_integer<int>(bytes->front()) : 0);
+        }
+        tellWhoIsInFront("afterwards");
+        if (still) {
+            (void)snip::files::writeNew((journey.results / (std::wstring(name) + L".png")).wstring(), snip::files::toPng(pictureOfTheScreen()));
+            tap(VK_ESCAPE);
+            sleepFor(500);
+            tap(VK_ESCAPE);
+            sleepFor(500);
+        }
+    }
+}
+
 // The same menu from the three dots on the card and from a click with the right button on its pin.
 void usesTheMenu(const Journey& journey) {
     const auto keep = [&](const wchar_t* name) {
@@ -916,6 +985,7 @@ int wmain(int argc, wchar_t** argv) {
                  {"What is there after Esc", letsGoAtOnce},
                  {"A pin", pinsOne},
                  {"A button of the card, let go beside it", letsGoBesideTheCard},
+                 {"Names", triesNames},
                  {"One menu, on the card and on a pin", usesTheMenu},
                  {"A finger on the card", tapsTheCard},
                  {"From the preview into File Explorer", dragsOutOfThePreview},

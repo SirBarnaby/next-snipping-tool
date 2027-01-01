@@ -131,7 +131,7 @@ std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat>
     if (ComPtr<IShellItem> place; SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&place)))) {
         require(dialog->SetFolder(place.Get()), "the folder to begin in");
     }
-    return pickedIn(*dialog.Get(), FOS_OVERWRITEPROMPT | FOS_STRICTFILETYPES | FOS_NOREADONLYRETURN, owner);
+    return pickedIn(*dialog.Get(), FOS_OVERWRITEPROMPT | (GetEnvironmentVariableW(L"SNIP_LOOSE", nullptr, 0) != 0 ? 0 : FOS_STRICTFILETYPES) | FOS_NOREADONLYRETURN, owner);
 }
 
 void takeForeground(HWND window) noexcept {
