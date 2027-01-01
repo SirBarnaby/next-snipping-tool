@@ -215,10 +215,29 @@ void usesTheMenu(const Journey& journey) {
         sleepFor(1000);
         const Rect place = placeOf(window);
         const Point middle = middleOf(place);
+        HWND const front = GetForegroundWindow();
+        HWND const there = GetAncestor(WindowFromPoint({middle.x, middle.y}), GA_ROOT);
+        say("        before %p, the window %p at %d, %d to %d, %d, in front %p, on top %p\n", static_cast<void*>(before), static_cast<void*>(window),
+            place.left, place.top, place.right, place.bottom, static_cast<void*>(front), static_cast<void*>(there));
+        for (HWND one = GetTopWindow(nullptr); one; one = GetWindow(one, GW_HWNDNEXT)) {
+            if (IsWindowVisible(one)) {
+                char kind[200]{};
+                char title[200]{};
+                DWORD process = 0;
+                GetWindowThreadProcessId(one, &process);
+                GetClassNameA(one, kind, 200);
+                GetWindowTextA(one, title, 200);
+                const Rect at = placeOf(one);
+                say("          %p process %lu \"%s\" \"%s\" %d, %d to %d, %d, above all %d\n", static_cast<void*>(one), process, kind, title, at.left, at.top,
+                    at.right, at.bottom, (GetWindowLongPtrW(one, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0);
+            }
+        }
+        keep((L"save as " + std::wstring(name) + L".png").c_str());
         expect(GetForegroundWindow() == window && GetAncestor(WindowFromPoint({middle.x, middle.y}), GA_ROOT) == window, "Save as opens it in front of everything");
         write(file.wstring());
         tap(VK_RETURN);
         expect(waitUntil([&] { return fs::exists(file, error); }, 10000), what);
+        keep((L"saved as " + std::wstring(name) + L".png").c_str());
         sleepFor(500);
         const auto bytes = snip::files::readWhole(file.wstring());
         fs::remove(file, error);  // others count what is in this folder
@@ -305,6 +324,11 @@ void dragsOutOfThePreview(const Journey& journey) {
     const int above = buttons.empty() ? place.bottom - 60 : buttons.front().place.top - 40;
     const Rect inside = placeOf(explorer);
     drag({middleOf(place).x, above}, {inside.left + inside.width() * 2 / 3, inside.top + inside.height() * 2 / 3}, 900);
+    (void)journey.waitForFiles(1, journey.elsewhere, 5000);
+    (void)snip::files::writeNew((journey.results / L"dragged.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
+    for (const auto& one : fs::directory_iterator(journey.elsewhere)) {
+        say("        there is %s\n", one.path().filename().string().c_str());
+    }
     expect(journey.waitForFiles(1, journey.elsewhere, 5000) == 1, "a snip can be dragged from the preview into File Explorer");
     PostMessageW(explorer, WM_CLOSE, 0, 0);
     sleepFor(1000);
