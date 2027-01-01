@@ -28,7 +28,7 @@ namespace {
 // another. The preview lies elsewhere.
 Rect nextArea() {
     static int number = 0;
-    const int i = number++;
+    const int i = number++ % 40;
     return {200 + 20 * i, 200 + 9 * i, 420 + 23 * i, 340 + 11 * i};
 }
 std::vector<Rect> takeSome(const Journey& journey, int count) {
@@ -256,8 +256,14 @@ void endsManyTimes(const Journey& journey) {
     int stuck = 0;
     int rounds = 0;
     for (; snip::now() - began < std::chrono::minutes(25); ++rounds) {
-        constexpr int Waits[] = {0, 60, 150, 400, 1500};
-        const int wait = Waits[rounds % 5];
+        constexpr int Waits[] = {0, 60, 150, 400, 1500, 1500, 2500};
+        const int wait = Waits[rounds % 7];
+        char part[32]{};
+        GetEnvironmentVariableA("PART", part, 32);
+        if (const std::string_view words(part); words.ends_with('3') || words.ends_with('4')) {
+            crashesMeanwhile(journey);
+            journey.saveInto(journey.saved);
+        }
         (void)takeSome(journey, 1);
         sleepFor(600);
         clickOnTheCard(journey, L"Move to another folder");
