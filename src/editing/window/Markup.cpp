@@ -177,6 +177,9 @@ constexpr View Problem = LR"(
     </Button>
   </Grid>)";
 
+// Of words after an icon. The Spacing of a StackPanel would stay where the words are left out.
+constexpr View Beside = L" Margin=\"6,0,0,0\"";
+
 }  // namespace
 
 Words named(View name) { return L" x:Name=\"" + Words(name) + L"\""; }
@@ -185,8 +188,8 @@ Words named(View name) { return L" x:Name=\"" + Words(name) + L"\""; }
 Words button(View kind, View name, const Icon& icon, Shows shows, View more) {
     Words inside = shows == Shows::Words ? Words{} : markupOf(icon);
     if (shows != Shows::Icon) {
-        inside += L"<TextBlock" + named(Words(name) + L"Words") + L" VerticalAlignment=\"Center\"/>";
-        inside = L"<StackPanel Orientation=\"Horizontal\" Spacing=\"6\">" + inside + L"</StackPanel>";
+        inside += L"<TextBlock" + named(Words(name) + L"Words") + Words(shows == Shows::IconAndWords ? Beside : View{}) + L" VerticalAlignment=\"Center\"/>";
+        inside = L"<StackPanel Orientation=\"Horizontal\">" + inside + L"</StackPanel>";
     }
     const Words style = shows == Shows::Icon ? L"Flat" : L"FlatWithWords";
     return L"<" + Words(kind) + named(name) + L" Style=\"{StaticResource " + style + L"}\"" + Words(more) + L">" + inside + L"</" + Words(kind) + L">";
@@ -344,8 +347,8 @@ Words optionsRow(View groups, View atTheRight) {
 Words saveButton(const Icon& icon) {
     return L"<Button" + named(L"Save") +
            L" Style=\"{StaticResource AccentButtonStyle}\" MinHeight=\"28\" Padding=\"10,0\" Margin=\"4,0,0,0\" FontSize=\"12\" BorderThickness=\"0\""
-           L" FocusVisualMargin=\"0\" AllowFocusOnInteraction=\"False\"><StackPanel Orientation=\"Horizontal\" Spacing=\"6\">" +
-           markupOf(icon) + L"<TextBlock" + named(L"SaveWords") + L" VerticalAlignment=\"Center\"/></StackPanel></Button>";
+           L" FocusVisualMargin=\"0\" AllowFocusOnInteraction=\"False\"><StackPanel Orientation=\"Horizontal\">" +
+           markupOf(icon) + L"<TextBlock" + named(L"SaveWords") + Words(Beside) + L" VerticalAlignment=\"Center\"/></StackPanel></Button>";
 }
 
 Words commandRow(View left, View right) {
