@@ -304,6 +304,7 @@ void takesAnotherSnip() {
     easy.window.takeNew(0);
     easy.window.answer(DrawLife::Answer::DontSave);
     CHECK(easy.until([&] { return isAway() && hasAsked(); }) && easy.sent.back().recording == 7 && easy.sent.back().isSnip);
+    CHECK(readUserNumber(easy.key.name().c_str(), L"Tool").has_value());  // the next window begins with the same pen
     CHECK(hear(What::NoSnipTaken) && !isAway() && easy.marks().size() == 1 && easy.window.isOn(Command::Undo));
 
     // After a moment, and then this one isn't needed any more.

@@ -161,6 +161,7 @@ NewSnip::Doors DrawWindow::newDoors() {
     return {.stepAside =
                 [this](bool isHidden) {
                     leftAs_ = model_.sheet();
+                    face().goes();
                     keepPlace();  // where the other one will stand
                     window_.giveUpPlace(true);
                     if (isHidden) {
