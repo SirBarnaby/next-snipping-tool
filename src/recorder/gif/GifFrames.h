@@ -63,4 +63,7 @@ private:
     std::vector<std::uint32_t> pixels_;
 };
 
+// Whether it has more than one. False if it is no GIF.
+[[nodiscard]] bool isMoving(const std::filesystem::path& file) noexcept;
+
 }  // namespace snip::recorder::gif

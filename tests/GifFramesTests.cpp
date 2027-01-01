@@ -32,6 +32,7 @@ using snip::Image;
 using snip::recorder::Hundredths;
 using snip::recorder::PlayingGif;
 using snip::recorder::gif::GifFrames;
+using snip::recorder::gif::isMoving;
 
 namespace {
 
@@ -102,6 +103,7 @@ void readsWhatWeWrite(const OwnFolder& folder) {
     CHECK(readsAlike(folder / L"small.gif", recorded(97, 61, 40)));
     CHECK(readsAlike(folder / L"large.gif", recorded(800, 450, 6)));
     CHECK(readsAlike(folder / L"one.gif", recorded(20, 20, 1)));
+    CHECK(isMoving(folder / L"large.gif") && !isMoving(folder / L"one.gif"));
 }
 
 void readsWhatOthersWrite(const OwnFolder& folder) {
@@ -125,9 +127,9 @@ void refusesWhatIsNoGif(const OwnFolder& folder) {
         write(folder / L"odd.gif", file);
         return canBeShown(folder / L"odd.gif");
     };
-    CHECK(!canBeShown(folder / L"missing.gif"));
+    CHECK(!canBeShown(folder / L"missing.gif") && !isMoving(folder / L"missing.gif"));
     CHECK(!shows({}));
-    CHECK(!shows(text("GIF89a")));
+    CHECK(!shows(text("GIF89a")) && !isMoving(folder / L"odd.gif"));
     CHECK(!shows(join({Screen, End})));  // no frame
     CHECK(!shows(bytes({0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R'})));
     CHECK(!shows(join({text("GIF89a"), bytes({0xFF, 0xFF, 0xFF, 0xFF, 0x81, 0, 0}), FourColors, frame(0, "RRRR"), End})));
