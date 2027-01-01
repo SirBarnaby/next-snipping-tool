@@ -427,6 +427,22 @@ void copiesAfterEachChange() {
     CHECK(pro.sent.empty() && pro.written.empty());
 }
 
+// The ruler across the middle, with its upper edge there, and the protractor around it.
+void placesItsRulers() {
+    Easy easy;
+    const auto control = easy.tools().GetMenuButton(xaml::Controls::InkToolbarMenuKind::Stencil).as<xaml::Controls::InkToolbarStencilButton>();
+    const auto isInTheMiddle = [&](const auto& which, double right, double down) {
+        const auto place = which.Transform();
+        const Point corner = easy.face().paperCorner();
+        return which.IsVisible() && isAt(place.m31 + right + static_cast<double>(corner.x), 100) && isAt(place.m32 + down + static_cast<double>(corner.y), 50);
+    };
+    control.IsChecked(true);
+    CHECK(easy.until([&] { return isInTheMiddle(control.Ruler(), control.Ruler().Length() / 2, 0); }));
+    control.SelectedStencil(xaml::Controls::InkToolbarStencilKind::Protractor);
+    const double radius = control.Protractor().Radius();
+    CHECK(easy.until([&] { return isInTheMiddle(control.Protractor(), radius, radius); }) && !control.Ruler().IsVisible());
+}
+
 // The icon turns into a check mark, and back.
 void saysThatItIsCopied() {
     Easy easy;
@@ -554,6 +570,7 @@ const TestsByName Tests{
     {"hasTheMenuOfASnip", hasTheMenuOfASnip},
     {"copiesWhatIsLeftAfterACrop", copiesWhatIsLeftAfterACrop},
     {"copiesAfterEachChange", copiesAfterEachChange},
+    {"placesItsRulers", placesItsRulers},
     {"saysThatItIsCopied", saysThatItIsCopied},
     {"remembersThePen", remembersThePen},
     {"opensWhereTheLastOneWas", opensWhereTheLastOneWas},

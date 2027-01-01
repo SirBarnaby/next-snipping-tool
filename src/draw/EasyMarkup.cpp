@@ -191,12 +191,11 @@ constexpr wchar_t Room[] = LR"(
         <Canvas x:Name="Sheet" HorizontalAlignment="Left" VerticalAlignment="Top">
           <Image x:Name="Picture" Stretch="Fill"/>
           <InkCanvas x:Name="Ink"/>
-          <Border x:Name="Copied" Opacity="0" IsHitTestVisible="False" Background="#40FFFFFF"
-                  BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}"/>
           <Canvas x:Name="CropFrame" Visibility="Collapsed"/>
         </Canvas>
       </Grid></Border>
     </ScrollViewer>
+    <Border x:Name="Copied" Opacity="0" IsHitTestVisible="False" Background="#33FFFFFF"/>
   </Grid>)";
 
 }  // namespace

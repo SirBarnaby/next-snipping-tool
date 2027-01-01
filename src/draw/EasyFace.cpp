@@ -37,7 +37,6 @@ constexpr double Free = 24;            // on each side of the snip
 constexpr double LargestZoom = 4;      // of its real size
 constexpr double SmallestFactor = 0.1;  // that Windows can do
 constexpr double Nearly = 1.001;
-constexpr double CopiedLine = 2;
 
 constexpr std::uint32_t Ground = 0xC8C8C8;  // also in dark
 constexpr std::uint32_t GroundInHighContrast = 0x383838;
@@ -179,6 +178,10 @@ void EasyFace::hearLoaded() {
                 tool.AccessKey(each.afterAlt);
             }
         }
+        if (const auto control = rulers()) {
+            control.RegisterPropertyChangedCallback(xaml::Controls::InkToolbarStencilButton::SelectedStencilProperty(),
+                                                    [this](const auto&, const auto&) { placeRulers(); });
+        }
         // The window hears of another scaling before its controls do.
         content_.XamlRoot().Changed([this, isThere = isThere_](const auto&, const auto&) {
             if (*isThere) {
@@ -271,7 +274,7 @@ void EasyFace::bindTools() {
 
     tools_.EraseAllClicked([this](const auto&, const auto&) { window_.change([this] { window_.model().drawing().eraseAll(); }); });
     tools_.ActiveToolChanged([this](const auto&, const auto&) { useTool(); });
-    tools_.IsStencilButtonCheckedChanged([this](const auto&, const auto&) { showRuler(); });
+    tools_.IsStencilButtonCheckedChanged([this](const auto&, const auto&) { placeRulers(); });
 }
 
 void EasyFace::bindZoom() {
@@ -448,7 +451,6 @@ void EasyFace::showSheet() {
     xaml::Media::RectangleGeometry inside;
     inside.Rect(inSheet(place));
     picture.Clip(inside);
-    controls::place(part<xaml::FrameworkElement>(content_, L"Copied"), place.left, place.top, place.width(), place.height());
     controls::place(part<xaml::FrameworkElement>(content_, L"CropFrame"), 0, 0, whole.width, whole.height);
 
     const auto shown = part<xaml::Controls::Grid>(content_, L"Shown");
@@ -535,8 +537,6 @@ void EasyFace::fitRows() {
 
 void EasyFace::showCropFrame() {
     const double unit = 1 / static_cast<double>(room_.ZoomFactor());
-    const double line = CopiedLine * unit;
-    part<xaml::Controls::Border>(content_, L"Copied").BorderThickness({line, line, line, line});
     if (!isCropping()) {
         corners_.hide();
         AutomationProperties::SetName(room_, L"");
@@ -547,16 +547,28 @@ void EasyFace::showCropFrame() {
     AutomationProperties::SetName(room_, winrt::hstring(text(Text::CropArea, {std::to_wstring(frame.width()), std::to_wstring(frame.height())})));
 }
 
-// It lies across the middle of what is in view, and then the person moves it.
-void EasyFace::showRuler() {
-    const auto control = tools_.GetMenuButton(xaml::Controls::InkToolbarMenuKind::Stencil).try_as<xaml::Controls::InkToolbarStencilButton>();
-    const auto ruler = control ? control.Ruler() : nullptr;
-    if (!ruler || !ruler.IsVisible()) {
+xaml::Controls::InkToolbarStencilButton EasyFace::rulers() const {
+    return tools_.GetMenuButton(xaml::Controls::InkToolbarMenuKind::Stencil).try_as<xaml::Controls::InkToolbarStencilButton>();
+}
+
+// The ruler lies across the middle of what is in view and the protractor in the middle of it, and then the person moves
+// them. Only one of them shows, but at this moment Windows doesn't say yet which one.
+void EasyFace::placeRulers() {
+    const auto control = rulers();
+    if (!control) {
         return;
     }
-    ruler.Length(std::max(ruler.Length(), ink_.Width()));
     const editing::Spot middle = middleOfView();
-    ruler.Transform({1, 0, 0, 1, static_cast<float>(middle.x - paperCorner_.x - ruler.Length() / 2), static_cast<float>(middle.y - paperCorner_.y)});
+    const auto place = [&](const auto& which, double right, double down) {
+        which.Transform({1, 0, 0, 1, static_cast<float>(middle.x - paperCorner_.x - right), static_cast<float>(middle.y - paperCorner_.y - down)});
+    };
+    if (const auto ruler = control.Ruler()) {
+        ruler.Length(std::max(ruler.Length(), ink_.Width()));
+        place(ruler, ruler.Length() / 2, 0);
+    }
+    if (const auto protractor = control.Protractor()) {
+        place(protractor, protractor.Radius(), protractor.Radius());
+    }
 }
 
 // ---- How large it shows ----
