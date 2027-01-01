@@ -305,7 +305,9 @@ void takesAnotherSnip() {
     easy.window.answer(DrawLife::Answer::DontSave);
     CHECK(easy.until([&] { return isAway() && hasAsked(); }) && easy.sent.back().recording == 7 && easy.sent.back().isSnip);
     CHECK(readUserNumber(easy.key.name().c_str(), L"Tool").has_value());  // the next window begins with the same pen
+    CHECK(readUserNumber((easy.key.name() + L"\\Next").c_str(), L"Width").has_value());  // and right where this one is
     CHECK(hear(What::NoSnipTaken) && !isAway() && easy.marks().size() == 1 && easy.window.isOn(Command::Undo));
+    CHECK(!readUserNumber((easy.key.name() + L"\\Next").c_str(), L"Width"));
 
     // After a moment, and then this one isn't needed any more.
     easy.window.run(Command::Undo);
@@ -460,12 +462,24 @@ void opensWhereTheLastOneWas() {
         SendMessageW(window.window().window(), WM_EXITSIZEMOVE, 0, 0);
     });
     CHECK(readUserNumber(key.name().c_str(), L"Width") == 700u && readUserNumber(key.name().c_str(), L"Height") == 500u);
-    open([](DrawWindow& window) {
-        RECT place{};
-        GetWindowRect(window.window().window(), &place);
-        const auto dpi = static_cast<int>(GetDpiForWindow(window.window().window()));
-        CHECK(isAt(MulDiv(place.right - place.left, 96, dpi), 700) && isAt(MulDiv(place.bottom - place.top, 96, dpi), 500));
-    });
+    const auto hasSize = [](int width, int height) {
+        return [=](DrawWindow& window) {
+            RECT place{};
+            GetWindowRect(window.window().window(), &place);
+            const auto dpi = static_cast<int>(GetDpiForWindow(window.window().window()));
+            CHECK(isAt(MulDiv(place.right - place.left, 96, dpi), width) && isAt(MulDiv(place.bottom - place.top, 96, dpi), height));
+        };
+    };
+    open(hasSize(700, 500));
+    // One that stands where the one before made room for it, and only that one
+    const std::wstring next = key.name() + L"\\Next";
+    for (const wchar_t* name : {L"Left", L"Top", L"Maximized"}) {
+        keepUserNumber(next.c_str(), name, 0);
+    }
+    keepUserNumber(next.c_str(), L"Width", 900);
+    keepUserNumber(next.c_str(), L"Height", 600);
+    open(hasSize(900, 600));
+    open(hasSize(700, 500));
 }
 
 const TestsByName Tests{

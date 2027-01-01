@@ -368,8 +368,13 @@ void ControlsWindow::notePlace() {
     if (!IsZoomed(window_)) {
         beforeZoom_ = {.corner = {area.left, area.top}, .size = unscaled(area)};
     }
-    place_ = beforeZoom_;
-    place_->isMaximized = IsZoomed(window_) != 0;
+    place_ = placeNow();
+}
+
+ControlsWindow::Place ControlsWindow::placeNow() const {
+    Place now = beforeZoom_;
+    now.isMaximized = IsZoomed(window_) != 0;
+    return now;
 }
 
 // At 100% scaling
