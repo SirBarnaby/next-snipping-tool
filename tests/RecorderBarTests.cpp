@@ -30,6 +30,8 @@ using snip::Point;
 using snip::Rect;
 using snip::Time;
 using snip::recorder::BarButton;
+using snip::recorder::BarLayout;
+using snip::recorder::BarSide;
 using snip::recorder::Hundredths;
 using snip::recorder::RecorderBar;
 
@@ -42,6 +44,8 @@ struct Click {
     BarButton button;
     Time pressed;
 };
+
+LPARAM asWindowsSays(Point place) { return MAKELPARAM(place.x, place.y); }
 
 struct Desk {
     explicit Desk(const Rect& area = {500, 300, 900, 700})
@@ -65,14 +69,17 @@ struct Desk {
         bar->changeLook({});  // not as this PC is set
     }
 
-    [[nodiscard]] LPARAM middleOf(std::size_t button) const {
-        const Rect& place = bar->layout().buttons[button].place;
-        return MAKELPARAM(place.left + place.width() / 2, place.top + place.height() / 2);
+    [[nodiscard]] Point middleOf(BarButton button) const {
+        const auto& buttons = bar->layout().buttons;
+        const auto found = std::ranges::find(buttons, button, &BarLayout::ButtonPlace::button);
+        CHECK(found != buttons.end());
+        const Rect place = found == buttons.end() ? Rect{} : found->place;
+        return {place.left + place.width() / 2, place.top + place.height() / 2};
     }
-    void click(std::size_t down, std::size_t up) const {
+    void click(BarButton down, BarButton up) const {
         const HWND window = bar->window();
-        const LPARAM first = middleOf(down);
-        const LPARAM second = middleOf(up);
+        const LPARAM first = asWindowsSays(middleOf(down));
+        const LPARAM second = asWindowsSays(middleOf(up));
         SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, first);
         SendMessageW(window, WM_LBUTTONUP, 0, second);
     }
@@ -94,9 +101,15 @@ Rect placeOf(HWND window) {
     return snip::capture::toRect(place);
 }
 
-// Holds the bar at its left end, where there is no button, or a side of the line.
+// Where the bar goes beside that area, wherever there is room for it.
+Rect besideArea(const Desk& desk, BarSide side, const Rect& area) {
+    return snip::recorder::placeBar(side, area, desk.bar->layout().size, WorkArea, 96);
+}
+
+// Holds the bar at its left end, where there is no button, or by its arrows, or a side of the line.
 struct Hand {
-    explicit Hand(HWND bar) : window(bar) { SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(3, 5)); }
+    explicit Hand(HWND bar) : window(bar) { press(); }
+    explicit Hand(const Desk& desk) : window(desk.bar->window()), mouse(desk.middleOf(BarButton::MoveArea)) { press(); }
     // The bar listens to the pointer from then on.
     Hand(HWND line, HWND bar) : window(bar), mouse(inBar(line, bar)) {
         SendMessageW(line, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(1, 1));
@@ -106,6 +119,7 @@ struct Hand {
         const Rect to = placeOf(bar);
         return {from.left + 1 - to.left, from.top + 1 - to.top};
     }
+    void press() const { SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, asWindowsSays(mouse)); }
     // From where it is now. Windows gives the place in the window, wherever that has gone.
     void moveBy(int right, int down) {
         const Rect before = placeOf(window);
@@ -168,15 +182,16 @@ bool isLineAround(const Rect& area, unsigned dpi = 96) {
            });
 }
 
-// As wide as the area with its line, which is 3 pixels.
-void liesAlongTheArea() {
+void liesBesideTheArea() {
     const Desk desk;
-    CHECK(placeOf(desk.bar->window()) == Rect(497, 703, 903, 731));
-    CHECK(desk.bar->layout().size.width == 406 && isLineAround({500, 300, 900, 700}));
+    const Rect place = placeOf(desk.bar->window());
+    CHECK(place.right == 900 && place.top == 708 && place.height() == 32 && place.width() == desk.bar->layout().size.width);
+    CHECK(isLineAround({500, 300, 900, 700}));
 
     const Desk full(Screen);
     CHECK(windowsNamed(L"SnipRecordingLine").size() == 4);  // only those of the first one
     CHECK(placeOf(full.bar->window()).right == 1912 && placeOf(full.bar->window()).bottom == 1032);
+    CHECK(desk.bar->layout().buttons.size() == 4 && full.bar->layout().buttons.size() == 3);  // it can't be moved
 }
 
 // So that nothing else of ours goes there.
@@ -201,13 +216,13 @@ void saysWhereItIs() {
     CHECK(full.places.back() == placeNow(full));
 }
 
-// The area goes where the bar is dragged, and the line and the bar go with it.
+// The area goes where the arrows are dragged, and the line and the bar go with it.
 void movesTheArea() {
     Desk desk;
     const HWND window = desk.bar->window();
     const Rect start = placeOf(window);
     CHECK(desk.pointerAreas.back() == start);
-    Hand hand(window);
+    Hand hand(desk);
     CHECK(placeOf(window) == start && desk.pointerAreas.back() == Screen);  // a click alone moves nothing
     const std::size_t before = desk.places.size();
     hand.moveBy(0, 0);
@@ -234,12 +249,12 @@ void movesTheArea() {
     desk.bar->update();
     CHECK(placeOf(window) == dropped);
     desk.bar->changeLook({.textPercent = 200});
-    CHECK(placeOf(window).right == dropped.right && placeOf(window).top == dropped.top && placeOf(window).height() > 28);
+    CHECK(placeOf(window).right == dropped.right && placeOf(window).top == dropped.top && placeOf(window).height() > 32);
     desk.bar->changeLook({});
     CHECK(placeOf(window) == dropped && isLineAround(desk.areas.back()));
 
-    // A button is no handle.
-    SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, desk.middleOf(1));
+    // Another button is no handle.
+    SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, asWindowsSays(desk.middleOf(BarButton::Stop)));
     SendMessageW(window, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(-300, 200));
     SendMessageW(window, WM_LBUTTONUP, 0, MAKELPARAM(-300, 200));
     CHECK(placeOf(window) == dropped && desk.clicks.empty() && desk.areas.size() == moves);
@@ -249,21 +264,22 @@ void movesTheArea() {
 void keepsTheAreaOnTheScreen() {
     const Desk desk;
     const HWND window = desk.bar->window();
-    Hand hand(window);
+    Hand hand(desk);
     hand.moveBy(-600, 0);
     CHECK(desk.areas.back() == Rect(0, 300, 400, 700) && windowsNamed(L"SnipRecordingLine").size() == 3);
-    CHECK(isLineAround(desk.areas.back()) && placeOf(window) == Rect(0, 703, 403, 731));  // the line is cut off there
+    CHECK(isLineAround(desk.areas.back()) && placeOf(window) == besideArea(desk, BarSide::Below, desk.areas.back()));
     hand.moveBy(100, 0);
     CHECK(desk.areas.back().left == 0);
     hand.moveBy(20, 0);
     CHECK(desk.areas.back() == Rect(20, 300, 420, 700) && isLineAround(desk.areas.back()));
-    CHECK(windowsNamed(L"SnipRecordingLine").size() == 4 && placeOf(window) == Rect(17, 703, 423, 731));
+    CHECK(windowsNamed(L"SnipRecordingLine").size() == 4 && placeOf(window) == besideArea(desk, BarSide::Below, desk.areas.back()));
 
     // The bar is below as long as somebody holds it, although it lies over the area there.
     hand.moveBy(0, 2000);
-    CHECK(desk.areas.back() == Rect(20, 680, 420, 1080) && placeOf(window) == Rect(17, 1012, 423, 1040));
+    CHECK(desk.areas.back() == Rect(20, 680, 420, 1080) && placeOf(window).bottom == WorkArea.bottom);
     hand.letGo();
-    CHECK(placeOf(window) == Rect(17, 649, 423, 677) && desk.pointerAreas.back() == placeOf(window));
+    CHECK(placeOf(window) == besideArea(desk, BarSide::Above, desk.areas.back()) && placeOf(window).bottom == 672);
+    CHECK(desk.pointerAreas.back() == placeOf(window));
 }
 
 void canBeHeldByTheLine() {
@@ -289,40 +305,67 @@ void canBeHeldByTheLine() {
 void goesToAnotherScaling() {
     Desk desk;
     const HWND window = desk.bar->window();
-    Hand hand(window);
+    const Rect start = placeOf(window);
+    Hand hand(desk);
     desk.nextDpi = 192;
     hand.moveBy(100, -100);
     const Rect large = placeOf(window);
-    CHECK(isLineAround({600, 200, 1000, 600}, 192) && large.right == 1004 && large.top == 604 && large.height() == 56);
+    CHECK(isLineAround({600, 200, 1000, 600}, 192) && large.right == 1000 && large.top == 616 && large.height() == 64);
     desk.nextDpi = 96;
     hand.moveBy(-100, 100);
     hand.letGo();
-    CHECK(isLineAround({500, 300, 900, 700}) && placeOf(window) == Rect(497, 703, 903, 731));
+    CHECK(isLineAround({500, 300, 900, 700}) && placeOf(window) == start);
 }
 
-// With no room beside the area it lies in it. There it goes by itself.
+// With no room beside the area it lies in it.
 constexpr Rect High{500, 20, 1500, 1060};
 
-void canBeDraggedInTheArea() {
-    Desk desk(High);
-    const HWND window = desk.bar->window();
-    const Rect start = placeOf(window);
-    CHECK(start.right == 1492 && start.bottom == 1032);
-    Hand hand(window);
-    hand.moveBy(-200, -400);
-    hand.letGo();
-    const Rect dropped = start.moved(-200, -400);
-    CHECK(placeOf(window) == dropped && desk.areas.empty());
-    desk.bar->changeLook({.textPercent = 200});
-    CHECK(placeOf(window).right == dropped.right && placeOf(window).top == dropped.top && placeOf(window).height() > 28);
-    desk.bar->changeLook({});
-    CHECK(placeOf(window) == dropped);
+// Dragged by anything but its buttons it goes by itself, whether it was beside the area or in it, and stays there.
+void goesByItself() {
+    for (const Rect& area : {Rect{500, 300, 900, 700}, High}) {
+        Desk desk(area);
+        const HWND window = desk.bar->window();
+        const Rect start = placeOf(window);
+        CHECK(area != High || (start.right == 1492 && start.bottom == 1032));
+        Hand hand(window);
+        hand.moveBy(200, -400);
+        hand.letGo();
+        const Rect dropped = start.moved(200, -400);
+        CHECK(placeOf(window) == dropped && desk.areas.empty() && isLineAround(area));
+        desk.bar->changeLook({.textPercent = 200});
+        CHECK(placeOf(window).right == dropped.right && placeOf(window).top == dropped.top && placeOf(window).height() > 32);
+        desk.bar->changeLook({});
+        CHECK(placeOf(window) == dropped);
 
-    // When the area goes, by its line, it goes with it.
-    Hand onLine(windowsNamed(L"SnipRecordingLine").front(), window);
-    onLine.moveBy(-60, 0);
-    onLine.letGo();
-    CHECK(desk.areas.back() == High.moved(-60, 0) && placeOf(window) == dropped.moved(-60, 0));
+        // When the area goes, by its line or by the arrows, it goes with it.
+        Hand onLine(windowsNamed(L"SnipRecordingLine").front(), window);
+        onLine.moveBy(-60, 0);
+        onLine.letGo();
+        CHECK(desk.areas.back() == area.moved(-60, 0) && placeOf(window) == dropped.moved(-60, 0));
+        Hand onArrows(desk);
+        onArrows.moveBy(20, 0);
+        onArrows.letGo();
+        CHECK(desk.areas.back() == area.moved(-40, 0) && placeOf(window) == dropped.moved(-40, 0));
+    }
+}
+
+// Where the screen ends, the area goes on without it. From there it goes with the area again, not only once that is back.
+void goesOnFromWhereTheScreenEnds() {
+    const Desk desk;
+    const HWND window = desk.bar->window();
+    Hand hand(window);
+    hand.moveBy(900, -600);
+    hand.letGo();
+    const Rect dropped = placeOf(window);
+    Hand there(desk);
+    there.moveBy(500, 0);
+    there.letGo();
+    const Rect atTheEnd = placeOf(window);
+    CHECK(desk.areas.back().left == 1000 && atTheEnd == Rect(1920 - dropped.width(), dropped.top, 1920, dropped.bottom));
+    Hand back(desk);
+    back.moveBy(-50, 0);
+    back.letGo();
+    CHECK(desk.areas.back().left == 950 && placeOf(window) == atTheEnd.moved(-50, 0));
 }
 
 void staysWholeWhileItIsDragged() {
@@ -370,35 +413,38 @@ void followsTheScaling() {
     const RECT suggested{0, 0, 10, 10};
     SendMessageW(window, WM_DPICHANGED, MAKEWPARAM(192, 192), reinterpret_cast<LPARAM>(&suggested));
     const Rect large = placeOf(window);
-    CHECK(isLineAround({500, 300, 900, 700}, 192) && large.right == 904 && large.top == 704 && large.height() == 56);
+    CHECK(isLineAround({500, 300, 900, 700}, 192) && large.right == 900 && large.top == 716 && large.height() == 64);
     SendMessageW(window, WM_DPICHANGED, MAKEWPARAM(96, 96), reinterpret_cast<LPARAM>(&suggested));
     CHECK(placeOf(window) == before);
 }
 
 void tellsWhichButton() {
     Desk desk;
-    for (std::size_t i = 0; i < 3; ++i) {
-        desk.click(i, i);
-        CHECK(desk.clicks.size() == i + 1 && desk.clicks.back().button == static_cast<BarButton>(i));
+    const LPARAM stop = asWindowsSays(desk.middleOf(BarButton::Stop));
+    for (const BarButton button : {BarButton::PauseOrResume, BarButton::Stop, BarButton::Cancel}) {
+        const std::size_t before = desk.clicks.size();
+        desk.click(button, button);
+        CHECK(desk.clicks.size() == before + 1 && desk.clicks.back().button == button);
     }
     CHECK(snip::now() - desk.clicks.back().pressed < 5s);
-    desk.click(0, 1);  // let go of somewhere else
-    SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, desk.middleOf(1));  // pressed elsewhere
+    desk.click(BarButton::PauseOrResume, BarButton::Stop);  // let go of somewhere else
+    desk.click(BarButton::MoveArea, BarButton::MoveArea);   // which is there to be dragged
+    SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, stop);  // pressed elsewhere
     SendMessageW(desk.bar->window(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(3, 3));
-    SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, desk.middleOf(1));
+    SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, stop);
     CHECK(desk.clicks.size() == 3);
 
     // Windows sometimes says in the middle of a press that the pointer has gone.
-    SendMessageW(desk.bar->window(), WM_LBUTTONDOWN, MK_LBUTTON, desk.middleOf(1));
+    SendMessageW(desk.bar->window(), WM_LBUTTONDOWN, MK_LBUTTON, stop);
     SendMessageW(desk.bar->window(), WM_MOUSELEAVE, 0, 0);
-    SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, desk.middleOf(1));
-    CHECK(desk.clicks.size() == 4 && desk.clicks.back().button == static_cast<BarButton>(1));
+    SendMessageW(desk.bar->window(), WM_LBUTTONUP, 0, stop);
+    CHECK(desk.clicks.size() == 4 && desk.clicks.back().button == BarButton::Stop);
 }
 
 void canGoInAClick() {
     Desk desk;
     desk.goesOnClick = true;
-    desk.click(1, 1);
+    desk.click(BarButton::Stop, BarButton::Stop);
     CHECK(!desk.bar && desk.clicks.size() == 1);
     CHECK(windowsNamed(L"SnipRecordingBar").empty() && windowsNamed(L"SnipRecordingLine").empty());
 }
@@ -411,10 +457,10 @@ void followsTheRecording() {
     desk.bar->update();
     CHECK(desk.bar->layout().timeWords == L"1:01" && words(1) == L"Paused");
     desk.bar->changeLook({.textPercent = 200});
-    CHECK(desk.bar->layout().size.height > 28 && windowsNamed(L"SnipRecordingLine").size() == 4);
+    CHECK(desk.bar->layout().size.height > 32 && windowsNamed(L"SnipRecordingLine").size() == 4);
     // Windows says that something changed, so the bar looks how this PC is set.
     SendMessageW(desk.bar->window(), WM_THEMECHANGED, 0, 0);
-    CHECK((desk.bar->layout().size.height == 28) == (snip::readWindowsLook().textPercent < 125));
+    CHECK(desk.bar->layout().size.height == 32 || snip::readWindowsLook().textPercent > 100);
 }
 
 void drawsItself() {
@@ -508,8 +554,8 @@ std::vector<Heard> hear(HWND window, int press = -1) {
 }
 
 void speaksToNarrator() {
-    Desk desk({500, 300, 1100, 700});  // wide enough for all numbers
-    constexpr int Stop = 6;            // after the time, four numbers and Pause
+    Desk desk;
+    constexpr int Stop = 6;  // after the time, three numbers, the arrows and Pause
     const auto recording = hear(desk.bar->window(), Stop);
     CHECK(recording.size() == 9);
     if (recording.size() == 9) {
@@ -518,7 +564,7 @@ void speaksToNarrator() {
         CHECK(recording[2].name == L"GIF size so far" && !recording[2].value.empty());
         CHECK(recording[3].name == L"Frames in the last second" && recording[3].value == L"15 fps");
         CHECK(recording[4].name == L"Frames so far" && recording[4].value == L"51 frames");
-        CHECK(recording[5].name == L"Recorded area in pixels" && recording[5].value == L"600 x 400");
+        CHECK(recording[5].name == L"Drag to move the area" && recording[5].type == UIA_TextControlTypeId);
         CHECK(recording[6].name == L"Pause recording" && recording[6].type == UIA_ButtonControlTypeId);
         CHECK(recording[7].name == L"Stop recording" && recording[8].name == L"Cancel recording");
     }
@@ -535,7 +581,7 @@ void speaksToNarrator() {
 void leavesNarratorBehind() {
     Desk desk;
     desk.goesOnClick = true;
-    const auto stop = static_cast<int>(desk.bar->layout().facts.size()) + 2;
+    const auto stop = static_cast<int>(desk.bar->layout().facts.size()) + 3;
     const auto heard = hear(desk.bar->window(), stop);  // goes on asking after it has pressed Stop
     CHECK(heard.size() >= static_cast<std::size_t>(stop) + 2);
     CHECK(!desk.bar && desk.clicks.size() == 1);
@@ -570,13 +616,14 @@ void asksAboutForbiddenWindows() {
 
 int main() {
     staysOutOfTheWay();
-    liesAlongTheArea();
+    liesBesideTheArea();
     saysWhereItIs();
     movesTheArea();
     keepsTheAreaOnTheScreen();
     canBeHeldByTheLine();
     goesToAnotherScaling();
-    canBeDraggedInTheArea();
+    goesByItself();
+    goesOnFromWhereTheScreenEnds();
     staysWholeWhileItIsDragged();
     isWhereItWasPutAfterAPause();
     followsTheScaling();

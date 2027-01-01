@@ -23,9 +23,9 @@
 namespace snip::recorder {
 
 // The bar at a recording and the line around its area. They are missing from every picture, never
-// take the keyboard, and exist only while something is recorded. The line and everything in the bar
-// that isn't a button are handles, and the area goes where they are dragged. Only a bar that has no
-// room beside the area and lies in it goes by itself. For a thread with a message loop.
+// take the keyboard, and exist only while something is recorded. The area goes where the line or the
+// arrows in the bar are dragged, and the bar with it. The bar goes by itself when it is dragged
+// by anything that isn't a button. For a thread with a message loop.
 class RecorderBar {
 public:
     struct Place {
@@ -102,9 +102,9 @@ private:
     void setCloaked(bool cloaked);
     void draw();
     void setPointed(std::optional<std::size_t> button);
-    [[nodiscard]] std::optional<std::size_t> buttonAt(LPARAM place) const;
+    [[nodiscard]] std::optional<std::size_t> buttonAt(Point point) const;
     void release(LPARAM place);
-    [[nodiscard]] bool isHandle(Point pointer) const;
+    [[nodiscard]] bool isOnArrows(std::optional<std::size_t> button) const;
     void beginDrag(bool movesArea, Point pointer);
     void dragTo(Point pointer);
     void endDrag();

@@ -2,6 +2,7 @@
 
 #include "theme/AccentLine.h"
 
+#include <algorithm>
 #include <cstddef>
 
 namespace snip::recorder {
@@ -28,6 +29,12 @@ void paintButton(const ui::Canvas& canvas, const BarLayout& layout, const BarLay
     } else if (isPointedAt && (isStop || !isHeld)) {
         canvas.frame(button.place, 2 * layout.edge, isFilled ? onAccent : palette.chosen);
     }
+    if (button.button == BarButton::MoveArea) {
+        for (const Rect& part : arrowsOn(button.place, layout.iconSize, layout.edge)) {
+            canvas.fill(part, palette.text);
+        }
+        return;
+    }
     canvas.icon(button.place, button.glyph, layout.iconSize, isFilled ? onAccent : palette.text);
 }
 
@@ -52,6 +59,7 @@ void paint(const ui::Canvas& canvas, const BarLayout& layout, const ui::Colors& 
         canvas.words(fact.place, fact.words, layout.fontSize, fact.isQuiet ? palette.quietText : palette.text, ui::Align::Left,
                      ui::Lines::OneWithDots);
     }
+    canvas.fill(layout.separator, palette.separator);
     if (!layout.message.empty()) {
         canvas.words(layout.message, layout.messageWords, layout.fontSize, palette.text);
     }
@@ -60,9 +68,9 @@ void paint(const ui::Canvas& canvas, const BarLayout& layout, const ui::Colors& 
         paintButton(canvas, layout, layout.buttons[i], colors, pointed.button == i, pointed.button == i && pointed.pressed);
     }
     canvas.frame({0, 0, layout.size.width, layout.size.height}, layout.edge, palette.panelEdge);
-    if (!accentStandsOut) {
-        canvas.frame(layout.buttons[static_cast<std::size_t>(BarButton::Stop)].place, layout.edge,
-                     isHighContrast(palette) ? palette.edge : look::edgeBeside(colors.accent));
+    if (const auto stop = std::ranges::find(layout.buttons, BarButton::Stop, &BarLayout::ButtonPlace::button);
+        !accentStandsOut && stop != layout.buttons.end()) {
+        canvas.frame(stop->place, layout.edge, isHighContrast(palette) ? palette.edge : look::edgeBeside(colors.accent));
     }
 }
 

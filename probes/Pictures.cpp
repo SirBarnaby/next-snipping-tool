@@ -237,12 +237,10 @@ void saveBars(const std::filesystem::path& file) {
                                 {{look::Dark, blue}, {.dpi = 144}},
                                 {{look::Light, blue}, {.dpi = 192}},
                                 {{look::Dark, blue}, {.textPercent = 200}},
-                                {{look::Dark, blue}, {.width = 200}},  // below smaller and larger areas
-                                {{look::Light, blue}, {.width = 320}},
-                                {{look::Dark, blue}, {.width = 646}}};
-    const BarFacts recording{.length = recorder::Hundredths{340}, .bytes = 13'926, .frames = 51, .framesPerSecond = 15, .area = {640, 360}};
-    const BarFacts longer{.length = recorder::Hundredths{75'900}, .bytes = std::uint64_t{206} << 20, .frames = 9804, .framesPerSecond = 20,
-                          .area = {1920, 1080}};
+                                {{look::Light, blue}, {.canMoveArea = false}},  // over a whole screen
+                                {{look::Dark, blue}, {.room = 380}}};           // on a very small one
+    const BarFacts recording{.length = recorder::Hundredths{340}, .bytes = 13'926, .frames = 51, .framesPerSecond = 15};
+    const BarFacts longer{.length = recorder::Hundredths{75'900}, .bytes = std::uint64_t{206} << 20, .frames = 9804, .framesPerSecond = 20};
     BarFacts paused = recording;
     paused.paused = true;
     BarFacts message = recording;
