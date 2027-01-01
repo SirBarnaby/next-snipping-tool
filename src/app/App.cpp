@@ -242,6 +242,7 @@ SnipNumber App::snipTaken(std::shared_ptr<const Image> picture, const Rect& wher
 
 // The app may run for weeks. This way it needs no clock of its own.
 void App::cleanUpDaily(std::uint64_t now) {
+    files_->dropOldGiven();
     if (now - cleanedUp_ < files::Day) {
         return;
     }
@@ -279,7 +280,7 @@ bool App::needsOwnCopy(SnipNumber snip, const Known& known) const {
 }
 
 void App::forgetOwnCopies(SnipNumber snip, Known& known) {
-    files_->dropOwn(snip, std::exchange(known.versions, {}));
+    files_->dropOwn(snip, std::exchange(known.versions, {}), known.isDeleted);
     known.ownFile.clear();
     known.unchangedFile.clear();
 }

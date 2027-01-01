@@ -26,8 +26,6 @@ using Saved = SavedFile;
 // Makes the bytes of a file of this format. Called on the thread, and may throw.
 using PackAs = std::function<std::vector<std::byte>(const Image& picture, PictureFormat format)>;
 
-inline constexpr std::uint64_t Day = 24ull * 60 * 60 * 10'000'000;  // in steps of 100 ns
-
 // Writes snips and GIFs to disk, one after the other on a thread of its own, so the next snip
 // never waits for a file.
 //
@@ -119,8 +117,10 @@ public:
 
     // Nobody needs our own copy any more. It stays all the same if it still waits for its folder.
     // `versions` are all that kept() has told of, since an older one can still lie there.
-    void dropOwn(SnipNumber snip, std::vector<std::wstring> versions = {});
-    // Copies of our own that a newer one has taken the place of.
+    // `alsoGiven` if the copies that other programs got have to go too, because the person has deleted it.
+    void dropOwn(SnipNumber snip, std::vector<std::wstring> versions = {}, bool alsoGiven = false);
+    // Copies of our own that a newer one has taken the place of, and what other programs got of them. Something may be
+    // hidden in the newer one.
     void dropVersions(std::vector<std::wstring> versions);
     // The person has deleted the file that it was saved as.
     void forgetSaved(SnipNumber snip);
@@ -131,6 +131,8 @@ public:
     // Removes our own copies that are older than a day, or all but the last minute's. What waits
     // to be saved stays, and so do the files that are still needed, such as the clipboard's.
     void cleanUp(bool all, std::vector<std::wstring> needed);
+    // Copies that other programs got, and whose time is over.
+    void dropOldGiven();
 
     // Until everything that was handed over so far is done.
     void settle(std::chrono::milliseconds longest);

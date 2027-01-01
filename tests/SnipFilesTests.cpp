@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -686,46 +688,125 @@ void cleansUp(const test::OwnFolder& test) {
     CHECK((namesIn(own) == std::vector<std::wstring>{L"new.png", L"theirs.jpg", L"waits.png", L"waits.png.waiting"}));
 }
 
+// Takes back the time at which a copy was given, as its note has it.
+void makeOlder(const std::wstring& note, std::uint64_t by) {
+    const auto bytes = readWhole(note);
+    std::wstring words(bytes ? bytes->size() / sizeof(wchar_t) : 0, L'\0');
+    std::memcpy(words.data(), bytes ? bytes->data() : nullptr, words.size() * sizeof(wchar_t));
+    const std::size_t given = words.find(L'\n') + 1;
+    const std::size_t until = words.find(L'\n', given) + 1;
+    const std::size_t rest = words.find(L'\n', until);
+    const auto older = [by](const std::wstring& number) { return std::to_wstring(std::stoull(number) - by); };
+    words = words.substr(0, given) + older(words.substr(given, until - 1 - given)) + L'\n' + older(words.substr(until, rest - until)) + words.substr(rest);
+    CHECK(DeleteFileW(note.c_str()) && writeNew(note, std::as_bytes(std::span(words))) == ERROR_SUCCESS);
+}
+
 void givesCopiesAway(const test::OwnFolder& test) {
     const std::wstring own = (test / L"giving").wstring();
+    const std::wstring opened = own + L"\\Opened";
+    const auto noteOf = [&](const wchar_t* name) { return own + L"\\" + name + L".given"; };
+    const auto there = [&] { return namesIn(opened); };
+    using Names = std::vector<std::wstring>;
     const std::vector<std::byte> bytes = toPng(*picture(1));
     CHECK(giveCopy(own, L"a.png", bytes).error != ERROR_SUCCESS);  // there is no folder of ours
     fs::create_directories(own);
     const Written first = giveCopy(own, L"a.png", bytes);
-    CHECK(first.path == own + L"\\Opened\\a.png" && readWhole(first.path) == bytes);
+    CHECK(first.path == opened + L"\\a.png" && readWhole(first.path) == bytes);
     CHECK(GetFileAttributesW(first.path.c_str()) == FILE_ATTRIBUTE_READONLY);
     CHECK(giveCopy(own, L"a.png", bytes).path == first.path);  // the same once more
     const Written other = giveCopy(own, L"a.png", toPng(*picture(2)));
-    CHECK(other.path == own + L"\\Opened\\a_2.png" && readWhole(first.path) == bytes);
+    CHECK(other.path == opened + L"\\a_2.png" && readWhole(first.path) == bytes);
 
-    // Somebody has saved a picture beside it, which isn't ours to remove.
-    std::ofstream(own + L"\\Opened\\mine.png", std::ios::binary) << "a picture";
-    cleanGiven(own, Day);
-    CHECK((namesIn(own + L"\\Opened") == std::vector<std::wstring>{L"a.png", L"a_2.png", L"mine.png"}));
+    // Without room for it nothing is given, and what is there stays.
+    const WriteNew full = [](const std::wstring& path, std::span<const std::byte> part) {
+        (void)writeNew(path, part.first(part.size() / 2));
+        return static_cast<DWORD>(ERROR_DISK_FULL);
+    };
+    const Written failed = giveCopy(own, L"a.png", toPng(*picture(3)), Day, full);
+    CHECK(failed.error == ERROR_DISK_FULL && failed.path.empty() && (there() == Names{L"a.png", L"a_2.png"}) && filesIn(own).size() == 2);
+
+    // What others make there is theirs: a new picture, one saved over ours, and a copy that File Explorer makes of ours,
+    // which can't be changed either and has the same time.
+    std::ofstream(opened + L"\\mine.png", std::ios::binary) << "a picture";
+    CHECK(CopyFileW(first.path.c_str(), (opened + L"\\keep.png").c_str(), TRUE));
+    const std::wstring changed = giveCopy(own, L"b.png", bytes).path;
+    SetFileAttributesW(changed.c_str(), FILE_ATTRIBUTE_NORMAL);
+    std::ofstream(changed, std::ios::binary) << "changed in Paint";
+    cleanGiven(own);
+    CHECK((there() == Names{L"a.png", L"a_2.png", L"b.png", L"keep.png", L"mine.png"}) && filesIn(own).size() == 2);
+    for (const wchar_t* const name : {L"a.png", L"a_2.png"}) {
+        makeOlder(noteOf(name), Day);
+    }
     {
         const Handle reading(CreateFileW(other.path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
-        cleanGiven(own, 0);
-        CHECK((namesIn(own + L"\\Opened") == std::vector<std::wstring>{L"a_2.png", L"mine.png"}));
-        CHECK(GetFileAttributesW(other.path.c_str()) == FILE_ATTRIBUTE_READONLY);  // still ours, for the next time
+        cleanGiven(own);
+        CHECK((there() == Names{L"a_2.png", L"b.png", L"keep.png", L"mine.png"}));
+        CHECK(GetFileAttributesW(other.path.c_str()) == FILE_ATTRIBUTE_READONLY);
     }
-    cleanGiven(own, 0);
-    CHECK((namesIn(own + L"\\Opened") == std::vector<std::wstring>{L"mine.png"}));
-    fs::remove(own + L"\\Opened\\mine.png");
+    cleanGiven(own);
+    CHECK((there() == Names{L"b.png", L"keep.png", L"mine.png"}) && filesIn(own).empty());
 
-    // The clean-up of every day takes them along, and one that is given once more begins its day again.
-    const auto makeOld = [&](const std::wstring& path) {
-        SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
-        fs::last_write_time(path, fs::file_time_type::clock::now() - 25h);
-        SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_READONLY);
-    };
-    makeOld(giveCopy(own, L"b.png", bytes).path);
-    makeOld(giveCopy(own, L"c.png", bytes).path);
-    const std::wstring again = giveCopy(own, L"c.png", bytes).path;
+    // Given once more, its day begins again. The clean-up that comes with snips takes the others along.
+    (void)giveCopy(own, L"c.png", bytes);
+    (void)giveCopy(own, L"d.png", bytes);
+    (void)giveCopy(own, L"e.png", bytes, 0);  // never shorter than others may need it
+    makeOlder(noteOf(L"c.png"), Day);
+    makeOlder(noteOf(L"d.png"), Day);
+    (void)giveCopy(own, L"d.png", bytes);
+    // A crash has left a note without its copy, and half of one.
+    (void)giveCopy(own, L"f.png", bytes);
+    SetFileAttributesW((opened + L"\\f.png").c_str(), FILE_ATTRIBUTE_NORMAL);
+    fs::rename(opened + L"\\f.png", opened + L"\\f.png.1234.tmp");
     Report report;
-    SnipFiles files(own, report.events());
-    files.cleanUp(false, {});
-    CHECK(files.finish(10s));
-    CHECK((namesIn(own + L"\\Opened") == std::vector<std::wstring>{L"c.png"}) && again == own + L"\\Opened\\c.png");
+    {
+        SnipFiles files(own, report.events());
+        files.dropOldGiven();
+        CHECK(files.finish(10s));
+        CHECK((there() == Names{L"b.png", L"d.png", L"e.png", L"keep.png", L"mine.png"}) && filesIn(own).size() == 2);
+    }
+
+    // The person deletes the snip, or hides something in it. What was given a while ago goes at once. Something may still
+    // read what came just now, so that waits for its hour.
+    (void)giveCopy(own, L"d_2.png", bytes);
+    (void)giveCopy(own, L"dd.png", bytes);
+    makeOlder(noteOf(L"d.png"), 2 * Hour);
+    dropGiven(own, L"d");
+    CHECK((there() == Names{L"b.png", L"d_2.png", L"dd.png", L"e.png", L"keep.png", L"mine.png"}));
+    makeOlder(noteOf(L"d_2.png"), Hour);
+    makeOlder(noteOf(L"dd.png"), Hour);
+    cleanGiven(own);
+    CHECK((there() == Names{L"b.png", L"dd.png", L"e.png", L"keep.png", L"mine.png"}));
+
+    // A name that is too long for Windows with our folder before it
+    const std::wstring longName(240, L'x');
+    const Written cut = giveCopy(own, longName + L".png", bytes);
+    CHECK(cut.error == ERROR_SUCCESS && cut.path.size() < MAX_PATH && cut.path.ends_with(L"x.png") && readWhole(cut.path) == bytes);
+    makeOlder(noteOf(fs::path(cut.path).filename().wstring().c_str()), 2 * Hour);
+    dropGiven(own, longName);
+    CHECK(!fs::exists(cut.path));
+
+    // The program is removed.
+    CHECK(removeGiven(own) && (there() == Names{L"b.png", L"keep.png", L"mine.png"}) && filesIn(own).empty());
+    fs::remove_all(opened);
+    CHECK(!removeGiven(own) && !fs::exists(opened));
+}
+
+// Somebody has put a link to their pictures in the place of our folder.
+void followsNoLink(const test::OwnFolder& test) {
+    const fs::path own = test / L"linked";
+    const fs::path theirs = test / L"their pictures";
+    fs::create_directories(own);
+    const std::vector<std::byte> bytes = toPng(*picture(1));
+    (void)giveCopy(own.wstring(), L"a.png", bytes);
+    fs::rename(own / GivenFolder, theirs);  // so that it even fits its note
+    CHECK(_wsystem((L"mklink /J \"" + (own / GivenFolder).wstring() + L"\" \"" + theirs.wstring() + L"\" >nul").c_str()) == 0);
+    CHECK(fs::exists(own / GivenFolder / L"a.png"));
+    makeOlder((own / L"a.png.given").wstring(), Day);
+    CHECK(giveCopy(own.wstring(), L"b.png", bytes).error != ERROR_SUCCESS);
+    dropGiven(own.wstring(), L"a");
+    cleanGiven(own.wstring());
+    CHECK(!removeGiven(own.wstring()) && fs::exists(theirs / L"a.png") && fs::exists(own / GivenFolder));
+    CHECK(RemoveDirectoryW((own / GivenFolder).c_str()));
 }
 
 void remembersTheRecentOnes(const test::OwnFolder& test) {
@@ -1061,6 +1142,7 @@ int wmain(int argc, wchar_t** argv) {
     copiesLeaveTheRestAlone(test);
     cleansUp(test);
     givesCopiesAway(test);
+    followsNoLink(test);
     remembersTheRecentOnes(test);
     movesNothingWithoutACopy(test);
     savesWhereItIsTold(test);

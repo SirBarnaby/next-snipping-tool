@@ -485,6 +485,7 @@ SNIP_TEXT(StartDescription, L"Take snips, draw on them and record GIFs")
 SNIP_TEXT(NewerIsInstalled, L"A newer version is already installed.")
 // After the app was removed
 SNIP_TEXT(LeftUnsaved, L"Some snips or GIFs couldn't be saved. They are still in {0}.")
+SNIP_TEXT(LeftTheirs, L"Pictures that you saved in {0} are still there.")
 
 // File Explorer
 SNIP_TEXT(SaveSnipsHere, L"Save snips here")

@@ -577,8 +577,8 @@ int run(const StartOrder& order, const Setup& setup) {
         case StartOrder::As::End: return endRunning(isThisProgram, LongestQuestion) ? 0 : 1;
         case StartOrder::As::SaveRest: saveTheRest(setup); return 0;
         case StartOrder::As::CleanUp:
-            if (const std::wstring left = leaveNothingBehind(setup, isThisProgram); !left.empty() && !order.isQuiet) {
-                MessageBoxW(nullptr, text(Text::LeftUnsaved, {left}).c_str(), std::wstring(text(Text::AppName)).c_str(),
+            if (const LeftBehind left = leaveNothingBehind(setup, isThisProgram); !left.folder.empty() && !order.isQuiet) {
+                MessageBoxW(nullptr, text(left.isUnsaved ? Text::LeftUnsaved : Text::LeftTheirs, {left.folder}).c_str(), std::wstring(text(Text::AppName)).c_str(),
                             MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
             }
             return 0;

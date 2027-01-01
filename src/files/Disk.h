@@ -24,6 +24,9 @@ struct Moment {
     [[nodiscard]] static Moment at(std::uint64_t fileTime) noexcept;
 };
 
+inline constexpr std::uint64_t Hour = 60ull * 60 * 10'000'000;  // in such steps
+inline constexpr std::uint64_t Day = 24 * Hour;
+
 // Puts bytes into a new file and closes it. Returns Windows' error, or 0. A test can put
 // something else in its place, such as a full disk.
 using WriteNew = std::function<DWORD(const std::wstring& path, std::span<const std::byte> bytes)>;
