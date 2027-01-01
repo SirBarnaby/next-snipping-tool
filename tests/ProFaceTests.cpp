@@ -131,10 +131,10 @@ void takesTheInkOver() {
     pro.widen();  // so that all of the picture shows
     for (const std::uint32_t percent : {100u, 200u}) {
         pro.view().zoomTo(percent);
-        pro.handle();
-        pro.content().UpdateLayout();
         const auto paper = pro.part<xaml::UIElement>(L"Ink");
         const auto picture = pro.part<xaml::FrameworkElement>(L"Shown");
+        pro.content().UpdateLayout();  // the controls know where they stand only after this
+        CHECK(pro.until([&] { return std::abs(picture.ActualWidth() - 4.0 * percent) < 1; }));
         const auto toPaper = [&](float x, float y) {  // of the snip
             const auto scale = static_cast<float>(picture.ActualWidth() / 400);
             return picture.TransformToVisual(paper).TransformPoint({x * scale, y * scale});
