@@ -1,5 +1,6 @@
 #include "app/Giving.h"
 
+#include "app/GivingLife.h"
 #include "app/Shell.h"
 #include "core/FileNames.h"
 #include "files/Disk.h"
@@ -7,7 +8,6 @@
 #include "files/Png.h"
 #include "settings/SettingsStore.h"
 #include "text/Text.h"
-#include "theme/Look.h"
 #include "win/ClearWindow.h"
 #include "win/Clock.h"
 #include "win/Com.h"
@@ -28,8 +28,6 @@
 #include <winrt/Windows.Storage.h>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <iterator>
@@ -47,35 +45,34 @@ namespace {
 
 namespace sharing = winrt::Windows::ApplicationModel::DataTransfer;
 using To = StartOrder::Give::To;
-using namespace std::chrono_literals;
 
-// The room that Windows' window for sharing gets, at 100%. It lies in the middle of its owner and is never larger.
-constexpr SIZE ShareRoom{600, 640};
-
-// Windows' window comes after less than a second. If it doesn't, something is wrong with it.
-constexpr Time LongestUntilAsked = 15s;
-// Someone may still choose where to send it, but not all day.
-constexpr Time LongestShare = 30min;
-// What Windows does after its window has gone, such as printing, or starting the app that was chosen, is done here too.
-constexpr Time Afterwards = 60s;
-constexpr UINT LookMs = 100;
-constexpr int LooksUntilGone = 10;
-
-constexpr UINT Chosen = WM_APP;      // `wide` is what SHOpenWithDialog() said
-constexpr UINT Shared = WM_APP + 1;  // `wide` is whether another app got it
+// Whatever thread something happens on, the window hears of it.
+constexpr UINT Opened = WM_APP;  // `wide` is what SHOpenWithDialog() said
+constexpr UINT Asked = WM_APP + 1;
 constexpr UINT TargetChosen = WM_APP + 2;
+constexpr UINT Shared = WM_APP + 3;  // `wide` is whether another app got it
 
+Rect rectOf(const RECT& area) { return {area.left, area.top, area.right, area.bottom}; }
+
+bool isOnTop(HWND window) { return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; }
+
+// What only Windows can do. When and for how long is decided by GivingLife.
 class Giving {
 public:
     explicit Giving(const StartOrder::Give& what)
-        : what_(what), about_(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(what.window))), before_(GetForegroundWindow()), began_(now()) {
-        isAbove_ = (GetWindowLongPtrW(about_, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        if (isAbove_ || !IsWindowVisible(about_) || IsIconic(about_)) {
-            // A card or a pin is nothing that another window could belong to, and may be gone by now.
-            screen_ = MonitorFromWindow(about_, MONITOR_DEFAULTTOPRIMARY);
-            about_ = nullptr;
+        : what_(what), about_(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(what.window))), before_(GetForegroundWindow()), life_(what.to, now()) {
+        HMONITOR const screen = MonitorFromWindow(about_, MONITOR_DEFAULTTOPRIMARY);
+        isAbove_ = isOnTop(about_);
+        std::optional<Rect> place;
+        if (RECT area{}; !isAbove_ && IsWindowVisible(about_) && !IsIconic(about_) && GetWindowRect(about_, &area)) {
+            place = rectOf(area);
+        } else {
+            about_ = nullptr;  // a card or a pin is nothing that another window could belong to, and may be gone by now
         }
-        makeWindow();
+        MONITORINFO its{.cbSize = sizeof(MONITORINFO)};
+        GetMonitorInfoW(screen, &its);
+        window_ = makeClearWindow(GivingClass, std::wstring(text(Text::AppName)).c_str(), windowProcOf<Giving, &Giving::handle>, this,
+                                  roomForSharing(place, rectOf(its.rcWork), dpiOf(screen)), isAbove_);
     }
 
     ~Giving() { DestroyWindow(window_); }
@@ -85,82 +82,60 @@ public:
     int run() {
         try {
             require(files::stampOf(what_.file) != 0 ? S_OK : HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), "the picture to give");
-            switch (what_.to) {
-                case To::Share: share(); break;
-                case To::Print: print(); break;
-                case To::OpenWith: openWith(); break;
-            }
+            what_.to == To::Share ? share() : what_.to == To::Print ? print() : openWith();
         } catch (...) {
-            isOver_ = hasFailed_ = true;
+            life_.couldNotStart();
         }
-        SetTimer(window_, 1, LookMs, nullptr);
+        SetTimer(window_, 1, static_cast<UINT>(std::chrono::duration_cast<std::chrono::milliseconds>(GivingLife::LookEvery).count()), nullptr);
         MSG message{};
-        while (!isOver_ && GetMessageW(&message, nullptr, 0, 0) > 0) {
+        while (!life_.isOver() && GetMessageW(&message, nullptr, 0, 0) > 0) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
         ShowWindow(window_, SW_HIDE);
-        if (hasFailed_ && !isEnding_) {
+        if (life_.hasToTell()) {
             const Text what = what_.to == To::Share ? Text::CouldNotShare : what_.to == To::Print ? Text::CouldNotPrint : Text::CouldNotOpenWith;
             MessageBoxW(IsWindow(about_) ? about_ : nullptr, std::wstring(text(what)).c_str(), std::wstring(text(Text::AppName)).c_str(),
                         MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | (isAbove_ ? MB_TOPMOST : 0));
         }
-        return hasFailed_ ? 1 : 0;
+        return life_.hasFailed() ? 1 : 0;
     }
 
 private:
-    // Windows' windows need one that is shown.
-    void makeWindow() {
-        MONITORINFO its{.cbSize = sizeof(MONITORINFO)};
-        HMONITOR const screen = about_ ? MonitorFromWindow(about_, MONITOR_DEFAULTTONEAREST) : screen_;
-        GetMonitorInfoW(screen, &its);
-        RECT middle = its.rcWork;
-        if (about_) {
-            GetWindowRect(about_, &middle);
-        }
-        const unsigned dpi = dpiOf(screen);
-        const int width = std::min<int>(look::scaled(ShareRoom.cx, dpi), its.rcWork.right - its.rcWork.left);
-        const int height = std::min<int>(look::scaled(ShareRoom.cy, dpi), its.rcWork.bottom - its.rcWork.top);
-        const int left = std::clamp<int>((middle.left + middle.right - width) / 2, its.rcWork.left, its.rcWork.right - width);
-        const int top = std::clamp<int>((middle.top + middle.bottom - height) / 2, its.rcWork.top, its.rcWork.bottom - height);
-        window_ = makeClearWindow(GivingClass, std::wstring(text(Text::AppName)).c_str(), windowProcOf<Giving, &Giving::handle>, this,
-                                  {left, top, left + width, top + height}, isAbove_);
-    }
-
     void comeForward() {
         ShowWindow(window_, SW_SHOW);
         takeForeground(window_);
     }
 
     void share() {
-        if (!sharing::DataTransferManager::IsSupported()) {
-            isOver_ = hasFailed_ = true;
-            return;
-        }
+        require(sharing::DataTransferManager::IsSupported() ? S_OK : E_NOTIMPL, "sharing");
         comeForward();
         const auto windows = winrt::get_activation_factory<sharing::DataTransferManager, IDataTransferManagerInterop>();
         winrt::check_hresult(windows->GetForWindow(window_, winrt::guid_of<sharing::DataTransferManager>(), winrt::put_abi(manager_)));
-        manager_.DataRequested([this](const auto&, const sharing::DataRequestedEventArgs& asked) { fill(asked.Request()); });
-        manager_.TargetApplicationChosen([window = window_](const auto&, const auto&) { PostMessageW(window, TargetChosen, 0, 0); });
+        const auto tell = [window = window_](UINT what, bool isSo = false) { PostMessageW(window, what, isSo, 0); };
+        manager_.TargetApplicationChosen([tell](const auto&, const auto&) { tell(TargetChosen); });
+        manager_.DataRequested([tell, file = what_.file](const auto&, const sharing::DataRequestedEventArgs& asked) {
+            tell(Asked);
+            const auto data = asked.Request().Data();
+            try {
+                data.ShareCompleted([tell](const auto&, const auto&) { tell(Shared, true); });
+                data.ShareCanceled([tell](const auto&, const auto&) { tell(Shared, false); });
+            } catch (const winrt::hresult_error&) {
+                // An older Windows doesn't tell. Then this process just stays for a while.
+            }
+            fill(asked.Request(), file);
+        });
         winrt::check_hresult(windows->ShowShareUIForWindow(window_));
     }
 
-    winrt::fire_and_forget fill(sharing::DataRequest request) {
-        isAsked_ = true;
+    static winrt::fire_and_forget fill(sharing::DataRequest request, std::wstring path) {
         const auto wait = request.GetDeferral();
         const auto data = request.Data();
-        data.Properties().Title(stemOf(what_.file));
+        data.Properties().Title(stemOf(path));
         try {
-            // On whatever thread
-            data.ShareCompleted([window = window_](const auto&, const auto&) { PostMessageW(window, Shared, TRUE, 0); });
-            data.ShareCanceled([window = window_](const auto&, const auto&) { PostMessageW(window, Shared, FALSE, 0); });
-        } catch (const winrt::hresult_error&) {
-            // An older Windows doesn't tell. Then this process just stays for a while.
-        }
-        try {
-            const auto file = co_await winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(what_.file);
+            const auto file = co_await winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(path);
             data.SetStorageItems({file});
-            if (formatOf(what_.file) != PictureFormat::Gif) {  // as a picture it wouldn't move
+            if (formatOf(path) != PictureFormat::Gif) {  // as a picture it wouldn't move
                 data.SetBitmap(winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromFile(file));
             }
         } catch (const winrt::hresult_error&) {
@@ -169,16 +144,7 @@ private:
         wait.Complete();
     }
 
-    // The window that was used before gets the keys again, unless the person has gone on elsewhere.
-    void giveBack() {
-        HWND const next = IsWindow(about_) ? about_ : IsWindowVisible(before_) ? before_ : nullptr;
-        if (GetForegroundWindow() == window_ && next) {
-            SetForegroundWindow(next);
-        }
-        ShowWindow(window_, SW_HIDE);  // without one that could have them, Windows takes the next that is seen
-    }
-
-    void print() {
+    void print() const {
         // An app that is the usual one for pictures can have a "print" of its own that prints without a question, as Paint
         // has. So Windows' own is asked for by its name.
         HKEY opened = nullptr;
@@ -191,9 +157,8 @@ private:
         how.lpFile = what_.file.c_str();
         how.hkeyClass = pictures.get();
         how.nShow = SW_SHOWNORMAL;
-        if (!ShellExecuteExW(&how)) {
-            isOver_ = true;
-            hasFailed_ = GetLastError() != ERROR_CANCELLED;
+        if (!ShellExecuteExW(&how) && GetLastError() != ERROR_CANCELLED) {
+            throwLastError("printing");
         }
     }
 
@@ -207,7 +172,7 @@ private:
             const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             const OPENASINFO how{.pcszFile = file.c_str(), .pcszClass = nullptr, .oaifInFlags = OAIF_EXEC | OAIF_HIDE_REGISTRATION};
             const HRESULT result = SHOpenWithDialog(owner, &how);
-            PostMessageW(window, Chosen, static_cast<WPARAM>(static_cast<ULONG>(result)), 0);
+            PostMessageW(window, Opened, static_cast<WPARAM>(static_cast<ULONG>(result)), 0);
             if (SUCCEEDED(com)) {
                 CoUninitialize();
             }
@@ -217,20 +182,21 @@ private:
     LRESULT handle(UINT message, WPARAM wide, LPARAM data) {
         switch (message) {
             case WM_TIMER: look(); return 0;
+            case Asked: life_.askedForPicture(); return 0;
+            case TargetChosen: life_.targetChosen(); return 0;
             case Shared:
                 giveBack();
-                overAt_ = now() + (wide ? Afterwards : 0s);  // the other app may still be reading
+                life_.shared(wide != 0, now());
                 return 0;
-            case Chosen: {
+            case Opened: {
+                using Answer = GivingLife::Answer;
                 const auto result = static_cast<HRESULT>(static_cast<ULONG>(wide));
                 giveBack();
-                overAt_ = now() + (SUCCEEDED(result) ? Afterwards : 0s);
-                hasFailed_ = FAILED(result) && result != HRESULT_FROM_WIN32(ERROR_CANCELLED);
+                life_.openedWith(SUCCEEDED(result) ? Answer::Chosen : result == HRESULT_FROM_WIN32(ERROR_CANCELLED) ? Answer::Canceled : Answer::Failed, now());
                 return 0;
             }
-            case TargetChosen: isTargetChosen_ = true; return 0;
-            case WM_CLOSE:  // setup wants all of us to end
-                isOver_ = isEnding_ = true;
+            case WM_CLOSE:
+                life_.endWanted();
                 cancelDialogs();  // the one that says what went wrong
                 return 0;
             default: return DefWindowProcW(window_, message, wide, data);
@@ -238,64 +204,46 @@ private:
     }
 
     void look() {
-        const Time time = now();
-        if (overAt_) {
-            isOver_ = time >= *overAt_;
-        } else if (what_.to == To::Share) {
-            lookAfterSharing(time);
-        } else if (what_.to == To::Print) {
-            lookAfterPrinting(time);
-        }
-    }
-
-    void lookAfterSharing(Time time) {
         HWND const front = GetForegroundWindow();
-        const bool isOurs = front == window_;
         wchar_t kind[40]{};
         GetClassNameW(front, kind, static_cast<int>(std::size(kind)));
-        // Windows' window has come, and it takes the keys. Any other in front is one that the person uses meanwhile.
-        hasCome_ = hasCome_ || std::wstring_view(kind) == L"Windows.UI.Core.CoreWindow";
-        // Once it has gone, the keys are here again, where nobody could see what they do. Windows doesn't always tell
-        // that it was closed: not if that was before it had asked for the picture.
-        looksInFront_ = hasCome_ && isOurs ? looksInFront_ + 1 : 0;
-        if (looksInFront_ >= LooksUntilGone) {
+        const std::vector<HWND> others = what_.to == To::Print ? othersOfOurs() : std::vector<HWND>{};
+        const auto todo = life_.look({.isClearInFront = front == window_,
+                                      .isSharingInFront = std::wstring_view(kind) == L"Windows.UI.Core.CoreWindow",
+                                      .others = others.size()},
+                                     now());
+        if (todo.givesKeysBack) {
             giveBack();
-            looksInFront_ = 0;
-            if (!isTargetChosen_) {
-                overAt_ = time + Afterwards;
-                return;
-            }
         }
-        isOver_ = time - began_ > (isAsked_ || hasCome_ ? LongestShare : LongestUntilAsked);
-        hasFailed_ = isOver_ && !isAsked_ && !hasCome_;
+        if (todo.comesForward) {
+            takeForeground(others.front());
+        }
+        if (isAbove_) {
+            raise(others, GetForegroundWindow());
+        }
     }
 
-    // "Print Pictures" and what it opens belong to this process, but it tells nobody when it is done.
-    void lookAfterPrinting(Time time) {
-        const std::vector<HWND> windows = othersOfOurs();
-        if (!windows.empty()) {
-            const bool isNew = std::exchange(isPrinting_, true) == false;
-            seenAt_ = time;
-            if (isNew) {
-                takeForeground(windows.front());
-            }
-            if (isAbove_) {
-                // Above a pin as long as it is used. After that right below the window that is used instead, like any other.
-                // The one in front comes last when they are raised, since each goes above all others.
-                HWND const front = GetForegroundWindow();
-                const auto isOnTop = [](HWND each) { return (GetWindowLongPtrW(each, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; };
-                const bool isInFront = std::ranges::find(windows, front) != windows.end();
-                for (HWND const each : windows | std::views::reverse) {
-                    if (isOnTop(each) != isInFront) {
-                        SetWindowPos(each, isInFront ? HWND_TOPMOST : front && !isOnTop(front) ? front : HWND_NOTOPMOST, 0, 0, 0, 0,
-                                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    }
-                }
-            }
+    // The window that was used before gets the keys again, unless the person has gone on elsewhere.
+    void giveBack() {
+        HWND const next = IsWindow(about_) ? about_ : IsWindowVisible(before_) ? before_ : nullptr;
+        if (GetForegroundWindow() == window_ && next) {
+            SetForegroundWindow(next);
         }
-        isOver_ = time - (isPrinting_ ? seenAt_ : began_) > Afterwards;
+        ShowWindow(window_, SW_HIDE);  // without one that could have them, Windows takes the next that is seen
     }
 
+    // Above a pin as long as one of them is used. After that right below the window that is used instead, like any other.
+    static void raise(const std::vector<HWND>& windows, HWND front) {
+        const bool isInFront = std::ranges::find(windows, front) != windows.end();
+        for (HWND const each : windows | std::views::reverse) {  // the one in front last, since each goes above all others
+            if (isOnTop(each) != isInFront) {
+                HWND const below = front && !isOnTop(front) ? front : HWND_NOTOPMOST;
+                SetWindowPos(each, isInFront ? HWND_TOPMOST : below, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+        }
+    }
+
+    // "Print Pictures" and what it opens belong to this process.
     [[nodiscard]] std::vector<HWND> othersOfOurs() const {
         struct Search {
             HWND window;
@@ -318,21 +266,10 @@ private:
     StartOrder::Give what_;
     HWND about_;  // null if it is always on top, or gone
     HWND before_;
-    HMONITOR screen_ = nullptr;
     bool isAbove_ = false;
     HWND window_ = nullptr;
-    Time began_;
-    std::optional<Time> overAt_;
-    bool isOver_ = false;
-    bool hasFailed_ = false;
+    GivingLife life_;
     sharing::DataTransferManager manager_{nullptr};
-    std::atomic<bool> isAsked_ = false;
-    bool isPrinting_ = false;
-    Time seenAt_{};
-    bool isEnding_ = false;
-    bool isTargetChosen_ = false;
-    bool hasCome_ = false;
-    int looksInFront_ = 0;
 };
 
 }  // namespace

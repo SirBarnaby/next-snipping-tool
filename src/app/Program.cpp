@@ -299,7 +299,8 @@ int runApp(const StartOrder& order, const Setup& setup) {
                    },
                    .pickPlace = [&setup](FileKind kind, const std::wstring& place, const std::wstring& stem) -> std::optional<std::wstring> {
                        const DialogOwner owner;
-                       return choosePlace(setup.places, owner.window(), kind, place, stem, Offers::AllFormats);
+                       // A GIF that moves is only written as what it is.
+                       return choosePlace(setup.places, owner.window(), kind, place, stem, kind == FileKind::Snip ? Offers::AllFormats : Offers::OnlyPng);
                    },
                    .give = [&setup](const StartOrder::Give& give) { return setup.startSelf(wordsFor(give)) != nullptr; },
                    .openFolder = openFolder,

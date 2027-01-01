@@ -205,6 +205,7 @@ if(MSVC)
     src/app/App.cpp
     src/app/ChoosePlace.cpp
     src/app/Giving.cpp
+    src/app/GivingLife.cpp
     src/app/HandOver.cpp
     src/app/Menu.cpp
     src/app/PictureFormats.cpp

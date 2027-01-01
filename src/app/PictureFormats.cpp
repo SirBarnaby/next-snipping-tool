@@ -55,15 +55,17 @@ std::vector<std::byte> toGif(const Image& image) {
     Bytes file;
     putStart(file, {.width = image.width(), .height = image.height(), .repeats = 1}, table);
     putDelay(file, {});
+    const auto shown = std::make_shared<Picture>(image.width(), image.height());
+    const auto progress = std::make_shared<RowProgress>();
     const Bytes frame = std::make_unique<FrameEncoder>()->encode({.before = nothing,
                                                                   .wanted = wanted,
-                                                                  .shown = std::make_shared<Picture>(image.width(), image.height()),
+                                                                  .shown = shown,
                                                                   .area = whole,
                                                                   .shared = table,
                                                                   .sharedHasAll = colors.entries().size() <= ColorTable::MostColors,
                                                                   .closeness = {},
                                                                   .previousFrame = noFrame,
-                                                                  .progress = std::make_shared<RowProgress>()});
+                                                                  .progress = progress});
     file.insert(file.end(), frame.begin(), frame.end());
     putEnd(file);
     return file;
