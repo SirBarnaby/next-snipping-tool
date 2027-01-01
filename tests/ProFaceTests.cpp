@@ -31,6 +31,12 @@ struct Pro : Drawer {
     [[nodiscard]] SheetView& view() { return face().picture(); }
     bool press(VirtualKey pressed, bool ctrl = false, bool shift = false) { return face().press(pressed, ctrl, shift); }
     void use(Tool tool) { face().toolOptions().choose(tool); }
+    // So wide that the second row has room for everything.
+    void widen() {
+        resize(window.window().window(), 1600, 700);
+        CHECK(until([this] { return content().ActualWidth() > 1500 && content().ActualHeight() > 600; }));
+        handle();
+    }
     // With the button held at the end of it, unless it `counts`.
     void drag(float x, float y, float toX, float toY, bool counts = true) {
         window.change([&] { model().pressMarks({.x = x, .y = y}, 1, 6, false); });
@@ -54,6 +60,7 @@ struct Pro : Drawer {
 
 void tellsNarratorWhatThereIs() {
     Pro pro;
+    pro.widen();
     pro.use(Tool::Box);
     pro.drag(50, 40, 150, 100);
     pro.use(Tool::Select);
@@ -85,6 +92,7 @@ void tellsNarratorWhatThereIs() {
 
 void drawsAndChanges() {
     Pro pro;
+    pro.widen();
     pro.use(Tool::Box);
     CHECK(pro.wordsIn(L"ToolWords") == L"Box" && pro.shows(L"ColorOptions") && pro.shows(L"ThicknessOptions") && pro.shows(L"CornerOptions") && pro.shows(L"OpacityOptions"));
     CHECK(!pro.shows(L"TextSizeOptions") && !pro.shows(L"PictureOptions") && !pro.shows(L"MarkCommands"));
@@ -120,11 +128,11 @@ void takesTheInkOver() {
     pro.use(Tool::Pen);
     CHECK(pro.view().paper().use() == InkPaper::Use::Drawing);
     pro.type(L"Thickness", Setting::Thickness, L"12");
-    resize(pro.window.window().window(), 1100, 700);  // so that all of the picture shows
-    CHECK(pro.until([&] { return pro.content().ActualHeight() > 600; }));
+    pro.widen();  // so that all of the picture shows
     for (const std::uint32_t percent : {100u, 200u}) {
         pro.view().zoomTo(percent);
         pro.handle();
+        pro.content().UpdateLayout();
         const auto paper = pro.part<xaml::UIElement>(L"Ink");
         const auto picture = pro.part<xaml::FrameworkElement>(L"Shown");
         const auto toPaper = [&](float x, float y) {  // of the snip
@@ -194,6 +202,7 @@ void hasTheKeys() {
     CHECK(pro.press(VirtualKey::Escape) && pro.model().tool() == Tool::Select);
 
     // From part to part, and round again
+    pro.view().focus();
     std::vector<std::wstring> parts;
     for (int i = 0; i < 4; ++i) {
         CHECK(pro.press(VirtualKey::F6));

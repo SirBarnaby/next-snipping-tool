@@ -476,7 +476,7 @@ void EasyFace::showGroups() {
     const std::uint32_t ground = crops ? GroundWhileCropping : window_.window().look().highContrast ? GroundInHighContrast : Ground;
     part<xaml::Controls::Grid>(content_, L"Ground").Background(xaml::Media::SolidColorBrush(controls::toColor(ground)));
     if (std::exchange(wasCropping_, crops) != crops) {
-        room_.Focus(xaml::FocusState::Programmatic);  // the button that had it is gone
+        room_.Focus(xaml::FocusState::Pointer);  // the button that had it is gone. No frame after Esc either
         fitRows();  // the window or the text may have another size by now
     }
 }

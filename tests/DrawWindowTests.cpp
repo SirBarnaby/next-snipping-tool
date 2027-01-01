@@ -148,8 +148,8 @@ void zooms() {
 void drawsWhereThePenWas() {
     Easy easy(plain(3000, 2000));
     const auto isRight = [&] {
-        const Rect place = marks::frameOf(easy.marks().back());
-        return std::abs(place.top - 45) <= 2 && std::abs(place.left - 15) <= 2 && std::abs(place.right - 185) <= 2;
+        const Rect place = marks::frameOf(easy.marks().back());  // of the middle of the line
+        return std::abs(place.top - 50) <= 1 && std::abs(place.left - 20) <= 1 && std::abs(place.right - 180) <= 1;
     };
     CHECK(easy.until([&] { return easy.face().percent() < 60; }) && easy.face().paperCorner().y < 0);
     easy.draw(50);
