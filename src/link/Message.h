@@ -50,8 +50,11 @@ struct Message {
         RenewCopy,
         // From the window for drawing, which is hidden now: a new snip is wanted, as with the shortcut.
         TakeSnip,
-        // The app's answers. The new one has a window of its own, or there is none. Before the second one call
-        // letComeForward().
+        // From the window for drawing: the person's own file in `saved` is to be opened, in a window of its own.
+        OpenPicture,
+        OpenGif,
+        // The app's answers to these. The other one has a window of its own, or there is none. Before the second one
+        // call letComeForward().
         SnipTaken,
         NoSnipTaken,
     };

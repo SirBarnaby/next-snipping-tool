@@ -1130,6 +1130,67 @@ std::wstring gifOf(const Place& place, const std::vector<std::uint8_t>& shades, 
     return path.wstring();
 }
 
+// A file of the person's own, which is theirs: it gets a window, and that is all.
+void opensAFileForAWindow() {
+    const Place place(L"open file");
+    Tested tested(place);
+    Editor window(place.name());
+    tested.snip();
+    tested.app.pressed(Button::Draw);
+    CHECK(tested.waitFor([&] { return !tested.opened.empty(); }));
+    const std::uint64_t first = tested.drawing.taken;
+    tested.app.editorOpened(first, true);
+    tested.app.cardClosed();
+    const auto lines = tested.app.recentLines().size();
+    const auto open = [&](What what, const std::wstring& file) {
+        tested.opened.clear();
+        window.heard.clear();
+        return window.link.send(window.app, {.what = what, .recording = first, .isSnip = true, .saved = {.place = file, .stamp = files::stampOf(file)}});
+    };
+    const auto hears = [&](What what) {
+        return tested.waitFor([&] { return !window.heard.empty(); }) && window.heard.size() == 1 && window.heard[0].what == what && window.heard[0].recording == first;
+    };
+    const auto isOpened = [&] { return tested.waitFor([&] { return !tested.opened.empty(); }); };
+    const std::wstring mine = place.at(L"Client work").path + L"\\Plan.png";
+    CHECK(MoveFileW(drawnFile(place, 0x90).c_str(), mine.c_str()));
+
+    CHECK(open(What::OpenPicture, mine) && isOpened() && tested.opened.back() == L"draw");
+    CHECK(tested.drawing.taken != first && tested.drawing.saved.place == mine && !tested.drawing.isChanged && shadeOf(tested.drawing.file) == 0x90);
+    CHECK(window.heard.empty() && tested.shown() == L"nothing" && tested.app.recentLines().size() == lines);
+    const std::uint64_t second = tested.drawing.taken;
+    const std::wstring ours = tested.drawing.file;
+    tested.app.editorOpened(second, true);
+    CHECK(hears(What::SnipTaken));
+
+    // It is saved where it was.
+    CHECK(window.link.send(window.app, {.what = What::SaveGif, .recording = second, .isSnip = true, .file = drawnFile(place, 0x40), .saved = tested.drawing.saved}));
+    CHECK(tested.waitFor([&] { return window.heard.size() == 2; }) && window.heard[1].what == What::GifSaved && window.heard[1].saved.place == mine);
+    CHECK(shadeOf(mine) == 0x40 && tested.shown() == L"nothing" && tested.app.recentLines().size() == lines);
+    tested.app.editorEnded(second, false, true);
+    CHECK(tested.waitFor([&] { return files::stampOf(ours) == 0; }));  // nobody needs ours any more
+    CHECK(files::stampOf(mine) != 0);
+
+    // One that moves goes to the editor.
+    const std::wstring moving = place.at(L"Client work").path + L"\\Steps.gif";
+    CHECK(MoveFileW(gifOf(place, {0x10, 0x90}, 40, 30).c_str(), moving.c_str()));
+    CHECK(open(What::OpenGif, moving) && isOpened() && tested.opened.back().starts_with(L"file ") && tested.fromFile.saved.place == moving);
+    const std::uint64_t third = std::stoull(tested.opened.back().substr(5));
+    tested.app.editorOpened(third, false);
+    CHECK(hears(What::SnipTaken));
+    tested.app.editorEnded(third, false, false);
+
+    // Nothing that can be shown
+    const std::wstring words = place.at(L"Client work").path + L"\\Words.gif";
+    std::ofstream(fs::path(words)) << "no GIF";
+    CHECK(open(What::OpenGif, words) && hears(What::NoSnipTaken) && tested.opened.empty());
+    CHECK(open(What::OpenPicture, words) && hears(What::NoSnipTaken) && tested.opened.empty());
+    CHECK(open(What::OpenPicture, mine + L" is gone") && hears(What::NoSnipTaken) && tested.opened.empty());
+    CHECK(open(What::OpenPicture, mine) && isOpened());
+    tested.app.editorEnded(tested.drawing.taken, false, true);  // without ever having had a window
+    CHECK(hears(What::NoSnipTaken));
+    CHECK(!open(What::OpenPicture, L"Plan.png") && !open(What::OpenPicture, {}));
+}
+
 void playsAGifOnItsCard() {
     const Place place(L"cardgif");
     Tested tested(place);
@@ -2234,6 +2295,7 @@ int main() {
     hearsOnlyOfItsOwnSave();
     pinsWhatWasDrawn();
     takesANewSnipForAWindow();
+    opensAFileForAWindow();
     renewsWhatIsOnTheClipboard();
     aCopyDoesntMakeItForgetTheFolder();
     anOlderVersionDoesntComeBack();

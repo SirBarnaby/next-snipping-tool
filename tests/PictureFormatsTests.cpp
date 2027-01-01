@@ -14,7 +14,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstddef>
 #include <cstdlib>
+#include <span>
 #include <vector>
 
 using namespace snip;
@@ -116,6 +118,44 @@ void keepsTheShapeInGif() {
     CHECK(empty && empty->width() == 3 && pixelOf(*empty, 1, 1) >> 24 == 0);
 }
 
+// What a camera writes into the file: where the top and the left of the picture really are.
+std::vector<std::byte> withTurn(std::vector<std::byte> jpg, std::uint8_t turn) {
+    const std::uint8_t note[] = {0xFF, 0xE1, 0, 34, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', 42, 0, 8, 0, 0, 0,
+                                 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, turn, 0, 0, 0, 0, 0, 0, 0};
+    const auto first = static_cast<std::ptrdiff_t>(4 + (std::to_integer<std::size_t>(jpg[4]) << 8 | std::to_integer<std::size_t>(jpg[5])));
+    const auto bytes = std::as_bytes(std::span(note));
+    jpg.insert(jpg.begin() + first, bytes.begin(), bytes.end());  // after what each JPG begins with
+    return jpg;
+}
+
+void standsUpright() {
+    constexpr Rgb Red = 0xFF0000;
+    constexpr Rgb Green = 0x00FF00;
+    constexpr Rgb Blue = 0x0000FF;
+    constexpr Rgb White = 0xFFFFFF;
+    const auto jpg = packAs(drawn(64, 32, [](std::uint32_t x, std::uint32_t y) { return 0xFF000000 | (y < 16 ? x < 32 ? Red : Green : x < 32 ? Blue : White); }),
+                            PictureFormat::Jpg);
+    const struct {
+        std::uint8_t turn;
+        Rgb corners[4];  // at the top left, the top right, the bottom left and the bottom right
+    } each[] = {{1, {Red, Green, Blue, White}}, {2, {Green, Red, White, Blue}}, {3, {White, Blue, Green, Red}}, {4, {Blue, White, Red, Green}},
+                {5, {Red, Blue, Green, White}}, {6, {Blue, Red, White, Green}}, {7, {White, Green, Blue, Red}}, {8, {Green, White, Red, Blue}},
+                {9, {Red, Green, Blue, White}}};
+    for (const auto& [turn, corners] : each) {
+        const auto back = files::fromPng(withTurn(jpg, turn));
+        const bool isOnItsSide = turn >= 5 && turn <= 8;
+        const std::uint32_t right = isOnItsSide ? 31 : 63;
+        const std::uint32_t bottom = isOnItsSide ? 63 : 31;
+        const bool isRight = back && back->width() == right + 1 && back->height() == bottom + 1 && farthest(pixelOf(*back, 0, 0), corners[0]) < 12 &&
+                             farthest(pixelOf(*back, right, 0), corners[1]) < 12 && farthest(pixelOf(*back, 0, bottom), corners[2]) < 12 &&
+                             farthest(pixelOf(*back, right, bottom), corners[3]) < 12;
+        if (!isRight) {
+            std::fprintf(stderr, "a photo with the turn %d isn't upright\n", turn);
+        }
+        CHECK(isRight);
+    }
+}
+
 std::uint32_t photo(std::uint32_t x, std::uint32_t y) {
     const auto wave = [](double value) { return static_cast<std::uint32_t>(127.5 + 127 * std::sin(value)); };
     return 0xFF000000 | wave(x / 170.0) << 16 | wave(y / 120.0 + x / 400.0) << 8 | wave((x + y) / 260.0);
@@ -184,5 +224,6 @@ int main() {
     keepsTheShapeInGif();
     keepsTheShapeOfAPhotoInGif();
     staysCloseWithManyColors();
+    standsUpright();
     return test::checkResult();
 }

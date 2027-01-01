@@ -27,7 +27,7 @@ void comesOutAsItWentIn() {
     CHECK(unpack(pack(part)) == part);
     const Message lost{.what = What::GifNotSaved, .recording = 7, .isCopy = true, .isLost = true};
     CHECK(unpack(pack(lost)) == lost);
-    for (const What what : {What::UseFolder, What::ShowEditor, What::EndEditor, What::PinSnip, What::SnipPinned, What::SnipNotPinned, What::RenewCopy, What::TakeSnip,
+    for (const What what : {What::UseFolder, What::ShowEditor, What::EndEditor, What::PinSnip, What::SnipPinned, What::SnipNotPinned, What::RenewCopy, What::TakeSnip, What::OpenPicture, What::OpenGif,
                             What::SnipTaken, What::NoSnipTaken}) {
         const Message toEditor{.what = what, .recording = 42};
         CHECK(unpack(pack(toEditor)) == toEditor);

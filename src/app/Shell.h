@@ -23,6 +23,8 @@ namespace snip::app {
 // asks before a file that is there is written over. The same goes for it. What it returns is one of `formats`.
 [[nodiscard]] std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat> formats, const std::wstring& folder,
                                                     const std::wstring& name);
+// The one for opening a picture or a GIF. Windows remembers the folder, and begins in this one the first time.
+[[nodiscard]] std::optional<std::wstring> pickPicture(HWND owner, const std::wstring& folder);
 // Brings a window of ours to the front, also after a key, when Windows alone wouldn't let it.
 void takeForeground(HWND window) noexcept;
 // Closes those that this process has open, on whatever thread, as Cancel does. Until then nothing that

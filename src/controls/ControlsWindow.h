@@ -97,6 +97,8 @@ public:
     // False once it is closed. Its process can take a moment longer, and must not say that it has come.
     bool bringForward() const;
     void hide() const;  // until bringForward()
+    // The next window may open right over this one, which is about to end.
+    void giveUpPlace(bool gives) const;
     void close() const;  // without asking
 
     // Until the window is closed.

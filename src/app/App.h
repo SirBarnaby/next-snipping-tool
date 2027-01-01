@@ -28,6 +28,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -227,8 +228,9 @@ private:
         std::optional<Change> change;
         bool hides = false;  // something is hidden in our unchanged copy
         bool isReleased = false;
-        // Only for a snip
-        bool isDrawn = false;  // a window for drawing reads our own copy
+        bool isOpened = false;  // a file of the person's, and nothing that was taken here
+        // Only for a snip, or one of those
+        bool isDrawn = false;  // its window reads our own copy
     };
     // An editor whose window is closed couldn't write the GIF.
     struct EditorTrouble {
@@ -288,9 +290,11 @@ private:
     [[nodiscard]] SnipNumber numberFor(const link::Message& message);
     [[nodiscard]] std::wstring stemFor(Known& known, const files::Moment& now);
     void draw(SnipNumber snip);
-    void takeNew(HWND from, std::uint64_t taken);
+    void takeNew(const NewSnips::Asks& asks);
     void landNew(SnipNumber snip);
-    void noWindowFor(std::uint64_t taken);
+    void open(const SavedFile& file, bool isGif, const NewSnips::Asks& asks);
+    void openKept(SnipNumber snip);
+    void noWindowFor(SnipNumber snip);
     [[nodiscard]] bool canEdit(SnipNumber snip) const;  // a GIF that is whole and can be read
     void edit(SnipNumber snip);
     void pin(SnipNumber snip);
@@ -353,7 +357,8 @@ private:
     SnipNumber shown_ = 0;   // the one that the card is about, or was before it was closed
     SnipNumber newest_ = 0;  // the last that was taken, changed or brought back, for the shortcut that pins it
     std::optional<SnipNumber> notCopied_;  // Windows let us have no clipboard
-    std::optional<SnipNumber> toDraw_;            // as soon as its file is there
+    std::optional<SnipNumber> toDraw_;  // as soon as its file is there
+    std::set<SnipNumber> toOpen_;       // the same
     NewSnips newSnips_{[this](HWND window, const link::Message& message) {
         link::Link::letComeForward(window);
         (void)link_->send(window, message);

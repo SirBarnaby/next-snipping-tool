@@ -2,6 +2,8 @@
 
 #include "files/WicPacker.h"
 
+#include <propvarutil.h>
+
 namespace snip::files {
 
 std::vector<std::byte> toPng(const Image& image) {
@@ -11,6 +13,30 @@ std::vector<std::byte> toPng(const Image& image) {
         setOption(options, L"FilterOption", VT_UI1, [](VARIANT& value) { value.bVal = WICPngFilterSub; });
     });
 }
+
+namespace {
+
+// A camera that was held upright writes its picture on its side, and how to turn it beside it.
+WICBitmapTransformOptions turnOf(IWICBitmapFrameDecode& frame) {
+    ComPtr<IWICMetadataQueryReader> facts;
+    PROPVARIANT value;
+    PropVariantInit(&value);
+    const bool isThere = SUCCEEDED(frame.GetMetadataQueryReader(&facts)) && SUCCEEDED(facts->GetMetadataByName(L"/app1/ifd/{ushort=274}", &value)) && value.vt == VT_UI2;
+    const unsigned turn = isThere ? value.uiVal : 1;
+    PropVariantClear(&value);
+    switch (turn) {
+        case 2: return WICBitmapTransformFlipHorizontal;
+        case 3: return WICBitmapTransformRotate180;
+        case 4: return WICBitmapTransformFlipVertical;
+        case 5: return static_cast<WICBitmapTransformOptions>(WICBitmapTransformRotate270 | WICBitmapTransformFlipHorizontal);
+        case 6: return WICBitmapTransformRotate90;
+        case 7: return static_cast<WICBitmapTransformOptions>(WICBitmapTransformRotate90 | WICBitmapTransformFlipHorizontal);
+        case 8: return WICBitmapTransformRotate270;
+        default: return WICBitmapTransformRotate0;
+    }
+}
+
+}  // namespace
 
 std::optional<Image> fromPng(std::span<const std::byte> bytes) {
     ComPtr<IWICImagingFactory> factory;
@@ -27,8 +53,20 @@ std::optional<Image> fromPng(std::span<const std::byte> bytes) {
                                             static_cast<DWORD>(bytes.size()))) ||
         FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
         FAILED(decoder->GetFrame(0, &frame)) ||
-        FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppBGRA, frame.Get(), &pixels)) ||
-        FAILED(pixels->GetSize(&width, &height))) {
+        FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppBGRA, frame.Get(), &pixels))) {
+        return std::nullopt;
+    }
+    if (const auto turn = turnOf(*frame.Get()); turn != WICBitmapTransformRotate0) {
+        // Turning asks for the pixels in an order of its own, which is slow while they are still packed.
+        ComPtr<IWICBitmap> unpacked;
+        ComPtr<IWICBitmapFlipRotator> turned;
+        if (FAILED(factory->CreateBitmapFromSource(pixels.Get(), WICBitmapCacheOnLoad, &unpacked)) ||
+            FAILED(factory->CreateBitmapFlipRotator(&turned)) || FAILED(turned->Initialize(unpacked.Get(), turn))) {
+            return std::nullopt;
+        }
+        pixels = turned;
+    }
+    if (FAILED(pixels->GetSize(&width, &height))) {
         return std::nullopt;
     }
     Image image(width, height);

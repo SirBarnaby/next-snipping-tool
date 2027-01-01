@@ -29,6 +29,9 @@ void endBusyPointer() {
     }).join();
 }
 
+// The name of a mark on a window that is about to end.
+constexpr wchar_t GivesUpPlace[] = L"SnippingGivesUpPlace";
+
 int scaledFor(HWND window, int size) {
     return look::scaled(size, GetDpiForWindow(window));
 }
@@ -194,6 +197,14 @@ bool ControlsWindow::bringForward() const {
 
 void ControlsWindow::hide() const { ShowWindow(window_, SW_HIDE); }
 
+void ControlsWindow::giveUpPlace(bool gives) const {
+    if (gives) {
+        SetPropW(window_, GivesUpPlace, window_);
+    } else {
+        RemovePropW(window_, GivesUpPlace);
+    }
+}
+
 void ControlsWindow::close() const {
     DestroyWindow(window_);
 }
@@ -308,6 +319,7 @@ LRESULT ControlsWindow::handle(UINT message, WPARAM wide, LPARAM data) {
             return 0;
         case WM_NCDESTROY:
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+            RemovePropW(window, GivesUpPlace);
             window_ = nullptr;
             break;
         default: break;
@@ -333,9 +345,10 @@ void ControlsWindow::restorePlace(const Place& place) {
     SetWindowPos(window_, nullptr, corner.x, corner.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);  // for its scaling
     const int step = scaledFor(window_, TitleStrip::Height);
     HWND other = nullptr;
+    const auto stays = [this](HWND each) { return each != window_ && IsWindowVisible(each) && !IsIconic(each) && !GetPropW(each, GivesUpPlace); };
     while ((other = FindWindowExW(nullptr, other, WindowClass, nullptr)) != nullptr) {
         RECT area{};
-        if (other != window_ && IsWindowVisible(other) && !IsIconic(other) && GetWindowRect(other, &area) && area.left == corner.x && area.top == corner.y) {
+        if (stays(other) && GetWindowRect(other, &area) && area.left == corner.x && area.top == corner.y) {
             corner = {corner.x + step, corner.y + step};
             other = nullptr;  // there may be one in that place too
         }

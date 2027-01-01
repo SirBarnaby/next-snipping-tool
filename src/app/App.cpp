@@ -262,13 +262,14 @@ void App::cleanUpDaily(std::uint64_t now) {
 
 // Our own copy of a snip goes as soon as neither a card nor a pin, the clipboard or a window for
 // drawing needs it. That is so with "Keep copied snips for a day" turned off, and always for one
-// that the person has deleted: there may be something in it that nobody else should see.
+// that the person has deleted: there may be something in it that nobody else should see. Of a file that was opened
+// there is no need for another one either.
 void App::dropUnneeded() {
     // While there is a card, all of them can stay a little longer.
     const bool dropsAll = !settings_.keepSnipsForADay && !saving_.card();
     bool hasDropped = false;
     for (auto& [snip, known] : known_) {
-        if (!known.ownFile.empty() && (dropsAll || known.isDeleted) && !needsOwnCopy(snip, known)) {
+        if (!known.ownFile.empty() && (dropsAll || known.isDeleted || known.isOpened) && !needsOwnCopy(snip, known)) {
             forgetOwnCopies(snip, known);
             hasDropped = true;
         }
@@ -466,7 +467,7 @@ files::SnipFiles::Events App::fileEvents() {
                     inbox_.add([this, snip] {
                         toDraw_.reset();
                         clipboard_->noFile(snip);
-                        noWindowFor(known_[snip].taken);
+                        noWindowFor(snip);
                     });
                 },
             .saved =
@@ -503,6 +504,10 @@ void App::kept(SnipNumber snip, const std::wstring& ownFile, files::SnipFiles::V
         known.unchangedFile = ownFile;
         known.picture.reset();  // the saved one can be another version
         bringBack(snip);
+        return;
+    }
+    if (toOpen_.erase(snip) > 0) {
+        openKept(snip);
         return;
     }
     const bool isSnip = known.recording == 0;
@@ -638,6 +643,10 @@ void App::refused(SnipNumber snip, SaveFailure why, files::SnipFiles::Version ve
               .where = {}});
         return;
     }
+    if (toOpen_.erase(snip) > 0) {
+        noWindowFor(snip);
+        return;
+    }
     if (isCopy && isNextForPin(known_[snip])) {
         answer(known_[snip], {.what = What::SnipNotPinned, .why = why, .isLost = true});
     } else {
@@ -742,7 +751,7 @@ std::uint64_t App::momentOf(const Known& known) noexcept { return known.recordin
 
 bool App::isRecent(SnipNumber snip, const Known& known, std::uint64_t now) const {
     const bool hasFile = !known.ownFile.empty() || !known.saved.place.empty();
-    return hasFile && !known.isDeleted && momentOf(known) + files::Day > now && !saving_.isFinishing(snip);
+    return hasFile && !known.isDeleted && !known.isOpened && momentOf(known) + files::Day > now && !saving_.isFinishing(snip);
 }
 
 std::vector<SnipNumber> App::recent() const {
@@ -886,7 +895,14 @@ bool App::heard(const link::Message& message, HWND from) {
             if (message.recording == 0 || !message.isSnip) {
                 return false;
             }
-            inbox_.add([this, from, taken = message.recording] { takeNew(from, taken); });
+            inbox_.add([this, asks = NewSnips::Asks{from, message.recording}] { takeNew(asks); });
+            return true;
+        case What::OpenPicture:
+        case What::OpenGif:
+            if (message.recording == 0 || !message.isSnip || !std::filesystem::path(message.saved.place).is_absolute()) {
+                return false;
+            }
+            inbox_.add([this, message, from] { open(message.saved, message.what == What::OpenGif, {from, message.recording}); });
             return true;
         case What::GifNotSaved:
             inbox_.add([this, message, from] {
@@ -1058,8 +1074,8 @@ void App::draw(SnipNumber snip) {
 }
 
 // Its window may be open already, by the shortcut.
-void App::takeNew(HWND from, std::uint64_t taken) {
-    newSnips_.asked(from, taken);
+void App::takeNew(const NewSnips::Asks& asks) {
+    newSnips_.asked(asks);
     if (!isSnipping_) {
         doors_.startSnip();
     }
@@ -1068,14 +1084,47 @@ void App::takeNew(HWND from, std::uint64_t taken) {
 // Where a snip goes that was asked for in a window for drawing. Only this decides about it: into a window of its
 // own, which stands where the other one was.
 void App::landNew(SnipNumber snip) {
-    newSnips_.isTaken(known_[snip].taken);
+    newSnips_.isTaken(snip);
     draw(snip);
 }
 
-// Then its card is there instead, and the window that asked for it comes back.
-void App::noWindowFor(std::uint64_t taken) {
-    setOpen(taken, true, false);
-    newSnips_.hasNoWindow(taken);
+// It is worked on like one that was taken here, but nothing else knows of it: it gets no card, isn't copied, and is
+// none of the recent ones.
+void App::open(const SavedFile& file, bool isGif, const NewSnips::Asks& asks) {
+    const SnipNumber snip = next_++;
+    const files::Moment opened = files::Moment::now();
+    Known& known = known_[snip];
+    (isGif ? known.recording : known.taken) = opened.fileTime;
+    known.stopped = opened;
+    known.stem = stemOf(file.place);
+    known.saved = file;
+    known.isOpened = known.isDrawn = true;
+    newSnips_.isThere(snip, asks);
+    toOpen_.insert(snip);
+    files_->keepCopy(snip, known.recording, known.saved);
+}
+
+// Our own copy of it is there.
+void App::openKept(SnipNumber snip) {
+    Known& known = known_[snip];
+    known.unchangedFile = known.ownFile;
+    if (!formatOf(known.saved.place)) {
+        known.saved = {};  // Windows could read it, but it isn't a kind that is written here
+    }
+    if (known.recording == 0) {
+        draw(snip);
+    } else if (known.picture = firstPictureIn(known.ownFile); known.picture) {
+        edit(snip);
+        dropPictures();
+    } else {
+        noWindowFor(snip);
+    }
+}
+
+// The card of a new one is there instead. The window that asked for it goes on.
+void App::noWindowFor(SnipNumber snip) {
+    known_[snip].isAside = known_[snip].isDrawn = false;
+    newSnips_.hasNoWindow(snip);
 }
 
 void App::pin(SnipNumber snip) {
@@ -1172,8 +1221,8 @@ std::shared_ptr<const Image> App::pictureOf(SnipNumber snip) const {
 }
 
 void App::editorEnded(std::uint64_t recording, bool crashed, bool wasSnip) {
-    if (wasSnip) {
-        newSnips_.hasNoWindow(recording);  // unless it had one
+    if (const auto snip = find(recording, wasSnip)) {
+        newSnips_.hasNoWindow(*snip);  // unless it had one
     }
     setOpen(recording, wasSnip, false);
     if (crashed) {
@@ -1187,8 +1236,8 @@ void App::editorEnded(std::uint64_t recording, bool crashed, bool wasSnip) {
 
 void App::editorOpened(std::uint64_t recording, bool isSnip) {
     setOpen(recording, isSnip, true);
-    if (isSnip) {
-        newSnips_.hasWindow(recording);
+    if (const auto snip = find(recording, isSnip)) {
+        newSnips_.hasWindow(*snip);
     }
     refreshCard();
 }

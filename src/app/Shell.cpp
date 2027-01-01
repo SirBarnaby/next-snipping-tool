@@ -108,6 +108,18 @@ std::optional<std::wstring> pickPlace(HWND owner, std::span<const PictureFormat>
     return pickedIn(*dialog.Get(), FOS_OVERWRITEPROMPT | FOS_STRICTFILETYPES | FOS_NOREADONLYRETURN, owner);
 }
 
+std::optional<std::wstring> pickPicture(HWND owner, const std::wstring& folder) {
+    ComPtr<IFileOpenDialog> dialog;
+    require(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), "FileOpenDialog");
+    // What can be saved again as it was
+    const COMDLG_FILTERSPEC kinds[] = {{text(Text::PicturesToOpen).data(), L"*.png;*.jpg;*.jpeg;*.gif"}};
+    require(dialog->SetFileTypes(static_cast<UINT>(std::size(kinds)), kinds), "the kinds of files");
+    if (ComPtr<IShellItem> place; SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&place)))) {
+        require(dialog->SetDefaultFolder(place.Get()), "the folder to begin in");
+    }
+    return pickedIn(*dialog.Get(), FOS_FILEMUSTEXIST, owner);
+}
+
 void takeForeground(HWND window) noexcept {
     if (SetForegroundWindow(window) && GetForegroundWindow() == window) {
         return;
