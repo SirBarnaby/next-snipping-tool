@@ -17,6 +17,7 @@
 #include "core/OwnFiles.h"
 #include "draw/DrawWindow.h"
 #include "reader/TextReader.h"
+#include "recorder/gif/GifFrames.h"
 #include "files/Disk.h"
 #include "files/Png.h"
 #include "app/Shortcuts.h"
@@ -439,6 +440,20 @@ int runApp(const StartOrder& order, const Setup& setup) {
     return 0;
 }
 
+// A picture or a GIF of the person's. One that doesn't move is a picture too.
+std::optional<draw::NewSnip::Wanted> chooseFile(const Setup& setup, HWND owner) {
+    if (setup.places.isTest) {
+        return std::nullopt;  // nobody is there who could choose
+    }
+    const auto file = pickPicture(owner, setup.places.usualFolder.path);
+    if (!file) {
+        return std::nullopt;
+    }
+    const bool isMoving = formatOf(*file) == PictureFormat::Gif && recorder::gif::isMoving(*file);
+    return draw::NewSnip::Wanted{.what = isMoving ? Message::What::OpenGif : Message::What::OpenPicture,
+                                 .file = {.place = *file, .stamp = files::stampOf(*file)}};
+}
+
 int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
     const std::wstring name = drawingName(setup, snip.taken);
     const OnlyOne only(L"SnippingDrawing" + name, [&] { return bringForward(Role::Editor, name, 0); });
@@ -448,8 +463,8 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
     const controls::Controls controls;
     const auto bytes = files::readWhole(snip.file);
     auto picture = bytes ? files::fromPng(*bytes) : std::nullopt;
-    if (!picture) {
-        return 0;  // the file has gone meanwhile, so there is nothing to draw on
+    if (!picture || std::max(picture->width(), picture->height()) > draw::LongestSide) {
+        return 0;  // the file has gone meanwhile, or somebody has opened one that can't be drawn on
     }
     Inbox inbox;
     std::unique_ptr<draw::DrawWindow> window;
@@ -473,6 +488,9 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
     const auto app = [&setup] { return Link::find(Role::App, setup.places.apart); };
     const SettingsStore store(setup.places.registry);
     SettingsDoor settings(setup);
+    const auto give = [&](StartOrder::Give::To to) {
+        return [&setup, &snip, to](HWND owner, const Image& picture) { givePicture(setup, to, owner, picture, stemOf(snip.file)); };
+    };
     window = std::make_unique<draw::DrawWindow>(draw::DrawWindow::Setup{
         .picture = std::move(*picture),
         .snip = snip.taken,
@@ -497,7 +515,7 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
         .send = [app, &link](const Message& message) { return app() && link.send(app(), message); },
         .startApp = [&setup] { (void)setup.startSelf(QuietWord); },
         .choosePlace = [&setup, &snip](HWND owner, const std::wstring& place) -> std::optional<std::wstring> {
-            return choosePlace(setup.places, owner, FileKind::Snip, place, std::filesystem::path(place.empty() ? snip.file : place).stem().wstring());
+            return choosePlace(setup.places, owner, FileKind::Snip, place, stemOf(place.empty() ? snip.file : place), Offers::AllFormats);
         },
         .hasFolder = [&setup] { return hasFolder(setup.places); },
         .keepMode =
@@ -507,7 +525,11 @@ int runDrawing(const StartOrder::Snip& snip, const Setup& setup) {
                 after.proDrawing = mode == draw::Mode::Pro;
                 store.save(after, before);
             },
-        .openSettings = [&settings] { settings.open(); }});
+        .openSettings = [&settings] { settings.open(); },
+        .chooseFile = [&setup](HWND owner) { return chooseFile(setup, owner); },
+        .openWith = give(StartOrder::Give::To::OpenWith),
+        .print = give(StartOrder::Give::To::Print),
+        .share = give(StartOrder::Give::To::Share)});
     window->run();
     controls::Controls::endProcess(0);
 }

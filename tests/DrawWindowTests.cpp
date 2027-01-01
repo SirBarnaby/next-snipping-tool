@@ -121,13 +121,13 @@ void hasEverythingWhereWindowsHasIt() {
 }
 
 void zooms() {
-    Easy small;
-    CHECK(small.until([&] { return isAt(small.face().percent(), 100); }));
-    CHECK(small.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(small.face().percent(), 200); }));
-    CHECK(small.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(small.face().percent(), 300); }));
-    small.window.face().zoomTo({.percent = 800, .middle = {.x = 100, .y = 50}});
-    CHECK(small.until([&] { return isAt(small.face().percent(), 400); }) && small.window.face().zoom().percent == 400);
-    CHECK(small.afterKey('0', {VK_CONTROL}, [&] { return isAt(small.face().percent(), 100); }));
+    Easy little;
+    CHECK(little.until([&] { return isAt(little.face().percent(), 100); }));
+    CHECK(little.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(little.face().percent(), 200); }));
+    CHECK(little.afterKey(VK_OEM_PLUS, {VK_CONTROL}, [&] { return isAt(little.face().percent(), 300); }));
+    little.window.face().zoomTo({.percent = 800, .middle = {.x = 100, .y = 50}});
+    CHECK(little.until([&] { return isAt(little.face().percent(), 400); }) && little.window.face().zoom().percent == 400);
+    CHECK(little.afterKey('0', {VK_CONTROL}, [&] { return isAt(little.face().percent(), 100); }));
 
     // As much as has room, with 24 free on each side.
     Easy large(plain(4000, 1000));
@@ -279,7 +279,7 @@ void hasACommandForEveryButton() {
     Easy easy;
     easy.draw(50);
     press(easy.face().button(L"OpenFile"));
-    CHECK(easy.until([&] { return easy.filesOpened == 1; }));
+    CHECK(easy.until([&] { return easy.filesAsked == 1; }));
     for (const wchar_t* const name : {L"OpenWith", L"Print", L"Share"}) {
         press(easy.face().button(name));
     }
@@ -312,6 +312,35 @@ void takesAnotherSnip() {
     press(easy.part<xaml::Controls::SplitButton>(L"New").Flyout().as<xaml::Controls::MenuFlyout>().Items().GetAt(1));
     CHECK(easy.until(isAway) && easy.sent.empty());
     CHECK(easy.until(hasAsked));
+    CHECK(hear(What::SnipTaken) && !easy.window.bringForward());
+    easy.window.run();  // and ends at once
+}
+
+void opensAFile() {
+    Easy easy;
+    easy.draw(50);
+    const HWND window = easy.window.window().window();
+    const auto hear = [&](What what) { return easy.window.hear({.what = what, .recording = 7, .isSnip = true}); };
+    const auto problem = [&] { return easy.part<xaml::UIElement>(L"Problem").Visibility() == xaml::Visibility::Visible; };
+    CHECK(easy.afterKey('O', {VK_CONTROL}, [&] { return easy.filesAsked == 1; }));  // and nothing was chosen
+    easy.handle();
+    CHECK(easy.window.isOn(Command::Undo) && easy.sent.empty());
+
+    // Only now is there something to ask about.
+    easy.file = NewSnip::Wanted{.what = What::OpenPicture, .file = {.place = L"D:\\Work\\b.jpg", .stamp = 9}};
+    easy.window.run(Command::OpenFile);
+    CHECK(easy.until([&] { return easy.filesAsked == 2; }));
+    easy.handle();
+    CHECK(easy.sent.empty());
+    easy.window.answer(DrawLife::Answer::DontSave);
+    CHECK(easy.until([&] { return easy.sent.size() == 1; }) && easy.sent[0].what == What::OpenPicture && easy.sent[0].recording == 7);
+    CHECK(easy.sent[0].isSnip && easy.sent[0].saved.place == L"D:\\Work\\b.jpg" && easy.sent[0].saved.stamp == 9 && IsWindowVisible(window));
+    CHECK(hear(What::NoSnipTaken) && problem() && easy.marks().size() == 1);
+    easy.window.run(Command::Undo);
+    CHECK(easy.until([&] { return !problem(); }));
+
+    easy.window.run(Command::OpenFile);
+    CHECK(easy.until([&] { return easy.sent.size() == 2; }));
     CHECK(hear(What::SnipTaken) && !easy.window.bringForward());
     easy.window.run();  // and ends at once
 }
@@ -443,6 +472,7 @@ const TestsByName Tests{
     {"changesTheMode", changesTheMode},
     {"hasACommandForEveryButton", hasACommandForEveryButton},
     {"takesAnotherSnip", takesAnotherSnip},
+    {"opensAFile", opensAFile},
     {"copiesWhatIsLeftAfterACrop", copiesWhatIsLeftAfterACrop},
     {"saysThatItIsCopied", saysThatItIsCopied},
     {"remembersThePen", remembersThePen},

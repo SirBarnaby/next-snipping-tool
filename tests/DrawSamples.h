@@ -105,7 +105,11 @@ struct Drawer {
                   .choosePlace = [this](HWND, const std::wstring&) { return chosen; },
                   .keepMode = [this](draw::Mode chosenMode) { kept.push_back(chosenMode); },
                   .openSettings = [this] { ++settingsOpened; },
-                  .openFile = [this] { ++filesOpened; },
+                  .chooseFile =
+                      [this](HWND) {
+                          ++filesAsked;
+                          return file;
+                      },
                   .openWith = [this](HWND, const Image& image) { given.push_back(image); },
                   .print = [this](HWND, const Image& image) { given.push_back(image); },
                   .share = [this](HWND, const Image& image) { given.push_back(image); }}) {
@@ -153,7 +157,8 @@ struct Drawer {
     bool isFull = false;
     bool hasNoMemory = false;
     int settingsOpened = 0;
-    int filesOpened = 0;
+    int filesAsked = 0;
+    std::optional<draw::NewSnip::Wanted> file;  // that the person chooses
     std::vector<Image> given;     // to whatever else is there for pictures
     std::vector<Image> written;
     std::vector<link::Message> sent;

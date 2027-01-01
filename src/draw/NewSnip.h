@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Saving.h"
 #include "link/Message.h"
 
 #include <chrono>
@@ -8,25 +9,33 @@
 
 namespace snip::draw {
 
-// Another snip, asked for in the window for drawing. The window is out of the way until then. It comes back as it was
-// if there is none, and ends once the new one has a window. Where that is, is up to the app.
+// Another snip that was asked for in the window for drawing: a new one, or a file. The window ends once the other one
+// has a window, and goes on as it was if there is none. Where the other one is, is up to the app.
 class NewSnip {
 public:
     using Time = std::chrono::milliseconds;
 
+    struct Wanted {
+        link::Message::What what = link::Message::What::TakeSnip;
+        SavedFile file = {};  // to open
+
+        [[nodiscard]] bool isNew() const noexcept { return what == link::Message::What::TakeSnip; }
+    };
+
     // What it needs. Each is called on the thread of the window.
     struct Doors {
-        std::function<void()> hide;
-        std::function<void()> comeBack;
+        // It gives up its place, and for a new one it isn't to be seen either.
+        std::function<void(bool isHidden)> stepAside;
+        std::function<void(const Wanted& wanted)> comeBack;  // since there was none
         std::function<void()> end;
         std::function<bool()> isAppThere;
-        std::function<bool()> ask;       // whether the app takes one now
-        std::function<void()> startApp;  // it is there a little later, or not
+        std::function<bool(const Wanted& wanted)> ask;  // whether the app does it now
+        std::function<void()> startApp;                 // it is there a little later, or not
     };
 
     explicit NewSnip(Doors doors) : doors_(std::move(doors)) {}
 
-    void begin(Time wait, Time now);
+    void begin(Wanted wanted, Time wait, Time now);
     // Goes on with it. Call it again at the time it returns, if any.
     std::optional<Time> goOn(Time now);
     // Whether that was about this.
@@ -39,11 +48,12 @@ private:
     enum class Step {
         None,
         Waits,   // for its time, or for the app
-        Chosen,  // by the person, right now
+        Asked,   // and the person or the app has yet to do it
     };
     void comeBack();
 
     Doors doors_;
+    Wanted wanted_;
     Step step_ = Step::None;
     Time asksAt_{};
     std::optional<Time> triedAt_;  // for the first time

@@ -1,5 +1,7 @@
 #include "draw/NewSnip.h"
 
+#include <utility>
+
 namespace snip::draw {
 namespace {
 
@@ -9,18 +11,19 @@ constexpr NewSnip::Time IsAppThereStill{1'000};
 
 }  // namespace
 
-void NewSnip::begin(Time wait, Time now) {
+void NewSnip::begin(Wanted wanted, Time wait, Time now) {
+    wanted_ = std::move(wanted);
     step_ = Step::Waits;
     asksAt_ = now + wait;
     triedAt_.reset();
-    doors_.hide();
+    doors_.stepAside(wanted_.isNew());
 }
 
 std::optional<NewSnip::Time> NewSnip::goOn(Time now) {
     if (step_ == Step::None) {
         return std::nullopt;
     }
-    if (step_ == Step::Chosen) {
+    if (step_ == Step::Asked) {
         if (doors_.isAppThere()) {
             return now + IsAppThereStill;
         }
@@ -30,8 +33,8 @@ std::optional<NewSnip::Time> NewSnip::goOn(Time now) {
     if (now < asksAt_) {
         return asksAt_;
     }
-    if (doors_.isAppThere() && doors_.ask()) {
-        step_ = Step::Chosen;
+    if (doors_.isAppThere() && doors_.ask(wanted_)) {
+        step_ = Step::Asked;
         return now + IsAppThereStill;
     }
     if (!triedAt_) {
@@ -51,7 +54,7 @@ bool NewSnip::hear(link::Message::What what) {
     if (what != What::SnipTaken && what != What::NoSnipTaken) {
         return false;
     }
-    if (step_ == Step::Chosen) {
+    if (step_ == Step::Asked) {
         if (what == What::SnipTaken) {
             step_ = Step::None;
             doors_.end();
@@ -64,7 +67,7 @@ bool NewSnip::hear(link::Message::What what) {
 
 void NewSnip::comeBack() {
     step_ = Step::None;
-    doors_.comeBack();
+    doors_.comeBack(wanted_);
 }
 
 }  // namespace snip::draw

@@ -24,6 +24,9 @@ namespace snip::draw {
 // The window for drawing on a snip: what is on the snip, and what becomes of it. Whatever is drawn becomes a mark, as
 // in the GIF editor, and can be changed as long as the window is open. How all of that looks is up to its Face, and
 // there is one for each mode.
+// Of a picture that can be drawn on. The graphics card can't hold a longer one.
+inline constexpr std::uint32_t LongestSide = 16'384;
+
 class DrawWindow final {
 public:
     struct Setup {
@@ -45,7 +48,8 @@ public:
         // The person has chosen the other one, for the next snips too.
         std::function<void(Mode mode)> keepMode = {};
         std::function<void()> openSettings = {};
-        std::function<void()> openFile = {};
+        // Lets the person choose a file, and says what it is.
+        std::function<std::optional<NewSnip::Wanted>(HWND owner)> chooseFile = {};
         // With the snip as it is now. The window is where Windows' own ones open.
         std::function<void(HWND owner, const Image& picture)> openWith = {};
         std::function<void(HWND owner, const Image& picture)> print = {};
@@ -106,6 +110,7 @@ private:
     [[nodiscard]] bool renewsTheCopy(Command command) const;
     void takeWhatShows();
     void goOn();
+    void openFile();
     void goOnWithNew();
     void show();
     void tellProblem();
@@ -125,6 +130,7 @@ private:
     // has just gone.
     std::array<std::unique_ptr<Face>, 2> faces_;
     bool couldNotDraw_ = false;
+    bool couldNotOpen_ = false;  // the file that was chosen
     bool isAsking_ = false;
     bool isEnding_ = false;
 };

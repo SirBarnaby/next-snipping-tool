@@ -645,6 +645,74 @@ void drawsOnOne(const Journey& journey) {
     store.save(easy, store.load());
 }
 
+// From one window for drawing into the next one: with a new snip, and with a file. Each stands where the one before
+// stood, as if it were the same.
+void goesOnInTheNextWindow(const Journey& journey) {
+    const auto before = journey.filesIn(journey.saved).size();
+    journey.take({300, 300, 900, 700});
+    if (journey.waitForFiles(before + 1, journey.saved) != before + 1) {
+        throw Missing("the snip to draw on isn't saved");
+    }
+    const fs::path file = journey.filesIn(journey.saved).back();
+    journey.click(journey.window(L"SnippingPreview", "the preview doesn't come"), L"Draw");
+    const WithoutPaper withoutPaper;
+    HWND const first = journey.window(L"SnippingControls", "the window for drawing doesn't come", 20000);
+    sleepFor(2000);
+    const Rect place = placeOf(first);
+    const auto isNext = [&](HWND old, const char* what) {
+        HWND next = nullptr;
+        const bool came = waitUntil([&] { return (next = seenWindow(L"SnippingControls")) != nullptr && next != old && !IsWindow(old); }, 20000);
+        expect(came, what);
+        sleepFor(1500);
+        const Rect there = next ? placeOf(next) : Rect{};
+        say("        it was at %d, %d with %d x %d, and the next one is at %d, %d with %d x %d\n", place.left, place.top, place.width(), place.height(), there.left,
+            there.top, there.width(), there.height());
+        expect(there == place, "right where the one before stood");
+        return next;
+    };
+
+    tapWith({VK_LCONTROL}, 'N');
+    (void)journey.window(L"SnippingView", "Ctrl+N doesn't dim the screen");
+    expect(!IsWindowVisible(first), "Ctrl+N dims the screen, and the window is out of the way");
+    sleepFor(500);
+    tap(VK_ESCAPE);
+    expect(waitUntil([&] { return IsWindowVisible(first) && GetForegroundWindow() == first; }), "Esc brings it back to the front");
+    sleepFor(500);
+    tapWith({VK_LCONTROL}, 'N');
+    (void)journey.window(L"SnippingView", "Ctrl+N doesn't dim the screen again");
+    drag({400, 320}, {700, 520}, 300);
+    HWND const second = isNext(first, "the new snip has a window, and the old one is gone");
+    expect(!seenWindow(L"SnippingPreview"), "and no card as well");
+    (void)snip::files::writeNew((journey.results / L"next window.png").wstring(), snip::files::toPng(pictureOfTheScreen()));
+    expect(journey.waitForFiles(before + 2, journey.saved) == before + 2, "it goes into the folder like any other");
+
+    tapWith({VK_LCONTROL}, 'O');
+    (void)journey.window(L"#32770", "Windows' own window for opening doesn't come");
+    sleepFor(1000);
+    write(file.wstring());
+    tap(VK_RETURN);
+    HWND const third = isNext(second, "Ctrl+O opens a file in a window of its own");
+    const auto sheet = journey.reader.find(third, UIA_ImageControlTypeId, L"Snip");
+    expect(sheet && std::abs(sheet->place.width() * 400 - sheet->place.height() * 600) < 1200, "and it is that one");
+    tapWith({VK_LMENU}, VK_F4);
+    expect(waitUntil([&] { return !IsWindow(third); }), "which closes without a question");
+    sleepFor(500);
+    expect(journey.filesIn(journey.saved).size() == before + 2, "and leaves nothing new in the folder");
+}
+
+// Whatever happens, no window for drawing stays.
+Step drawing(const char* name, void (*step)(const Journey&)) {
+    return {name, [step](const Journey& journey) {
+                try {
+                    step(journey);
+                } catch (const Missing&) {
+                    closeDrawing();
+                    throw;
+                }
+                closeDrawing();
+            }};
+}
+
 // ---- What is ours and lies on the screen isn't in a snip, but a pin is, see pinsOne()
 
 // The next snip into the folder. If it has more than the paper in it, it stays beside the other results.
@@ -917,16 +985,8 @@ int wmain(int argc, wchar_t** argv) {
                  {"From the preview into File Explorer", dragsOutOfThePreview},
                  {"One of the recent snips", bringsOneBack},
                  {"The same area, and a color", pressesItsKeys},
-                 {"Drawing",
-                  [](const Journey& journey) {
-                      try {
-                          drawsOnOne(journey);
-                      } catch (const Missing&) {
-                          closeDrawing();
-                          throw;
-                      }
-                      closeDrawing();
-                  }},
+                 drawing("Drawing", drawsOnOne),
+                 drawing("From one window for drawing into the next", goesOnInTheNextWindow),
                  {"What is written on a snip", readsOne},
                  {"The pointer", takesThePointer},
                  {"The card and the next snip", leavesOutTheCard},

@@ -158,15 +158,26 @@ DrawLife::Doors DrawWindow::lifeDoors() {
 }
 
 NewSnip::Doors DrawWindow::newDoors() {
-    return {.hide =
-                [this] {
-                    keepPlace();  // the one for the new snip stands there
-                    window_.hide();
+    return {.stepAside =
+                [this](bool isHidden) {
+                    keepPlace();  // where the other one will stand
+                    window_.giveUpPlace(true);
+                    if (isHidden) {
+                        window_.hide();
+                    }
                 },
-            .comeBack = [this] { bringForward(); },
+            .comeBack =
+                [this](const NewSnip::Wanted& wanted) {
+                    bringForward();
+                    couldNotOpen_ = !wanted.isNew();
+                    tellProblem();
+                },
             .end = [this] { end(); },
             .isAppThere = setup_.isAppThere,
-            .ask = [this] { return setup_.send({.what = link::Message::What::TakeSnip, .recording = setup_.snip, .isSnip = true}); },
+            .ask =
+                [this](const NewSnip::Wanted& wanted) {
+                    return setup_.send({.what = wanted.what, .recording = setup_.snip, .isSnip = true, .saved = wanted.file});
+                },
             .startApp = setup_.startApp};
 }
 
@@ -178,6 +189,7 @@ void DrawWindow::end() {
 
 bool DrawWindow::bringForward() {
     new_.forget();
+    window_.giveUpPlace(false);
     return !isEnding_ && window_.bringForward();
 }
 
@@ -247,7 +259,7 @@ void DrawWindow::run(Command command) {
             }
             break;
         case Command::New: takeNew(0); break;
-        case Command::OpenFile: inbox_.add(setup_.openFile); break;
+        case Command::OpenFile: inbox_.add([this] { openFile(); }); break;  // Windows' own window can open now
         case Command::OpenWith: giveTo(setup_.openWith); break;
         case Command::Print: giveTo(setup_.print); break;
         case Command::Share: giveTo(setup_.share); break;
@@ -276,11 +288,32 @@ void DrawWindow::takeNew(int seconds) {
     life_.close([this, seconds] {
         // Not from inside the click, which still has the menu open.
         inbox_.add([this, seconds] {
-            new_.begin(std::chrono::seconds(seconds), now());
+            new_.begin({}, std::chrono::seconds(seconds), now());
             goOnWithNew();
         });
     });
     goOn();
+}
+
+// Nothing is asked before there is a file, since the person may think better of it.
+void DrawWindow::openFile() {
+    if (isAsking_ || new_.isAway()) {
+        return;
+    }
+    std::optional<NewSnip::Wanted> wanted;
+    try {
+        wanted = setup_.chooseFile(window_.window());
+    } catch (const std::exception&) {
+        MessageBeep(MB_ICONWARNING);  // Windows couldn't open it
+    }
+    if (wanted && !isEnding_) {
+        takeWhatShows();
+        life_.close([this, wanted = *std::move(wanted)] {
+            new_.begin(wanted, {}, now());
+            goOnWithNew();
+        });
+        goOn();
+    }
 }
 
 void DrawWindow::goOnWithNew() {
@@ -304,7 +337,7 @@ void DrawWindow::giveTo(const std::function<void(HWND owner, const Image& pictur
 bool DrawWindow::isOn(Command command) const {
     switch (command) {
         case Command::Save: return model_.drawing().isChanged() || model_.hasCropToApply() || life_.place().empty() || face().isBegun();
-        case Command::OpenFile: return static_cast<bool>(setup_.openFile);
+        case Command::OpenFile: return static_cast<bool>(setup_.chooseFile);
         case Command::OpenWith: return static_cast<bool>(setup_.openWith);
         case Command::Print: return static_cast<bool>(setup_.print);
         case Command::Share: return static_cast<bool>(setup_.share);
@@ -372,7 +405,7 @@ void DrawWindow::answer(DrawLife::Answer answer) {
 }
 
 void DrawWindow::closeProblem() {
-    couldNotDraw_ = false;
+    couldNotDraw_ = couldNotOpen_ = false;
     life_.forgetProblem();
     tellProblem();
 }
@@ -382,7 +415,13 @@ void DrawWindow::tellProblem() {
     // Windows' own app never says which file it is.
     window_.setTitle(mode_ == Mode::Pro && !path.empty() ? folderName(path) : std::wstring(text(mode_ == Mode::Pro ? Text::Draw : Text::AppName)));
     const auto& problem = life_.problem();
-    face().showProblem(couldNotDraw_ ? std::wstring(text(Text::CouldNotDraw)) : problem ? wordsOf(*problem) : std::wstring{});
+    const auto words = [&] {
+        if (couldNotDraw_ || couldNotOpen_) {
+            return std::wstring(text(couldNotDraw_ ? Text::CouldNotDraw : Text::CouldNotOpenFile));
+        }
+        return problem ? wordsOf(*problem) : std::wstring{};
+    };
+    face().showProblem(words());
 }
 
 }  // namespace snip::draw

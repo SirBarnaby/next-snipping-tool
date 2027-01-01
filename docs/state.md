@@ -41,6 +41,8 @@ After 1.3.0:
 - The window for drawing on a snip has two modes. Easy is the app for snips that comes with Windows over again: the same see-through top, places, pens, menus, zoom and corners for cropping, two rows when it is narrow, and the size and place it was left with. Pro has every tool of the GIF editor in rows at the top, with the exact place and size of each mark, a border, turning and a menu for the right button. Changing between them keeps what is drawn and can be undone.
 - Whoever had arrow, box, text and blur begins in Pro after the update, and anyone new in Easy. The choice is in the window and in Settings, General.
 - A snip can be pinned from that window as it looks there.
+- New takes the next snip from that window, at once or after 3 or 10 seconds, and Open file shows a picture from the PC. Either opens where the window before stood, and Esc brings that one back. A photo that was taken with the camera upright is upright. A GIF that moves opens in the GIF editor.
+- After a crop in Easy the clipboard gets what is left, but only while this snip is still on it.
 
 ## Waits for the real screen
 
