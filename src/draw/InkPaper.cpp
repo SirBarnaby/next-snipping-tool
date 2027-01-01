@@ -100,6 +100,8 @@ void InkPaper::use(Use use) {
     canvas_.InkPresenter().InputProcessingConfiguration().Mode(use == Use::Drawing   ? InkInputProcessingMode::Inking
                                                                : use == Use::Erasing ? InkInputProcessingMode::Erasing
                                                                                      : InkInputProcessingMode::None);
+    // Windows' ink takes the mouse by itself, whatever the controls say.
+    canvas_.InkPresenter().IsInputEnabled(use != Use::Nothing);
     canvas_.IsHitTestVisible(use != Use::Nothing);
 }
 

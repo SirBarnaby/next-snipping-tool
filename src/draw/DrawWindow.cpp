@@ -41,10 +41,18 @@ std::uint64_t anyNumber() {
 // All of these with the part of the frame that nobody sees, 7 on three sides.
 constexpr ui::Size leastFor(Mode mode) noexcept { return mode == Mode::Easy ? ui::Size{516, 329} : ui::Size{800, 420}; }
 
-// Where the last one was, if the person has ever moved one or changed its size.
+using Place = controls::ControlsWindow::Place;
+
 constexpr const wchar_t* PlaceNames[] = {L"Left", L"Top", L"Width", L"Height", L"Maximized"};
 
-std::optional<controls::ControlsWindow::Place> storedPlace(const std::wstring& registry) {
+void keepPlace(const std::wstring& registry, const Place& place) {
+    const int numbers[] = {place.corner.x, place.corner.y, place.size.width, place.size.height, place.isMaximized ? 1 : 0};
+    for (std::size_t i = 0; i < std::size(PlaceNames); ++i) {
+        keepUserNumber(registry.c_str(), PlaceNames[i], static_cast<std::uint32_t>(numbers[i]));
+    }
+}
+
+std::optional<Place> storedPlace(const std::wstring& registry) {
     std::array<int, std::size(PlaceNames)> numbers{};
     for (std::size_t i = 0; i < numbers.size(); ++i) {
         const std::optional<std::uint32_t> number = readUserNumber(registry.c_str(), PlaceNames[i]);
@@ -53,7 +61,22 @@ std::optional<controls::ControlsWindow::Place> storedPlace(const std::wstring& r
         }
         numbers[i] = static_cast<int>(*number);
     }
-    return controls::ControlsWindow::Place{.corner = {numbers[0], numbers[1]}, .size = {numbers[2], numbers[3]}, .isMaximized = numbers[4] != 0};
+    return Place{.corner = {numbers[0], numbers[1]}, .size = {numbers[2], numbers[3]}, .isMaximized = numbers[4] != 0};
+}
+
+// The place of a window that makes room for another one. Only that one stands there.
+std::wstring nextIn(const std::wstring& registry) { return registry + L"\\Next"; }
+
+void forgetNext(const std::wstring& registry) { RegDeleteTreeW(HKEY_CURRENT_USER, nextIn(registry).c_str()); }
+
+// Or else where the last one was, if the person has ever moved one or changed its size.
+std::optional<Place> placeFrom(const std::wstring& registry) {
+    if (registry.empty()) {
+        return std::nullopt;
+    }
+    const std::optional<Place> next = storedPlace(nextIn(registry));
+    forgetNext(registry);
+    return next ? next : storedPlace(registry);
 }
 
 // The first time so large that the snip fits in at its real size, but no larger than a usual window.
@@ -62,7 +85,7 @@ controls::ControlsWindow::Options optionsFor(const DrawWindow::Setup& setup) {
     return {.title = {},
             .size = {std::clamp(scaled(setup.picture.width()) + 80, 960, 1280), std::clamp(scaled(setup.picture.height()) + 170, 480, 820)},
             .least = leastFor(setup.mode),
-            .place = setup.registry.empty() ? std::nullopt : storedPlace(setup.registry),
+            .place = placeFrom(setup.registry),
             .unseen = setup.isUnseen};
 }
 
@@ -162,7 +185,9 @@ NewSnip::Doors DrawWindow::newDoors() {
                 [this](bool isHidden) {
                     leftAs_ = model_.sheet();
                     face().goes();
-                    keepPlace();  // where the other one will stand
+                    if (!setup_.registry.empty()) {
+                        keepPlace(nextIn(setup_.registry), window_.placeNow());
+                    }
                     window_.giveUpPlace(true);
                     if (isHidden) {
                         window_.hide();
@@ -170,6 +195,9 @@ NewSnip::Doors DrawWindow::newDoors() {
                 },
             .comeBack =
                 [this](const NewSnip::Wanted& wanted) {
+                    if (!setup_.registry.empty()) {
+                        forgetNext(setup_.registry);
+                    }
                     bringForward();
                     if (!wanted.isNew()) {
                         trouble_ = Text::CouldNotOpenFile;
@@ -209,15 +237,8 @@ void DrawWindow::run() {
     while (!isEnding_ && window_.step(INFINITE)) {
     }
     face().goes();
-    keepPlace();
-}
-
-void DrawWindow::keepPlace() const {
-    if (const auto& place = window_.place()) {
-        const int numbers[] = {place->corner.x, place->corner.y, place->size.width, place->size.height, place->isMaximized ? 1 : 0};
-        for (std::size_t i = 0; i < std::size(PlaceNames); ++i) {
-            keepUserNumber(setup_.registry.c_str(), PlaceNames[i], static_cast<std::uint32_t>(numbers[i]));
-        }
+    if (window_.place()) {
+        keepPlace(setup_.registry, *window_.place());
     }
 }
 

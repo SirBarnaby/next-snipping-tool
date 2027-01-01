@@ -67,6 +67,7 @@ public:
     void setLeast(ui::Size least);
     // Where the person has left it. Nothing if it is still where it came up.
     [[nodiscard]] const std::optional<Place>& place() const noexcept { return place_; }
+    [[nodiscard]] Place placeNow() const;
     // What shows while the mouse rests on a control. Not while unseen, because it has a window of
     // its own.
     void setTip(const xaml::DependencyObject& control, const std::wstring& words) const;

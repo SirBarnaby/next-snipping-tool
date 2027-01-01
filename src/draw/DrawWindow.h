@@ -106,7 +106,6 @@ private:
     void bindWindow();
     void use(Mode mode);
     void changeMode(Mode mode);
-    void keepPlace() const;  // for the next window
     // Has the app do it, with the snip as it is now.
     void giveTo(const std::function<void(HWND owner, const Image& picture)>& door);
     [[nodiscard]] bool renewsTheCopy(Command command) const;
