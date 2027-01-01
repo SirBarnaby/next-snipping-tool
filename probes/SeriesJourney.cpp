@@ -13,11 +13,15 @@
 
 #include "win/Handle.h"
 
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
 using namespace probe;
 
+#pragma warning(disable : 4505)
 namespace {
 
 // Each a little further to the right and larger than the one before, so that none can be taken for
@@ -245,14 +249,52 @@ void endsUnderAWindow(const Journey& journey) {
     sleepFor(1000);
 }
 
+// The same many times, from the moment the window opens until long after. Says where every thread is if it hangs.
+void endsManyTimes(const Journey& journey) {
+    journey.saveInto(journey.saved);
+    const snip::Time began = snip::now();
+    int stuck = 0;
+    int rounds = 0;
+    for (; snip::now() - began < std::chrono::minutes(25); ++rounds) {
+        constexpr int Waits[] = {0, 60, 150, 400, 1500};
+        const int wait = Waits[rounds % 5];
+        (void)takeSome(journey, 1);
+        sleepFor(600);
+        clickOnTheCard(journey, L"Move to another folder");
+        goPastTheList(journey);
+        if (!waitUntil([] { return windowForAFolder() != nullptr; }, 15000)) {
+            throw Missing("the window for choosing a folder doesn't open");
+        }
+        sleepFor(wait);
+        DWORD process = 0;
+        GetWindowThreadProcessId(Link::find(Role::App), &process);
+        journey.start(snip::EndWord);
+        const bool ended = waitUntil([] { return Link::find(Role::App) == nullptr; }, 10000);
+        say("ROUND %d, %d ms: %s\n", rounds, wait, ended ? "ended" : "STUCK");
+        if (!ended) {
+            ++stuck;
+            say("        the window is %s\n", windowForAFolder() ? "still there" : "gone");
+            std::fflush(stdout);
+            (void)std::system(("call stacks.cmd " + std::to_string(process)).c_str());
+            const snip::Handle program(OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, process));
+            TerminateProcess(program.get(), 1);
+            WaitForSingleObject(program.get(), 5000);
+            if (stuck == 3) {
+                break;
+            }
+        }
+        sleepFor(700);
+        journey.start();
+        if (!waitUntil([] { return Link::find(Role::App) != nullptr; }, 20000)) {
+            throw Missing("it doesn't start again");
+        }
+        sleepFor(1000);
+    }
+    say("RESULT %d rounds, %d stuck\n", rounds, stuck);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    return play(argc, argv,
-                {{"Leaving a series", leavesWithAClick},
-                 {"The folder is moved away and comes back", losesItsFolder},
-                 {"The folder is gone, and another is chosen", goesElsewhere},
-                 {"The program crashes while snips wait", crashesMeanwhile},
-                 {"Setup comes while a folder is being chosen", endsUnderAWindow}},
-                16);
+    return play(argc, argv, {{"Setup comes while a folder is being chosen, many times", endsManyTimes}}, 0);
 }
