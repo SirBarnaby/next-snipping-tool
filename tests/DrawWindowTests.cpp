@@ -278,11 +278,6 @@ void changesTheMode() {
 void hasACommandForEveryButton() {
     Easy easy;
     easy.draw(50);
-    for (const auto& item : easy.part<xaml::Controls::SplitButton>(L"New").Flyout().as<xaml::Controls::MenuFlyout>().Items()) {
-        press(item);
-    }
-    CHECK(easy.until([&] { return easy.snipsAfter == std::vector{0, 3, 10}; }));
-    CHECK(easy.afterKey('N', {VK_CONTROL}, [&] { return easy.snipsAfter.size() == 4; }));
     press(easy.face().button(L"OpenFile"));
     CHECK(easy.until([&] { return easy.filesOpened == 1; }));
     for (const wchar_t* const name : {L"OpenWith", L"Print", L"Share"}) {
@@ -294,11 +289,55 @@ void hasACommandForEveryButton() {
     CHECK(easy.until([&] { return easy.settingsOpened == 1; }));
 }
 
+// The window is away meanwhile, and nothing of it is lost if there is no new snip.
+void takesAnotherSnip() {
+    Easy easy;
+    easy.draw(50);
+    const HWND window = easy.window.window().window();
+    const auto isAway = [&] { return !IsWindowVisible(window); };
+    const auto hasAsked = [&] { return !easy.sent.empty() && easy.sent.back().what == What::TakeSnip; };
+    const auto hear = [&](What what) { return easy.window.hear({.what = what, .recording = 7, .isSnip = true}); };
+    CHECK(easy.afterKey('N', {VK_CONTROL}, [&] { return !easy.window.isOn(Command::Redo); }) && !isAway());  // it asks first
+    easy.window.answer(DrawLife::Answer::Cancel);
+    easy.handle();
+    CHECK(!isAway() && easy.sent.empty());
+    easy.window.takeNew(0);
+    easy.window.answer(DrawLife::Answer::DontSave);
+    CHECK(easy.until([&] { return isAway() && hasAsked(); }) && easy.sent.back().recording == 7 && easy.sent.back().isSnip);
+    CHECK(hear(What::NoSnipTaken) && !isAway() && easy.marks().size() == 1 && easy.window.isOn(Command::Undo));
+
+    // After a moment, and then this one isn't needed any more.
+    easy.window.run(Command::Undo);
+    easy.sent.clear();
+    press(easy.part<xaml::Controls::SplitButton>(L"New").Flyout().as<xaml::Controls::MenuFlyout>().Items().GetAt(1));
+    CHECK(easy.until(isAway) && easy.sent.empty());
+    CHECK(easy.until(hasAsked));
+    CHECK(hear(What::SnipTaken) && !easy.window.bringForward());
+    easy.window.run();  // and ends at once
+}
+
+// As in Windows' own window, the clipboard has the snip as it is after a crop.
+void copiesWhatIsLeftAfterACrop() {
+    Easy easy;
+    press(easy.part<xaml::Controls::Button>(L"Crop"));
+    CHECK(easy.until([&] { return easy.model().tool() == Tool::Crop; }));
+    easy.face().dragCrop(CropGrip::TopLeft, 20, 10);
+    press(easy.face().button(L"Apply"));
+    CHECK(easy.until([&] { return easy.sent.size() == 1; }) && easy.sent[0].what == What::RenewCopy);
+    CHECK(easy.written.size() == 1 && easy.written[0].width() == 180 && easy.written[0].height() == 90);
+    const auto icon = easy.face().button(L"Copy").Icon().as<xaml::Controls::FontIcon>();
+    const winrt::hstring usual = icon.Glyph();
+    CHECK(easy.window.hear({.what = What::GifCopied, .recording = 7, .isSnip = true}));
+    easy.handle();
+    CHECK(icon.Glyph() == usual);  // nobody has asked for it
+}
+
 // The icon turns into a check mark, and back.
 void saysThatItIsCopied() {
     Easy easy;
     const auto icon = easy.face().button(L"Copy").Icon().as<xaml::Controls::FontIcon>();
     const winrt::hstring usual = icon.Glyph();
+    easy.window.run(Command::Copy);
     CHECK(easy.window.hear({.what = What::GifCopied, .recording = 7, .isSnip = true}));
     CHECK(easy.until([&] { return icon.Glyph() == L"\uE73E"; }));
     CHECK(easy.until([&] { return icon.Glyph() == usual; }));
@@ -403,6 +442,8 @@ const TestsByName Tests{
     {"savesAndCloses", savesAndCloses},
     {"changesTheMode", changesTheMode},
     {"hasACommandForEveryButton", hasACommandForEveryButton},
+    {"takesAnotherSnip", takesAnotherSnip},
+    {"copiesWhatIsLeftAfterACrop", copiesWhatIsLeftAfterACrop},
     {"saysThatItIsCopied", saysThatItIsCopied},
     {"remembersThePen", remembersThePen},
     {"opensWhereTheLastOneWas", opensWhereTheLastOneWas},

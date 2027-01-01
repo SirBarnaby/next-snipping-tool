@@ -71,7 +71,7 @@ void DrawLife::begin(What what, Time now) {
         return;
     }
     problem_.reset();
-    Waiting next{.message = {.what = what, .recording = snip_, .isSnip = true, .target = what == What::SaveGif ? target_ : std::wstring{}, .saved = saved_}, .sheet = drawing_.now(), .started = {}};
+    Waiting next{.message = messageFor(what), .sheet = drawing_.now(), .started = {}};
     // Also to copy one without changes. The app may have another version by now, and this is quick.
     auto written = doors_.write(next.sheet);
     if (const auto* const why = std::get_if<std::optional<SaveFailure>>(&written)) {
@@ -81,6 +81,29 @@ void DrawLife::begin(What what, Time now) {
     next.message.file = std::get<std::wstring>(std::move(written));
     waiting_ = std::move(next);
     reach(now);
+}
+
+link::Message DrawLife::messageFor(What what) const {
+    return {.what = what, .recording = snip_, .isSnip = true, .target = what == What::SaveGif ? target_ : std::wstring{}, .saved = saved_};
+}
+
+// Nobody has asked for it, so nothing is said if it can't be done.
+void DrawLife::renewCopy() {
+    if (waiting_ || !doors_.isAppThere()) {
+        return;
+    }
+    const Sheet sheet = drawing_.now();
+    auto written = doors_.write(sheet);
+    if (!std::holds_alternative<std::wstring>(written)) {
+        return;
+    }
+    link::Message message = messageFor(What::RenewCopy);
+    message.file = std::get<std::wstring>(std::move(written));
+    if (doors_.send(message)) {
+        asked_.push_back({.what = What::RenewCopy, .sheet = sheet});
+    } else {
+        doors_.remove(message.file);  // something else is there by now
+    }
 }
 
 void DrawLife::reach(Time now) {
@@ -125,7 +148,15 @@ void DrawLife::settle(Time now) {
     if (ending_ != Ending::No && !waiting_) {
         // More may have been drawn while the app was starting.
         const bool asks = std::exchange(ending_, Ending::No) == Ending::WhenSafe && hasUnsaved();
-        asks ? doors_.askToSave() : doors_.end();
+        asks ? doors_.askToSave() : finish();
+    }
+}
+
+void DrawLife::finish() {
+    if (const auto then = std::exchange(then_, {})) {
+        then();
+    } else {
+        doors_.end();
     }
 }
 
@@ -146,13 +177,14 @@ bool DrawLife::hasUnsaved() const {
     return drawing_.isChanged() && !isTaken;
 }
 
-void DrawLife::close() {
+void DrawLife::close(std::function<void()> then) {
+    then_ = std::move(then);
     if (hasUnsaved()) {
         doors_.askToSave();
     } else if (waiting_) {
         ending_ = Ending::WhenSafe;  // a copy is still on its way
     } else {
-        doors_.end();
+        finish();
     }
 }
 
@@ -172,6 +204,11 @@ void DrawLife::answered(Answer answer, Time now) {
         ending_ = Ending::Anyway;  // but a copy still gets there
         settle(now);
     }
+}
+
+DrawLife::What DrawLife::copyAsked() const {
+    const auto first = std::ranges::find_if(asked_, [](const Asked& each) { return each.what == What::CopyGif || each.what == What::RenewCopy; });
+    return first != asked_.end() ? first->what : What::CopyGif;
 }
 
 std::optional<Sheet> DrawLife::answeredSheet(What what) {
@@ -208,18 +245,23 @@ bool DrawLife::hear(const link::Message& message) {
             if (!message.saved.place.empty()) {
                 saved_ = message.saved;  // it has got there meanwhile, without what was drawn
             }
-            if (const auto sheet = answeredSheet(What::CopyGif); sheet && saved_.place.empty() && !goesIntoFolder()) {
-                // The clipboard is all that this snip was ever for, so nothing is left to ask.
-                drawing_.saved(*sheet);
-            }
-            if (doors_.copied) {
-                doors_.copied();
+            if (const What kind = copyAsked(); const auto sheet = answeredSheet(kind)) {
+                if (saved_.place.empty() && !goesIntoFolder()) {
+                    // The clipboard is all that this snip was ever for, so nothing is left to ask.
+                    drawing_.saved(*sheet);
+                }
+                if (kind == What::CopyGif && doors_.copied) {
+                    doors_.copied();
+                }
             }
             return true;
         case What::GifNotSaved:
             if (message.isCopy) {
-                (void)answeredSheet(What::CopyGif);  // nobody tries that again
-                problem_ = {.what = Trouble::CouldNotCopy, .why = message.isLost ? std::optional(message.why) : std::nullopt};
+                const What kind = copyAsked();
+                (void)answeredSheet(kind);  // nobody tries that again
+                if (kind == What::CopyGif) {
+                    problem_ = {.what = Trouble::CouldNotCopy, .why = message.isLost ? std::optional(message.why) : std::nullopt};
+                }
                 return true;
             }
             target_.clear();  // so that Save asks for another one

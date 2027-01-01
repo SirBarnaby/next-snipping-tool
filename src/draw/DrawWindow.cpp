@@ -75,6 +75,7 @@ DrawWindow::DrawWindow(Setup setup)
       model_({.width = setup_.picture.width(), .height = setup_.picture.height()}, setup_.isChanged,
              {.measured = [this](marks::Mark mark) { return painter_.measured(std::move(mark)); }, .chance = anyNumber}),
       life_(model_.drawing(), setup_.snip, setup_.saved, lifeDoors()),
+      new_(newDoors()),
       // From inside the click, and Windows' own window for files can open now.
       question_(window_, std::wstring(text(Text::UnsavedChanges)), [this](SaveAnswer given) { inbox_.add([this, given] { answer(given); }); },
                 std::wstring(text(Text::SaveSnipQuestion))),
@@ -151,14 +152,33 @@ DrawLife::Doors DrawWindow::lifeDoors() {
                         question_.ask();
                     }
                 },
-            // Not at once, because this may come from inside a click in the window.
-            .end =
-                [this] {
-                    isEnding_ = true;
-                    PostMessageW(window_.window(), WM_NULL, 0, 0);
-                },
+            .end = [this] { end(); },
             .hasFolder = setup_.hasFolder,
             .copied = [this] { face().showCopied(); }};
+}
+
+NewSnip::Doors DrawWindow::newDoors() {
+    return {.hide =
+                [this] {
+                    keepPlace();  // the one for the new snip stands there
+                    window_.hide();
+                },
+            .comeBack = [this] { bringForward(); },
+            .end = [this] { end(); },
+            .isAppThere = setup_.isAppThere,
+            .ask = [this] { return setup_.send({.what = link::Message::What::TakeSnip, .recording = setup_.snip, .isSnip = true}); },
+            .startApp = setup_.startApp};
+}
+
+// Not at once, because this may come from inside a click in the window.
+void DrawWindow::end() {
+    isEnding_ = true;
+    PostMessageW(window_.window(), WM_NULL, 0, 0);
+}
+
+bool DrawWindow::bringForward() {
+    new_.forget();
+    return !isEnding_ && window_.bringForward();
 }
 
 void DrawWindow::run() {
@@ -236,13 +256,36 @@ void DrawWindow::run(Command command) {
         case Command::ProMode:  // not from inside the menu, which goes with the rest of what is there now
             inbox_.add([this, command] { changeMode(command == Command::ProMode ? Mode::Pro : Mode::Easy); });
             break;
-        default: change([&] { model_.run(command); }); break;
+        default:
+            change([&] { model_.run(command); });
+            if (renewsTheCopy(command)) {
+                life_.renewCopy();
+            }
+            break;
     }
 }
 
+// In Windows' own window the clipboard has the new picture after a crop, without a word about it.
+bool DrawWindow::renewsTheCopy(Command command) const { return mode_ == Mode::Easy && command == Command::ApplyCrop; }
+
 void DrawWindow::takeNew(int seconds) {
-    if (setup_.takeNew) {
-        inbox_.add([this, seconds] { setup_.takeNew(seconds); });
+    if (isAsking_ || new_.isAway()) {
+        return;
+    }
+    takeWhatShows();
+    life_.close([this, seconds] {
+        // Not from inside the click, which still has the menu open.
+        inbox_.add([this, seconds] {
+            new_.begin(std::chrono::seconds(seconds), now());
+            goOnWithNew();
+        });
+    });
+    goOn();
+}
+
+void DrawWindow::goOnWithNew() {
+    if (const auto next = new_.goOn(now())) {
+        newAlarm_.set(*next - now());
     }
 }
 
@@ -261,7 +304,6 @@ void DrawWindow::giveTo(const std::function<void(HWND owner, const Image& pictur
 bool DrawWindow::isOn(Command command) const {
     switch (command) {
         case Command::Save: return model_.drawing().isChanged() || model_.hasCropToApply() || life_.place().empty() || face().isBegun();
-        case Command::New: return static_cast<bool>(setup_.takeNew);
         case Command::OpenFile: return static_cast<bool>(setup_.openFile);
         case Command::OpenWith: return static_cast<bool>(setup_.openWith);
         case Command::Print: return static_cast<bool>(setup_.print);
@@ -303,6 +345,9 @@ std::optional<std::wstring> DrawWindow::choosePlace(const std::wstring& place) c
 bool DrawWindow::hear(const link::Message& message) {
     if (message.what == link::Message::What::ShowEditor && message.isSnip && message.recording == setup_.snip) {
         return bringForward();
+    }
+    if (message.isSnip && message.recording == setup_.snip && new_.hear(message.what)) {
+        return true;
     }
     const bool isOurs = life_.hear(message);
     if (isOurs) {

@@ -6,7 +6,9 @@
 #include "draw/DrawLife.h"
 #include "draw/DrawModel.h"
 #include "draw/Face.h"
+#include "draw/NewSnip.h"
 #include "draw/SheetPainter.h"
+#include "win/Alarm.h"
 #include "win/Inbox.h"
 
 #include <array>
@@ -43,8 +45,6 @@ public:
         // The person has chosen the other one, for the next snips too.
         std::function<void(Mode mode)> keepMode = {};
         std::function<void()> openSettings = {};
-        // Another snip, after so many seconds. This window is out of the way by then.
-        std::function<void(int seconds)> takeNew = {};
         std::function<void()> openFile = {};
         // With the snip as it is now. The window is where Windows' own ones open.
         std::function<void(HWND owner, const Image& picture)> openWith = {};
@@ -60,11 +60,12 @@ public:
 
     // Until the person has closed it and the app has the snip.
     void run();
-    bool bringForward() const { return !isEnding_ && window_.bringForward(); }
+    bool bringForward();
     // On this thread. False if it isn't about this snip.
     bool hear(const link::Message& message);
 
     void run(Command command);
+    // Another snip, after so many seconds. This window is out of the way by then.
     void takeNew(int seconds);
     [[nodiscard]] bool isOn(Command command) const;
     [[nodiscard]] Mode mode() const noexcept { return mode_; }
@@ -92,6 +93,8 @@ public:
 
 private:
     [[nodiscard]] DrawLife::Doors lifeDoors();
+    [[nodiscard]] NewSnip::Doors newDoors();
+    void end();
     [[nodiscard]] DrawLife::Written write(const Sheet& sheet);
     [[nodiscard]] std::optional<std::wstring> choosePlace(const std::wstring& place) const;
     void bindWindow();
@@ -100,8 +103,10 @@ private:
     void keepPlace() const;  // for the next window
     // Has the app do it, with the snip as it is now.
     void giveTo(const std::function<void(HWND owner, const Image& picture)>& door);
+    [[nodiscard]] bool renewsTheCopy(Command command) const;
     void takeWhatShows();
     void goOn();
+    void goOnWithNew();
     void show();
     void tellProblem();
 
@@ -112,6 +117,8 @@ private:
     DrawModel model_;
     DrawLife life_;
     controls::xaml::DispatcherTimer timer_;  // for goOn()
+    NewSnip new_;
+    Alarm newAlarm_{[this] { goOnWithNew(); }};
     controls::SaveQuestion question_;
     Mode mode_;
     // Each is made when it is needed first. Both stay, since Windows can still have something to say to the one that

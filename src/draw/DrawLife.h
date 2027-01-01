@@ -50,7 +50,7 @@ public:
         // Whether everything goes into a folder. A snip without a file is only on its way there then, and the
         // app knows where.
         std::function<bool()> hasFolder = {};
-        std::function<void()> copied = {};  // the clipboard has it now
+        std::function<void()> copied = {};  // the clipboard has it now, as the person wanted
     };
 
     // `snip` is the number that the app gave, `saved` the file that the snip has, if any.
@@ -60,8 +60,11 @@ public:
     void save(Time now);    // asks for a place if it has none
     void saveAs(Time now);  // always asks
     void copy(Time now);
+    // After a change, so that what is on the clipboard isn't the one from before. Something else there stays.
+    void renewCopy();
     void pin(Time now);
-    void close();
+    // Asks first if anything would be lost. Then the window ends, or does this instead.
+    void close(std::function<void()> then = {});
     void answered(Answer answer, Time now);
     void forgetProblem() { problem_.reset(); }
 
@@ -108,6 +111,10 @@ private:
     // Goes on with what was wished for meanwhile, and ends if that was all.
     void settle(Time now);
     void fail(What what, std::optional<SaveFailure> why);
+    // Which of the two kinds of copy the app means. It deals with them in their order.
+    [[nodiscard]] What copyAsked() const;
+    [[nodiscard]] link::Message messageFor(What what) const;
+    void finish();
 
     Drawing& drawing_;
     std::uint64_t snip_;
@@ -127,6 +134,7 @@ private:
         Anyway,
     };
     Ending ending_ = Ending::No;
+    std::function<void()> then_;  // instead of ending
 };
 
 }  // namespace snip::draw

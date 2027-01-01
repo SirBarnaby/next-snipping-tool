@@ -42,7 +42,8 @@ struct Tested {
                     },
                 .askToSave = [this] { ++questions; },
                 .end = [this] { ++ends; },
-                .hasFolder = [this] { return hasFolder; }}) {}
+                .hasFolder = [this] { return hasFolder; },
+                .copied = [this] { ++copies; }}) {}
 
     void stroke() { drawing.put({{.id = drawing.newId(), .what = marks::Shape{.to = {10, 10}}}}); }
     void answer(What what, SaveFailure why = {}, bool isCopy = false, bool isLost = false) {
@@ -62,6 +63,7 @@ struct Tested {
     int starts = 0;
     int questions = 0;
     int ends = 0;
+    int copies = 0;  // that it says something about
     std::vector<std::wstring> removed;
     std::vector<Message> sent;
     std::optional<std::wstring> chosen = L"D:\\Work\\b.png";  // in Windows' own window for saving
@@ -418,6 +420,62 @@ void pins() {
     CHECK(!full.life.problem() && full.sent.size() == 2);
 }
 
+// After a crop. Something else that is on the clipboard by then stays, and nobody has to hear of it.
+void renewsACopy() {
+    Tested tested(L"");
+    tested.stroke();
+    tested.takes = false;
+    tested.life.renewCopy();
+    CHECK(!tested.life.isBusy() && tested.removed == std::vector<std::wstring>{L"new 1.png"} && !tested.life.problem());
+    tested.takes = true;
+    tested.life.renewCopy();
+    CHECK(tested.sent.size() == 1 && tested.sent[0].what == What::RenewCopy && tested.sent[0].file == L"new 2.png");
+    tested.copied(L"");
+    CHECK(tested.copies == 0 && !tested.life.isBusy() && !tested.drawing.isChanged());  // the clipboard is all it was for
+
+    // With one that the person wants right after it, each answer is for its own.
+    tested.stroke();
+    tested.life.renewCopy();
+    tested.life.copy(0ms);
+    tested.copied(L"");
+    CHECK(tested.copies == 0 && tested.life.isBusy());
+    tested.copied(L"");
+    CHECK(tested.copies == 1 && !tested.life.isBusy());
+
+    tested.life.renewCopy();
+    tested.answer(What::GifNotSaved, SaveFailure::DiskFull, true, true);
+    CHECK(!tested.life.problem() && !tested.life.isBusy());
+    tested.cannotWrite = SaveFailure::DiskFull;
+    tested.life.renewCopy();
+    CHECK(!tested.life.problem() && !tested.life.isBusy());
+}
+
+// It asks as before it closes, and does the other thing then.
+void stepsAsideInsteadOfClosing() {
+    Tested tested;
+    int aside = 0;
+    const auto then = [&] { ++aside; };
+    tested.life.close(then);
+    CHECK(aside == 1 && tested.questions == 0 && tested.ends == 0);
+    tested.stroke();
+    tested.life.close(then);
+    CHECK(aside == 1 && tested.questions == 1);
+    tested.life.answered(Answer::Cancel, 0ms);
+    CHECK(aside == 1 && tested.ends == 0);
+    tested.life.close(then);
+    tested.life.answered(Answer::DontSave, 0ms);
+    CHECK(aside == 2 && tested.ends == 0 && tested.drawing.isChanged());  // all of it is still here
+    tested.life.close(then);
+    tested.life.answered(Answer::Save, 0ms);
+    CHECK(aside == 3 && tested.sent.size() == 1 && tested.ends == 0);
+
+    tested.stroke();
+    tested.life.close(then);
+    tested.life.close();  // by its button, while the question is there
+    tested.life.answered(Answer::DontSave, 0ms);
+    CHECK(aside == 3 && tested.ends == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -432,5 +490,7 @@ int main() {
     trustsTheAppWithWhatItHas();
     copies();
     pins();
+    renewsACopy();
+    stepsAsideInsteadOfClosing();
     return snip::test::checkResult();
 }

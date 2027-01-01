@@ -90,6 +90,7 @@ add_library(snip_core STATIC
   src/draw/DrawLife.cpp
   src/draw/DrawModel.cpp
   src/draw/Drawing.cpp
+  src/draw/NewSnip.cpp
   src/draw/Pictures.cpp
   src/draw/Sheet.cpp
   src/draw/StoredTools.cpp
