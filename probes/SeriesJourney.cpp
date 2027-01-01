@@ -13,6 +13,7 @@
 
 #include "win/Handle.h"
 
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -236,8 +237,30 @@ void endsUnderAWindow(const Journey& journey) {
         return;
     }
     sleepFor(1500);
+    DWORD process = 0;
+    GetWindowThreadProcessId(Link::find(Role::App), &process);
     journey.start(snip::EndWord);
-    expect(waitUntil([] { return Link::find(Role::App) == nullptr; }, 10000), "setup can end the program all the same");
+    if (!expect(waitUntil([] { return Link::find(Role::App) == nullptr; }, 10000), "setup can end the program all the same")) {
+        say("STUCK\n");
+        EnumWindows(
+            [](HWND window, LPARAM wanted) -> BOOL {
+                DWORD owner = 0;
+                const DWORD thread = GetWindowThreadProcessId(window, &owner);
+                if (owner == static_cast<DWORD>(wanted)) {
+                    char kind[200]{};
+                    char title[200]{};
+                    GetClassNameA(window, kind, 200);
+                    GetWindowTextA(window, title, 200);
+                    say("  window %p thread %lx \"%s\" \"%s\" visible %d enabled %d\n", static_cast<void*>(window), thread, kind, title,
+                        IsWindowVisible(window), IsWindowEnabled(window));
+                }
+                return TRUE;
+            },
+            static_cast<LPARAM>(process));
+        (void)std::system(("call stacks.cmd " + std::to_string(process)).c_str());
+        sleepFor(3000);
+        (void)std::system(("call stacks.cmd " + std::to_string(process)).c_str());
+    }
     expect(journey.filesIn(journey.saved).size() == before + 1, "and the snip stays where it was");
     sleepFor(1000);
     journey.start();
