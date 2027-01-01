@@ -101,6 +101,20 @@ winrt::Windows::Foundation::Rect inSheet(const Rect& each) {
     return {static_cast<float>(each.left), static_cast<float>(each.top), static_cast<float>(each.width()), static_cast<float>(each.height())};
 }
 
+// Also those in the menu.
+std::vector<AppBarButton> buttonsIn(const xaml::Controls::Grid& content) {
+    std::vector<AppBarButton> found;
+    for (const wchar_t* const name : {L"Steps", L"Results"}) {
+        const auto bar = part<xaml::Controls::CommandBar>(content, name);
+        for (const auto& all : {bar.PrimaryCommands(), bar.SecondaryCommands()}) {
+            for (const auto& each : all) {
+                found.push_back(each.as<AppBarButton>());
+            }
+        }
+    }
+    return found;
+}
+
 double widthOf(const xaml::UIElement& group) {
     constexpr float Unlimited = std::numeric_limits<float>::infinity();
     group.Measure({Unlimited, Unlimited});
@@ -114,6 +128,7 @@ double widthOf(const xaml::UIElement& group) {
 EasyFace::EasyFace(DrawWindow& window)
     : window_(window),
       content_(xaml::Markup::XamlReader::Load(easyMarkup()).as<xaml::Controls::Grid>()),
+      buttons_(buttonsIn(content_)),
       ink_(part<xaml::Controls::InkCanvas>(content_, L"Ink")),
       tools_(part<xaml::Controls::InkToolbar>(content_, L"Tools")),
       touch_(part<xaml::Controls::Primitives::ToggleButton>(content_, L"TouchWriting")),
@@ -126,19 +141,7 @@ EasyFace::EasyFace(DrawWindow& window)
                         showCropFrame();
                     }}),
       pens_(tools_, window.window(), window.setup().registry),
-      copied_(
-          [this] {
-              for (const wchar_t* const name : {L"Steps", L"Results"}) {
-                  const auto bar = part<xaml::Controls::CommandBar>(content_, name);
-                  for (const auto& all : {bar.PrimaryCommands(), bar.SecondaryCommands()}) {
-                      for (const auto& each : all) {
-                          buttons_.push_back(each.as<AppBarButton>());
-                      }
-                  }
-              }
-              return button(L"Copy").Icon().as<xaml::Controls::FontIcon>();
-          }(),
-          part<xaml::UIElement>(content_, L"Copied")),
+      copied_(button(L"Copy").Icon().as<xaml::Controls::FontIcon>(), part<xaml::UIElement>(content_, L"Copied")),
       paper_(ink_, {.drawn = [this](const Strokes& strokes) { takeStrokes(strokes); },
                     .rubbed =
                         [this](InkPaper::Point at, bool isPress) {
@@ -194,8 +197,7 @@ void EasyFace::comes() {
 
 void EasyFace::goes() {
     pens_.save();
-    const DWORD draws = touch_.IsChecked().Value() ? 1 : 0;
-    RegSetKeyValueW(HKEY_CURRENT_USER, window_.setup().registry.c_str(), FingerName, REG_DWORD, &draws, sizeof draws);
+    keepUserNumber(window_.setup().registry.c_str(), FingerName, touch_.IsChecked().Value() ? 1 : 0);
 }
 
 void EasyFace::fitLook(const WindowsLook& /*look*/) {
@@ -347,7 +349,7 @@ bool EasyFace::pressToZoom(VirtualKey key) {
         case VK_OEM_PLUS:
         case VK_ADD: next.percent = *std::ranges::find_if(Zoom::Steps, [now](std::uint32_t step) { return step > now || step >= 100 * LargestZoom; }); break;
         case VK_OEM_MINUS:
-        case VK_SUBTRACT: next.percent = std::max(now, Zoom::Steps.front() + 1); next.percent = *std::prev(std::ranges::lower_bound(Zoom::Steps, next.percent)); break;
+        case VK_SUBTRACT: next.percent = *std::prev(std::ranges::lower_bound(Zoom::Steps, std::max(now, Zoom::Steps.front() + 1))); break;
         default: return false;
     }
     zoomTo(next);

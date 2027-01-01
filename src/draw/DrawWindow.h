@@ -8,10 +8,12 @@
 #include "draw/Face.h"
 #include "draw/NewSnip.h"
 #include "draw/SheetPainter.h"
+#include "text/Text.h"
 #include "win/Alarm.h"
 #include "win/Inbox.h"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -21,12 +23,12 @@
 
 namespace snip::draw {
 
-// The window for drawing on a snip: what is on the snip, and what becomes of it. Whatever is drawn becomes a mark, as
-// in the GIF editor, and can be changed as long as the window is open. How all of that looks is up to its Face, and
-// there is one for each mode.
 // Of a picture that can be drawn on. The graphics card can't hold a longer one.
 inline constexpr std::uint32_t LongestSide = 16'384;
 
+// The window for drawing on a snip: what is on the snip, and what becomes of it. Whatever is drawn becomes a mark, as
+// in the GIF editor, and can be changed as long as the window is open. How all of that looks is up to its Face, and
+// there is one for each mode.
 class DrawWindow final {
 public:
     struct Setup {
@@ -111,7 +113,10 @@ private:
     void takeWhatShows();
     void goOn();
     void openFile();
+    // Ends here and goes on there, once the person has said what becomes of the changes.
+    void goTo(NewSnip::Wanted wanted, std::chrono::seconds wait);
     void goOnWithNew();
+    [[nodiscard]] bool isLeaving() const noexcept { return isAsking_ || isEnding_ || new_.isAway(); }
     void show();
     void tellProblem();
 
@@ -129,8 +134,8 @@ private:
     // Each is made when it is needed first. Both stay, since Windows can still have something to say to the one that
     // has just gone.
     std::array<std::unique_ptr<Face>, 2> faces_;
-    bool couldNotDraw_ = false;
-    bool couldNotOpen_ = false;  // the file that was chosen
+    Sheet leftAs_;  // when it gave up its place
+    std::optional<Text> trouble_;  // that only this window knows of
     bool isAsking_ = false;
     bool isEnding_ = false;
 };

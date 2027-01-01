@@ -153,7 +153,7 @@ void EasyPens::save() const {
         return;  // it was closed at once
     }
     const auto write = [this](const std::wstring& name, std::uint32_t value) {
-        RegSetKeyValueW(HKEY_CURRENT_USER, registry_.c_str(), name.c_str(), REG_DWORD, &value, sizeof value);
+        keepUserNumber(registry_.c_str(), name.c_str(), value);
     };
     for (const Pen& pen : pens_) {
         if (pen.isNew) {

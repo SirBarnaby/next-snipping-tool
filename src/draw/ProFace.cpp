@@ -88,7 +88,7 @@ void ProFace::comes() {
 
 void ProFace::goes() {
     saveTools(window_.model(), [this](const wchar_t* name, std::uint32_t value) {
-        RegSetKeyValueW(HKEY_CURRENT_USER, window_.setup().registry.c_str(), name, REG_DWORD, &value, sizeof value);
+        keepUserNumber(window_.setup().registry.c_str(), name, value);
     });
 }
 

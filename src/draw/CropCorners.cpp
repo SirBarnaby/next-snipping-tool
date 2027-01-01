@@ -77,7 +77,6 @@ editing::Spot CropCorners::spotOf(const xaml::Input::PointerRoutedEventArgs& poi
 void CropCorners::bind(const Corner& corner) {
     const CropGrip grip = corner.grip;
     const ContentControl part = corner.part;
-    const auto letGo = [this](const auto&, const auto&) { drag_.reset(); };
     part.PointerPressed([this, part](const auto&, const auto& pointer) {
         drag_ = {.from = doors_.frame(), .start = spotOf(pointer)};
         part.CapturePointer(pointer.Pointer());
@@ -94,7 +93,7 @@ void CropCorners::bind(const Corner& corner) {
         drag_.reset();
         part.ReleasePointerCapture(pointer.Pointer());
     });
-    part.PointerCaptureLost(letGo);
+    part.PointerCaptureLost([this](const auto&, const auto&) { drag_.reset(); });
     part.PointerExited([this](const auto&, const auto&) {
         if (!drag_) {
             controls::showCropCursor(std::nullopt);

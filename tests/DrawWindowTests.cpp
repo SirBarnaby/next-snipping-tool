@@ -339,9 +339,17 @@ void opensAFile() {
     easy.window.run(Command::Undo);
     CHECK(easy.until([&] { return !problem(); }));
 
-    easy.window.run(Command::OpenFile);
-    CHECK(easy.until([&] { return easy.sent.size() == 2; }));
-    CHECK(hear(What::SnipTaken) && !easy.window.bringForward());
+    // Whatever is drawn while it is being opened isn't lost: then both windows stay.
+    const auto open = [&](std::size_t asked) {
+        easy.window.run(Command::OpenFile);
+        return easy.until([&] { return easy.sent.size() == asked; });
+    };
+    CHECK(open(2));
+    easy.draw(70);
+    CHECK(hear(What::SnipTaken) && easy.window.bringForward() && easy.marks().size() == 1);
+    easy.window.run(Command::Undo);
+
+    CHECK(open(3) && hear(What::SnipTaken) && !easy.window.bringForward());
     easy.window.run();  // and ends at once
 }
 

@@ -160,6 +160,7 @@ DrawLife::Doors DrawWindow::lifeDoors() {
 NewSnip::Doors DrawWindow::newDoors() {
     return {.stepAside =
                 [this](bool isHidden) {
+                    leftAs_ = model_.sheet();
                     keepPlace();  // where the other one will stand
                     window_.giveUpPlace(true);
                     if (isHidden) {
@@ -169,10 +170,19 @@ NewSnip::Doors DrawWindow::newDoors() {
             .comeBack =
                 [this](const NewSnip::Wanted& wanted) {
                     bringForward();
-                    couldNotOpen_ = !wanted.isNew();
+                    if (!wanted.isNew()) {
+                        trouble_ = Text::CouldNotOpenFile;
+                    }
                     tellProblem();
                 },
-            .end = [this] { end(); },
+            .end =
+                [this] {
+                    if (model_.sheet() == leftAs_) {
+                        end();
+                    } else {
+                        window_.giveUpPlace(false);  // somebody has gone on drawing while the file was opened
+                    }
+                },
             .isAppThere = setup_.isAppThere,
             .ask =
                 [this](const NewSnip::Wanted& wanted) {
@@ -205,23 +215,23 @@ void DrawWindow::keepPlace() const {
     if (const auto& place = window_.place()) {
         const int numbers[] = {place->corner.x, place->corner.y, place->size.width, place->size.height, place->isMaximized ? 1 : 0};
         for (std::size_t i = 0; i < std::size(PlaceNames); ++i) {
-            RegSetKeyValueW(HKEY_CURRENT_USER, setup_.registry.c_str(), PlaceNames[i], REG_DWORD, &numbers[i], sizeof numbers[i]);
+            keepUserNumber(setup_.registry.c_str(), PlaceNames[i], static_cast<std::uint32_t>(numbers[i]));
         }
     }
 }
 
 void DrawWindow::change(const std::function<void()>& how) {
-    couldNotDraw_ = false;
+    trouble_.reset();
     try {
         how();
     } catch (const std::exception&) {  // Windows has to paint for some of these
-        couldNotDraw_ = true;
+        trouble_ = Text::CouldNotDraw;
     }
     show();
 }
 
 void DrawWindow::sayCouldNotDraw() {
-    couldNotDraw_ = true;
+    trouble_ = Text::CouldNotDraw;
     tellProblem();
 }
 
@@ -281,23 +291,14 @@ void DrawWindow::run(Command command) {
 bool DrawWindow::renewsTheCopy(Command command) const { return mode_ == Mode::Easy && command == Command::ApplyCrop; }
 
 void DrawWindow::takeNew(int seconds) {
-    if (isAsking_ || new_.isAway()) {
-        return;
+    if (!isLeaving()) {
+        goTo({}, std::chrono::seconds(seconds));
     }
-    takeWhatShows();
-    life_.close([this, seconds] {
-        // Not from inside the click, which still has the menu open.
-        inbox_.add([this, seconds] {
-            new_.begin({}, std::chrono::seconds(seconds), now());
-            goOnWithNew();
-        });
-    });
-    goOn();
 }
 
 // Nothing is asked before there is a file, since the person may think better of it.
 void DrawWindow::openFile() {
-    if (isAsking_ || new_.isAway()) {
+    if (isLeaving()) {
         return;
     }
     std::optional<NewSnip::Wanted> wanted;
@@ -306,14 +307,21 @@ void DrawWindow::openFile() {
     } catch (const std::exception&) {
         MessageBeep(MB_ICONWARNING);  // Windows couldn't open it
     }
-    if (wanted && !isEnding_) {
-        takeWhatShows();
-        life_.close([this, wanted = *std::move(wanted)] {
-            new_.begin(wanted, {}, now());
+    if (wanted && !isLeaving()) {  // it could be closed meanwhile
+        goTo(*std::move(wanted), {});
+    }
+}
+
+void DrawWindow::goTo(NewSnip::Wanted wanted, std::chrono::seconds wait) {
+    takeWhatShows();
+    life_.close([this, wanted = std::move(wanted), wait] {
+        // Not from inside the click, which still has a menu open.
+        inbox_.add([this, wanted, wait] {
+            new_.begin(wanted, wait, now());
             goOnWithNew();
         });
-        goOn();
-    }
+    });
+    goOn();
 }
 
 void DrawWindow::goOnWithNew() {
@@ -376,10 +384,11 @@ std::optional<std::wstring> DrawWindow::choosePlace(const std::wstring& place) c
 }
 
 bool DrawWindow::hear(const link::Message& message) {
-    if (message.what == link::Message::What::ShowEditor && message.isSnip && message.recording == setup_.snip) {
+    const bool isAboutThis = message.isSnip && message.recording == setup_.snip;
+    if (isAboutThis && message.what == link::Message::What::ShowEditor) {
         return bringForward();
     }
-    if (message.isSnip && message.recording == setup_.snip && new_.hear(message.what)) {
+    if (isAboutThis && new_.hear(message.what)) {
         return true;
     }
     const bool isOurs = life_.hear(message);
@@ -405,7 +414,7 @@ void DrawWindow::answer(DrawLife::Answer answer) {
 }
 
 void DrawWindow::closeProblem() {
-    couldNotDraw_ = couldNotOpen_ = false;
+    trouble_.reset();
     life_.forgetProblem();
     tellProblem();
 }
@@ -415,13 +424,7 @@ void DrawWindow::tellProblem() {
     // Windows' own app never says which file it is.
     window_.setTitle(mode_ == Mode::Pro && !path.empty() ? folderName(path) : std::wstring(text(mode_ == Mode::Pro ? Text::Draw : Text::AppName)));
     const auto& problem = life_.problem();
-    const auto words = [&] {
-        if (couldNotDraw_ || couldNotOpen_) {
-            return std::wstring(text(couldNotDraw_ ? Text::CouldNotDraw : Text::CouldNotOpenFile));
-        }
-        return problem ? wordsOf(*problem) : std::wstring{};
-    };
-    face().showProblem(words());
+    face().showProblem(trouble_ ? std::wstring(text(*trouble_)) : problem ? wordsOf(*problem) : std::wstring{});
 }
 
 }  // namespace snip::draw

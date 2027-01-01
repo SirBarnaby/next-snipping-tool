@@ -9,18 +9,15 @@ namespace {
 
 // The two buttons beside Windows' pens look and answer as the pens do, but Windows has none that could stand there.
 std::wstring besidePens(std::wstring_view control, std::wstring_view checked) {
-    const std::wstring over =
-        LR"x(<VisualState.Setters>
-              <Setter Target="Root.(RevealBrush.State)" Value="PointerOver"/>
-              <Setter Target="Root.Background" Value="{ThemeResource InkToolbarButtonBackgroundPointerOver}"/>
-              <Setter Target="Line.BorderBrush" Value="{ThemeResource InkToolbarButtonBorderBrushPointerOver}"/>
-              <Setter Target="Icon.Foreground" Value="{ThemeResource InkToolbarButtonForegroundPointerOver}"/>)x";
-    const std::wstring down =
-        LR"x(<VisualState.Setters>
-              <Setter Target="Root.(RevealBrush.State)" Value="Pressed"/>
-              <Setter Target="Root.Background" Value="{ThemeResource InkToolbarButtonBackgroundPressed}"/>
-              <Setter Target="Line.BorderBrush" Value="{ThemeResource InkToolbarButtonBorderBrushPressed}"/>
-              <Setter Target="Icon.Foreground" Value="{ThemeResource InkToolbarButtonForegroundPressed}"/>)x";
+    const auto answerTo = [](const std::wstring& pointer) {
+        const auto setter = [&](const wchar_t* target, const wchar_t* brush) {
+            return LR"(<Setter Target=")" + std::wstring(target) + LR"(" Value="{ThemeResource InkToolbarButton)" + brush + pointer + LR"(}"/>)";
+        };
+        return LR"x(<VisualState.Setters><Setter Target="Root.(RevealBrush.State)" Value=")x" + pointer + LR"("/>)" + setter(L"Root.Background", L"Background") +
+               setter(L"Line.BorderBrush", L"BorderBrush") + setter(L"Icon.Foreground", L"Foreground");
+    };
+    const std::wstring over = answerTo(L"PointerOver");
+    const std::wstring down = answerTo(L"Pressed");
     const auto state = [](std::wstring_view name, const std::wstring& setters) {
         return LR"(<VisualState x:Name=")" + std::wstring(name) + LR"(">)" + setters + L"</VisualState.Setters></VisualState>";
     };
