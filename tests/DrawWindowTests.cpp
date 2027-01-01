@@ -379,6 +379,7 @@ void hasTheMenuOfASnip() {
 // As in Windows' own window, the clipboard has the snip as it is after a crop.
 void copiesWhatIsLeftAfterACrop() {
     Easy easy;
+    easy.isOnClipboard = true;
     press(easy.part<xaml::Controls::Button>(L"Crop"));
     CHECK(easy.until([&] { return easy.model().tool() == Tool::Crop; }));
     easy.face().dragCrop(CropGrip::TopLeft, 20, 10);
@@ -390,6 +391,40 @@ void copiesWhatIsLeftAfterACrop() {
     CHECK(easy.window.hear({.what = What::GifCopied, .recording = 7, .isSnip = true}));
     easy.handle();
     CHECK(icon.Glyph() == usual);  // nobody has asked for it
+}
+
+// The same after each line, Undo and Redo. In Pro mode the person copies, and what somebody else has put there stays.
+void copiesAfterEachChange() {
+    Easy easy;
+    const auto copiesSoFar = [&](std::size_t count) { return easy.until([&] { return easy.sent.size() == count; }); };
+    const auto addBox = [&] { easy.window.change([&] { easy.model().addLines({{.id = 0, .what = marks::Shape{.from = {20, 20}, .to = {80, 60}}}}); }); };
+    addBox();
+    for (int i = 0; i < 20; ++i) {
+        easy.handle();
+    }
+    CHECK(easy.sent.empty() && easy.written.empty());
+    easy.isOnClipboard = true;
+    addBox();
+    CHECK(copiesSoFar(1) && easy.sent[0].what == What::RenewCopy);
+    press(easy.face().button(L"Undo"));
+    CHECK(copiesSoFar(2));
+    press(easy.face().button(L"Redo"));
+    CHECK(copiesSoFar(3) && easy.written.size() == 3);
+    const auto isAlike = [&](std::size_t one, std::size_t other) { return std::ranges::equal(easy.written[one].pixels(), easy.written[other].pixels()); };
+    CHECK(isAlike(0, 2) && !isAlike(0, 1));
+
+    // The last one still gets there when the window closes at once.
+    addBox();
+    PostMessageW(easy.window.window().window(), WM_CLOSE, 0, 0);
+    CHECK(easy.until([&] { return easy.sent.size() == 4; }));
+
+    Drawer pro(Mode::Pro);
+    pro.isOnClipboard = true;
+    pro.window.change([&] { pro.model().addLines({{.id = 0, .what = marks::Shape{.from = {20, 20}, .to = {80, 60}}}}); });
+    for (int i = 0; i < 20; ++i) {
+        pro.handle();
+    }
+    CHECK(pro.sent.empty() && pro.written.empty());
 }
 
 // The icon turns into a check mark, and back.
@@ -518,6 +553,7 @@ const TestsByName Tests{
     {"opensAFile", opensAFile},
     {"hasTheMenuOfASnip", hasTheMenuOfASnip},
     {"copiesWhatIsLeftAfterACrop", copiesWhatIsLeftAfterACrop},
+    {"copiesAfterEachChange", copiesAfterEachChange},
     {"saysThatItIsCopied", saysThatItIsCopied},
     {"remembersThePen", remembersThePen},
     {"opensWhereTheLastOneWas", opensWhereTheLastOneWas},

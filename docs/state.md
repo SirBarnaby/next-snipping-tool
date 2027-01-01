@@ -42,7 +42,8 @@ After 1.3.0:
 - Whoever had arrow, box, text and blur begins in Pro after the update, and anyone new in Easy. The choice is in the window and in Settings, General.
 - A snip can be pinned from that window as it looks there.
 - New takes the next snip from that window, at once or after 3 or 10 seconds, and Open file shows a picture from the PC. Either opens where the window before stood, and Esc brings that one back. A photo that was taken with the camera upright is upright. A GIF that moves opens in the GIF editor.
-- After a crop in Easy the clipboard gets what is left, but only while this snip is still on it.
+- In Easy the clipboard gets the snip by itself after each line, Undo, Redo and crop, as in Windows' own window, but only while this snip is still on it. In Pro it takes Copy or Save. Closing asks in both as long as nothing was saved or copied by hand.
+- The right button opens the menu of the snip in both modes too. In Pro it is about a mark while one is chosen.
 - A snip has one menu, on its card and on its pin, with the same commands in the same order and the keys beside them: Save, Save as, Move, Share, Print, Open with and the rest. A pin had no way to save. "..." on the card opens it too, and has a switch under Preview. A pin hears Ctrl+S, Ctrl+Shift+S, Ctrl+P and Ctrl+0 besides Ctrl+C.
 - After a menu of the card the keys are back where they were. They went to a window of ours that nobody sees. Windows' own windows for files come above pins now.
 - If a snip is saved over the file of another one, deleting that other one no longer deletes the file.

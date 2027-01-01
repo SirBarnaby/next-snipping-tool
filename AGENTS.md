@@ -119,6 +119,8 @@ A snip and a GIF are drawn on with the same marks (`src/marks`): pens, lines, sh
 - In Pro mode the `InkCanvas` is only there with a pen or the highlighter in hand. It keeps the pointer to itself, so the ruler's straight lines and the other tools do without it.
 - Ctrl+C always copies the whole snip, also while a mark is chosen. People draw an arrow and press Ctrl+C.
 - The eraser takes a blur only in Pro mode and only with a press. In Easy mode nobody could make another one.
+- In Easy mode the clipboard follows each change (`DrawLife::renewCopy`). First it asks the app whether this snip is still there, and only then is anything drawn. The file is written on a thread of its own, and only the newest one is handed over.
+- `draw/Menus` makes the menus of both modes, in the order of `core/SnipMenu`. Only the "..." of Easy keeps the order of Windows' own.
 - What was drawn goes to the app in the same messages as an edited GIF, with `isSnip` set and the moment it was taken as its number.
 - Without a file of its own, Save asks with Windows' own window, and Save as always does. The answer is the message's `target`, and the app writes exactly there. Whatever the snip was saved as before stays.
 - `core/CropFrame` is the frame for cropping, for the GIF editor as well.

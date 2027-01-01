@@ -15,7 +15,7 @@ constexpr DrawLife::Time LookAgain{100};
 }  // namespace
 
 DrawLife::DrawLife(Drawing& drawing, std::uint64_t snip, link::Message::Saved saved, Doors doors)
-    : drawing_(drawing), snip_(snip), saved_(std::move(saved)), doors_(std::move(doors)) {}
+    : drawing_(drawing), snip_(snip), saved_(std::move(saved)), doors_(std::move(doors)), copiedAs_(drawing.now()) {}
 
 void DrawLife::save(Time now) {
     if (hasPlace() || choosePlace()) {
@@ -89,21 +89,34 @@ link::Message DrawLife::messageFor(What what) const {
 
 // Nobody has asked for it, so nothing is said if it can't be done.
 void DrawLife::renewCopy() {
-    if (waiting_ || !doors_.isAppThere()) {
+    if (renewing_) {
+        renewsAgain_ = true;
         return;
     }
-    const Sheet sheet = drawing_.now();
-    auto written = doors_.write(sheet);
-    if (!std::holds_alternative<std::wstring>(written)) {
-        return;
+    // Without a file it is only the question whether the snip is still there. Most of the time nothing has to be drawn then.
+    if (drawing_.now() != copiedAs_ && !waiting_ && doors_.isAppThere() && doors_.send(messageFor(What::RenewCopy))) {
+        renewing_ = drawing_.now();
+        doors_.writeAside(*renewing_);
     }
-    link::Message message = messageFor(What::RenewCopy);
-    message.file = std::get<std::wstring>(std::move(written));
-    if (doors_.send(message)) {
-        asked_.push_back({.what = What::RenewCopy, .sheet = sheet});
-    } else {
-        doors_.remove(message.file);  // something else is there by now
+}
+
+void DrawLife::hasWritten(const Written& written, Time now) {
+    const Sheet sheet = *std::exchange(renewing_, std::nullopt);
+    if (const auto* const file = std::get_if<std::wstring>(&written)) {
+        link::Message message = messageFor(What::RenewCopy);
+        message.file = *file;
+        const bool isWanted = sheet == drawing_.now() && sheet != copiedAs_ && !waiting_;
+        if (isWanted && doors_.send(message)) {
+            copiedAs_ = sheet;
+            asked_.push_back({.what = What::RenewCopy, .sheet = sheet});
+        } else {
+            doors_.remove(*file);  // or something else is on the clipboard by now
+        }
     }
+    if (std::exchange(renewsAgain_, false)) {
+        renewCopy();
+    }
+    settle(now);
 }
 
 void DrawLife::reach(Time now) {
@@ -113,6 +126,8 @@ void DrawLife::reach(Time now) {
         if (what == What::SaveGif) {
             // This one takes the place of any that the app was still trying to save.
             std::erase_if(asked_, [](const Asked& each) { return each.hasFailed; });
+        } else if (what == What::CopyGif) {
+            copiedAs_ = waiting_->sheet;
         }
         asked_.push_back({.what = what, .sheet = std::move(waiting_->sheet)});
         waiting_.reset();
@@ -145,7 +160,7 @@ void DrawLife::settle(Time now) {
         wanted_.pop_front();
         begin(next, now);
     }
-    if (ending_ != Ending::No && !waiting_) {
+    if (ending_ != Ending::No && !waiting_ && !renewing_) {
         // More may have been drawn while the app was starting.
         const bool asks = std::exchange(ending_, Ending::No) == Ending::WhenSafe && hasUnsaved();
         asks ? doors_.askToSave() : finish();
@@ -181,7 +196,7 @@ void DrawLife::close(std::function<void()> then) {
     then_ = std::move(then);
     if (hasUnsaved()) {
         doors_.askToSave();
-    } else if (waiting_) {
+    } else if (waiting_ || renewing_) {
         ending_ = Ending::WhenSafe;  // a copy is still on its way
     } else {
         finish();
@@ -246,8 +261,9 @@ bool DrawLife::hear(const link::Message& message) {
                 saved_ = message.saved;  // it has got there meanwhile, without what was drawn
             }
             if (const What kind = copyAsked(); const auto sheet = answeredSheet(kind)) {
-                if (saved_.place.empty() && !goesIntoFolder()) {
-                    // The clipboard is all that this snip was ever for, so nothing is left to ask.
+                if (kind == What::CopyGif && saved_.place.empty() && !goesIntoFolder()) {
+                    // The clipboard is all that this snip was ever for, so nothing is left to ask. What gets there by itself
+                    // says nothing of the kind.
                     drawing_.saved(*sheet);
                 }
                 if (kind == What::CopyGif && doors_.copied) {
